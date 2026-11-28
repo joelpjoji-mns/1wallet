@@ -68,11 +68,12 @@ class HomeWidgetCard extends StatelessWidget {
           label: actionLabel!,
           onPressed: onAction,
           compact: true,
+          dense: true,
         ),
       ?headerTrailing,
     ];
 
-    Widget headerRow({required bool includeActions}) {
+    Widget headerRow({required double maxWidth}) {
       return Row(
         children: [
           HomeWidgetReorderableIcon(
@@ -103,11 +104,27 @@ class HomeWidgetCard extends StatelessWidget {
               ],
             ),
           ),
-          if (includeActions)
-            for (final action in headerActions) ...[
-              const SizedBox(width: AppSpacing.xs),
-              action,
-            ],
+          if (headerActions.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.xs),
+            // Controls always stay on the title line; on narrow cards they
+            // scale down rather than wrapping below the title.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth * 0.45),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerEnd,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < headerActions.length; i++) ...[
+                      if (i > 0) const SizedBox(width: AppSpacing.xs),
+                      headerActions[i],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -118,43 +135,8 @@ class HomeWidgetCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LayoutBuilder(
-            builder: (context, constraints) {
-              // On compact phones the date pill leaves the title too little
-              // room and it breaks mid-word, so move the pill below it.
-              final compactDateHeader =
-                  dateFilter != null &&
-                  onDateFilterChanged != null &&
-                  !(reorderScope?.reorderMode ?? false) &&
-                  constraints.maxWidth < 300;
-              final stackActions =
-                  headerActions.isNotEmpty &&
-                  (compactDateHeader ||
-                      (constraints.maxWidth < 360 &&
-                          MediaQuery.textScalerOf(context).scale(14) > 20));
-              if (!stackActions) return headerRow(includeActions: true);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  headerRow(includeActions: false),
-                  const SizedBox(height: AppSpacing.xs),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var i = 0; i < headerActions.length; i++) ...[
-                            if (i > 0) const SizedBox(width: AppSpacing.xs),
-                            headerActions[i],
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+            builder: (context, constraints) =>
+                headerRow(maxWidth: constraints.maxWidth),
           ),
           const SizedBox(height: AppSpacing.sm),
           child,

@@ -93,7 +93,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact cards move the date pill below the title', (
+  testWidgets('card header action button is 25% shorter (36px)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: authenticatedSampleOverrides(ledger: _ledger()),
+        child: MaterialApp(
+          home: Scaffold(
+            body: HomeWidgetCard(
+              title: 'All accounts',
+              icon: Icons.grid_view_rounded,
+              actionLabel: 'Manage',
+              onAction: () {},
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AppActionButton)).height, 36);
+  });
+
+  testWidgets('compact cards keep the date pill on the title line', (
     tester,
   ) async {
     Future<void> pumpCard(double width) async {
@@ -121,16 +144,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await pumpCard(288); // 320 phone minus page margins.
-    final title = tester.getRect(find.text('Tag breakdown'));
-    final pill = tester.getRect(find.byType(GlassDropdownPill<String>));
-    expect(pill.top, greaterThanOrEqualTo(title.bottom));
-
-    await pumpCard(358); // 390 phone keeps the pill beside the title.
-    expect(
-      tester.getRect(find.byType(GlassDropdownPill<String>)).top,
-      lessThan(tester.getRect(find.text('Tag breakdown')).bottom),
-    );
+    for (final width in [288.0, 358.0]) {
+      await pumpCard(width);
+      final title = tester.getRect(find.text('Tag breakdown'));
+      final pill = tester.getRect(find.byType(GlassDropdownPill<String>));
+      final card = tester.getRect(find.byType(HomeWidgetCard));
+      expect(pill.top, lessThan(title.bottom));
+      expect(pill.left, greaterThan(title.right));
+      expect(pill.right, lessThanOrEqualTo(card.right));
+    }
     expect(tester.takeException(), isNull);
   });
 

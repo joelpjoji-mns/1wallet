@@ -626,7 +626,7 @@ class _ImportStatementScreenState extends ConsumerState<ImportStatementScreen> {
             ),
           ],
         ),
-        actions: [
+        actions: appDialogActions([
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
@@ -635,7 +635,7 @@ class _ImportStatementScreenState extends ConsumerState<ImportStatementScreen> {
             onPressed: () => Navigator.of(ctx).pop(controller.text),
             child: const Text('Unlock'),
           ),
-        ],
+        ]),
       ),
     );
   }

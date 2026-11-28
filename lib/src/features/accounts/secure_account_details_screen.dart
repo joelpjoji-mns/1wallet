@@ -167,7 +167,7 @@ class _SecureAccountDetailsScreenState
             ),
           ],
         ),
-        actions: [
+        actions: appDialogActions([
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
@@ -176,7 +176,7 @@ class _SecureAccountDetailsScreenState
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Add'),
           ),
-        ],
+        ]),
       ),
     );
 

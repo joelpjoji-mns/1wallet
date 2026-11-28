@@ -257,7 +257,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               ],
             ),
           ),
-          actions: [
+          actions: appDialogActions([
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('Cancel'),
@@ -293,7 +293,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               },
               child: const Text('Save'),
             ),
-          ],
+          ]),
         ),
       ),
     );

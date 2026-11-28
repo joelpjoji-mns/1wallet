@@ -156,7 +156,7 @@ class LoansScreen extends ConsumerWidget {
                 : LoanDetailView(loan: selectedLoan)
           else if (mode == 'forecast')
             LoanForecastView(state: state, loans: activeLoans)
-          else if (listedLoans.isEmpty)
+          else if (listedLoans.isEmpty && (mode == 'past' || pastLoans.isEmpty))
             EmptyState(
               icon: mode == 'past'
                   ? Icons.history_rounded
@@ -169,7 +169,7 @@ class LoansScreen extends ConsumerWidget {
               onAction: () =>
                   context.push(mode == 'past' ? '/loans' : '/loans/new'),
             )
-          else
+          else ...[
             for (final loan in listedLoans) ...[
               _LoanCompactCard(
                 state: state,
@@ -179,11 +179,54 @@ class LoansScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xs),
             ],
+            // Closed loans stay visible on the overview, greyed out below the
+            // active ones.
+            if (mode == 'overview' && pastLoans.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.xs,
+                ),
+                child: Text(
+                  'Closed loans',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              for (final loan in pastLoans) ...[
+                Opacity(
+                  key: ValueKey('closed-loan-${loan.id}'),
+                  opacity: 0.5,
+                  child: ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(_greyscaleMatrix),
+                    child: _LoanCompactCard(
+                      state: state,
+                      loan: loan,
+                      mode: 'past',
+                      onTap: () => context.push('/loans/${loan.id}'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+            ],
+          ],
         ],
       ),
     );
   }
 }
+
+const List<double> _greyscaleMatrix = [
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0, 0, 0, 1, 0, //
+];
 
 class LoanForm extends ConsumerStatefulWidget {
   const LoanForm({super.key, this.accountId});
@@ -1075,22 +1118,39 @@ class LoanDetailView extends ConsumerWidget {
         ],
         AppActionGroup(
           children: [
-            if (!isPastLoan(state, loan) && nextEmi != null) ...[
-              FilledButton.tonalIcon(
-                onPressed: () => context.push(
-                  '/add?type=loan_repayment&counterAccountId=${loan.id}',
+            if (!isPastLoan(state, loan)) ...[
+              if (nextEmi != null)
+                FilledButton.tonalIcon(
+                  onPressed: () => context.push(
+                    '/add?type=loan_repayment&counterAccountId=${loan.id}'
+                    '&notes=${Uri.encodeQueryComponent('Part payment')}',
+                  ),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text(
+                    'Part payment',
+                    semanticsLabel: 'Loan part payment',
+                  ),
                 ),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text(
-                  'Custom',
-                  semanticsLabel: 'Custom loan repayment',
+              if (balance.amountMinor < 0)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('loan-pay-off'),
+                  onPressed: () => context.push(
+                    '/add?type=loan_repayment&counterAccountId=${loan.id}'
+                    '&amountMinor=${-balance.amountMinor}'
+                    '&notes=${Uri.encodeQueryComponent('Loan foreclosure')}',
+                  ),
+                  icon: const Icon(Icons.task_alt_rounded),
+                  label: const Text(
+                    'Pay off',
+                    semanticsLabel: 'Pay off loan in full',
+                  ),
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => context.push('/recurring/${nextEmi.id}'),
-                icon: const Icon(Icons.event_repeat_rounded),
-                label: const Text('View plan'),
-              ),
+              if (nextEmi != null)
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/recurring/${nextEmi.id}'),
+                  icon: const Icon(Icons.event_repeat_rounded),
+                  label: const Text('View plan'),
+                ),
             ],
             FilledButton.tonalIcon(
               onPressed: () => context.push('/loans/${loan.id}/edit'),
@@ -1103,9 +1163,13 @@ class LoanDetailView extends ConsumerWidget {
               label: const Text('Forecast'),
             ),
             OutlinedButton.icon(
-              onPressed: () => _confirmArchiveLoan(context, ref, loan),
-              icon: const Icon(Icons.archive_outlined),
-              label: const Text('Archive'),
+              onPressed: () => _confirmArchiveLoan(context, ref, loan, balance),
+              icon: Icon(
+                loan.isArchived
+                    ? Icons.unarchive_outlined
+                    : Icons.archive_outlined,
+              ),
+              label: Text(loan.isArchived ? 'Reopen loan' : 'Close loan'),
             ),
           ],
         ),
@@ -1175,18 +1239,34 @@ class LoanDetailView extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     Account loan,
+    Money balance,
   ) async {
+    final reopen = loan.isArchived;
+    final state = ref.read(ledgerProvider);
+    final outstanding = balance.amountMinor < 0
+        ? formatMoney(
+            balance.copyWith(amountMinor: -balance.amountMinor),
+            state.preferences.locale,
+          )
+        : null;
     final confirmed = await showAppConfirmDialog(
       context,
-      title: 'Archive loan?',
-      message:
-          'This hides the loan if linked transactions exist, or removes it if unused.',
-      confirmLabel: 'Archive',
+      title: reopen ? 'Reopen loan?' : 'Close loan?',
+      message: reopen
+          ? 'The loan becomes active again. Resume its EMI plan from Planned payments if you still pay it.'
+          : outstanding == null
+          ? 'The loan moves to Closed loans, greyed out with its full history, and its EMI plan is paused.'
+          : '$outstanding is still outstanding. To settle it, use Pay off instead. '
+                'Closing moves the loan to Closed loans and pauses its EMI plan; the balance stays on record.',
+      confirmLabel: reopen ? 'Reopen' : 'Close loan',
     );
     if (!confirmed) return;
-    await ref.read(ledgerProvider.notifier).deleteAccount(loan.id);
+    await ref
+        .read(ledgerProvider.notifier)
+        .setAccountArchived(loan.id, !reopen);
     if (!context.mounted) return;
-    _showRouteMessage(context, 'Loan archived.');
+    _showRouteMessage(context, reopen ? 'Loan reopened.' : 'Loan closed.');
+    if (reopen) return;
     if (context.canPop()) {
       context.pop();
     } else {

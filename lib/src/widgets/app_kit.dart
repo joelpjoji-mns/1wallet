@@ -1205,6 +1205,7 @@ class AppActionButton extends StatelessWidget {
     this.enabled = true,
     this.prominent = false,
     this.compact = false,
+    this.dense = false,
   });
 
   final String label;
@@ -1213,6 +1214,9 @@ class AppActionButton extends StatelessWidget {
   final bool enabled;
   final bool prominent;
   final bool compact;
+
+  /// Header-chip height: 25% shorter than the standard 48px button.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -1239,7 +1243,7 @@ class AppActionButton extends StatelessWidget {
       button: true,
       enabled: isInteractive,
       child: Container(
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        constraints: BoxConstraints(minWidth: 48, minHeight: dense ? 36 : 48),
         decoration: BoxDecoration(
           color: isInteractive ? bg : bg.withValues(alpha: 0.38),
           borderRadius: borderRadius,
@@ -1256,7 +1260,7 @@ class AppActionButton extends StatelessWidget {
                     compact || MediaQuery.textScalerOf(context).scale(14) > 20
                     ? AppSpacing.sm
                     : AppSpacing.lg,
-                vertical: compact ? 6 : 10,
+                vertical: dense ? 4 : (compact ? 6 : 10),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -3061,29 +3065,129 @@ class AppActionGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _ActionGrid(gap: AppSpacing.sm, children: children);
+    // Labels may shrink slightly to keep pairs side by side, but not when the
+    // user has asked for large text.
+    final allowShrink = MediaQuery.textScalerOf(context).scale(14) <= 18;
+    return _ActionGrid(
+      gap: AppSpacing.sm,
+      maxShrink: allowShrink ? 0.2 : 0,
+      children: [for (final child in children) _ScaleDownToFit(child: child)],
+    );
   }
 }
 
-/// Lays actions out two per row only when every action's natural (one-line)
-/// width fits half the row; otherwise each action gets the full width so
-/// labels never wrap. Paired actions share the row's height. With an odd
-/// count, the last action spans the full row.
-class _ActionGrid extends MultiChildRenderObjectWidget {
-  const _ActionGrid({required this.gap, required super.children});
-
-  final double gap;
+/// Lays [child] out normally when it fits; otherwise lays it out at its natural
+/// one-line width and paints it uniformly scaled down to the available width.
+class _ScaleDownToFit extends SingleChildRenderObjectWidget {
+  const _ScaleDownToFit({required super.child});
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderActionGrid(gap);
+      _RenderScaleDownToFit();
+}
+
+class _RenderScaleDownToFit extends RenderProxyBox {
+  double _scale = 1;
+
+  double _scaleFor(BoxConstraints constraints) {
+    final child = this.child;
+    if (child == null || !constraints.hasBoundedWidth) return 1;
+    final natural = child.getMaxIntrinsicWidth(double.infinity);
+    if (natural <= constraints.maxWidth || natural <= 0) return 1;
+    return constraints.maxWidth / natural;
+  }
+
+  BoxConstraints _childConstraints(BoxConstraints constraints, double scale) {
+    if (scale == 1) return constraints;
+    final natural = constraints.maxWidth / scale;
+    return BoxConstraints(
+      minWidth: natural,
+      maxWidth: natural,
+      minHeight: constraints.minHeight / scale,
+      maxHeight: constraints.maxHeight / scale,
+    );
+  }
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) {
+    final child = this.child;
+    if (child == null) return constraints.smallest;
+    final scale = _scaleFor(constraints);
+    final childSize = child.getDryLayout(_childConstraints(constraints, scale));
+    return constraints.constrain(childSize * scale);
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    _scale = _scaleFor(constraints);
+    child.layout(_childConstraints(constraints, _scale), parentUsesSize: true);
+    size = constraints.constrain(child.size * _scale);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    if (_scale == 1) {
+      super.paint(context, offset);
+      return;
+    }
+    layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      Matrix4.diagonal3Values(_scale, _scale, 1),
+      super.paint,
+      oldLayer: layer as TransformLayer?,
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    if (_scale == 1) return super.hitTestChildren(result, position: position);
+    return result.addWithPaintTransform(
+      transform: Matrix4.diagonal3Values(_scale, _scale, 1),
+      position: position,
+      hitTest: (result, transformed) =>
+          super.hitTestChildren(result, position: transformed),
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.multiply(Matrix4.diagonal3Values(_scale, _scale, 1));
+  }
+}
+
+/// Lays actions out two per row when every action's natural (one-line) width
+/// fits half the row, allowing up to [maxShrink] scale-down; otherwise each
+/// action gets the full width so labels never wrap. Paired actions share the
+/// row's height. With an odd count, the last action spans the full row.
+class _ActionGrid extends MultiChildRenderObjectWidget {
+  const _ActionGrid({
+    required this.gap,
+    required this.maxShrink,
+    required super.children,
+  });
+
+  final double gap;
+  final double maxShrink;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderActionGrid(gap, maxShrink);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderActionGrid renderObject,
   ) {
-    renderObject.gap = gap;
+    renderObject
+      ..gap = gap
+      ..maxShrink = maxShrink;
   }
 }
 
@@ -3093,12 +3197,19 @@ class _RenderActionGrid extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _ActionGridParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _ActionGridParentData> {
-  _RenderActionGrid(this._gap);
+  _RenderActionGrid(this._gap, this._maxShrink);
 
   double _gap;
   set gap(double value) {
     if (value == _gap) return;
     _gap = value;
+    markNeedsLayout();
+  }
+
+  double _maxShrink;
+  set maxShrink(double value) {
+    if (value == _maxShrink) return;
+    _maxShrink = value;
     markNeedsLayout();
   }
 
@@ -3123,8 +3234,9 @@ class _RenderActionGrid extends RenderBox
     final children = _children;
     if (children.length < 2 || !width.isFinite) return false;
     final column = (width - _gap) / 2;
+    final limit = column / (1 - _maxShrink);
     return children.every(
-      (child) => child.getMaxIntrinsicWidth(double.infinity) <= column,
+      (child) => child.getMaxIntrinsicWidth(double.infinity) <= limit,
     );
   }
 
@@ -3653,6 +3765,42 @@ class _RenderTrailingHeader extends RenderBox
       defaultHitTestChildren(result, position: position);
 }
 
+/// Wraps dialog [actions] so they always stay side by side on one line,
+/// scaling down on narrow screens instead of stacking vertically (the default
+/// [AlertDialog] overflow behaviour).
+List<Widget> appDialogActions(List<Widget> actions) {
+  if (actions.length < 2) return actions;
+  return [AppDialogActionRow(children: actions)];
+}
+
+/// A single-line, right-aligned row of dialog actions that scales down
+/// rather than wrapping.
+class AppDialogActionRow extends StatelessWidget {
+  const AppDialogActionRow({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(width: AppSpacing.sm),
+              children[i],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Canonical confirmation dialog: title, message, a `TextButton` cancel and a
 /// `FilledButton` confirm (error-coloured when [destructive]).
 class AppConfirmDialog extends StatelessWidget {
@@ -3692,7 +3840,7 @@ class AppConfirmDialog extends StatelessWidget {
           : Icon(icon, color: destructive ? scheme.error : scheme.primary),
       title: Text(title),
       content: content ?? (message == null ? null : Text(message!)),
-      actions: [
+      actions: appDialogActions([
         TextButton(
           key: cancelKey,
           onPressed: () => Navigator.of(context).pop(false),
@@ -3706,7 +3854,7 @@ class AppConfirmDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(confirmLabel),
         ),
-      ],
+      ]),
     );
   }
 }

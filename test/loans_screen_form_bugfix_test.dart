@@ -100,20 +100,23 @@ void main() {
           matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
         ),
       );
-      final custom = action('Custom');
+      final custom = action('Part payment');
+      final payOff = action('Pay off');
       final plan = action('View plan');
       final edit = action('Edit details');
       final forecast = action('Forecast');
-      final archive = action('Archive');
+      final archive = action('Close loan');
       if (scale == 1) {
-        expect(custom.top, closeTo(plan.top, 0.01));
-        expect(edit.top, closeTo(forecast.top, 0.01));
-        expect(custom.left, closeTo(edit.left, 0.01));
-        expect(plan.right, closeTo(forecast.right, 0.01));
-        expect(custom.width, closeTo(plan.width, 0.01));
-        expect(archive.width, closeTo(plan.right - custom.left, 0.01));
+        expect(custom.top, closeTo(payOff.top, 0.01));
+        expect(plan.top, closeTo(edit.top, 0.01));
+        expect(forecast.top, closeTo(archive.top, 0.01));
+        expect(custom.left, closeTo(plan.left, 0.01));
+        expect(payOff.right, closeTo(edit.right, 0.01));
+        expect(custom.width, closeTo(payOff.width, 0.01));
+        expect(archive.width, closeTo(forecast.width, 0.01));
       } else {
-        expect(plan.top, greaterThan(custom.bottom));
+        expect(payOff.top, greaterThan(custom.bottom));
+        expect(plan.top, greaterThan(payOff.bottom));
         expect(edit.top, greaterThan(plan.bottom));
         expect(forecast.top, greaterThan(edit.bottom));
         expect(archive.top, greaterThan(forecast.bottom));

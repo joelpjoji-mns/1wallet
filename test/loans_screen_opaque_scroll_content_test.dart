@@ -134,6 +134,35 @@ void main() {
     expect(glassInsideCard, findsOneWidget);
   });
 
+  testWidgets('archived loans stay on the overview, greyed out', (
+    tester,
+  ) async {
+    final (container, router) = await createLoanAndReturnOverview(tester);
+    final loanId = container
+        .read(ledgerProvider)
+        .accounts
+        .firstWhere((a) => a.name == 'Glass Consistency Loan')
+        .id;
+
+    await container
+        .read(ledgerProvider.notifier)
+        .setAccountArchived(loanId, true);
+    router.go('/loans');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Closed loans'), findsOneWidget);
+    final closed = find.byKey(ValueKey('closed-loan-$loanId'));
+    expect(closed, findsOneWidget);
+    expect(tester.widget<Opacity>(closed).opacity, lessThan(1));
+    expect(
+      find.descendant(
+        of: closed,
+        matching: find.text('Glass Consistency Loan'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the loan detail header uses a Liquid Glass surface', (
     tester,
   ) async {

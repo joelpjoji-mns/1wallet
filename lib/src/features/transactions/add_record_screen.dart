@@ -36,6 +36,8 @@ class AddRecordScreen extends ConsumerStatefulWidget {
     this.captureCandidateId,
     this.initialTab = 0,
     this.initialType,
+    this.initialAmountMinor,
+    this.initialNotes,
     this.autoScan = false,
   });
 
@@ -46,6 +48,8 @@ class AddRecordScreen extends ConsumerStatefulWidget {
   final String? captureCandidateId;
   final int initialTab;
   final String? initialType;
+  final int? initialAmountMinor;
+  final String? initialNotes;
   final bool autoScan;
 
   @override
@@ -99,6 +103,18 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     _accountId = widget.initialAccountId;
     if (widget.initialCounterAccountId != null) {
       _counterAccountId = widget.initialCounterAccountId;
+    }
+    final initialAmountMinor = widget.initialAmountMinor;
+    if (initialAmountMinor != null && initialAmountMinor > 0) {
+      final amountCurrency = accountById(
+        ref.read(ledgerProvider),
+        _counterAccountId ?? _accountId,
+      )?.currency;
+      _amount = _formatAmountInput(initialAmountMinor, amountCurrency);
+    }
+    final initialNotes = widget.initialNotes?.trim();
+    if (initialNotes != null && initialNotes.isNotEmpty) {
+      _notesController.text = initialNotes;
     }
     _tagFocusNode.addListener(_onTagFocusChanged);
     if (widget.autoScan) {

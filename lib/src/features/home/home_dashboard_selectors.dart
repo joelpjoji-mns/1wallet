@@ -55,10 +55,7 @@ List<BalanceTrendPoint> balanceTrendForRange(
               })
       : {
           for (final account in state.accounts)
-            if (!account.isArchived &&
-                !account.isDeleted &&
-                account.includeInReports)
-              account.id,
+            if (account.countsInReports) account.id,
         };
 
   if (includedAccounts.isEmpty) return const [];
@@ -190,10 +187,7 @@ List<BalanceTrendPoint> balanceFutureTrendForRange(
               })
       : {
           for (final account in state.accounts)
-            if (!account.isArchived &&
-                !account.isDeleted &&
-                account.includeInReports)
-              account.id,
+            if (account.countsInReports) account.id,
         };
 
   if (includedAccounts.isEmpty) return const [];
@@ -298,9 +292,7 @@ List<Money> balanceBreakdownByCurrency(LedgerState state, {String? accountId}) {
       ? (accountId == 'cash_group'
             ? state.accounts.where((a) => a.type == 'cash' && !a.isArchived)
             : state.accounts.where((a) => a.id == accountId && !a.isArchived))
-      : state.accounts.where(
-          (account) => !account.isArchived && account.includeInTotals,
-        );
+      : state.accounts.where((account) => account.countsInTotals);
   final accountMap = <String, Account>{};
   final totals = <String, int>{};
   for (final account in accounts) {

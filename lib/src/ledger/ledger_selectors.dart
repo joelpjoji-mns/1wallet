@@ -454,12 +454,7 @@ Money totalBalance(
                 (a) => a.type == 'cash' && !a.isArchived && !a.isDeleted,
               )
             : state.accounts.where((a) => a.id == accountId && !a.isDeleted))
-      : state.accounts.where(
-          (account) =>
-              !account.isArchived &&
-              !account.isDeleted &&
-              account.includeInTotals,
-        );
+      : state.accounts.where((account) => account.countsInTotals);
   final total = accounts.fold<int>(0, (sum, account) {
     final converted = convertMoneyForDisplay(
       state,
@@ -476,7 +471,7 @@ Money totalBalance(
   var liabilities = 0;
   final balances = accountBalanceMap(state);
   for (final account in state.accounts) {
-    if (account.isArchived || account.isDeleted || !account.includeInNetWorth) {
+    if (!account.countsInNetWorth) {
       continue;
     }
     final balance = convertMoneyForDisplay(

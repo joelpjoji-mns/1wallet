@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/accounts/account_editor_screen.dart';
+import 'package:one_wallet_flutter/src/features/accounts/deleted_accounts_screen.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
@@ -19,6 +20,48 @@ void main() {
   });
 
   group('Account Deletion Behavior', () {
+    testWidgets('Deleted accounts screen restores a deleted account', (
+      tester,
+    ) async {
+      final sample = sampleLedgerState();
+      final base = sample.copyWith(
+        accounts: [
+          for (final a in sample.accounts)
+            a.id == 'acc-bank'
+                ? a.copyWith(isDeleted: true, isArchived: true)
+                : a,
+        ],
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+      );
+      addTearDown(container.dispose);
+      await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: DeletedAccountsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(const ValueKey('deleted-account-acc-bank'));
+      expect(tile, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: tile, matching: find.text('Restore')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Restore').last);
+      await tester.pumpAndSettle();
+
+      final restored = accountById(container.read(ledgerProvider), 'acc-bank')!;
+      expect(restored.isDeleted, isFalse);
+      expect(restored.isArchived, isFalse);
+      expect(tile, findsNothing);
+      expect(find.text('No deleted accounts'), findsOneWidget);
+    });
     testWidgets(
       'hide checkbox keeps the account off All accounts and danger actions share a row',
       (tester) async {
@@ -40,7 +83,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final close = find.widgetWithText(OutlinedButton, 'Close account');
+        final close = find.widgetWithText(OutlinedButton, 'Archive account');
         final delete = find.widgetWithText(OutlinedButton, 'Delete account');
         await tester.ensureVisible(delete);
         await tester.pumpAndSettle();
@@ -104,7 +147,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final close = find.widgetWithText(OutlinedButton, 'Close');
+      final close = find.widgetWithText(OutlinedButton, 'Archive');
       final delete = find.widgetWithText(OutlinedButton, 'Delete');
       await tester.ensureVisible(delete);
       await tester.pumpAndSettle();

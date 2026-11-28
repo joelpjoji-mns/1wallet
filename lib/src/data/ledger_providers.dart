@@ -2492,6 +2492,34 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _commit(state.copyWith(accounts: accounts));
       });
 
+  /// Archives (hides, restorable) or unarchives an account. Archiving pauses
+  /// its active planned payments, matching [upsertAccount].
+  Future<void> setAccountArchived(String id, bool archived) =>
+      _runMutation(() async {
+        final account = accountById(state, id);
+        if (account == null ||
+            account.isDeleted ||
+            account.isArchived == archived) {
+          return;
+        }
+        final accounts = [
+          for (final item in state.accounts)
+            item.id == id ? item.copyWith(isArchived: archived) : item,
+        ];
+        final transactions = archived
+            ? [
+                for (final tx in state.transactions)
+                  (tx.accountId == id || tx.counterAccountId == id) &&
+                          tx.status == 'scheduled'
+                      ? tx.copyWith(status: 'paused')
+                      : tx,
+              ]
+            : state.transactions;
+        await _commit(
+          state.copyWith(accounts: accounts, transactions: transactions),
+        );
+      });
+
   Future<void> deleteAccount(String id) => _runMutation(() async {
     final isUsed = state.transactions.any(
       (transaction) =>
@@ -2511,15 +2539,17 @@ class LedgerController extends StateNotifier<LedgerState> {
       // Mark as deleted so it is completely removed from all active and archived
       // account screens, but retain its historical snapshot (isDeleted = true, isArchived = true)
       // so older posted transactions keep their full account context and names.
+      // Its history can no longer be edited, so it always stays in totals,
+      // reports and net worth even if it was excluded before deletion.
       final accounts = [
         for (final account in state.accounts)
           account.id == id
               ? account.copyWith(
                   isDeleted: true,
                   isArchived: true,
-                  includeInTotals: false,
-                  includeInReports: false,
-                  includeInNetWorth: false,
+                  includeInTotals: true,
+                  includeInReports: true,
+                  includeInNetWorth: true,
                   showOnHome: false,
                 )
               : account,
@@ -2535,6 +2565,25 @@ class LedgerController extends StateNotifier<LedgerState> {
         transactions: transactions,
       ),
     );
+  });
+
+  /// Restores a soft-deleted account (one deleted while it still had history)
+  /// back to an active account. Its paused plans stay paused until the user
+  /// resumes them.
+  Future<void> restoreAccount(String id) => _runMutation(() async {
+    final account = accountById(state, id);
+    if (account == null || !account.isDeleted) return;
+    final accounts = [
+      for (final item in state.accounts)
+        item.id == id
+            ? item.copyWith(
+                isDeleted: false,
+                isArchived: false,
+                showOnHome: true,
+              )
+            : item,
+    ];
+    await _commit(state.copyWith(accounts: accounts));
   });
 
   Future<void> reorderAccounts(List<String> orderedIds) => _runMutation(
@@ -3736,6 +3785,14 @@ class LedgerController extends StateNotifier<LedgerState> {
       // Balance >= 0 means the loan has been fully paid off
       final remaining = accountBalance(next, account).amountMinor;
       if (remaining < 0) continue;
+
+      // Only archive on the change that pays the loan off, so a paid-off
+      // loan the user deliberately unarchives or restores stays open.
+      final previous = accountById(state, account.id);
+      if (previous != null &&
+          accountBalance(state, previous).amountMinor >= 0) {
+        continue;
+      }
 
       // Archive the account
       accounts[i] = account.copyWith(isArchived: true);

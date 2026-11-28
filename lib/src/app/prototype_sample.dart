@@ -274,6 +274,26 @@ LedgerState prototypeSample(DateTime now) {
       isArchived: true,
       showOnHome: false,
     ),
+    Account(
+      id: 'demo-deleted-loan',
+      name: 'Old Bike Loan - Deleted',
+      type: 'loan',
+      currency: 'INR',
+      openingBalance: money(-1800000),
+      color: AppColors.tertiary,
+      groupName: 'Loans',
+      isArchived: true,
+      isDeleted: true,
+      showOnHome: false,
+      loanDetails: AccountLoanDetails(
+        loanKind: 'loan',
+        principal: money(1800000),
+        repaymentAmount: money(150000),
+        repaymentCount: 12,
+        repaymentStartsOn: monthDate(-6, 5),
+        repaymentSourceAccountId: 'demo-bank',
+      ),
+    ),
   ];
   final byId = {for (final account in accounts) account.id: account};
   final transactions = <TransactionRecord>[];

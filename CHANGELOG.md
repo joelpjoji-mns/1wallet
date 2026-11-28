@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.26] - 2026-11-28
+
+### Added
+- Settings › Deleted accounts lists accounts and loans deleted with history; each can be restored. Restored EMI plans stay paused.
+- Loan lifecycle actions: Part payment, Pay off (prefilled foreclosure of the full outstanding amount), Close loan and Reopen loan. A loan closes automatically once paid off; a reopened paid-off loan stays open.
+- Removing an account offers Archive (hidden, toggle in Settings) or Delete.
+- Closed loans appear greyed out in a Closed loans section.
+
+### Changed
+- Dashboard card controls (date, currency) always stay on the title line and scale down on narrow phones.
+- The Balance card no longer reserves space for the currency list when there is only one currency.
+- The All accounts Manage button is 25% shorter.
+- Dialog and action buttons stay side by side instead of stacking vertically.
+- Deleted accounts that have history always count in totals, reports and net worth.
+
+### Fixed
+- Onboarding guide text uses theme text styles instead of raw font sizes.
+
 ## [1.0.25] - 2026-11-28
 
 ### Changed

@@ -182,12 +182,12 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       actions: [
         if (account != null)
           HeaderIconButton(
-            tooltip: 'Delete account',
-            semanticLabel: 'Delete account',
+            tooltip: 'Archive or delete account',
+            semanticLabel: 'Archive or delete account',
             icon: Icons.delete_outline_rounded,
             onPressed: _isSaving
                 ? null
-                : () => _confirmDeleteAccount(state, account),
+                : () => _chooseRemoveAction(state, account),
           ),
         DiscoveryGuideAnchor(
           id: 'save',
@@ -589,7 +589,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             const Gap(AppSpacing.lg),
             SectionCard(
               title: 'Danger Zone',
-              subtitle: 'Manage account closure or permanent deletion.',
+              subtitle:
+                  'Archive to hide the account, or delete it. Deleted accounts with records can be restored from Settings.',
               child: Row(
                 children: [
                   Expanded(
@@ -598,8 +599,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                             onPressed: () => _reopenAccount(state, account),
                             icon: const Icon(Icons.unarchive_outlined),
                             label: const _OneLineLabel(
-                              'Reopen account',
-                              short: 'Reopen',
+                              'Unarchive account',
+                              short: 'Unarchive',
                             ),
                             style: _dangerZoneButtonStyle,
                           )
@@ -607,8 +608,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                             onPressed: () => _closeAccount(state, account),
                             icon: const Icon(Icons.archive_outlined),
                             label: const _OneLineLabel(
-                              'Close account',
-                              short: 'Close',
+                              'Archive account',
+                              short: 'Archive',
                             ),
                             style: _dangerZoneButtonStyle,
                           ),
@@ -960,7 +961,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
           content: Text(
             '“${account.name}” is currently linked to $planCount planned payment${planCount == 1 ? '' : 's'}:\n$planNames$more\n\nPlease edit or delete those planned payments first before deleting this account.',
           ),
-          actions: [
+          actions: appDialogActions([
             TextButton(
               onPressed: () {
                 Navigator.of(context).pop();
@@ -972,7 +973,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('OK'),
             ),
-          ],
+          ]),
         ),
       );
       return;
@@ -983,7 +984,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       context,
       title: 'Delete account?',
       message: hasLinkedTransactions
-          ? 'This will delete “${account.name}” from your active accounts. All previous transactions under this account will remain safely preserved in your history.'
+          ? 'This will delete “${account.name}” from your active accounts. All previous transactions under this account will remain safely preserved in your history, and you can restore it from Settings › Deleted accounts.'
           : 'This permanently removes “${account.name}” from your wallet.',
       confirmLabel: 'Delete',
       destructive: true,
@@ -1211,27 +1212,67 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     }
   }
 
+  Future<void> _chooseRemoveAction(LedgerState state, Account account) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove “${account.name}”?'),
+        content: Text(
+          account.isArchived
+              ? 'This account is archived. Unarchive it to use it again, or delete it.'
+              : 'Archive hides the account; you can show archived accounts from Settings. Delete removes it from your accounts; if it has records you can restore it from Settings › Deleted accounts.',
+        ),
+        actions: appDialogActions([
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('archive'),
+            child: Text(account.isArchived ? 'Unarchive' : 'Archive'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop('delete'),
+            child: const Text('Delete'),
+          ),
+        ]),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'archive') {
+      await (account.isArchived
+          ? _reopenAccount(state, account)
+          : _closeAccount(state, account));
+    } else {
+      await _confirmDeleteAccount(state, account);
+    }
+  }
+
   Future<void> _closeAccount(LedgerState state, Account account) async {
     final confirmed = await showAppConfirmDialog(
       context,
-      title: 'Close account?',
+      title: 'Archive account?',
       message:
-          'This account will be closed and hidden from your active wallet balances, but its history will be kept.',
-      confirmLabel: 'Close account',
+          'This account will be archived and hidden from your active wallet balances, but its history will be kept. You can show archived accounts from Settings.',
+      confirmLabel: 'Archive',
     );
     if (!confirmed) return;
-    await _updateArchiveState(account, true, 'Account closed and archived.');
+    await _updateArchiveState(account, true, 'Account archived.');
   }
 
   Future<void> _reopenAccount(LedgerState state, Account account) async {
     final confirmed = await showAppConfirmDialog(
       context,
-      title: 'Reopen account?',
+      title: 'Unarchive account?',
       message: 'This account will be visible in your active wallet again.',
-      confirmLabel: 'Reopen',
+      confirmLabel: 'Unarchive',
     );
     if (!confirmed) return;
-    await _updateArchiveState(account, false, 'Account reopened.');
+    await _updateArchiveState(account, false, 'Account unarchived.');
   }
 
   Future<void> _updateArchiveState(

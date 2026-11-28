@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import '../../data/ledger_models.dart';
+import '../../data/ledger_providers.dart';
+import '../../ledger/ledger_selectors.dart';
+import '../../widgets/app_kit.dart';
+import '../../widgets/privacy_text.dart';
+import '../common/route_scaffold.dart';
+
+/// Lists accounts (including loans) deleted while they still had history and
+/// lets the user restore them as active accounts.
+class DeletedAccountsScreen extends ConsumerWidget {
+  const DeletedAccountsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(ledgerProvider);
+    final deleted = state.accounts.where((a) => a.isDeleted).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return RouteScaffold(
+      title: 'Deleted accounts',
+      child: deleted.isEmpty
+          ? const EmptyState(
+              icon: Icons.restore_from_trash_outlined,
+              title: 'No deleted accounts',
+              body:
+                  'Accounts and loans you delete while they have records appear here so you can restore them.',
+            )
+          : AppGroupedSection(
+              header: 'Restore to use again',
+              children: [
+                for (var i = 0; i < deleted.length; i++) ...[
+                  if (i > 0) const GlassDivider(),
+                  _DeletedAccountTile(state: state, account: deleted[i]),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _DeletedAccountTile extends ConsumerWidget {
+  const _DeletedAccountTile({required this.state, required this.account});
+
+  final LedgerState state;
+  final Account account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final balance = accountBalance(state, account);
+    final scheme = Theme.of(context).colorScheme;
+    return AppGroupedTile(
+      key: ValueKey('deleted-account-${account.id}'),
+      leading: Icon(
+        accountIcon(account),
+        color: account.color ?? scheme.primary,
+      ),
+      title: Text(account.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: PrivacyText(
+        '${accountTypeLabel(account.type)} · '
+        '${formatMoney(balance, state.preferences.locale)}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: FilledButton.tonal(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+        ),
+        onPressed: () => _restore(context, ref),
+        child: const Text('Restore'),
+      ),
+    );
+  }
+
+  Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Restore “${account.name}”?',
+      message:
+          'It returns to your accounts${account.type == 'loan' ? ' and loans' : ''} with all its records. '
+          'Paused planned payments stay paused until you resume them.',
+      confirmLabel: 'Restore',
+    );
+    if (!confirmed) return;
+    await ref.read(ledgerProvider.notifier).restoreAccount(account.id);
+    if (!context.mounted) return;
+    showAppSnackBar(context, '${account.name} restored.');
+  }
+}

@@ -242,7 +242,7 @@ final _monthlyStatsProvider = Provider.autoDispose
           ? {params.accountFilter}
           : {
               for (final a in state.accounts)
-                if (!a.isArchived && a.includeInTotals) a.id,
+                if (a.countsInTotals) a.id,
             };
 
       var running = state.accounts
@@ -648,7 +648,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             ? {accountFilter}
                             : {
                                 for (final a in state.accounts)
-                                  if (!a.isArchived && a.includeInTotals) a.id,
+                                  if (a.countsInTotals) a.id,
                               };
 
                         final entries = <_HistoryEntry>[];
@@ -1152,12 +1152,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           content: const Text(
             'All selected transactions must belong to the same account to be merged.',
           ),
-          actions: [
+          actions: appDialogActions([
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('OK'),
             ),
-          ],
+          ]),
         ),
       );
       return;

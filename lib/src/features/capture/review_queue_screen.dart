@@ -921,7 +921,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
               ],
             ),
           ),
-          actions: [
+          actions: appDialogActions([
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancel'),
@@ -949,7 +949,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
               },
               child: const Text('Block Pattern'),
             ),
-          ],
+          ]),
         ),
       );
     } finally {

@@ -1,7 +1,7 @@
-- Account color controls match your selection; tap the icon to change color
-- Dashboard corner controls are 25% smaller and stay together on one line
-- Planned cards and details keep category and due date above the schedule
-- Planned account names use the accent color; day badges are removed
-- Floating snackbars are replaced by inline feedback with Undo
-- Update messages explain Google Play confirmation and installation
-- Google Play owns its consent and installation screens
+- Restore deleted accounts and loans from Settings > Deleted accounts
+- Loans: part payment, pay off (foreclosure), close and reopen
+- Archive or delete when removing an account
+- Closed loans stay visible, greyed out
+- Dashboard card controls always stay on the title line
+- No empty gap in Balance with one currency; shorter Manage button
+- Dialog buttons stay side by side instead of stacking

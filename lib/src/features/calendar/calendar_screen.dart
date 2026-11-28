@@ -622,7 +622,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   Set<String> _selectedCalendarAccountIds(LedgerState state) {
     if (_accountFilter != null) return {_accountFilter!};
     return state.accounts
-        .where((account) => !account.isArchived && account.includeInReports)
+        .where((account) => account.countsInReports)
         .map((account) => account.id)
         .toSet();
   }

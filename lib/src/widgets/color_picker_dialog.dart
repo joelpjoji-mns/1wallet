@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
+import 'app_kit.dart';
+
 Future<Color?> showAppColorPicker({
   required BuildContext context,
   required Color initialColor,
@@ -39,7 +41,7 @@ Future<Color?> showAppColorPicker({
                 },
               ),
             ),
-            actions: <Widget>[
+            actions: appDialogActions([
               TextButton(
                 child: const Text('Cancel'),
                 onPressed: () {
@@ -52,7 +54,7 @@ Future<Color?> showAppColorPicker({
                   Navigator.of(context).pop(selectedColor);
                 },
               ),
-            ],
+            ]),
           );
         },
       );

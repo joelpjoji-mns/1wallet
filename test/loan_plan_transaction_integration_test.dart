@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
@@ -412,8 +413,70 @@ void main() {
         );
 
         expect(find.textContaining('Pay EMI'), findsOneWidget);
-        expect(find.text('Custom'), findsOneWidget);
+        expect(find.text('Part payment'), findsOneWidget);
+        expect(find.text('Pay off'), findsOneWidget);
         expect(find.text('View plan'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Pay off opens a repayment prefilled with the full outstanding balance',
+      (tester) async {
+        final bank = makeBank();
+        final loan = makeLoan(
+          principal: 100000,
+          balance: -100000,
+          emi: 50000,
+          tenure: 2,
+        );
+        final state = emptyLedgerState().copyWith(
+          accounts: [bank, loan],
+          transactions: [makeEmiPlan(emi: 50000, tenure: 2)],
+          categories: [makeCategory()],
+        );
+        Uri? opened;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, _) => Scaffold(
+                body: SingleChildScrollView(child: LoanDetailView(loan: loan)),
+              ),
+            ),
+            GoRoute(
+              path: '/add',
+              builder: (context, routeState) {
+                opened = routeState.uri;
+                return const SizedBox();
+              },
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              ledgerProvider.overrideWith(
+                (ref) => LedgerController(
+                  StaticLedgerRepository(state),
+                  initialState: state,
+                ),
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Pay off'));
+        await tester.tap(find.text('Pay off'));
+        await tester.pumpAndSettle();
+
+        expect(opened, isNotNull);
+        expect(opened!.queryParameters['type'], 'loan_repayment');
+        expect(opened!.queryParameters['counterAccountId'], loan.id);
+        expect(
+          opened!.queryParameters['amountMinor'],
+          '${-accountBalance(state, loan).amountMinor}',
+        );
       },
     );
 

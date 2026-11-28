@@ -260,7 +260,7 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                 ),
               ],
             ),
-            actions: [
+            actions: appDialogActions([
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Cancel'),
@@ -280,7 +280,7 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                 },
                 child: const Text('Apply'),
               ),
-            ],
+            ]),
           );
         },
       ),

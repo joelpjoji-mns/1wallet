@@ -11,6 +11,7 @@ import 'package:one_wallet_flutter/src/features/home/home_widgets.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
+import 'package:one_wallet_flutter/src/widgets/privacy_text.dart';
 
 import 'fixtures/sample_ledger.dart';
 import 'test_harness.dart';
@@ -61,10 +62,40 @@ void main() {
           expect(date.center.dy, closeTo(currency.center.dy, 0.1));
           expect(date.right, lessThan(currency.left));
           expect(currency.right, lessThanOrEqualTo(width));
+          final label = tester.getRect(find.text('Balance'));
+          expect(date.top, lessThan(label.bottom));
+          expect(date.bottom, greaterThan(label.top));
+          expect(date.left, greaterThan(label.right));
           expect(tester.takeException(), isNull);
         }
       }
     }
+  });
+
+  testWidgets('balance flow panels move up when no extra currencies exist', (
+    tester,
+  ) async {
+    final state = sampleLedgerState();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...authenticatedSampleOverrides(ledger: state),
+          homeCurrencyBreakdownProvider.overrideWith((ref, _) => const []),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: BalanceHomeWidget(state: state, onTabSelected: (_) {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final amount = tester.getRect(find.byType(PrivacyText).first);
+    final income = tester.getRect(find.text('Income'));
+    // Only the standard gap plus the panel's inner padding remain; the empty
+    // breakdown row no longer reserves space.
+    expect(income.top - amount.bottom, lessThan(32));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('BalanceHomeWidget animates main net balance number on changes', (

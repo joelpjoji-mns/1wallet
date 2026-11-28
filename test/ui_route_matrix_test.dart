@@ -69,6 +69,7 @@ const _homeRoutes = <String>[
   '/settings/glass',
   '/settings/theme',
   '/settings/feedback',
+  '/settings/deleted-accounts',
   '/recurring',
   '/recurring/new',
   '/recurring/past',
@@ -551,12 +552,12 @@ void main() {
     ) async {
       await _run(tester, () async {
         await _pumpVariant(tester, variant, ['/loans/acc-loan']);
-        final archive = find.widgetWithText(OutlinedButton, 'Archive');
+        final archive = find.widgetWithText(OutlinedButton, 'Close loan');
         await tester.ensureVisible(archive);
         await _settle(tester);
         await tester.tap(archive);
         await _settle(tester);
-        expect(find.text('Archive loan?'), findsOneWidget);
+        expect(find.text('Close loan?'), findsOneWidget);
         await _auditOverlay(tester, 'loan archive dialog @ ${variant.name}');
         await tester.tap(find.text('Cancel').last);
         await _settle(tester);

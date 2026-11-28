@@ -386,7 +386,7 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
               labelText: '1 $currency = ? ${state.preferences.baseCurrency}',
             ),
           ),
-          actions: [
+          actions: appDialogActions([
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancel'),
@@ -395,7 +395,7 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
               onPressed: () => Navigator.of(context).pop(controller.text),
               child: const Text('Save'),
             ),
-          ],
+          ]),
         ),
       );
 

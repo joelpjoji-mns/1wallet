@@ -104,9 +104,8 @@ class DiscoveryOverlay extends StatelessWidget {
             detail,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: theme.textTheme.labelSmall?.copyWith(
               color: scheme.onSurfaceVariant,
-              fontSize: 11,
               height: 1.25,
             ),
           ),
@@ -148,10 +147,7 @@ class DiscoveryOverlay extends StatelessWidget {
           detail:
               'A single continuous flow: live ledger, forward forecasts, and secure alerts.',
         ),
-        actions: FilledButton(
-          onPressed: onStart,
-          child: const Text('Show me'),
-        ),
+        actions: FilledButton(onPressed: onStart, child: const Text('Show me')),
       );
     }
     if (progress.status == DiscoveryStatus.completion) {
@@ -268,7 +264,10 @@ class DiscoveryOverlay extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onSwitchMonth,
-                child: const Text('Next Month', style: TextStyle(fontSize: 11)),
+                child: Text(
+                  'Next Month',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               )
             : null,
       ),

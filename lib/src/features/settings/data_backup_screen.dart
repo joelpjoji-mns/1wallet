@@ -531,7 +531,7 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
         if (_error != null) Text(_error!),
       ],
     ),
-    actions: [
+    actions: appDialogActions([
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
@@ -549,6 +549,6 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
         },
         child: Text(widget.exporting ? 'Encrypt backup' : 'Unlock'),
       ),
-    ],
+    ]),
   );
 }

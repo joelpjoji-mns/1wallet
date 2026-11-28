@@ -1050,6 +1050,12 @@ class Account {
   final int? notifyDaysBeforeDue;
   final String? lastPaidBillMonth;
 
+  // A deleted account can no longer be edited, so its history always stays
+  // in totals, reports and net worth; archived accounts are left out.
+  bool get countsInTotals => isDeleted || (!isArchived && includeInTotals);
+  bool get countsInReports => isDeleted || (!isArchived && includeInReports);
+  bool get countsInNetWorth => isDeleted || (!isArchived && includeInNetWorth);
+
   List<Money> get effectiveOpeningBalances {
     if (openingBalances.isNotEmpty) return openingBalances;
     if (openingBalance.amountMinor != 0) return [openingBalance];

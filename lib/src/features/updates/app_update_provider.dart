@@ -180,6 +180,36 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.26',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.26',
+    versionCode: 26,
+    runtimeVersion: '1.0.26',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-28T15:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Restore deleted accounts and loans from Settings > Deleted accounts',
+        'Loans: part payment, pay off (foreclosure), close and reopen',
+        'Archive or delete when removing an account',
+        'Closed loans stay visible, greyed out',
+      ],
+      bugFixes: const [
+        'Dashboard card controls always stay on the title line',
+        'No empty gap in Balance when there is only one currency',
+        'Manage button is 25% shorter',
+        'Dialog buttons stay side by side instead of stacking',
+        'Deleted accounts with history still count in totals and reports',
+      ],
+      notes: const ['Restored EMI plans stay paused until you resume them'],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.25',
     platform: 'android',
     channel: 'stable',

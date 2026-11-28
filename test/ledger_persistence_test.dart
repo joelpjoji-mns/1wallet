@@ -363,6 +363,132 @@ void main() {
     );
   });
 
+  test(
+    'deleting a used account turns its totals, reports and net worth back on',
+    () async {
+      const repository = LedgerRepository();
+      final controller = LedgerController(repository);
+      addTearDown(controller.dispose);
+
+      final account = await controller.upsertAccount(
+        id: 'acc-hidden',
+        name: 'Hidden account',
+        type: 'bank',
+        currency: controller.state.preferences.displayCurrency,
+        openingBalanceMinor: 5000,
+        includeInTotals: false,
+        includeInReports: false,
+        includeInNetWorth: false,
+      );
+      await controller.upsertTransaction(
+        type: 'income',
+        accountId: account.id,
+        amountMinor: 1000,
+        categoryId: controller.state.categories.first.id,
+      );
+      final totalBefore = totalBalance(controller.state).amountMinor;
+      final netWorthBefore = netWorth(controller.state).total.amountMinor;
+
+      await controller.deleteAccount(account.id);
+
+      final deleted = accountById(controller.state, account.id)!;
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.includeInTotals, isTrue);
+      expect(deleted.includeInReports, isTrue);
+      expect(deleted.includeInNetWorth, isTrue);
+      expect(deleted.countsInReports, isTrue);
+      expect(totalBalance(controller.state).amountMinor, totalBefore + 6000);
+      expect(
+        netWorth(controller.state).total.amountMinor,
+        netWorthBefore + 6000,
+      );
+    },
+  );
+
+  test('setAccountArchived hides an account and can restore it', () async {
+    const repository = LedgerRepository();
+    final controller = LedgerController(repository);
+    addTearDown(controller.dispose);
+
+    final account = await controller.upsertAccount(
+      id: 'acc-archive',
+      name: 'Archive me',
+      type: 'bank',
+      currency: controller.state.preferences.displayCurrency,
+      openingBalanceMinor: 7000,
+    );
+    final totalBefore = totalBalance(controller.state).amountMinor;
+
+    await controller.setAccountArchived(account.id, true);
+    final archived = accountById(controller.state, account.id)!;
+    expect(archived.isArchived, isTrue);
+    expect(archived.isDeleted, isFalse);
+    expect(totalBalance(controller.state).amountMinor, totalBefore - 7000);
+
+    await controller.setAccountArchived(account.id, false);
+    expect(accountById(controller.state, account.id)!.isArchived, isFalse);
+    expect(totalBalance(controller.state).amountMinor, totalBefore);
+  });
+
+  test('restoreAccount brings a deleted account back as active', () async {
+    final controller = LedgerController(
+      const LedgerRepository(),
+      initialState: sampleLedgerState(),
+    );
+    addTearDown(controller.dispose);
+    await controller.upsertTransaction(
+      type: 'expense',
+      accountId: 'acc-bank',
+      amountMinor: 500,
+    );
+
+    await controller.deleteAccount('acc-bank');
+    expect(accountById(controller.state, 'acc-bank')!.isDeleted, isTrue);
+
+    await controller.restoreAccount('acc-bank');
+    final restored = accountById(controller.state, 'acc-bank')!;
+    expect(restored.isDeleted, isFalse);
+    expect(restored.isArchived, isFalse);
+    expect(restored.showOnHome, isTrue);
+  });
+
+  test('a paid-off loan the user reopens is not archived again', () async {
+    final seeded = sampleLedgerState();
+    const loan = Account(
+      id: 'acc-paid-loan',
+      name: 'Paid loan',
+      type: 'loan',
+      currency: 'INR',
+      openingBalance: Money(amountMinor: -1000, currency: 'INR'),
+      loanDetails: AccountLoanDetails(
+        principal: Money(amountMinor: 1000, currency: 'INR'),
+      ),
+    );
+    final controller = LedgerController(
+      const LedgerRepository(),
+      initialState: seeded.copyWith(accounts: [...seeded.accounts, loan]),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.upsertTransaction(
+      type: 'loan_repayment',
+      accountId: 'acc-bank',
+      counterAccountId: loan.id,
+      amountMinor: 1000,
+    );
+    expect(accountById(controller.state, loan.id)!.isArchived, isTrue);
+
+    await controller.setAccountArchived(loan.id, false);
+    expect(accountById(controller.state, loan.id)!.isArchived, isFalse);
+
+    await controller.upsertTransaction(
+      type: 'expense',
+      accountId: 'acc-bank',
+      amountMinor: 200,
+    );
+    expect(accountById(controller.state, loan.id)!.isArchived, isFalse);
+  });
+
   test('cross-currency transfer preserves edited received amount', () async {
     final seeded = sampleLedgerState();
     const gbpAccount = Account(

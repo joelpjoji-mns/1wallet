@@ -313,6 +313,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                             ),
                       ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        leading: const Icon(Icons.restore_from_trash_outlined),
+                        title: const Text('Deleted accounts'),
+                        subtitle: Text(switch (state.accounts
+                            .where((a) => a.isDeleted)
+                            .length) {
+                          0 => 'Restore accounts and loans you deleted.',
+                          1 => '1 deleted account can be restored.',
+                          final n => '$n deleted accounts can be restored.',
+                        }),
+                        showChevron: true,
+                        onTap: () => context.push('/settings/deleted-accounts'),
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -764,7 +778,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           onSubmitted: (val) => Navigator.of(ctx).pop(val),
         ),
-        actions: [
+        actions: appDialogActions([
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
@@ -773,7 +787,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onPressed: () => Navigator.of(ctx).pop(controller.text),
             child: const Text('Save'),
           ),
-        ],
+        ]),
       ),
     );
     if (saved != null) {
@@ -1013,7 +1027,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
           ],
         ),
       ),
-      actions: [
+      actions: appDialogActions([
         TextButton(
           onPressed: isBusy
               ? null
@@ -1028,7 +1042,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
           style: AppButtonStyles.destructiveFilled(context),
           child: const Text('Delete everything'),
         ),
-      ],
+      ]),
     );
   }
 }

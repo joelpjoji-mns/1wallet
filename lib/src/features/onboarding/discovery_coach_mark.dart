@@ -280,7 +280,6 @@ class _DiscoveryCoachMarkState extends State<DiscoveryCoachMark>
                                       ?.copyWith(
                                         color: scheme.primary,
                                         fontWeight: FontWeight.w700,
-                                        fontSize: 11,
                                       ),
                                 ),
                               ),

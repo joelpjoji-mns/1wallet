@@ -18,6 +18,104 @@ Widget _host(Widget child, {ThemeData? theme}) => MaterialApp(
 );
 
 void main() {
+  testWidgets('dialog actions stay side by side on a narrow phone', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpWidget(
+      _host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('Remove account?'),
+                actions: appDialogActions([
+                  TextButton(onPressed: () {}, child: const Text('Cancel')),
+                  FilledButton.tonal(
+                    onPressed: () {},
+                    child: const Text('Archive account'),
+                  ),
+                  FilledButton(
+                    onPressed: () {},
+                    child: const Text('Delete permanently'),
+                  ),
+                ]),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final cancel = tester.getCenter(find.text('Cancel'));
+    final archive = tester.getCenter(find.text('Archive account'));
+    final delete = tester.getCenter(find.text('Delete permanently'));
+    expect(archive.dy, closeTo(cancel.dy, 0.5));
+    expect(delete.dy, closeTo(cancel.dy, 0.5));
+    expect(cancel.dx, lessThan(archive.dx));
+    expect(archive.dx, lessThan(delete.dx));
+    expect(
+      tester
+          .getRect(
+            find.ancestor(
+              of: find.text('Delete permanently'),
+              matching: find.byType(FilledButton),
+            ),
+          )
+          .right,
+      lessThanOrEqualTo(320 - 24),
+    );
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('action pairs shrink slightly instead of stacking', (
+    tester,
+  ) async {
+    var tapped = 0;
+    Future<void> pump(double textScale) => tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: AppActionGroup(
+                children: [
+                  for (final key in ['a', 'b'])
+                    GestureDetector(
+                      key: ValueKey(key),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => tapped++,
+                      child: const SizedBox(width: 160, height: 48),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pump(1);
+    final a = tester.getRect(find.byKey(const ValueKey('a')));
+    final b = tester.getRect(find.byKey(const ValueKey('b')));
+    expect(a.top, closeTo(b.top, 0.01));
+    expect(a.right, lessThanOrEqualTo(b.left));
+    expect(b.right, lessThanOrEqualTo(300 + (800 - 300) / 2 + 0.01));
+    await tester.tapAt(b.center);
+    expect(tapped, 1);
+
+    await pump(2);
+    final stackedA = tester.getRect(find.byKey(const ValueKey('a')));
+    final stackedB = tester.getRect(find.byKey(const ValueKey('b')));
+    expect(stackedB.top, greaterThanOrEqualTo(stackedA.bottom));
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('corner pill text icons and height are reduced by 25 percent', (
     tester,
   ) async {
