@@ -1,0 +1,3 @@
+- Tapping Uncategorized in the Categories widget now shows those records in History
+- Workflows and Calendar treat records whose category was removed as uncategorized
+- One-time fix: uncategorized expenses move to Miscellaneous > Uncategorized

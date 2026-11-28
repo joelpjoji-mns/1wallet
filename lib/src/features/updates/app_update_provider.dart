@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.31',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.31',
+    versionCode: 31,
+    runtimeVersion: '1.0.31',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-28T23:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Tapping Uncategorized in the Categories widget now lists those records in History',
+        'Workflows and Calendar treat records whose category no longer exists as uncategorized',
+      ],
+      notes: const [
+        'One-time fix: uncategorized expenses move to Miscellaneous > Uncategorized',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.30',
     platform: 'android',
     channel: 'stable',

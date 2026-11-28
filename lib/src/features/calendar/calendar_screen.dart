@@ -501,9 +501,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       }
       if (_categoryFilters.isNotEmpty || _includeUncategorizedCategory) {
         final catId = f.categoryId;
+        final known = categoryById(state, catId) != null;
         final match =
-            (catId == null && _includeUncategorizedCategory) ||
-            (catId != null && _categoryFilters.contains(catId));
+            (!known && _includeUncategorizedCategory) ||
+            (known && _categoryFilters.contains(catId));
         if (!match) continue;
       }
       result.putIfAbsent(_key(f.occurredAt), () => []).add(f);
@@ -520,9 +521,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       }
       if (_categoryFilters.isNotEmpty || _includeUncategorizedCategory) {
         final catId = transaction.categoryId;
+        final known = categoryById(state, catId) != null;
         final match =
-            (catId == null && _includeUncategorizedCategory) ||
-            (catId != null && _categoryFilters.contains(catId));
+            (!known && _includeUncategorizedCategory) ||
+            (known && _categoryFilters.contains(catId));
         if (!match) return false;
       }
       if (isHiddenInterest(state, transaction)) {

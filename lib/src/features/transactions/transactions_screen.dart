@@ -99,7 +99,10 @@ final _filteredTransactionsProvider = Provider.autoDispose
             if (filter.categoryFilterIds.isNotEmpty ||
                 filter.includeUncategorizedCategory) {
               final categoryId = transaction.categoryId;
-              if (categoryId == null || categoryId.trim().isEmpty) {
+              // A category that no longer exists (e.g. from an import) counts
+              // as uncategorized, matching the home Categories widget.
+              if (categoryId == null ||
+                  categoryById(state, categoryId) == null) {
                 if (!filter.includeUncategorizedCategory) return false;
               } else if (!categoryMatchIds.contains(categoryId)) {
                 return false;

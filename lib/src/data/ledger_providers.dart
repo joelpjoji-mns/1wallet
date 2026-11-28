@@ -24,6 +24,7 @@ import 'ledger_defaults.dart';
 import 'ledger_models.dart';
 import 'local_ledger_snapshot.dart';
 import 'backup_codec.dart';
+import 'uncategorized_repair.dart';
 
 const _ledgerStorageKey = 'one_wallet_flutter.ledger.v1';
 const _lastActiveUserIdKey = 'last_active_user_id';
@@ -969,6 +970,14 @@ class LedgerController extends StateNotifier<LedgerState> {
       if (!mounted || loadEpoch != _sessionEpoch) return;
       if (!identical(fixed, current)) {
         await _commit(fixed);
+      }
+      // TEMPORARY one-time repair; see uncategorized_repair.dart.
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || loadEpoch != _sessionEpoch) return;
+      if (!(prefs.getBool(kUncategorizedRepairDoneKey) ?? false)) {
+        final repaired = assignUncategorizedExpenses(state);
+        if (!identical(repaired, state)) await _commit(repaired);
+        await prefs.setBool(kUncategorizedRepairDoneKey, true);
       }
     }
 

@@ -595,12 +595,13 @@ bool _startsWithKeyword(
   ).hasMatch(field);
 }
 
-/// The record's category and all its parents, or [kAutomationUncategorized].
+/// The record's category and all its parents, or [kAutomationUncategorized]
+/// when it has none or points at a category that no longer exists.
 Set<String> _categoryLineage(String? categoryId, List<Category> categories) {
-  if (categoryId == null || categoryId.trim().isEmpty) {
+  final byId = {for (final category in categories) category.id: category};
+  if (categoryId == null || !byId.containsKey(categoryId)) {
     return const {kAutomationUncategorized};
   }
-  final byId = {for (final category in categories) category.id: category};
   final lineage = <String>{};
   String? current = categoryId;
   while (current != null && lineage.add(current)) {

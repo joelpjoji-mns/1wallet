@@ -247,6 +247,8 @@ void main() {
         isTrue,
       );
       expect(matches(uncategorized, 'o'), isFalse);
+      // A category that no longer exists (e.g. from an import) counts too.
+      expect(matches(uncategorized, 'deleted-category'), isTrue);
     });
 
     test('tags, excluded keywords and a maximum amount narrow matches', () {

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.31] - 2026-11-28
+
+### Fixed
+- Tapping Uncategorized in the home Categories widget showed no records. Records whose category id no longer exists (left by older imports) now count as uncategorized in History, Calendar and Workflows, matching the widget.
+
+### Changed
+- One-time repair on first launch: expense records with no category, or a category that no longer exists, move to Miscellaneous > Uncategorized. This temporary migration (lib/src/data/uncategorized_repair.dart) is marked for removal in a later release.
+
 ## [1.0.30] - 2026-11-29
 
 ### Added
