@@ -80,8 +80,17 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
   static const String playStoreWebUrl =
       'https://play.google.com/store/apps/details?id=$playStorePackageId';
 
-  /// Local calendar day (yyyy-mm-dd) of the last completed Play check.
-  static const lastCheckDayKey = 'one_wallet.play_update.last_check_day.v1';
+  /// Epoch millis of the last completed automatic Play check.
+  static const lastCheckAtKey = 'one_wallet.play_update.last_check_at.v1';
+
+  /// Local calendar day (yyyy-mm-dd) on which Play said this build can never
+  /// update (e.g. sideloaded); automatic checks pause until the next day.
+  static const blockedDayKey = 'one_wallet.play_update.blocked_day.v1';
+
+  /// Minimum gap between automatic checks. Every launch or return to the app
+  /// after this gap asks Play again, so a new release prompts right away; the
+  /// gap stops Play's dialog reopening as soon as it is dismissed.
+  static const autoCheckInterval = Duration(minutes: 15);
 
   /// Epoch millis of the last failed automatic check, for back-off.
   static const lastFailureKey = 'one_wallet.play_update.last_failure_at.v1';
@@ -112,11 +121,12 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
     return '${time.year}-${two(time.month)}-${two(time.day)}';
   }
 
-  /// Runs the automatic Play check at most once per local calendar day.
+  /// Runs the automatic Play check on launch and resume, at most once per
+  /// [autoCheckInterval], and opens Play's update dialog when Play offers an
+  /// update.
   ///
-  /// Safe to call on every launch, sign-in and resume: repeated opens on the
-  /// same day, several days away (one check, not one per missed day), a clock
-  /// moved backwards, or overlapping calls all collapse to a single check.
+  /// Safe to call on every launch, sign-in and resume: overlapping calls
+  /// share one check, and a clock moved backwards checks again.
   /// Returns true when a check actually ran.
   Future<bool> checkOnAppOpen() async {
     if (!isSupported) {
@@ -132,7 +142,14 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
     }
     final now = _now();
     if (prefs != null) {
-      if (prefs.getString(lastCheckDayKey) == dayKey(now)) return false;
+      if (prefs.getString(blockedDayKey) == dayKey(now)) return false;
+      final lastAt = prefs.getInt(lastCheckAtKey);
+      if (lastAt != null) {
+        final elapsed = now.difference(
+          DateTime.fromMillisecondsSinceEpoch(lastAt),
+        );
+        if (!elapsed.isNegative && elapsed < autoCheckInterval) return false;
+      }
       final failedAt = prefs.getInt(lastFailureKey);
       if (failedAt != null) {
         final elapsed = now.difference(
@@ -191,8 +208,7 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
       return info;
     } catch (error) {
       debugPrint('PlayStoreUpdateService check error: $error');
-      final permanent = _isPermanentError(error);
-      await _recordCheck(succeeded: permanent);
+      await _recordCheck(succeeded: false, permanent: _isPermanentError(error));
       state = state.copyWith(
         status: automatic && previous != PlayStoreUpdateStatus.idle
             ? previous
@@ -260,11 +276,16 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
     }
   }
 
-  Future<void> _recordCheck({required bool succeeded}) async {
+  Future<void> _recordCheck({
+    required bool succeeded,
+    bool permanent = false,
+  }) async {
     try {
       final prefs = await _preferences();
-      if (succeeded) {
-        await prefs.setString(lastCheckDayKey, dayKey(_now()));
+      if (permanent) {
+        await prefs.setString(blockedDayKey, dayKey(_now()));
+      } else if (succeeded) {
+        await prefs.setInt(lastCheckAtKey, _now().millisecondsSinceEpoch);
         await prefs.remove(lastFailureKey);
       } else {
         await prefs.setInt(lastFailureKey, _now().millisecondsSinceEpoch);

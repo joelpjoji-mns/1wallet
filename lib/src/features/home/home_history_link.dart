@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../transactions/transactions_screen.dart';
 import 'home_screen.dart';
@@ -63,4 +64,23 @@ void openHistoryFromWidget(
     ref.read(homeSelectedAccountProvider.notifier).state = null;
   }
   onTabSelected(1);
+}
+
+/// Opens History over all time showing only records of [accountId],
+/// [categoryIds] (with their subcategories) and/or [tag]. Used by screens
+/// outside the home tabs, such as a record's details.
+void showInHistory(
+  BuildContext context,
+  WidgetRef ref, {
+  String? accountId,
+  Set<String> categoryIds = const {},
+  String tag = 'all',
+}) {
+  ref.read(transactionsTypeFilterProvider.notifier).state = 'all';
+  ref.read(transactionsDateFilterProvider.notifier).state = 'all';
+  ref.read(transactionsStatusFilterProvider.notifier).state = 'all';
+  ref.read(transactionsTagFilterProvider.notifier).state = tag;
+  ref.read(transactionsCategoryFilterProvider.notifier).state = categoryIds;
+  ref.read(homeSelectedAccountProvider.notifier).state = accountId;
+  context.go('/?tab=1');
 }

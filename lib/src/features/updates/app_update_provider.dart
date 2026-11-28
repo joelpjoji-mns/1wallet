@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.32',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.32',
+    versionCode: 32,
+    runtimeVersion: '1.0.32',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-28T23:50:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Google Play update popup appears whenever a new version is available',
+        'Tags, categories and accounts on a record open History filtered to them',
+      ],
+      bugFixes: const [
+        'Update checks no longer wait until the next day after an earlier check',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.31',
     platform: 'android',
     channel: 'stable',

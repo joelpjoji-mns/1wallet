@@ -204,7 +204,7 @@ AppUpdateInfo _info({
 );
 
 void _dailyCheckTests() {
-  group('Play update daily check', () {
+  group('Play update automatic check', () {
     late DateTime now;
     late _FakeGateway gateway;
     late PlayStoreUpdateService service;
@@ -221,28 +221,37 @@ void _dailyCheckTests() {
 
     tearDown(() => service.dispose());
 
-    test('checks once per calendar day, once after days away', () async {
+    test('checks again on any open after the short gap', () async {
       expect(await service.checkOnAppOpen(), isTrue);
-      now = DateTime(2026, 3, 10, 23, 59);
+      now = now.add(const Duration(minutes: 5));
       expect(await service.checkOnAppOpen(), isFalse);
       expect(gateway.checks, 1);
 
-      now = DateTime(2026, 3, 13, 8);
+      // Later the same day a new release must still prompt.
+      now = now.add(const Duration(minutes: 15));
       expect(await service.checkOnAppOpen(), isTrue);
-      expect(await service.checkOnAppOpen(), isFalse);
       expect(gateway.checks, 2);
 
-      // A clock moved backwards is a different day, so it may check again.
-      now = DateTime(2026, 3, 12, 8);
+      // A clock moved backwards checks again.
+      now = now.subtract(const Duration(hours: 2));
       expect(await service.checkOnAppOpen(), isTrue);
       expect(gateway.checks, 3);
     });
 
-    test('the day survives an app restart', () async {
+    test('a later open the same day prompts for a new release', () async {
+      await service.checkOnAppOpen();
+      expect(service.state.promptPending, isFalse);
+      gateway.info = _info(availability: UpdateAvailability.updateAvailable);
+      now = now.add(const Duration(hours: 4));
+      expect(await service.checkOnAppOpen(), isTrue);
+      expect(service.state.promptPending, isTrue);
+    });
+
+    test('the gap survives an app restart', () async {
       await service.checkOnAppOpen();
       final restarted = PlayStoreUpdateService(
         gateway: gateway,
-        now: () => now.add(const Duration(hours: 3)),
+        now: () => now.add(const Duration(minutes: 3)),
       );
       addTearDown(restarted.dispose);
       expect(await restarted.checkOnAppOpen(), isFalse);

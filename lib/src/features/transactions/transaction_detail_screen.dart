@@ -12,6 +12,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
+import '../home/home_history_link.dart';
 import 'attachment_thumbnail.dart';
 
 class TransactionDetailScreen extends ConsumerStatefulWidget {
@@ -232,9 +233,12 @@ class _TransactionDetailScreenState
                           ),
                         ),
                   iconColor: account?.color,
-                  onTap: () => context.push(
-                    '/add?transactionId=${transaction.id}&tab=0',
-                  ),
+                  onTap: account == null
+                      ? () => context.push(
+                          '/add?transactionId=${transaction.id}&tab=0',
+                        )
+                      : () =>
+                            showInHistory(context, ref, accountId: account.id),
                 ),
                 if (counterAccount != null) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -250,8 +254,10 @@ class _TransactionDetailScreenState
                       ),
                     ),
                     iconColor: counterAccount.color,
-                    onTap: () => context.push(
-                      '/add?transactionId=${transaction.id}&tab=0',
+                    onTap: () => showInHistory(
+                      context,
+                      ref,
+                      accountId: counterAccount.id,
                     ),
                   ),
                 ],
@@ -262,9 +268,8 @@ class _TransactionDetailScreenState
                     title: category.name,
                     subtitle: categoryPath(state, category),
                     iconColor: category.color,
-                    onTap: () => context.push(
-                      '/add?transactionId=${transaction.id}&tab=0',
-                    ),
+                    onTap: () =>
+                        showInHistory(context, ref, categoryIds: {category.id}),
                   ),
                 ],
               ],
@@ -345,44 +350,48 @@ class _TransactionDetailScreenState
                 runSpacing: AppSpacing.sm,
                 children: [
                   for (final tag in transaction.tags)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(
+                    InkWell(
+                      onTap: () => showInHistory(context, ref, tag: tag),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
                           color: Theme.of(
                             context,
-                          ).colorScheme.outlineVariant.withValues(alpha: 0.4),
-                          width: 0.5,
+                          ).colorScheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                          border: Border.all(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+                            width: 0.5,
+                          ),
                         ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xxs,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.tag_rounded,
-                              size: 14,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            const SizedBox(width: AppSpacing.xxs),
-                            Text(
-                              tag.replaceAll('#', '').trim(),
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xxs,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.tag_rounded,
+                                size: 14,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(width: AppSpacing.xxs),
+                              Text(
+                                tag.replaceAll('#', '').trim(),
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

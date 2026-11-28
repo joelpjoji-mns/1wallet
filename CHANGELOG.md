@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.32] - 2026-11-28
+
+### Changed
+- The Google Play update popup now opens whenever Play has a new version. The app asks Play on every launch and return to the app, at most once every 15 minutes, instead of once per calendar day. Builds Play can never update (sideloaded) still pause checks for the day.
+- On a record's details, tapping a tag, the category or an account opens History filtered to it (all dates). Use Edit to change the record.
+
 ## [1.0.31] - 2026-11-28
 
 ### Fixed

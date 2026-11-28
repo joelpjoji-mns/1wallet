@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../data/ledger_models.dart';
@@ -9,8 +8,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
-import '../home/home_screen.dart';
-import '../transactions/transactions_screen.dart';
+import '../home/home_history_link.dart';
 
 /// Lists accounts (including loans) deleted while they still had history and
 /// lets the user restore them as active accounts or delete them permanently.
@@ -95,15 +93,8 @@ class _DeletedAccountTile extends ConsumerWidget {
 
   /// Shows every record of this account in History, clearing other filters
   /// so nothing from its past is hidden.
-  void _openHistory(BuildContext context, WidgetRef ref) {
-    ref.read(transactionsTypeFilterProvider.notifier).state = 'all';
-    ref.read(transactionsDateFilterProvider.notifier).state = 'all';
-    ref.read(transactionsStatusFilterProvider.notifier).state = 'all';
-    ref.read(transactionsTagFilterProvider.notifier).state = 'all';
-    ref.read(transactionsCategoryFilterProvider.notifier).state = {};
-    ref.read(homeSelectedAccountProvider.notifier).state = account.id;
-    context.go('/?tab=1');
-  }
+  void _openHistory(BuildContext context, WidgetRef ref) =>
+      showInHistory(context, ref, accountId: account.id);
 
   Future<void> _purge(BuildContext context, WidgetRef ref) async {
     final records = state.transactions

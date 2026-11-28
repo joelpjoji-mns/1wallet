@@ -1,0 +1,3 @@
+- The Google Play update popup now appears whenever a new version is available
+- Opening or returning to the app checks for updates again (no longer once a day)
+- Tap a tag, category or account on a record's details to see matching records in History
