@@ -102,7 +102,8 @@ void main() {
         final bounds = List.generate(6, (i) => tester.getRect(pills.at(i)));
         for (var i = 0; i < 6; i++) {
           expect(bounds[i].width, closeTo(bounds[0].width, 0.01));
-          expect(bounds[i].height, greaterThanOrEqualTo(48));
+          // 30% shorter than the 48px standard pill.
+          expect(bounds[i].height, closeTo(34, 0.5));
           expect(bounds[i].top, closeTo(bounds[i < 3 ? 0 : 3].top, 0.01));
           expect(bounds[i].left, closeTo(bounds[i % 3].left, 0.01));
           expect(bounds[i].right, lessThanOrEqualTo(width - 16));

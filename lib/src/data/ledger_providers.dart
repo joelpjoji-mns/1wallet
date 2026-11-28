@@ -2586,6 +2586,122 @@ class LedgerController extends StateNotifier<LedgerState> {
     await _commit(state.copyWith(accounts: accounts));
   });
 
+  /// Permanently removes a soft-deleted account together with every record
+  /// that touches it: its transactions, transfers to or from it (which also
+  /// changes the other account's balance) and its planned payments.
+  /// Returns how many records were removed.
+  Future<int> purgeAccount(String id) => _runMutation(() async {
+    final account = accountById(state, id);
+    if (account == null || !account.isDeleted) return 0;
+    bool touches(TransactionRecord t) =>
+        t.accountId == id || t.counterAccountId == id;
+    final removed = state.transactions.where(touches).length;
+    final prefs = state.preferences;
+    await _commit(
+      state.copyWith(
+        accounts: state.accounts.where((a) => a.id != id).toList(),
+        transactions: state.transactions.where((t) => !touches(t)).toList(),
+        preferences: prefs.loanPriorityIds.contains(id)
+            ? prefs.copyWith(
+                loanPriorityIds: prefs.loanPriorityIds
+                    .where((loanId) => loanId != id)
+                    .toList(),
+              )
+            : null,
+      ),
+    );
+    return removed;
+  });
+
+  /// Adds or replaces a Workflows automation. With [applyToExisting] it also
+  /// runs over the records already in the wallet; returns how many changed.
+  Future<int> saveAutomationRule(
+    AutomationRule rule, {
+    bool applyToExisting = false,
+  }) => _runMutation(() async {
+    final rules = [...state.preferences.automationRules];
+    final index = rules.indexWhere((r) => r.id == rule.id);
+    if (index == -1) {
+      rules.add(rule);
+    } else {
+      rules[index] = rule;
+    }
+    var changed = 0;
+    var transactions = state.transactions;
+    if (applyToExisting && rule.enabled) {
+      transactions = [
+        for (final record in state.transactions)
+          if (automationRuleMatches(rule, record))
+            () {
+              final next = applyAutomationActions(rule, record, state);
+              if (!identical(next, record)) changed++;
+              return next;
+            }()
+          else
+            record,
+      ];
+    }
+    await _commit(
+      state.copyWith(
+        preferences: state.preferences.copyWith(automationRules: rules),
+        transactions: transactions,
+      ),
+    );
+    return changed;
+  });
+
+  Future<void> setAutomationRuleEnabled(String id, bool enabled) =>
+      _runMutation(() async {
+        await _commit(
+          state.copyWith(
+            preferences: state.preferences.copyWith(
+              automationRules: [
+                for (final rule in state.preferences.automationRules)
+                  rule.id == id ? rule.copyWith(enabled: enabled) : rule,
+              ],
+            ),
+          ),
+        );
+      });
+
+  Future<void> deleteAutomationRule(String id) => _runMutation(() async {
+    await _commit(
+      state.copyWith(
+        preferences: state.preferences.copyWith(
+          automationRules: state.preferences.automationRules
+              .where((rule) => rule.id != id)
+              .toList(),
+        ),
+      ),
+    );
+  });
+
+  /// Runs enabled automations over records that were not in the wallet
+  /// before this commit. Edits to existing records are left alone so a user
+  /// can undo what a rule did.
+  LedgerState _applyAutomationsToNewRecords(LedgerState next) {
+    final rules = next.preferences.automationRules
+        .where((rule) => rule.enabled && rule.hasAction)
+        .toList();
+    if (rules.isEmpty || identical(next.transactions, state.transactions)) {
+      return next;
+    }
+    final known = {for (final record in state.transactions) record.id};
+    var changed = false;
+    final transactions = [
+      for (final record in next.transactions)
+        if (known.contains(record.id))
+          record
+        else
+          () {
+            final updated = applyAutomationRules(rules, record, next);
+            if (!identical(updated, record)) changed = true;
+            return updated;
+          }(),
+    ];
+    return changed ? next.copyWith(transactions: transactions) : next;
+  }
+
   Future<void> reorderAccounts(List<String> orderedIds) => _runMutation(
     () async {
       final updated = <Account>[];
@@ -3826,7 +3942,9 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     // Auto-archive any loan accounts that have been fully paid off before
     // normalizing, so the rest of the system sees them as archived immediately.
-    final withAutoArchived = _applyAutoArchiveForPaidOffLoans(withOwner);
+    final withAutoArchived = _applyAutoArchiveForPaidOffLoans(
+      _isRestoring ? withOwner : _applyAutomationsToNewRecords(withOwner),
+    );
 
     // Skip the expensive category taxonomy rebuild once the ledger is
     // already on the current version: every path that can hand us an

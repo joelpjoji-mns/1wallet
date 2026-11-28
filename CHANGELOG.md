@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.27] - 2026-11-29
+
+### Added
+- Workflows (drawer › Tools › Workflows): automations that run on every new record. Match comma-separated keywords (case-insensitive by default, optional match case and whole words) in the name or notes, filtered by record type, account and a minimum amount; then add tags, set a category, rename the payee, mark tax-deductible or reimbursable, or keep the record out of reports. Templates, a live preview and an optional one-time update of existing records are included. Rules are part of backups and cloud sync.
+- Settings › Deleted accounts can delete an account permanently, together with its records, transfers and planned payments.
+
+### Changed
+- Settings merges "Feature guides" and "Explore all workflows" into one entry.
+- App updates go straight to the Play Store update flow; the custom "update found" sheet is gone.
+- Dashboard card corner controls (date range, currency) are 25% larger.
+- History filter buttons are 30% shorter.
 ## [1.0.26] - 2026-11-28
 
 ### Added

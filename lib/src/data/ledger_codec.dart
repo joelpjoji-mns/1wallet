@@ -288,6 +288,10 @@ Map<String, Object?> _preferencesToJson(LedgerPreferences preferences) {
     'hideSkippedInHistory': preferences.hideSkippedInHistory,
     'showExcludedAccounts': preferences.showExcludedAccounts,
     'showArchivedAccounts': preferences.showArchivedAccounts,
+    if (preferences.automationRules.isNotEmpty)
+      'automationRules': [
+        for (final rule in preferences.automationRules) rule.toJson(),
+      ],
   };
 }
 
@@ -491,6 +495,11 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
       json['showArchivedAccounts'],
       fallback: fallback.showArchivedAccounts,
     ),
+    automationRules: [
+      if (json['automationRules'] is List)
+        for (final raw in json['automationRules'] as List)
+          ?AutomationRule.fromJson(raw),
+    ],
   );
 }
 

@@ -57,13 +57,15 @@ void main() {
   _dailyCheckTests();
 
   testWidgets(
-    'update offer explains the required Play screens without promises',
+    'a found update opens Google Play directly, with no custom sheet',
     (tester) async {
       final gateway = _FakeGateway(
         info: _info(availability: UpdateAvailability.updateAvailable),
       );
-      final service = PlayStoreUpdateService(gateway: gateway);
-      await service.checkForUpdate();
+      final service = PlayStoreUpdateService(
+        gateway: gateway,
+        autoInstall: false,
+      );
       final container = ProviderContainer(
         overrides: [playStoreUpdateProvider.overrideWith((ref) => service)],
       );
@@ -73,81 +75,20 @@ void main() {
           container: container,
           child: MaterialApp(
             theme: AppTheme.light(),
-            home: const Scaffold(body: PlayUpdateSheet()),
+            home: const PlayUpdatePromptHost(child: Scaffold()),
           ),
         ),
       );
-      expect(
-        find.text('Google Play asks you to confirm the update'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Google Play handles installation and the app restart'),
-        findsOneWidget,
-      );
-      expect(find.text('Downloads while you keep using the app'), findsNothing);
-      expect(
-        find.textContaining('its own update and installation screens'),
-        findsOneWidget,
-      );
+      await service.checkForUpdate(showPrompt: true);
+      await tester.pumpAndSettle();
+
+      expect(gateway.flexibleStarts, 1);
+      expect(service.state.status, PlayStoreUpdateStatus.readyToInstall);
+      expect(service.state.promptPending, isFalse);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     },
   );
-
-  testWidgets('update sheet shows live download progress', (tester) async {
-    final gateway = _FakeGateway(
-      info: _info(
-        availability: UpdateAvailability.updateAvailable,
-        installStatus: InstallStatus.downloading,
-      ),
-    );
-    final service = PlayStoreUpdateService(gateway: gateway);
-    await service.checkForUpdate();
-    final container = ProviderContainer(
-      overrides: [playStoreUpdateProvider.overrideWith((ref) => service)],
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const Scaffold(body: PlayUpdateSheet()),
-        ),
-      ),
-    );
-    gateway.progressController.add(
-      const PlayUpdateProgress(
-        status: InstallStatus.downloading,
-        bytesDownloaded: 3 * 1024 * 1024,
-        totalBytes: 12 * 1024 * 1024,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Downloading update'), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
-    expect(find.text('3.0 MB of 12.0 MB'), findsOneWidget);
-
-    gateway.progressController.add(
-      const PlayUpdateProgress(
-        status: InstallStatus.downloaded,
-        bytesDownloaded: 12 * 1024 * 1024,
-        totalBytes: 12 * 1024 * 1024,
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Update downloaded'), findsOneWidget);
-    // No "Later": the update installs and restarts on its own.
-    expect(find.byKey(const ValueKey('play-update-secondary')), findsNothing);
-    expect(find.byKey(const ValueKey('play-update-primary')), findsNothing);
-    expect(gateway.completes, 0);
-
-    await tester.pump(const Duration(seconds: 2));
-    expect(gateway.completes, 1);
-    expect(service.state.status, PlayStoreUpdateStatus.installing);
-    expect(find.text('Installing…'), findsOneWidget);
-  });
-
   group('Settings Screen Updates & Version Section Widget Tests', () {
     testWidgets(
       'renders App updates & version section and opens Whats New sheet',
@@ -225,9 +166,13 @@ class _FakeGateway implements PlayUpdateGateway {
     return info ?? _info();
   }
 
+  int flexibleStarts = 0;
+
   @override
-  Future<AppUpdateResult> startFlexibleUpdate() async =>
-      AppUpdateResult.success;
+  Future<AppUpdateResult> startFlexibleUpdate() async {
+    flexibleStarts++;
+    return AppUpdateResult.success;
+  }
 
   @override
   Future<AppUpdateResult> performImmediateUpdate() async =>

@@ -139,6 +139,7 @@ class GlassDropdownPill<T> extends ConsumerWidget {
     this.onNext,
     this.active = false,
     this.scale = 1,
+    this.compactHeight = 48,
     super.key,
   }) : assert(scale > 0 && scale <= 1);
 
@@ -150,6 +151,9 @@ class GlassDropdownPill<T> extends ConsumerWidget {
   final double maxLabelWidth;
   final bool compact;
   final double scale;
+
+  /// Minimum height of the [compact] trigger.
+  final double compactHeight;
   final String? displayLabel;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -245,9 +249,14 @@ class GlassDropdownPill<T> extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                   onTap: toggleMenu,
                   child: Container(
-                    constraints: const BoxConstraints(minHeight: 48),
+                    constraints: BoxConstraints(minHeight: compactHeight),
                     alignment: Alignment.center,
-                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                      vertical: compactHeight < 48
+                          ? AppSpacing.xxs
+                          : AppSpacing.xs,
+                    ),
                     child:
                         icon != null &&
                             MediaQuery.textScalerOf(context).scale(12) > 18

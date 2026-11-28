@@ -6,6 +6,10 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 
+/// Size of the dashboard corner controls (date range, currency) relative to
+/// the standard pill: 25% larger than the earlier 0.75 scale.
+const double kHomeCornerControlScale = 0.9375;
+
 class HomeBalancePill extends StatelessWidget {
   const HomeBalancePill({
     required this.label,
@@ -26,8 +30,8 @@ class HomeBalancePill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pill = Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm * 0.75,
-        vertical: AppSpacing.xs * 0.75,
+        horizontal: AppSpacing.sm * kHomeCornerControlScale,
+        vertical: AppSpacing.xs * kHomeCornerControlScale,
       ),
       decoration: BoxDecoration(
         color: scheme.primary.withAlphaFactor(isDark ? 0.28 : 0.16),
@@ -37,20 +41,31 @@ class HomeBalancePill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 12, color: scheme.primary),
-            const SizedBox(width: AppSpacing.xxs * 0.75),
+            Icon(
+              icon,
+              size: 16 * kHomeCornerControlScale,
+              color: scheme.primary,
+            ),
+            const SizedBox(width: AppSpacing.xxs * kHomeCornerControlScale),
           ],
           Text(
             label,
             maxLines: 1,
             softWrap: false,
             style: Theme.of(context).textTheme.labelLarge
-                ?.apply(fontSizeFactor: 0.75, letterSpacingFactor: 0.75)
+                ?.apply(
+                  fontSizeFactor: kHomeCornerControlScale,
+                  letterSpacingFactor: kHomeCornerControlScale,
+                )
                 .copyWith(color: scheme.primary, fontWeight: FontWeight.w900),
           ),
           if (showChevron) ...[
-            const SizedBox(width: AppSpacing.xxxs * 0.75),
-            Icon(Icons.expand_more_rounded, size: 12, color: scheme.primary),
+            const SizedBox(width: AppSpacing.xxxs * kHomeCornerControlScale),
+            Icon(
+              Icons.expand_more_rounded,
+              size: 16 * kHomeCornerControlScale,
+              color: scheme.primary,
+            ),
           ],
         ],
       ),

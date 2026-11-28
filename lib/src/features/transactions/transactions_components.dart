@@ -4,6 +4,9 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
 
+/// History filter pill height: 30% shorter than the 48px standard.
+const double kHistoryFilterPillHeight = 34;
+
 class TransactionCommandStrip extends StatelessWidget {
   const TransactionCommandStrip({
     required this.query,
@@ -109,10 +112,11 @@ class TransactionCommandStrip extends StatelessWidget {
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final width =
-                        (constraints.maxWidth - 2 * AppSpacing.sm) / 3;
+                        (constraints.maxWidth - 2 * AppSpacing.xs) / 3;
                     final filters = <Widget>[
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: typeValue == 'all' ? 'Type' : typeLabel,
                         icon: Icons.filter_alt_outlined,
                         label: typeLabel,
@@ -140,6 +144,7 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: switch (dateLabel) {
                           'This week' => 'Week',
                           'This month' => 'Month',
@@ -180,6 +185,7 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: accountActive ? accountLabel : 'Account',
                         icon: Icons.wallet_outlined,
                         label: accountLabel,
@@ -188,6 +194,7 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: categoryActive
                             ? categoryLabel
                             : 'Category',
@@ -198,6 +205,7 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: tagActive ? tagLabel : 'Tags',
                         icon: Icons.label_outline_rounded,
                         label: hasTags || tagActive ? tagLabel : 'No tags yet',
@@ -208,6 +216,7 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                       FilterPill(
                         compact: true,
+                        compactHeight: kHistoryFilterPillHeight,
                         displayLabel: statusValue == 'all'
                             ? 'Status'
                             : statusLabel,
@@ -237,8 +246,8 @@ class TransactionCommandStrip extends StatelessWidget {
                       ),
                     ];
                     return Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
                       children: [
                         for (final filter in filters)
                           SizedBox(width: width, child: filter),
@@ -252,14 +261,14 @@ class TransactionCommandStrip extends StatelessWidget {
           if (isDark && !isAmoled) {
             return GlassCard(
               margin: EdgeInsets.zero,
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.all(AppSpacing.xs),
               shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
               quality: GlassQuality.standard,
               child: innerContent,
             );
           }
           return Container(
-            padding: const EdgeInsets.all(AppSpacing.sm),
+            padding: const EdgeInsets.all(AppSpacing.xs),
             decoration: AppSurfaces.panel(context, color: scheme.surface),
             child: innerContent,
           );
@@ -305,6 +314,7 @@ class FilterPill extends StatelessWidget {
     this.onPrevious,
     this.onNext,
     this.compact = false,
+    this.compactHeight = 48,
     this.displayLabel,
     super.key,
   });
@@ -319,6 +329,7 @@ class FilterPill extends StatelessWidget {
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
   final bool compact;
+  final double compactHeight;
   final String? displayLabel;
 
   @override
@@ -336,6 +347,7 @@ class FilterPill extends StatelessWidget {
         onPrevious: onPrevious,
         onNext: onNext,
         compact: compact,
+        compactHeight: compactHeight,
         displayLabel: displayLabel,
         active: active,
       );
@@ -370,11 +382,15 @@ class FilterPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.pill),
           onTap: onTap,
           child: Container(
-            constraints: compact ? const BoxConstraints(minHeight: 48) : null,
+            constraints: compact
+                ? BoxConstraints(minHeight: compactHeight)
+                : null,
             alignment: compact ? Alignment.center : null,
             padding: EdgeInsets.symmetric(
               horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
-              vertical: AppSpacing.xs,
+              vertical: compact && compactHeight < 48
+                  ? AppSpacing.xxs
+                  : AppSpacing.xs,
             ),
             child: compact
                 ? MediaQuery.textScalerOf(context).scale(12) > 18

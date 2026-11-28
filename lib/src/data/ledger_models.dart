@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'automation_rules.dart';
+
+export 'automation_rules.dart';
+
 const statementMetadataKeys = {
   'lastStatementAmountMinor',
   'lastStatementCurrency',
@@ -666,6 +670,7 @@ class LedgerPreferences {
     this.hideSkippedInHistory = false,
     this.showExcludedAccounts = true,
     this.showArchivedAccounts = false,
+    this.automationRules = const [],
   });
 
   final String baseCurrency;
@@ -710,6 +715,9 @@ class LedgerPreferences {
   final bool hideSkippedInHistory;
   final bool showExcludedAccounts;
   final bool showArchivedAccounts;
+
+  /// Workflows: keyword automations applied to new records.
+  final List<AutomationRule> automationRules;
 
   /// Retrieves the active optical configuration for a specific target component.
   GlassComponentOptics opticsFor(GlassComponentTarget target) {
@@ -859,6 +867,7 @@ class LedgerPreferences {
     bool? hideSkippedInHistory,
     bool? showExcludedAccounts,
     bool? showArchivedAccounts,
+    List<AutomationRule>? automationRules,
   }) {
     return LedgerPreferences(
       baseCurrency: baseCurrency ?? this.baseCurrency,
@@ -919,6 +928,7 @@ class LedgerPreferences {
       hideSkippedInHistory: hideSkippedInHistory ?? this.hideSkippedInHistory,
       showExcludedAccounts: showExcludedAccounts ?? this.showExcludedAccounts,
       showArchivedAccounts: showArchivedAccounts ?? this.showArchivedAccounts,
+      automationRules: automationRules ?? this.automationRules,
     );
   }
 }

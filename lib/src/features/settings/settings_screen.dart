@@ -26,7 +26,9 @@ import 'glass_effect_screen.dart';
 import 'theme_mode_screen.dart';
 import '../updates/app_update_provider.dart';
 import '../updates/play_store_update_service.dart';
-import '../updates/play_update_sheet.dart';
+
+/// Sentinel the guide picker returns for the full workflow tour.
+const _workflowTourGuide = '__all_workflows__';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -400,20 +402,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const GlassDivider(),
                       AppGroupedTile(
                         leading: const Icon(Icons.menu_book_outlined),
-                        title: const Text('Feature guides'),
+                        title: const Text('Feature guides & workflows'),
                         subtitle: const Text(
-                          'Explore a feature or the record workflow.',
+                          'Tour all workflows or explore one feature.',
                         ),
                         showChevron: true,
                         onTap: _chooseDiscoveryGuide,
-                      ),
-                      AppGroupedTile(
-                        leading: const Icon(Icons.route_outlined),
-                        title: const Text('Explore all workflows'),
-                        subtitle: const Text(
-                          'Plans, loans, forecast, matching and more.',
-                        ),
-                        onTap: _startWorkflowDiscovery,
                       ),
                       const GlassDivider(),
                       AppGroupedTile(
@@ -493,6 +487,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.all(AppSpacing.md),
                 children: [
                   AppGroupedSection(
+                    header: 'Workflows',
+                    children: [
+                      AppGroupedTile(
+                        key: const Key('guide-all-workflows'),
+                        leading: const Icon(Icons.route_outlined),
+                        title: const Text('Explore all workflows'),
+                        subtitle: const Text(
+                          'Plans, loans, forecast, matching and more.',
+                        ),
+                        showChevron: true,
+                        onTap: () => Navigator.of(context).pop((
+                          start: null,
+                          end: null,
+                          feature: _workflowTourGuide,
+                          route: null,
+                        )),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppGroupedSection(
                     header: 'Choose a guide',
                     children: [
                       for (final (label, start, end) in [
@@ -546,7 +561,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (!mounted || guide == null) return;
     final feature = guide.feature;
     final route = guide.route;
-    if (feature != null && route != null) {
+    if (feature == _workflowTourGuide) {
+      await _startWorkflowDiscovery();
+    } else if (feature != null && route != null) {
       await _replayDiscoveryHint(feature, route);
     } else if (guide.start != null && guide.end != null) {
       await _replayDiscovery(startStep: guide.start!, endStep: guide.end!);
@@ -1086,7 +1103,7 @@ class _AppUpdatesSection extends ConsumerWidget {
             ? 'Downloading update from Google Play...'
             : 'Downloading update... ${(fraction * 100).floor()}%';
         trailingWidget = null;
-        onUpdateTap = () => showPlayUpdateSheet(context);
+        onUpdateTap = null;
         break;
       case PlayStoreUpdateStatus.installing:
         leadingIcon = const SizedBox(
@@ -1110,7 +1127,8 @@ class _AppUpdatesSection extends ConsumerWidget {
               .completeFlexibleUpdate(),
           child: const Text('Restart'),
         );
-        onUpdateTap = () => showPlayUpdateSheet(context);
+        onUpdateTap = () =>
+            ref.read(playStoreUpdateProvider.notifier).completeFlexibleUpdate();
         break;
       case PlayStoreUpdateStatus.updateAvailable:
         leadingIcon = Icon(
@@ -1119,10 +1137,12 @@ class _AppUpdatesSection extends ConsumerWidget {
         );
         statusSubtitle = 'New update available on Google Play';
         trailingWidget = FilledButton(
-          onPressed: () => showPlayUpdateSheet(context),
+          onPressed: () =>
+              ref.read(playStoreUpdateProvider.notifier).startUpdate(),
           child: const Text('Update'),
         );
-        onUpdateTap = () => showPlayUpdateSheet(context);
+        onUpdateTap = () =>
+            ref.read(playStoreUpdateProvider.notifier).startUpdate();
         break;
       case PlayStoreUpdateStatus.upToDate:
         leadingIcon = Icon(

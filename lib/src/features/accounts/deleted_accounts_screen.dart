@@ -10,7 +10,7 @@ import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
 
 /// Lists accounts (including loans) deleted while they still had history and
-/// lets the user restore them as active accounts.
+/// lets the user restore them as active accounts or delete them permanently.
 class DeletedAccountsScreen extends ConsumerWidget {
   const DeletedAccountsScreen({super.key});
 
@@ -26,10 +26,10 @@ class DeletedAccountsScreen extends ConsumerWidget {
               icon: Icons.restore_from_trash_outlined,
               title: 'No deleted accounts',
               body:
-                  'Accounts and loans you delete while they have records appear here so you can restore them.',
+                  'Accounts and loans you delete while they have records appear here so you can restore them or delete them for good.',
             )
           : AppGroupedSection(
-              header: 'Restore to use again',
+              header: 'Restore or delete for good',
               children: [
                 for (var i = 0; i < deleted.length; i++) ...[
                   if (i > 0) const GlassDivider(),
@@ -64,15 +64,53 @@ class _DeletedAccountTile extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: FilledButton.tonal(
-        style: FilledButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-        ),
-        onPressed: () => _restore(context, ref),
-        child: const Text('Restore'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: ValueKey('purge-account-${account.id}'),
+            tooltip: 'Delete permanently',
+            visualDensity: VisualDensity.compact,
+            color: scheme.error,
+            icon: const Icon(Icons.delete_forever_outlined),
+            onPressed: () => _purge(context, ref),
+          ),
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+            onPressed: () => _restore(context, ref),
+            child: const Text('Restore'),
+          ),
+        ],
       ),
     );
+  }
+
+  Future<void> _purge(BuildContext context, WidgetRef ref) async {
+    final records = state.transactions
+        .where(
+          (t) => t.accountId == account.id || t.counterAccountId == account.id,
+        )
+        .length;
+    final recordLabel = records == 1 ? '1 record' : '$records records';
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Delete “${account.name}” permanently?',
+      message:
+          'This also deletes its $recordLabel, including transfers with other '
+          'accounts and planned payments. Balances of linked accounts change. '
+          'This cannot be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
+      confirmKey: const ValueKey('confirm-purge-account'),
+    );
+    if (!confirmed) return;
+    await ref.read(ledgerProvider.notifier).purgeAccount(account.id);
+    if (!context.mounted) return;
+    showAppSnackBar(context, '${account.name} deleted permanently.');
   }
 
   Future<void> _restore(BuildContext context, WidgetRef ref) async {

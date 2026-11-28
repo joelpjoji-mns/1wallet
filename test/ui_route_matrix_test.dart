@@ -70,6 +70,8 @@ const _homeRoutes = <String>[
   '/settings/theme',
   '/settings/feedback',
   '/settings/deleted-accounts',
+  '/workflows',
+  '/workflows/new?template=tag',
   '/recurring',
   '/recurring/new',
   '/recurring/past',

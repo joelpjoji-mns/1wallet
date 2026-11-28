@@ -38,8 +38,7 @@ class PlayStoreUpdateState {
   final String? errorMessage;
   final PlayUpdateProgress? progress;
 
-  /// Set when the custom update sheet should be presented once the app is
-  /// unlocked and showing its navigator.
+  /// Set when Google Play's update dialog should open once the app is unlocked.
   final bool promptPending;
 
   bool get isBusy =>
@@ -148,7 +147,7 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
     return true;
   }
 
-  /// Manual check from Settings. Never throttled; shows the update sheet when
+  /// Manual check from Settings. Never throttled; opens Google Play's update dialog when
   /// [showPrompt] is true and Play offers an update.
   Future<AppUpdateInfo?> checkForUpdate({bool showPrompt = false}) {
     if (!isSupported) {
@@ -286,12 +285,12 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
     return code != null && _permanentErrorCodes.contains(code);
   }
 
-  /// Called by the prompt host once it has presented the sheet.
+  /// Called by the prompt host once it has handed the prompt to Play.
   void consumePrompt() {
     if (state.promptPending) state = state.copyWith(promptPending: false);
   }
 
-  /// Asks the host to present the update sheet (for example from Settings).
+  /// Asks the host to open Google Play's update dialog.
   void requestPrompt() {
     state = state.copyWith(promptPending: true);
   }
@@ -314,7 +313,7 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
   }
 
   /// Google Play shows its own short consent dialog, then downloads in the
-  /// background while [progress] drives the custom sheet.
+  /// background and installs it itself; [progress] drives Settings' status.
   Future<void> startFlexibleUpdate() async {
     if (!isSupported || _hasActiveUpdate) return;
     state = state.copyWith(

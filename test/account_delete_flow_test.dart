@@ -62,6 +62,53 @@ void main() {
       expect(tile, findsNothing);
       expect(find.text('No deleted accounts'), findsOneWidget);
     });
+
+    testWidgets('Deleted accounts screen deletes an account permanently', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final sample = sampleLedgerState();
+      final base = sample.copyWith(
+        accounts: [
+          for (final a in sample.accounts)
+            a.id == 'acc-bank'
+                ? a.copyWith(isDeleted: true, isArchived: true)
+                : a,
+        ],
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+      );
+      addTearDown(container.dispose);
+      await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: DeletedAccountsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('purge-account-acc-bank')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot be undone'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-purge-account')));
+      await tester.pumpAndSettle();
+
+      final state = container.read(ledgerProvider);
+      expect(accountById(state, 'acc-bank'), isNull);
+      expect(
+        state.transactions.where(
+          (t) => t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
+        ),
+        isEmpty,
+      );
+      expect(find.text('No deleted accounts'), findsOneWidget);
+    });
     testWidgets(
       'hide checkbox keeps the account off All accounts and danger actions share a row',
       (tester) async {

@@ -1,7 +1,6 @@
-- Restore deleted accounts and loans from Settings > Deleted accounts
-- Loans: part payment, pay off (foreclosure), close and reopen
-- Archive or delete when removing an account
-- Closed loans stay visible, greyed out
-- Dashboard card controls always stay on the title line
-- No empty gap in Balance with one currency; shorter Manage button
-- Dialog buttons stay side by side instead of stacking
+- New Workflows: auto-tag, categorize, rename or flag records by keyword
+- Delete a deleted account permanently
+- Feature guides and workflows merged in Settings
+- Updates use the Play Store flow directly
+- Larger dashboard date and currency controls
+- Shorter History filter buttons

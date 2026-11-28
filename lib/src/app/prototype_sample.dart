@@ -928,6 +928,22 @@ LedgerState prototypeSample(DateTime now) {
       enabledCurrencies: inrPerUnit.keys.toList(),
       locale: 'en_IN',
       readNotificationIds: const ['scheduled_soon_demo-gym'],
+      automationRules: const [
+        AutomationRule(
+          id: 'demo-rule-travel',
+          name: 'Travel tags',
+          keywords: ['metro', 'fuel', 'cab'],
+          addTags: ['travel'],
+        ),
+        AutomationRule(
+          id: 'demo-rule-large',
+          name: 'Large expenses',
+          typeFilter: AutomationTypeFilter.expense,
+          minAmountMinor: 2000000,
+          addTags: ['large'],
+          enabled: false,
+        ),
+      ],
     ),
   ).copyWith(
     accounts: [

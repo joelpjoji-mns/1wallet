@@ -180,6 +180,35 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.27',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.27',
+    versionCode: 27,
+    runtimeVersion: '1.0.27',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-29T15:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Workflows (Tools > Workflows): automations that tag, categorize, rename or flag records by keyword',
+        'Delete a deleted account permanently, with all its records',
+        'Feature guides and workflows merged into one Settings entry',
+      ],
+      bugFixes: const [
+        'Updates use the Play Store update flow directly, with no extra popup',
+        'Dashboard date and currency controls are larger again',
+        'History filter buttons are 30% shorter',
+      ],
+      notes: const [
+        'Automations change new records; turn on "Also update existing records" to apply them to history',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.26',
     platform: 'android',
     channel: 'stable',

@@ -1,0 +1,6 @@
+- New Workflows: auto-tag, categorize, rename or flag records by keyword
+- Delete a deleted account permanently
+- Feature guides and workflows merged in Settings
+- Updates use the Play Store flow directly
+- Larger dashboard date and currency controls
+- Shorter History filter buttons

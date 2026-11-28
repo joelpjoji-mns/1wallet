@@ -993,7 +993,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Make 1Wallet yours'), findsNothing);
       await guide.dismissHint('review-inbox');
-      final guides = find.text('Feature guides');
+      final guides = find.text('Feature guides & workflows');
       await tester.ensureVisible(guides);
       await tester.pumpAndSettle();
       await tester.tap(guides);

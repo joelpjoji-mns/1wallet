@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
+import 'home_components.dart';
 import 'home_widget_models.dart';
 import '../../widgets/date_range_popup.dart';
 
@@ -234,7 +235,7 @@ class HomeWidgetCard extends StatelessWidget {
                         : filter)));
 
     return GlassDropdownPill<String>(
-      scale: 0.75,
+      scale: kHomeCornerControlScale,
       value: resolvedValue,
       options: options,
       semanticLabel: '$title date filter',

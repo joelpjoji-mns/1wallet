@@ -299,7 +299,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                                       ? _period
                                       : 'This month'));
                         return GlassDropdownPill<String>(
-                          scale: 0.75,
+                          scale: kHomeCornerControlScale,
                           value: resolvedValue,
                           options: options,
                           onChanged: _onPeriodChanged,
@@ -325,10 +325,12 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                           semanticLabel: 'Balance period',
                         );
                       }(),
-                      const SizedBox(width: AppSpacing.xs * 0.75),
+                      const SizedBox(
+                        width: AppSpacing.xs * kHomeCornerControlScale,
+                      ),
                       if (allCurrencies.length > 1 && forcedCurrency == null)
                         GlassDropdownPill<String>(
-                          scale: 0.75,
+                          scale: kHomeCornerControlScale,
                           value: displayCurrency,
                           options: [
                             for (final currency in allCurrencies)
@@ -1702,7 +1704,7 @@ class _BalanceTrendHomeWidgetState
                   : 'This month'));
 
     return GlassDropdownPill<String>(
-      scale: 0.75,
+      scale: kHomeCornerControlScale,
       value: resolvedValue,
       options: options,
       onPrevious: () {

@@ -16,6 +16,9 @@ import '../startup/startup_state.dart';
 import '../auth/auth_controller.dart';
 import '../widgets/app_glass_page.dart';
 import '../features/accounts/deleted_accounts_screen.dart';
+import '../features/workflows/workflow_editor_screen.dart';
+import '../features/workflows/workflow_templates.dart';
+import '../features/workflows/workflows_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
 import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
@@ -302,6 +305,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings/deleted-accounts',
         builder: (context, state) =>
             const AppGlassPage(child: DeletedAccountsScreen()),
+      ),
+      GoRoute(
+        path: '/workflows',
+        builder: (context, state) =>
+            const AppGlassPage(child: WorkflowsScreen()),
+      ),
+      GoRoute(
+        path: '/workflows/new',
+        builder: (context, state) => AppGlassPage(
+          child: WorkflowEditorScreen(
+            template: WorkflowTemplate.fromName(
+              state.uri.queryParameters['template'],
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/workflows/:id',
+        builder: (context, state) => AppGlassPage(
+          child: WorkflowEditorScreen(
+            key: ValueKey(state.pathParameters['id']),
+            ruleId: state.pathParameters['id'],
+          ),
+        ),
       ),
       GoRoute(
         path: '/recurring',

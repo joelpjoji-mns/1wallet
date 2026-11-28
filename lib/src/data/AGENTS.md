@@ -11,6 +11,7 @@ This directory is the foundational domain layer of 1Wallet. It defines the core 
 | :--- | :--- |
 | `ledger_models.dart` | Core data models: `Money`, `Account`, `Category`, `TransactionRecord`, `FutureGenerationRule`, `ExchangeRateRecord`, `CaptureCandidate`, `ImportBatch`, `LedgerPreferences`, and `LedgerState`. |
 | `ledger_codec.dart` | Encodes and decodes `LedgerState` to/from JSON maps, ensuring backward compatibility across schema migrations. |
+| `automation_rules.dart` | Workflows `AutomationRule` model (stored in `LedgerPreferences.automationRules`) and the pure matching/apply helpers used by `LedgerController`. |
 | `ledger_providers.dart` | Riverpod providers: `ledgerProvider` (`LedgerController`), `ledgerRepositoryProvider`, `ledgerLoadStateProvider`, and automatic backup triggers. `LedgerUserIdentity.localOwner` / `ownsDeviceWallet` model the offline owner. Offline lifecycle: `claimForLocalOwner`, `releaseLocalOwner`, `adoptLocalWalletForOwner`, `resetLocalWalletForCloudOwner`. |
 | `ledger_merge.dart` | `mergeLedgerStates`: cloud-wins-by-id union of two same-owner wallets for the offline → Google "merge" choice. |
 | `backup_codec.dart` | AES-256-GCM portable backups (PBKDF2 passphrase) and device backups. `decodeBackup(adoptAsLocalOwner: true)` re-wraps secure fields for the offline owner. `rekeyLedgerForOwner` moves a wallet to a new owner and keeps unreadable fields instead of failing. |

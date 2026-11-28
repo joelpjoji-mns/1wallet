@@ -30,6 +30,7 @@ The `features/` directory contains screen-level UI and user workflows for 1Walle
 | `sync/` | Cloud sync status, manual sync triggers & conflict screen | [sync/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/features/sync/AGENTS.md) |
 | `transactions/` | Transaction listing, creation calculator & detail editor | [transactions/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/features/transactions/AGENTS.md) |
 | `updates/` | Release history provider and CI release metadata | [updates/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/features/updates/AGENTS.md) |
+| `workflows/` | Workflows automations: keyword rules that tag, categorize, rename or flag records | [workflows/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/features/workflows/AGENTS.md) |
 
 ---
 
