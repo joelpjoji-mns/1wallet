@@ -1,0 +1,3 @@
+- Workflows: removed duplicate templates (subscriptions, refunds, captured review)
+- Use Auto-tag by keywords or the Review inbox instead
+- Your saved automations are unchanged

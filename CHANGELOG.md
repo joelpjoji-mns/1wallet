@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.29] - 2026-11-28
+
+### Changed
+
+- Workflows: removed the overlapping "Tag subscriptions" and "Spot refunds" templates (same as "Auto-tag by keywords" with words filled in) and "Review captured records" (duplicated the Review inbox).
+
 ## [1.0.28] - 2026-11-30
 
 ### Added

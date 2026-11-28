@@ -1,6 +1,3 @@
-- Workflows: several accounts, categories and tags, or skip them
-- Workflows: by source, weekday, dates or foreign currency
-- Workflows: all words, starts with, exact; add notes; stop rules
-- Workflows: reorder, duplicate, run all now, 7 new templates
-- Deleted accounts open their records in History
-- Archived accounts count in balances again
+- Workflows: removed duplicate templates (subscriptions, refunds, captured review)
+- Use Auto-tag by keywords or the Review inbox instead
+- Your saved automations are unchanged

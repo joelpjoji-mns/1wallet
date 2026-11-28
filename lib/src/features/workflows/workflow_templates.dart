@@ -46,12 +46,6 @@ enum WorkflowTemplate {
     Icons.sticky_note_2_outlined,
     WorkflowTemplateGroup.organize,
   ),
-  subscriptions(
-    'Tag subscriptions',
-    'Netflix, Spotify, YouTube and other streaming get #subscription.',
-    Icons.subscriptions_outlined,
-    WorkflowTemplateGroup.spot,
-  ),
   large(
     'Flag large expenses',
     'Tag any expense above an amount so it is easy to review.',
@@ -74,18 +68,6 @@ enum WorkflowTemplate {
     'Foreign currency',
     'Tag records paid in a currency other than your main one.',
     Icons.language_rounded,
-    WorkflowTemplateGroup.spot,
-  ),
-  refunds(
-    'Spot refunds',
-    'Tag income that mentions a refund, cashback or reversal.',
-    Icons.undo_rounded,
-    WorkflowTemplateGroup.spot,
-  ),
-  captured(
-    'Review captured records',
-    'Tag records read from SMS or notifications to check them later.',
-    Icons.mark_chat_unread_outlined,
     WorkflowTemplateGroup.spot,
   ),
   tax(
@@ -158,23 +140,6 @@ enum WorkflowTemplate {
       excludeFromReports: true,
     ),
     WorkflowTemplate.note => AutomationRule(id: id, name: 'Add a note'),
-    WorkflowTemplate.subscriptions => AutomationRule(
-      id: id,
-      name: 'Subscriptions',
-      typeFilter: AutomationTypeFilter.expense,
-      keywords: const [
-        'netflix',
-        'spotify',
-        'prime video',
-        'youtube premium',
-        'hotstar',
-        'disney',
-        'apple.com/bill',
-        'icloud',
-        'google one',
-      ],
-      addTags: const ['subscription'],
-    ),
     WorkflowTemplate.weekend => AutomationRule(
       id: id,
       name: 'Weekend spending',
@@ -193,19 +158,6 @@ enum WorkflowTemplate {
       name: 'Foreign currency',
       foreignCurrencyOnly: true,
       addTags: const ['foreign'],
-    ),
-    WorkflowTemplate.refunds => AutomationRule(
-      id: id,
-      name: 'Refunds',
-      typeFilter: AutomationTypeFilter.income,
-      keywords: const ['refund', 'cashback', 'reversal', 'reversed'],
-      addTags: const ['refund'],
-    ),
-    WorkflowTemplate.captured => AutomationRule(
-      id: id,
-      name: 'Captured records',
-      sources: const [AutomationSource.sms, AutomationSource.notification],
-      addTags: const ['to-review'],
     ),
   };
 }

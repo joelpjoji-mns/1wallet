@@ -180,6 +180,27 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.29',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.29',
+    versionCode: 29,
+    runtimeVersion: '1.0.29',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-28T21:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Workflows: removed templates that repeated Auto-tag by keywords or the Review inbox',
+      ],
+      notes: const ['Your saved automations are unchanged'],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.28',
     platform: 'android',
     channel: 'stable',
