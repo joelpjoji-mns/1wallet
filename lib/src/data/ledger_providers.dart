@@ -2631,7 +2631,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (applyToExisting && rule.enabled) {
       transactions = [
         for (final record in state.transactions)
-          if (automationRuleMatches(rule, record))
+          if (automationRuleMatches(rule, record, categories: state.categories))
             () {
               final next = applyAutomationActions(rule, record, state);
               if (!identical(next, record)) changed++;
@@ -2674,6 +2674,65 @@ class LedgerController extends StateNotifier<LedgerState> {
         ),
       ),
     );
+  });
+
+  /// Sets the order automations run in. Unknown ids are ignored and rules
+  /// missing from [orderedIds] keep their relative order at the end.
+  Future<void> reorderAutomationRules(List<String> orderedIds) =>
+      _runMutation(() async {
+        final rules = state.preferences.automationRules;
+        final byId = {for (final rule in rules) rule.id: rule};
+        final ordered = [
+          for (final id in orderedIds) ?byId.remove(id),
+          ...rules.where((rule) => byId.containsKey(rule.id)),
+        ];
+        await _commit(
+          state.copyWith(
+            preferences: state.preferences.copyWith(automationRules: ordered),
+          ),
+        );
+      });
+
+  /// Inserts a paused copy of rule [id] right after it. Returns the copy.
+  Future<AutomationRule?> duplicateAutomationRule(String id, String newId) =>
+      _runMutation(() async {
+        final rules = [...state.preferences.automationRules];
+        final index = rules.indexWhere((rule) => rule.id == id);
+        if (index == -1) return null;
+        final copy = rules[index].copyWith(
+          id: newId,
+          name: '${rules[index].name} (copy)',
+          enabled: false,
+        );
+        rules.insert(index + 1, copy);
+        await _commit(
+          state.copyWith(
+            preferences: state.preferences.copyWith(automationRules: rules),
+          ),
+        );
+        return copy;
+      });
+
+  /// Runs every enabled automation, in order, over the records already in
+  /// the wallet. Returns how many records changed.
+  Future<int> runAutomationsOnExisting() => _runMutation(() async {
+    final rules = state.preferences.automationRules
+        .where((rule) => rule.enabled && rule.hasAction)
+        .toList();
+    if (rules.isEmpty) return 0;
+    var changed = 0;
+    final transactions = [
+      for (final record in state.transactions)
+        () {
+          final next = applyAutomationRules(rules, record, state);
+          if (!identical(next, record)) changed++;
+          return next;
+        }(),
+    ];
+    if (changed > 0) {
+      await _commit(state.copyWith(transactions: transactions));
+    }
+    return changed;
   });
 
   /// Runs enabled automations over records that were not in the wallet

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/accounts/account_editor_screen.dart';
 import 'package:one_wallet_flutter/src/features/accounts/deleted_accounts_screen.dart';
+import 'package:one_wallet_flutter/src/features/home/home_screen.dart';
+import 'package:one_wallet_flutter/src/features/transactions/transactions_screen.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
@@ -108,6 +111,63 @@ void main() {
         isEmpty,
       );
       expect(find.text('No deleted accounts'), findsOneWidget);
+    });
+    testWidgets('tapping a deleted account opens its History', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final sample = sampleLedgerState();
+      final base = sample.copyWith(
+        accounts: [
+          for (final a in sample.accounts)
+            a.id == 'acc-bank'
+                ? a.copyWith(isDeleted: true, isArchived: true)
+                : a,
+        ],
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+      );
+      addTearDown(container.dispose);
+      await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+      container.read(transactionsDateFilterProvider.notifier).state = 'month';
+      container.read(transactionsTypeFilterProvider.notifier).state = 'income';
+      final router = GoRouter(
+        initialLocation: '/deleted',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) =>
+                Text('tab ${state.uri.queryParameters['tab'] ?? ''}'),
+          ),
+          GoRoute(
+            path: '/deleted',
+            builder: (context, state) => const DeletedAccountsScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bankName = accountById(base, 'acc-bank')!.name;
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('deleted-account-acc-bank')),
+          matching: find.text(bankName),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('tab 1'), findsOneWidget);
+      expect(container.read(homeSelectedAccountProvider), 'acc-bank');
+      expect(container.read(transactionsDateFilterProvider), 'all');
+      expect(container.read(transactionsTypeFilterProvider), 'all');
     });
     testWidgets(
       'hide checkbox keeps the account off All accounts and danger actions share a row',

@@ -450,9 +450,7 @@ Money totalBalance(
   final balances = accountBalanceMap(state);
   final accounts = accountId != null
       ? (accountId == 'cash_group'
-            ? state.accounts.where(
-                (a) => a.type == 'cash' && !a.isArchived && !a.isDeleted,
-              )
+            ? state.accounts.where((a) => a.type == 'cash' && !a.isDeleted)
             : state.accounts.where((a) => a.id == accountId && !a.isDeleted))
       : state.accounts.where((account) => account.countsInTotals);
   final total = accounts.fold<int>(0, (sum, account) {

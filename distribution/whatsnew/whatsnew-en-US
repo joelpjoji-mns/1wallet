@@ -1,6 +1,6 @@
-- New Workflows: auto-tag, categorize, rename or flag records by keyword
-- Delete a deleted account permanently
-- Feature guides and workflows merged in Settings
-- Updates use the Play Store flow directly
-- Larger dashboard date and currency controls
-- Shorter History filter buttons
+- Workflows: several accounts, categories and tags, or skip them
+- Workflows: by source, weekday, dates or foreign currency
+- Workflows: all words, starts with, exact; add notes; stop rules
+- Workflows: reorder, duplicate, run all now, 7 new templates
+- Deleted accounts open their records in History
+- Archived accounts count in balances again

@@ -668,7 +668,6 @@ class CashBurnRunwayHomeWidget extends ConsumerWidget {
     // Sum liquid accounts
     int totalLiquidMinor = 0;
     for (final acc in state.accounts) {
-      if (acc.isArchived) continue;
       if (acc.type == 'cash' ||
           acc.type == 'bank' ||
           acc.type == 'checking' ||

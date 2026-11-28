@@ -51,6 +51,8 @@ export const screens = [
   ['Capture & import', 'Workflows', '/workflows', 'Automations that tag, categorize, rename or flag records by keyword'],
   ['Capture & import', 'New automation', '/workflows/new?template=tag', 'Keyword auto-tag editor with live preview'],
   ['Capture & import', 'Edit automation', '/workflows/demo-rule-travel', 'Sample travel auto-tag rule'],
+  ['Capture & import', 'Auto-remove tags', '/workflows/demo-rule-untag', 'Rule that removes a tag from tagged income'],
+  ['Capture & import', 'Weekend automation', '/workflows/demo-rule-weekend', 'Weekdays, sources, note and stop-after-match controls'],
   ['Capture & import', 'Capture diagnostics', '/auto-capture/debug', 'Capture pipeline diagnostics'],
   ['Capture & import', 'SMS import', '/import-sms', 'Android SMS capture settings'],
   ['Capture & import', 'Notification capture', '/notification-capture', 'Android notification capture settings'],

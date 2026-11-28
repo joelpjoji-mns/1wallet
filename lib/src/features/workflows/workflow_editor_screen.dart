@@ -9,7 +9,11 @@ import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../utils/number_formatter.dart';
 import '../../widgets/app_kit.dart';
+import '../../widgets/date_range_popup.dart';
+import '../../widgets/privacy_text.dart';
 import '../common/category_hierarchy_picker.dart';
+import '../common/category_tree_picker.dart';
+import '../common/full_screen_picker.dart';
 import '../common/route_scaffold.dart';
 import 'workflow_templates.dart';
 
@@ -27,13 +31,14 @@ class WorkflowEditorScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
-  static const _anyAccount = '';
-
   final _name = TextEditingController();
   final _keywords = TextEditingController();
+  final _excludeKeywords = TextEditingController();
   final _tags = TextEditingController();
   final _rename = TextEditingController();
   final _minAmount = TextEditingController();
+  final _maxAmount = TextEditingController();
+  final _note = TextEditingController();
 
   late final String _id;
   AutomationRule? _existing;
@@ -42,7 +47,21 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
   var _wholeWord = false;
   var _matchField = AutomationMatchField.any;
   var _typeFilter = AutomationTypeFilter.any;
-  String? _accountId;
+  var _keywordMode = AutomationKeywordMode.any;
+  var _matchStyle = AutomationMatchStyle.contains;
+  var _sources = <AutomationSource>[];
+  var _weekdays = <int>[];
+  DateTime? _activeFrom;
+  DateTime? _activeUntil;
+  var _foreignCurrencyOnly = false;
+  var _stopProcessing = false;
+  var _accountIds = <String>[];
+  var _excludeAccountIds = <String>[];
+  var _categoryIds = <String>[];
+  var _excludeCategoryIds = <String>[];
+  var _anyTags = <String>[];
+  var _excludeTags = <String>[];
+  var _removeTags = <String>[];
   String? _categoryId;
   var _excludeFromReports = false;
   var _markReimbursable = false;
@@ -67,29 +86,65 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     final digits = minorUnits(state.preferences.baseCurrency);
     _name.text = rule.name;
     _keywords.text = rule.keywords.join(', ');
+    _excludeKeywords.text = rule.excludeKeywords.join(', ');
     _tags.text = rule.addTags.join(', ');
     _rename.text = rule.renameTo ?? '';
+    _note.text = rule.appendNote ?? '';
     _minAmount.text = rule.minAmountMinor == null
         ? ''
         : _minorToText(rule.minAmountMinor!, digits);
+    _maxAmount.text = rule.maxAmountMinor == null
+        ? ''
+        : _minorToText(rule.maxAmountMinor!, digits);
     _enabled = rule.enabled;
     _caseSensitive = rule.caseSensitive;
     _wholeWord = rule.wholeWord;
     _matchField = rule.matchField;
     _typeFilter = rule.typeFilter;
-    _accountId = rule.accountId;
+    _keywordMode = rule.keywordMode;
+    _matchStyle = rule.matchStyle;
+    _sources = [...rule.sources];
+    _weekdays = [...rule.weekdays];
+    _activeFrom = rule.activeFrom;
+    _activeUntil = rule.activeUntil;
+    _foreignCurrencyOnly = rule.foreignCurrencyOnly;
+    _stopProcessing = rule.stopProcessing;
+    _accountIds = [...rule.accountIds];
+    _excludeAccountIds = [...rule.excludeAccountIds];
+    _categoryIds = [...rule.categoryIds];
+    _excludeCategoryIds = [...rule.excludeCategoryIds];
+    _anyTags = [...rule.anyTags];
+    _excludeTags = [...rule.excludeTags];
+    _removeTags = [...rule.removeTags];
     _categoryId = rule.categoryId;
     _excludeFromReports = rule.excludeFromReports;
     _markReimbursable = rule.markReimbursable;
     _markTaxDeductible = rule.markTaxDeductible;
-    for (final controller in [_keywords, _tags, _rename, _minAmount]) {
+    for (final controller in [
+      _keywords,
+      _excludeKeywords,
+      _tags,
+      _rename,
+      _note,
+      _minAmount,
+      _maxAmount,
+    ]) {
       controller.addListener(_refresh);
     }
   }
 
   @override
   void dispose() {
-    for (final controller in [_name, _keywords, _tags, _rename, _minAmount]) {
+    for (final controller in [
+      _name,
+      _keywords,
+      _excludeKeywords,
+      _tags,
+      _rename,
+      _note,
+      _minAmount,
+      _maxAmount,
+    ]) {
       controller.dispose();
     }
     super.dispose();
@@ -116,8 +171,8 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
         clean,
   ];
 
-  int? _parsedMinAmount(LedgerState state) {
-    final text = _minAmount.text.trim();
+  int? _parsedAmount(LedgerState state, TextEditingController controller) {
+    final text = controller.text.trim();
     if (text.isEmpty) return null;
     final value = parseDecimalMinorUnits(
       text,
@@ -127,35 +182,64 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
   }
 
   AutomationRule _draft(LedgerState state) {
-    final minAmount = _parsedMinAmount(state);
+    final minAmount = _parsedAmount(state, _minAmount);
+    final maxAmount = _parsedAmount(state, _maxAmount);
     final rename = _rename.text.trim();
+    final note = _note.text.trim();
     return AutomationRule(
       id: _id,
       name: _name.text.trim(),
       enabled: _enabled,
       keywords: splitAutomationList(_keywords.text),
+      excludeKeywords: splitAutomationList(_excludeKeywords.text),
+      keywordMode: _keywordMode,
+      matchStyle: _matchStyle,
       caseSensitive: _caseSensitive,
       wholeWord: _wholeWord,
       matchField: _matchField,
       typeFilter: _typeFilter,
-      accountId: _accountId,
+      accountIds: _accountIds,
+      excludeAccountIds: _excludeAccountIds,
+      categoryIds: _categoryIds,
+      excludeCategoryIds: _excludeCategoryIds,
+      anyTags: _anyTags,
+      excludeTags: _excludeTags,
       minAmountMinor: minAmount == null || minAmount == 0 ? null : minAmount,
+      maxAmountMinor: maxAmount == null || maxAmount == 0 ? null : maxAmount,
+      sources: _sources,
+      weekdays: _weekdays,
+      activeFrom: _activeFrom,
+      activeUntil: _activeUntil,
+      foreignCurrencyOnly: _foreignCurrencyOnly,
       addTags: _tagList,
+      removeTags: _removeTags,
       categoryId: _categoryId,
       renameTo: rename.isEmpty ? null : rename,
       excludeFromReports: _excludeFromReports,
       markReimbursable: _markReimbursable,
       markTaxDeductible: _markTaxDeductible,
+      appendNote: note.isEmpty ? null : note,
+      stopProcessing: _stopProcessing,
     );
   }
 
   String? _validate(LedgerState state, AutomationRule rule) {
     if (rule.name.isEmpty) return 'Give the automation a name.';
-    if (_minAmount.text.trim().isNotEmpty && _parsedMinAmount(state) == null) {
+    if (_minAmount.text.trim().isNotEmpty &&
+        _parsedAmount(state, _minAmount) == null) {
       return 'Enter the minimum amount as a number.';
     }
+    if (_maxAmount.text.trim().isNotEmpty &&
+        _parsedAmount(state, _maxAmount) == null) {
+      return 'Enter the maximum amount as a number.';
+    }
+    final min = rule.minAmountMinor ?? 0;
+    final max = rule.maxAmountMinor ?? 0;
+    if (min > 0 && max > 0 && min > max) {
+      return 'The minimum amount is above the maximum.';
+    }
     if (!rule.hasCondition) {
-      return 'Add a keyword, an account or a minimum amount to match.';
+      return 'Add a keyword or another condition to match.';
     }
     if (!rule.hasAction) return 'Choose at least one thing to do.';
     return null;
@@ -231,6 +315,15 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     context.pop();
   }
 
+  Future<void> _duplicate(AutomationRule rule) async {
+    final copy = await ref
+        .read(ledgerProvider.notifier)
+        .duplicateAutomationRule(rule.id, const Uuid().v4());
+    if (copy == null || !mounted) return;
+    showAppSnackBar(context, 'Made a paused copy of “${rule.name}”.');
+    context.pushReplacement('/workflows/${copy.id}');
+  }
+
   Future<void> _chooseCategory(LedgerState state) async {
     final picked = await showCategoryHierarchyPicker(
       context: context,
@@ -239,6 +332,221 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
       title: 'Set category',
     );
     if (picked != null && mounted) setState(() => _categoryId = picked);
+  }
+
+  Future<void> _pickAccounts(LedgerState state, {required bool exclude}) async {
+    final current = exclude ? _excludeAccountIds : _accountIds;
+    final balances = accountBalanceMap(state);
+    final accounts = sortAccounts(
+      state.accounts.where(
+        (a) => (!a.isDeleted && !a.isArchived) || current.contains(a.id),
+      ),
+    );
+    final picked = await showMultiSelectFullScreenPicker<String>(
+      context: context,
+      title: exclude ? 'Skip accounts' : 'Only these accounts',
+      subtitle: exclude
+          ? 'Records in or to these accounts are left alone'
+          : 'Records in or to any of these accounts match',
+      searchHint: 'Search accounts',
+      selectedValues: current.toSet(),
+      options: [
+        for (final account in accounts)
+          PickerOption(
+            value: account.id,
+            title: account.name,
+            subtitle:
+                '${accountTypeLabel(account.type)} · ${maskMoneyIfPrivate(state, formatMoney(accountBalanceFromMap(balances, account), state.preferences.locale))}',
+            icon: accountIcon(account),
+            iconColor: accountDisplayColor(account),
+            searchText:
+                '${account.institution ?? ''} ${account.groupName ?? ''}',
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    final ordered = [
+      for (final account in accounts)
+        if (picked.contains(account.id)) account.id,
+    ];
+    setState(() {
+      if (exclude) {
+        _excludeAccountIds = ordered;
+        _accountIds.removeWhere(ordered.contains);
+      } else {
+        _accountIds = ordered;
+        _excludeAccountIds.removeWhere(ordered.contains);
+      }
+    });
+  }
+
+  Future<void> _pickCategories(
+    LedgerState state, {
+    required bool exclude,
+  }) async {
+    final current = exclude ? _excludeCategoryIds : _categoryIds;
+    final picked = await showCategoryTreeMultiSelectPicker(
+      context: context,
+      state: state,
+      initialSelectedCategoryIds: {
+        for (final id in current)
+          if (id != kAutomationUncategorized) id,
+      },
+      initialIncludeUncategorized: current.contains(kAutomationUncategorized),
+      title: exclude ? 'Skip categories' : 'Only these categories',
+    );
+    if (picked == null || !mounted) return;
+    final ordered = picked.toList()..sort();
+    setState(() {
+      if (exclude) {
+        _excludeCategoryIds = ordered;
+        _categoryIds.removeWhere(ordered.contains);
+      } else {
+        _categoryIds = ordered;
+        _excludeCategoryIds.removeWhere(ordered.contains);
+      }
+    });
+  }
+
+  Future<List<String>?> _pickTags(
+    LedgerState state, {
+    required String title,
+    required String subtitle,
+    required List<String> current,
+  }) async {
+    final byKey = <String, String>{};
+    for (final tag in [
+      ...current,
+      ...state.transactions.expand((t) => t.tags),
+    ]) {
+      final clean = tag.trim();
+      if (clean.isNotEmpty) byKey.putIfAbsent(clean.toLowerCase(), () => clean);
+    }
+    if (byKey.isEmpty) {
+      showAppSnackBar(context, 'No tags yet. Tag a record first.');
+      return null;
+    }
+    final tags = byKey.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final picked = await showMultiSelectFullScreenPicker<String>(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      searchHint: 'Search tags',
+      selectedValues: {
+        for (final tag in current) byKey[tag.toLowerCase()] ?? tag,
+      },
+      options: [
+        for (final tag in tags)
+          PickerOption(value: tag, title: '#$tag', icon: Icons.sell_outlined),
+      ],
+    );
+    if (picked == null || !mounted) return null;
+    return [
+      for (final tag in tags)
+        if (picked.contains(tag)) tag,
+    ];
+  }
+
+  Future<void> _pickConditionTags(
+    LedgerState state, {
+    required bool exclude,
+  }) async {
+    final picked = await _pickTags(
+      state,
+      title: exclude ? 'Skip tags' : 'Has any of these tags',
+      subtitle: exclude
+          ? 'Records carrying any of these tags are left alone'
+          : 'Records carrying at least one of these tags match',
+      current: exclude ? _excludeTags : _anyTags,
+    );
+    if (picked == null) return;
+    final keys = {for (final tag in picked) tag.toLowerCase()};
+    setState(() {
+      if (exclude) {
+        _excludeTags = picked;
+        _anyTags.removeWhere((tag) => keys.contains(tag.toLowerCase()));
+      } else {
+        _anyTags = picked;
+        _excludeTags.removeWhere((tag) => keys.contains(tag.toLowerCase()));
+      }
+    });
+  }
+
+  Future<void> _pickRemoveTags(LedgerState state) async {
+    final picked = await _pickTags(
+      state,
+      title: 'Remove tags',
+      subtitle: 'Matching records lose these tags',
+      current: _removeTags,
+    );
+    if (picked != null) setState(() => _removeTags = picked);
+  }
+
+  Future<void> _pickSources() async {
+    final picked = await showMultiSelectFullScreenPicker<AutomationSource>(
+      context: context,
+      title: 'Where it came from',
+      subtitle: 'Only records from any of these sources match',
+      searchHint: 'Search sources',
+      selectedValues: _sources.toSet(),
+      options: [
+        for (final source in AutomationSource.values)
+          PickerOption(
+            value: source,
+            title: source.label,
+            icon: automationSourceIcon(source),
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _sources = [
+        for (final source in AutomationSource.values)
+          if (picked.contains(source)) source,
+      ],
+    );
+  }
+
+  Future<void> _pickDates() async {
+    final now = DateTime.now();
+    final from = _activeFrom;
+    final until = _activeUntil;
+    final picked = await showAppDateRangePicker(
+      context: context,
+      initialDateRange: from == null && until == null
+          ? null
+          : DateTimeRange(start: from ?? until!, end: until ?? from!),
+      firstDate: DateTime(now.year - 20),
+      lastDate: DateTime(now.year + 10),
+      helpText: 'Only records dated',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _activeFrom = picked.start;
+      _activeUntil = picked.end;
+    });
+  }
+
+  String _dateSummary(LedgerState state) {
+    final from = _activeFrom;
+    final until = _activeUntil;
+    if (from == null && until == null) return 'Any date';
+    final locale = state.preferences.locale;
+    if (from != null && until != null) {
+      return from == until
+          ? formatLedgerDate(from, locale)
+          : '${formatLedgerDate(from, locale)} – ${formatLedgerDate(until, locale)}';
+    }
+    return from != null
+        ? 'From ${formatLedgerDate(from, locale)}'
+        : 'Until ${formatLedgerDate(until!, locale)}';
+  }
+
+  static String _summary(List<String> names, String empty) {
+    if (names.isEmpty) return empty;
+    if (names.length <= 2) return names.join(', ');
+    return '${names.take(2).join(', ')} +${names.length - 2}';
   }
 
   static String _records(int count) =>
@@ -264,13 +572,31 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     final preview = draft.hasCondition
         ? automationRulePreview(draft, state)
         : const <TransactionRecord>[];
-    final accounts = sortAccounts(
-      state.accounts.where((a) => !a.isDeleted && !a.isArchived),
-    );
     final category = categoryById(state, _categoryId);
+    List<String> accountNames(List<String> ids) => [
+      for (final id in ids)
+        if (accountById(state, id) case final account?) account.name,
+    ];
+    List<String> categoryNames(List<String> ids) => [
+      for (final id in ids)
+        if (id == kAutomationUncategorized)
+          'Uncategorized'
+        else if (categoryById(state, id) case final category?)
+          category.name,
+    ];
+    String tagNames(List<String> tags) =>
+        _summary([for (final tag in tags) '#$tag'], '');
     return RouteScaffold(
       title: _isNew ? 'New automation' : existing!.name,
       actions: [
+        if (existing != null)
+          HeaderIconButton(
+            key: const ValueKey('workflow-duplicate'),
+            icon: Icons.copy_all_rounded,
+            tooltip: 'Duplicate automation',
+            semanticLabel: 'Duplicate automation',
+            onPressed: _saving ? null : () => _duplicate(existing),
+          ),
         if (existing != null)
           HeaderIconButton(
             key: const ValueKey('workflow-delete'),
@@ -294,7 +620,9 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
           const SizedBox(height: AppSpacing.md),
           SectionCard(
             title: 'When a record',
-            subtitle: 'Matches if it contains any keyword',
+            subtitle: _keywordMode == AutomationKeywordMode.all
+                ? 'Matches if it contains every keyword'
+                : 'Matches if it contains any keyword',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -308,6 +636,21 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
                   ),
                 ),
                 _TokenWrap(tokens: draft.keywords, icon: Icons.search_rounded),
+                const SizedBox(height: AppSpacing.sm),
+                TextFormField(
+                  key: const ValueKey('workflow-exclude-keywords'),
+                  controller: _excludeKeywords,
+                  decoration: const InputDecoration(
+                    labelText: 'But not containing',
+                    hintText: 'refund, reversal',
+                    helperText: 'Optional · separate with commas',
+                  ),
+                ),
+                _TokenWrap(
+                  tokens: draft.excludeKeywords,
+                  icon: Icons.block_rounded,
+                  negative: true,
+                ),
                 const SizedBox(height: AppSpacing.sm),
                 _FieldRow(
                   label: 'Look in',
@@ -338,40 +681,33 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
                   ),
                 ),
                 _FieldRow(
-                  label: 'Account',
-                  child: GlassDropdownPill<String>(
-                    key: const ValueKey('workflow-account'),
-                    value: _accountId ?? _anyAccount,
-                    icon: Icons.account_balance_wallet_outlined,
-                    semanticLabel: 'Account',
+                  label: 'Needs',
+                  child: GlassDropdownPill<AutomationKeywordMode>(
+                    key: const ValueKey('workflow-keyword-mode'),
+                    value: _keywordMode,
+                    icon: Icons.join_inner_rounded,
+                    semanticLabel: 'Keywords needed',
                     options: [
-                      const GlassDropdownOption(_anyAccount, 'Any account'),
-                      for (final account in accounts)
-                        GlassDropdownOption(
-                          account.id,
-                          account.name,
-                          icon: accountIcon(account),
-                        ),
+                      for (final mode in AutomationKeywordMode.values)
+                        GlassDropdownOption(mode, mode.label),
                     ],
-                    onChanged: (value) => setState(
-                      () => _accountId = value == _anyAccount ? null : value,
-                    ),
+                    onChanged: (value) => setState(() => _keywordMode = value),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                TextFormField(
-                  key: const ValueKey('workflow-min-amount'),
-                  controller: _minAmount,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Minimum amount',
-                    helperText: 'Optional',
-                    suffixText: state.preferences.baseCurrency,
+                _FieldRow(
+                  label: 'Match',
+                  child: GlassDropdownPill<AutomationMatchStyle>(
+                    key: const ValueKey('workflow-match-style'),
+                    value: _matchStyle,
+                    icon: Icons.text_snippet_outlined,
+                    semanticLabel: 'How keywords match',
+                    options: [
+                      for (final style in AutomationMatchStyle.values)
+                        GlassDropdownOption(style, style.label),
+                    ],
+                    onChanged: (value) => setState(() => _matchStyle = value),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
                 AppSwitchListTile(
                   key: const ValueKey('workflow-case-sensitive'),
                   icon: Icons.text_fields_rounded,
@@ -393,6 +729,147 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
           SectionCard(
+            title: 'Only if',
+            subtitle: 'Pick several of each. Subcategories are included.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ScopeRow(
+                  key: const ValueKey('workflow-accounts'),
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'Accounts',
+                  value: _summary(accountNames(_accountIds), 'Any account'),
+                  active: _accountIds.isNotEmpty,
+                  onTap: () => _pickAccounts(state, exclude: false),
+                  onClear: () => setState(() => _accountIds = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-exclude-accounts'),
+                  icon: Icons.block_rounded,
+                  title: 'Skip accounts',
+                  value: _summary(accountNames(_excludeAccountIds), 'None'),
+                  active: _excludeAccountIds.isNotEmpty,
+                  negative: true,
+                  onTap: () => _pickAccounts(state, exclude: true),
+                  onClear: () => setState(() => _excludeAccountIds = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-categories'),
+                  icon: Icons.category_outlined,
+                  title: 'Categories',
+                  value: _summary(categoryNames(_categoryIds), 'Any category'),
+                  active: _categoryIds.isNotEmpty,
+                  onTap: () => _pickCategories(state, exclude: false),
+                  onClear: () => setState(() => _categoryIds = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-exclude-categories'),
+                  icon: Icons.block_rounded,
+                  title: 'Skip categories',
+                  value: _summary(categoryNames(_excludeCategoryIds), 'None'),
+                  active: _excludeCategoryIds.isNotEmpty,
+                  negative: true,
+                  onTap: () => _pickCategories(state, exclude: true),
+                  onClear: () => setState(() => _excludeCategoryIds = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-any-tags'),
+                  icon: Icons.sell_outlined,
+                  title: 'Has any tag',
+                  value: _anyTags.isEmpty ? 'Any tags' : tagNames(_anyTags),
+                  active: _anyTags.isNotEmpty,
+                  onTap: () => _pickConditionTags(state, exclude: false),
+                  onClear: () => setState(() => _anyTags = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-exclude-tags'),
+                  icon: Icons.block_rounded,
+                  title: 'Skip tags',
+                  value: _excludeTags.isEmpty ? 'None' : tagNames(_excludeTags),
+                  active: _excludeTags.isNotEmpty,
+                  negative: true,
+                  onTap: () => _pickConditionTags(state, exclude: true),
+                  onClear: () => setState(() => _excludeTags = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-sources'),
+                  icon: Icons.input_rounded,
+                  title: 'Came from',
+                  value: _summary([
+                    for (final source in _sources) source.label,
+                  ], 'Anywhere'),
+                  active: _sources.isNotEmpty,
+                  onTap: _pickSources,
+                  onClear: () => setState(() => _sources = []),
+                ),
+                _ScopeRow(
+                  key: const ValueKey('workflow-dates'),
+                  icon: Icons.date_range_outlined,
+                  title: 'Dated',
+                  value: _dateSummary(state),
+                  active: _activeFrom != null || _activeUntil != null,
+                  onTap: _pickDates,
+                  onClear: () => setState(() {
+                    _activeFrom = null;
+                    _activeUntil = null;
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                _WeekdayPicker(
+                  selected: _weekdays,
+                  onChanged: (days) => setState(() => _weekdays = days),
+                ),
+                AppSwitchListTile(
+                  key: const ValueKey('workflow-foreign'),
+                  icon: Icons.language_rounded,
+                  title: const Text('Foreign currency only'),
+                  subtitle: Text(
+                    'Paid in anything but ${state.preferences.baseCurrency}',
+                  ),
+                  value: _foreignCurrencyOnly,
+                  onChanged: (value) =>
+                      setState(() => _foreignCurrencyOnly = value),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const ValueKey('workflow-min-amount'),
+                        controller: _minAmount,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Min',
+                          helperText: 'Optional',
+                          suffixText: state.preferences.baseCurrency,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: TextFormField(
+                        key: const ValueKey('workflow-max-amount'),
+                        controller: _maxAmount,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Max',
+                          helperText: 'Optional',
+                          suffixText: state.preferences.baseCurrency,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SectionCard(
             title: 'Then',
             subtitle: 'Pick one or more changes',
             child: Column(
@@ -408,6 +885,17 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
                   ),
                 ),
                 _TokenWrap(tokens: _tagList, icon: Icons.sell_outlined),
+                const SizedBox(height: AppSpacing.sm),
+                _ScopeRow(
+                  key: const ValueKey('workflow-remove-tags'),
+                  icon: Icons.label_off_outlined,
+                  title: 'Remove tags',
+                  value: _removeTags.isEmpty ? 'None' : tagNames(_removeTags),
+                  active: _removeTags.isNotEmpty,
+                  negative: true,
+                  onTap: () => _pickRemoveTags(state),
+                  onClear: () => setState(() => _removeTags = []),
+                ),
                 const SizedBox(height: AppSpacing.sm),
                 PremiumRow(
                   key: const ValueKey('workflow-category'),
@@ -437,6 +925,17 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Rename to (optional)',
                     hintText: 'Swiggy',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextFormField(
+                  key: const ValueKey('workflow-note'),
+                  controller: _note,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Add a note (optional)',
+                    hintText: 'Claim from office',
+                    helperText: 'Added once, after any existing note',
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -489,6 +988,16 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
                 subtitle: const Text('Pause to keep the rule without using it'),
                 value: _enabled,
                 onChanged: (value) => setState(() => _enabled = value),
+              ),
+              AppGroupedTile.toggle(
+                key: const ValueKey('workflow-stop'),
+                leading: const Icon(Icons.front_hand_outlined),
+                title: const Text('Stop other automations'),
+                subtitle: const Text(
+                  'Rules below this one skip records it changes',
+                ),
+                value: _stopProcessing,
+                onChanged: (value) => setState(() => _stopProcessing = value),
               ),
               if (_isNew)
                 AppGroupedTile.toggle(
@@ -556,17 +1065,202 @@ class _FieldRow extends StatelessWidget {
   }
 }
 
+/// Seven day toggles. Nothing selected means "any day".
+class _WeekdayPicker extends StatelessWidget {
+  const _WeekdayPicker({required this.selected, required this.onChanged});
+
+  final List<int> selected;
+  final ValueChanged<List<int>> onChanged;
+
+  static const _fullNames = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            selected.isEmpty ? 'On any day' : 'Only on these days',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: selected.isEmpty
+                  ? scheme.onSurfaceVariant
+                  : scheme.primary,
+              fontWeight: selected.isEmpty ? null : FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            children: [
+              for (var day = 1; day <= 7; day++) ...[
+                if (day > 1) const SizedBox(width: AppSpacing.xxs),
+                Expanded(child: _dayToggle(context, day)),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dayToggle(BuildContext context, int day) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final on = selected.contains(day);
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: _fullNames[day - 1],
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('workflow-weekday-$day'),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        onTap: () {
+          final next = on
+              ? selected.where((d) => d != day).toList()
+              : ([...selected, day]..sort());
+          onChanged(next);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on
+                ? scheme.primary
+                : scheme.onSurface.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+          ),
+          child: Text(
+            kAutomationWeekdayLabels[day - 1].substring(0, 2),
+            maxLines: 1,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: on ? scheme.onPrimary : scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScopeRow extends StatelessWidget {
+  const _ScopeRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.active,
+    required this.onTap,
+    required this.onClear,
+    this.negative = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool active;
+  final bool negative;
+  final VoidCallback onTap;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tone = negative ? scheme.error : scheme.primary;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: AppSpacing.xs,
+            horizontal: AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              IconBubble(
+                icon: icon,
+                compact: true,
+                color: active ? tone : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xxxs),
+                    Text(
+                      value,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: active ? tone : scheme.onSurfaceVariant,
+                        fontWeight: active ? FontWeight.w700 : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              if (active)
+                HeaderIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: 'Clear $title',
+                  semanticLabel: 'Clear $title',
+                  onPressed: onClear,
+                )
+              else
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: scheme.onSurfaceVariant,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TokenWrap extends StatelessWidget {
-  const _TokenWrap({required this.tokens, required this.icon});
+  const _TokenWrap({
+    required this.tokens,
+    required this.icon,
+    this.negative = false,
+  });
 
   final List<String> tokens;
   final IconData icon;
+  final bool negative;
 
   @override
   Widget build(BuildContext context) {
     if (tokens.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tone = negative ? scheme.error : scheme.primary;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
       child: Wrap(
@@ -576,7 +1270,7 @@ class _TokenWrap extends StatelessWidget {
           for (final token in tokens)
             DecoratedBox(
               decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.12),
+                color: tone.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(AppRadii.pill),
               ),
               child: Padding(
@@ -587,7 +1281,7 @@ class _TokenWrap extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 14, color: scheme.primary),
+                    Icon(icon, size: 14, color: tone),
                     const SizedBox(width: AppSpacing.xxs),
                     Flexible(
                       child: Text(
@@ -595,7 +1289,7 @@ class _TokenWrap extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
-                          color: scheme.primary,
+                          color: tone,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -627,7 +1321,7 @@ class _PreviewCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final String subtitle;
     if (!rule.hasCondition) {
-      subtitle = 'Add a keyword to see what it would change';
+      subtitle = 'Add a condition to see what it would change';
     } else if (!rule.hasAction) {
       subtitle = 'Choose an action to see what it would change';
     } else if (preview.isEmpty) {

@@ -180,6 +180,37 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.28',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.28',
+    versionCode: 28,
+    runtimeVersion: '1.0.28',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-30T10:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Workflows: pick several accounts and categories, or skip some',
+        'Workflows: match or skip tags, skip words and set a maximum amount',
+        'Workflows can remove tags, with an Auto-remove tags template',
+        'Workflows: match by source, weekday, date window or foreign currency',
+        'Workflows: all keywords, starts with or exact match, append notes and stop later rules',
+        'Workflows: reorder, duplicate and run all rules now, plus 7 new templates',
+        'Tap a deleted account to see its records in History',
+      ],
+      bugFixes: const [
+        'Archived accounts count in balances and reports again, following their include settings',
+      ],
+      notes: const [
+        'Existing rules keep working; a single account filter becomes a one-item list',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.27',
     platform: 'android',
     channel: 'stable',

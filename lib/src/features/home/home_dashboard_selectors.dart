@@ -44,10 +44,7 @@ List<BalanceTrendPoint> balanceTrendForRange(
       ? (accountId == 'cash_group'
             ? {
                 for (final account in state.accounts)
-                  if (account.type == 'cash' &&
-                      !account.isArchived &&
-                      !account.isDeleted)
-                    account.id,
+                  if (account.type == 'cash' && !account.isDeleted) account.id,
               }
             : {
                 for (final account in state.accounts)
@@ -176,10 +173,7 @@ List<BalanceTrendPoint> balanceFutureTrendForRange(
       ? (accountId == 'cash_group'
             ? {
                 for (final account in state.accounts)
-                  if (account.type == 'cash' &&
-                      !account.isArchived &&
-                      !account.isDeleted)
-                    account.id,
+                  if (account.type == 'cash' && !account.isDeleted) account.id,
               }
             : {
                 for (final account in state.accounts)
@@ -290,8 +284,8 @@ List<BalanceTrendPoint> balanceFutureTrendForRange(
 List<Money> balanceBreakdownByCurrency(LedgerState state, {String? accountId}) {
   final accounts = accountId != null
       ? (accountId == 'cash_group'
-            ? state.accounts.where((a) => a.type == 'cash' && !a.isArchived)
-            : state.accounts.where((a) => a.id == accountId && !a.isArchived))
+            ? state.accounts.where((a) => a.type == 'cash' && !a.isDeleted)
+            : state.accounts.where((a) => a.id == accountId))
       : state.accounts.where((account) => account.countsInTotals);
   final accountMap = <String, Account>{};
   final totals = <String, int>{};
@@ -425,7 +419,7 @@ List<Money> foreignCurrencyExposure(LedgerState state) {
   final totals = <String, int>{};
   final balances = accountBalanceMap(state);
   for (final account in state.accounts) {
-    if (account.isArchived) continue;
+    if (!account.countsInTotals) continue;
     final currency = account.currency.toUpperCase();
     if (currency == base) continue;
     final balance = accountBalanceFromMap(balances, account);

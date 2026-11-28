@@ -44,18 +44,220 @@ class WorkflowsScreen extends ConsumerWidget {
                 ],
               ],
             ),
+            const SizedBox(height: AppSpacing.sm),
+            AppActionGroup(
+              children: [
+                AppActionButton(
+                  key: const ValueKey('workflow-reorder'),
+                  label: 'Reorder',
+                  icon: Icons.swap_vert_rounded,
+                  compact: true,
+                  enabled: rules.length > 1,
+                  onPressed: rules.length > 1
+                      ? () => _showReorderSheet(context)
+                      : null,
+                ),
+                AppActionButton(
+                  key: const ValueKey('workflow-run-all'),
+                  label: 'Run all now',
+                  icon: Icons.play_arrow_rounded,
+                  compact: true,
+                  onPressed: () => _runAll(context, ref, state),
+                ),
+              ],
+            ),
             const SizedBox(height: AppSpacing.md),
           ],
-          AppGroupedSection(
-            header: rules.isEmpty ? 'Start from a template' : 'Add another',
-            children: [
-              for (var i = 0; i < WorkflowTemplate.values.length; i++) ...[
-                if (i > 0) const GlassDivider(),
-                _TemplateTile(template: WorkflowTemplate.values[i]),
+          for (final group in WorkflowTemplateGroup.values) ...[
+            AppGroupedSection(
+              header: group == WorkflowTemplateGroup.values.first
+                  ? '${rules.isEmpty ? 'Start from a template' : 'Add another'} · ${group.label}'
+                  : group.label,
+              children: [
+                for (final (i, template)
+                    in WorkflowTemplate.values
+                        .where((template) => template.group == group)
+                        .indexed) ...[
+                  if (i > 0) const GlassDivider(),
+                  _TemplateTile(template: template),
+                ],
               ],
+            ),
+            if (group != WorkflowTemplateGroup.values.last)
+              const SizedBox(height: AppSpacing.md),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _runAll(
+    BuildContext context,
+    WidgetRef ref,
+    LedgerState state,
+  ) async {
+    final rules = state.preferences.automationRules
+        .where((rule) => rule.enabled && rule.hasAction)
+        .toList();
+    final pending = rules.isEmpty
+        ? 0
+        : state.transactions
+              .where(
+                (record) => !identical(
+                  applyAutomationRules(rules, record, state),
+                  record,
+                ),
+              )
+              .length;
+    if (pending == 0) {
+      showAppSnackBar(
+        context,
+        rules.isEmpty
+            ? 'Turn on an automation first.'
+            : 'Every record is already up to date.',
+      );
+      return;
+    }
+    final records = pending == 1 ? '1 record' : '$pending records';
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Update $records?',
+      message:
+          'Every automation that is on runs over your existing records, in '
+          'order. You can still edit any record afterwards.',
+      confirmLabel: 'Update',
+      icon: Icons.play_arrow_rounded,
+      confirmKey: const ValueKey('confirm-run-all-workflows'),
+    );
+    if (!confirmed || !context.mounted) return;
+    final changed = await ref
+        .read(ledgerProvider.notifier)
+        .runAutomationsOnExisting();
+    if (!context.mounted) return;
+    showAppSnackBar(
+      context,
+      changed == 1 ? 'Updated 1 record.' : 'Updated $changed records.',
+    );
+  }
+
+  void _showReorderSheet(BuildContext context) {
+    showAppSheet<void>(context: context, builder: (_) => const _ReorderSheet());
+  }
+}
+
+/// Drag automations into the order they run in.
+class _ReorderSheet extends ConsumerStatefulWidget {
+  const _ReorderSheet();
+
+  @override
+  ConsumerState<_ReorderSheet> createState() => _ReorderSheetState();
+}
+
+class _ReorderSheetState extends ConsumerState<_ReorderSheet> {
+  late final List<AutomationRule> _rules = [
+    ...ref.read(ledgerProvider).preferences.automationRules,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AppSheetSurface(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.xs,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Run order',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                'Automations run top to bottom. Drag to change the order.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Flexible(
+                child: ReorderableListView(
+                  shrinkWrap: true,
+                  buildDefaultDragHandles: false,
+                  onReorderItem: (oldIndex, newIndex) {
+                    setState(() {
+                      final rule = _rules.removeAt(oldIndex);
+                      _rules.insert(newIndex, rule);
+                    });
+                    ref.read(ledgerProvider.notifier).reorderAutomationRules([
+                      for (final rule in _rules) rule.id,
+                    ]);
+                  },
+                  children: [
+                    for (final (index, rule) in _rules.indexed)
+                      Padding(
+                        key: ValueKey('workflow-order-${rule.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xxs,
+                        ),
+                        child: ReorderableDragStartListener(
+                          index: index,
+                          child: AppPanel(
+                            child: Row(
+                              children: [
+                                IconBubble(
+                                  icon: automationRuleIcon(rule),
+                                  compact: true,
+                                  color: rule.enabled
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Text(
+                                    '${index + 1}. ${rule.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (rule.stopProcessing) ...[
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Icon(
+                                    Icons.front_hand_outlined,
+                                    size: 18,
+                                    color: scheme.onSurfaceVariant,
+                                    semanticLabel: 'Stops later rules',
+                                  ),
+                                ],
+                                const SizedBox(width: AppSpacing.xs),
+                                Icon(
+                                  Icons.drag_handle_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

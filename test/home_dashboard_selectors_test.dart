@@ -188,8 +188,14 @@ void main() {
 
     final breakdown = balanceBreakdownByCurrency(state);
 
-    expect(breakdown.map((money) => money.currency), ['INR']);
-    expect(breakdown.single.amountMinor, 10000);
+    // Archived accounts still count by their include flags.
+    expect(
+      {for (final money in breakdown) money.currency: money.amountMinor},
+      {'INR': 10000, 'USD': 9900},
+    );
+    expect(foreignCurrencyExposure(state).map((money) => money.currency), [
+      'USD',
+    ]);
   });
 
   test('balance breakdown includes every account currency in total scope', () {

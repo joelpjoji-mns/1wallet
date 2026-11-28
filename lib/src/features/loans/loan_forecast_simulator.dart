@@ -93,7 +93,7 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
       .toSet();
 
   for (final account in state.accounts) {
-    if (!account.isArchived && account.includeInReports) {
+    if (account.countsInReports) {
       if (!activeLoanAccountIds.contains(account.id)) {
         final balance = convertMoneyForDisplay(
           state,
@@ -120,9 +120,7 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
 
     final sourceAccount = accountById(state, tx.accountId);
     final isSourceTracked =
-        sourceAccount != null &&
-        !sourceAccount.isArchived &&
-        sourceAccount.includeInReports;
+        sourceAccount != null && sourceAccount.countsInReports;
     final isSourceIncluded =
         isSourceTracked && !activeLoanAccountIds.contains(sourceAccount.id);
 
@@ -142,9 +140,7 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
     if (tx.counterAccountId != null) {
       final counterAccount = accountById(state, tx.counterAccountId);
       final isCounterTracked =
-          counterAccount != null &&
-          !counterAccount.isArchived &&
-          counterAccount.includeInReports;
+          counterAccount != null && counterAccount.countsInReports;
       final isCounterIncluded =
           isCounterTracked && !activeLoanAccountIds.contains(counterAccount.id);
 

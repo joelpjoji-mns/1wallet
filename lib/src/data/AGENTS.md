@@ -40,7 +40,7 @@ This directory is the foundational domain layer of 1Wallet. It defines the core 
 6. **Soft-Deleted Accounts Stay Out Of Lists Until Restored**:
    - `deleteAccount` keeps accounts with history as `isDeleted: true, isArchived: true`, turns their include-in-totals/reports/net-worth flags on and pauses their plans. Every write path (`upsertAccount`, imports, pickers, loan lists) must preserve `isDeleted` and never target or list deleted accounts.
    - Only `restoreAccount` (Settings → Deleted accounts) clears `isDeleted`; restored plans stay paused until the user resumes them.
-   - Aggregates use `Account.countsInTotals` / `countsInReports` / `countsInNetWorth`: deleted accounts always count, archived ones never do.
+   - Aggregates use `Account.countsInTotals` / `countsInReports` / `countsInNetWorth`: deleted accounts always count; archived accounts count by their include flags exactly like active ones (archiving only hides them from pickers/lists).
    - Deletion guards must use `visiblePlansLinkedToAccount`, never raw `scheduled`/`paused` records, so hidden templates cannot block deletion.
 
 ---

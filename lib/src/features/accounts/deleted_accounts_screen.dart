@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../data/ledger_models.dart';
@@ -8,9 +9,12 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
+import '../home/home_screen.dart';
+import '../transactions/transactions_screen.dart';
 
 /// Lists accounts (including loans) deleted while they still had history and
 /// lets the user restore them as active accounts or delete them permanently.
+/// Tapping an account opens History filtered to its records.
 class DeletedAccountsScreen extends ConsumerWidget {
   const DeletedAccountsScreen({super.key});
 
@@ -29,7 +33,7 @@ class DeletedAccountsScreen extends ConsumerWidget {
                   'Accounts and loans you delete while they have records appear here so you can restore them or delete them for good.',
             )
           : AppGroupedSection(
-              header: 'Restore or delete for good',
+              header: 'Tap to see records · restore or delete for good',
               children: [
                 for (var i = 0; i < deleted.length; i++) ...[
                   if (i > 0) const GlassDivider(),
@@ -53,6 +57,7 @@ class _DeletedAccountTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     return AppGroupedTile(
       key: ValueKey('deleted-account-${account.id}'),
+      onTap: () => _openHistory(context, ref),
       leading: Icon(
         accountIcon(account),
         color: account.color ?? scheme.primary,
@@ -86,6 +91,18 @@ class _DeletedAccountTile extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Shows every record of this account in History, clearing other filters
+  /// so nothing from its past is hidden.
+  void _openHistory(BuildContext context, WidgetRef ref) {
+    ref.read(transactionsTypeFilterProvider.notifier).state = 'all';
+    ref.read(transactionsDateFilterProvider.notifier).state = 'all';
+    ref.read(transactionsStatusFilterProvider.notifier).state = 'all';
+    ref.read(transactionsTagFilterProvider.notifier).state = 'all';
+    ref.read(transactionsCategoryFilterProvider.notifier).state = {};
+    ref.read(homeSelectedAccountProvider.notifier).state = account.id;
+    context.go('/?tab=1');
   }
 
   Future<void> _purge(BuildContext context, WidgetRef ref) async {

@@ -127,9 +127,17 @@ void main() {
         wholeWord: true,
         matchField: AutomationMatchField.notes,
         typeFilter: AutomationTypeFilter.expense,
-        accountId: 'acc-bank',
+        excludeKeywords: ['refund'],
+        accountIds: ['acc-bank', 'acc-card'],
+        excludeAccountIds: ['acc-cash'],
+        categoryIds: ['cat-food', kAutomationUncategorized],
+        excludeCategoryIds: ['cat-grocery'],
+        anyTags: ['work'],
+        excludeTags: ['done'],
         minAmountMinor: 5000,
+        maxAmountMinor: 90000,
         addTags: ['big'],
+        removeTags: ['todo'],
         categoryId: 'cat-food',
         renameTo: 'Food',
         excludeFromReports: true,
@@ -147,6 +155,339 @@ void main() {
         restored.preferences.automationRules.single.toJson(),
         rule.toJson(),
       );
+    });
+  });
+
+  group('automation scopes', () {
+    final ride = _record('a', 'expense', notes: 'UBER trip to airport');
+    const categories = [
+      Category(id: 'p', name: 'Travel', kind: 'expense'),
+      Category(id: 'c', name: 'Cabs', kind: 'expense', parentId: 'p'),
+      Category(id: 'g', name: 'Airport', kind: 'expense', parentId: 'c'),
+      Category(id: 'o', name: 'Food', kind: 'expense'),
+    ];
+
+    test('accounts match any selected and skip excluded ones', () {
+      final rule = AutomationRule(
+        id: 'r',
+        name: 'Accounts',
+        accountIds: [ride.accountId, 'acc-other'],
+        addTags: const ['x'],
+      );
+      expect(automationRuleMatches(rule, ride), isTrue);
+      expect(
+        automationRuleMatches(
+          rule.copyWith(accountIds: const ['acc-other']),
+          ride,
+        ),
+        isFalse,
+      );
+      expect(
+        automationRuleMatches(
+          rule.copyWith(excludeAccountIds: [ride.accountId]),
+          ride,
+        ),
+        isFalse,
+      );
+      final transfer = ride.copyWith(counterAccountId: 'acc-skip');
+      expect(
+        automationRuleMatches(
+          rule.copyWith(excludeAccountIds: const ['acc-skip']),
+          transfer,
+        ),
+        isFalse,
+      );
+    });
+
+    test('categories cover every subcategory level and uncategorized', () {
+      const rule = AutomationRule(
+        id: 'r',
+        name: 'Travel',
+        categoryIds: ['p'],
+        addTags: ['x'],
+      );
+      bool matches(AutomationRule rule, String? categoryId) =>
+          automationRuleMatches(
+            rule,
+            ride.copyWith(categoryId: categoryId),
+            categories: categories,
+          );
+      expect(matches(rule, 'g'), isTrue);
+      expect(matches(rule, 'c'), isTrue);
+      expect(matches(rule, 'o'), isFalse);
+      expect(
+        matches(rule.copyWith(excludeCategoryIds: const ['c']), 'g'),
+        isFalse,
+      );
+      expect(
+        matches(rule.copyWith(excludeCategoryIds: const ['c']), 'p'),
+        isTrue,
+      );
+      const uncategorized = AutomationRule(
+        id: 'u',
+        name: 'Uncategorized',
+        categoryIds: [kAutomationUncategorized],
+        addTags: ['x'],
+      );
+      expect(
+        automationRuleMatches(
+          uncategorized,
+          TransactionRecord(
+            id: 'n',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: ride.accountId,
+            amount: ride.amount,
+            baseAmount: ride.baseAmount,
+            occurredAt: ride.occurredAt,
+          ),
+          categories: categories,
+        ),
+        isTrue,
+      );
+      expect(matches(uncategorized, 'o'), isFalse);
+    });
+
+    test('tags, excluded keywords and a maximum amount narrow matches', () {
+      final tagged = ride.copyWith(tags: const ['Work', 'todo']);
+      const rule = AutomationRule(
+        id: 'r',
+        name: 'Work',
+        anyTags: ['work'],
+        addTags: ['x'],
+      );
+      expect(automationRuleMatches(rule, tagged), isTrue);
+      expect(automationRuleMatches(rule, ride), isFalse);
+      expect(
+        automationRuleMatches(
+          rule.copyWith(excludeTags: const ['TODO']),
+          tagged,
+        ),
+        isFalse,
+      );
+      const keywords = AutomationRule(
+        id: 'k',
+        name: 'Uber',
+        keywords: ['uber'],
+        excludeKeywords: ['airport'],
+        addTags: ['x'],
+      );
+      expect(automationRuleMatches(keywords, ride), isFalse);
+      expect(
+        automationRuleMatches(
+          keywords.copyWith(excludeKeywords: const []),
+          ride,
+        ),
+        isTrue,
+      );
+      final amount = ride.baseAmount.amountMinor.abs();
+      const capped = AutomationRule(id: 'm', name: 'Small', addTags: ['x']);
+      expect(
+        automationRuleMatches(
+          capped.copyWith(maxAmountMinor: amount - 1),
+          ride,
+        ),
+        isFalse,
+      );
+      expect(
+        automationRuleMatches(capped.copyWith(maxAmountMinor: amount), ride),
+        isTrue,
+      );
+    });
+
+    test('remove tags runs before add tags so a rule can swap tags', () {
+      final state = sampleLedgerState();
+      const rule = AutomationRule(
+        id: 'r',
+        name: 'Swap',
+        anyTags: ['pending'],
+        removeTags: ['PENDING'],
+        addTags: ['done'],
+      );
+      final record = ride.copyWith(tags: const ['pending', 'work']);
+      final next = applyAutomationActions(rule, record, state);
+      expect(next.tags, ['work', 'done']);
+      expect(automationRuleMatches(rule, next), isFalse);
+      const untag = AutomationRule(
+        id: 'u',
+        name: 'Untag',
+        anyTags: ['work'],
+        removeTags: ['work'],
+      );
+      expect(untag.hasAction, isTrue);
+      expect(applyAutomationActions(untag, record, state).tags, ['pending']);
+    });
+
+    test('rules saved with a single account load into the account list', () {
+      final rule = AutomationRule.fromJson({
+        'id': 'r',
+        'name': 'Old',
+        'accountId': 'acc-bank',
+        'addTags': ['x'],
+      })!;
+      expect(rule.accountIds, ['acc-bank']);
+      expect(rule.toJson().containsKey('accountId'), isFalse);
+    });
+
+    test('all-words and match styles compare keywords as chosen', () {
+      final record = _record('k', 'expense', notes: 'Amazon Prime renewal');
+      const rule = AutomationRule(
+        id: 'r',
+        name: 'Prime',
+        keywords: ['amazon', 'prime'],
+        keywordMode: AutomationKeywordMode.all,
+        addTags: ['x'],
+      );
+      expect(automationRuleMatches(rule, record), isTrue);
+      expect(
+        automationRuleMatches(
+          rule.copyWith(keywords: ['amazon', 'kindle']),
+          record,
+        ),
+        isFalse,
+      );
+      final starts = rule.copyWith(
+        keywords: ['amazon'],
+        matchStyle: AutomationMatchStyle.startsWith,
+      );
+      expect(automationRuleMatches(starts, record), isTrue);
+      expect(
+        automationRuleMatches(starts.copyWith(keywords: ['prime']), record),
+        isFalse,
+      );
+      final exact = rule.copyWith(
+        keywords: ['amazon prime renewal'],
+        matchStyle: AutomationMatchStyle.exact,
+      );
+      expect(automationRuleMatches(exact, record), isTrue);
+      expect(
+        automationRuleMatches(exact.copyWith(keywords: ['amazon']), record),
+        isFalse,
+      );
+    });
+
+    test(
+      'source, weekday, date window and foreign currency narrow matches',
+      () {
+        final saturday = ride.copyWith(
+          source: 'sms',
+          occurredAt: DateTime(2025, 3, 8, 14),
+        );
+        const rule = AutomationRule(id: 'r', name: 'R', addTags: ['x']);
+        expect(
+          automationRuleMatches(
+            rule.copyWith(sources: [AutomationSource.sms]),
+            saturday,
+          ),
+          isTrue,
+        );
+        expect(
+          automationRuleMatches(
+            rule.copyWith(sources: [AutomationSource.manual]),
+            saturday,
+          ),
+          isFalse,
+        );
+        expect(
+          automationRuleMatches(rule.copyWith(weekdays: [6, 7]), saturday),
+          isTrue,
+        );
+        expect(
+          automationRuleMatches(rule.copyWith(weekdays: [1]), saturday),
+          isFalse,
+        );
+        final window = rule.copyWith(
+          activeFrom: DateTime(2025, 3, 1),
+          activeUntil: DateTime(2025, 3, 8),
+        );
+        expect(automationRuleMatches(window, saturday), isTrue);
+        expect(
+          automationRuleMatches(
+            window,
+            saturday.copyWith(occurredAt: DateTime(2025, 3, 9, 0, 30)),
+          ),
+          isFalse,
+        );
+        final foreign = rule.copyWith(foreignCurrencyOnly: true);
+        expect(automationRuleMatches(foreign, saturday), isFalse);
+        expect(
+          automationRuleMatches(
+            foreign,
+            saturday.copyWith(
+              amount: const Money(amountMinor: 1000, currency: 'EUR'),
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('append note adds once and stop rule halts later rules', () {
+      final state = sampleLedgerState();
+      const note = AutomationRule(
+        id: 'n',
+        name: 'Note',
+        keywords: ['uber'],
+        appendNote: 'Claim from office',
+        stopProcessing: true,
+      );
+      const tag = AutomationRule(
+        id: 't',
+        name: 'Tag',
+        keywords: ['uber'],
+        addTags: ['travel'],
+      );
+      final once = applyAutomationRules([note, tag], ride, state);
+      expect(once.notes, 'UBER trip to airport\nClaim from office');
+      expect(once.tags, isEmpty);
+      expect(
+        identical(applyAutomationActions(note, once, state), once),
+        isTrue,
+      );
+      // A rule that changes nothing does not stop the rules after it.
+      expect(applyAutomationRules([note, tag], once, state).tags, ['travel']);
+    });
+
+    test('new fields survive a JSON round trip', () {
+      final rule = AutomationRule(
+        id: 'r',
+        name: 'Trip',
+        keywordMode: AutomationKeywordMode.all,
+        matchStyle: AutomationMatchStyle.startsWith,
+        sources: const [AutomationSource.import, AutomationSource.receipt],
+        weekdays: const [6, 7],
+        activeFrom: DateTime(2025, 1, 2),
+        activeUntil: DateTime(2025, 1, 9),
+        foreignCurrencyOnly: true,
+        appendNote: 'Trip',
+        stopProcessing: true,
+      );
+      final back = AutomationRule.fromJson(rule.toJson())!;
+      expect(back.keywordMode, AutomationKeywordMode.all);
+      expect(back.matchStyle, AutomationMatchStyle.startsWith);
+      expect(back.sources, rule.sources);
+      expect(back.weekdays, [6, 7]);
+      expect(back.activeFrom, DateTime(2025, 1, 2));
+      expect(back.activeUntil, DateTime(2025, 1, 9));
+      expect(back.foreignCurrencyOnly, isTrue);
+      expect(back.appendNote, 'Trip');
+      expect(back.stopProcessing, isTrue);
+      expect(
+        AutomationRule.fromJson({'id': 'x', 'name': 'x'})!.toJson().keys,
+        isNot(contains('sources')),
+      );
+    });
+
+    test('every template builds a rule that is valid once completed', () {
+      for (final template in WorkflowTemplate.values) {
+        final rule = template.build('t');
+        final completed = rule.copyWith(
+          keywords: rule.hasCondition ? null : ['x'],
+          addTags: rule.hasAction ? null : ['y'],
+        );
+        expect(completed.isValid, isTrue, reason: template.name);
+      }
     });
   });
 
@@ -240,6 +581,52 @@ void main() {
 
       await controller.deleteAutomationRule('r');
       expect(controller.state.preferences.automationRules, isEmpty);
+    });
+
+    test('rules can be reordered, duplicated and run together', () async {
+      final controller = LedgerController(
+        const LedgerRepository(),
+        initialState: sampleLedgerState(),
+      );
+      addTearDown(controller.dispose);
+      await controller.saveAutomationRule(
+        const AutomationRule(
+          id: 'a',
+          name: 'Stop',
+          keywords: ['metro'],
+          addTags: ['first'],
+          stopProcessing: true,
+        ),
+      );
+      await controller.saveAutomationRule(
+        const AutomationRule(
+          id: 'b',
+          name: 'Second',
+          keywords: ['metro'],
+          addTags: ['second'],
+        ),
+      );
+      await controller.reorderAutomationRules(['b', 'missing', 'a']);
+      expect(controller.state.preferences.automationRules.map((r) => r.id), [
+        'b',
+        'a',
+      ]);
+
+      final copy = await controller.duplicateAutomationRule('b', 'c');
+      expect(copy!.enabled, isFalse);
+      expect(copy.name, 'Second (copy)');
+      expect(controller.state.preferences.automationRules.map((r) => r.id), [
+        'b',
+        'c',
+        'a',
+      ]);
+
+      expect(await controller.runAutomationsOnExisting(), 1);
+      expect(
+        controller.state.transactions.firstWhere((t) => t.id == 'tx-ride').tags,
+        containsAll(['second', 'first']),
+      );
+      expect(await controller.runAutomationsOnExisting(), 0);
     });
 
     test(

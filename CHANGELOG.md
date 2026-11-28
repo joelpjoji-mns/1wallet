@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.28] - 2026-11-30
+
+### Added
+- Workflows can be limited to several accounts and categories at once (subcategories included, or "Uncategorized"), skip chosen accounts, categories or tags, require any of a set of tags, ignore records containing chosen words, and cap the amount with a maximum.
+- Workflows can remove tags, with a new "Auto-remove tags" template.
+- Tapping an account in Settings › Deleted accounts opens its records in History.
+- Workflows can require all keywords instead of any, and match keywords that a name or note starts with or is exactly.
+- Workflows can be limited to where a record came from (by hand, SMS, notifications, statement imports, planned payments, receipt scans), to chosen weekdays, to a date window, or to foreign-currency records.
+- Workflows can append a note, and a rule can stop the automations after it once it changes a record.
+- Workflows can be reordered, duplicated (as a paused copy) and all run over existing records at once.
+- New Workflows templates, grouped into Organize, Spot patterns and Tax & reports: Add a note, Tag subscriptions, Weekend spending, Tag a trip, Foreign currency, Spot refunds and Review captured records.
+
+### Changed
+- Archived accounts count in balances, reports and net worth according to their own "include" settings, instead of always being left out.
+
 ## [1.0.27] - 2026-11-29
 
 ### Added
