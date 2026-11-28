@@ -23,6 +23,7 @@ import '../transactions/transaction_row.dart';
 import '../transactions/transactions_screen.dart';
 import 'home_async_providers.dart';
 import 'home_components.dart';
+import 'home_history_link.dart';
 import 'home_widget_card.dart';
 import 'home_widget_models.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -83,7 +84,7 @@ Widget buildHomeDashboardWidget({
     ),
     HomeDashboardWidgetId.topCategories => TopCategoriesHomeWidget(
       state: state,
-      onRecords: () => onTabSelected(1),
+      onTabSelected: onTabSelected,
     ),
 
     HomeDashboardWidgetId.creditUtilization => CreditUtilizationWidget(
@@ -92,8 +93,14 @@ Widget buildHomeDashboardWidget({
     HomeDashboardWidgetId.pendingReview => PendingReviewHomeWidget(
       state: state,
     ),
-    HomeDashboardWidgetId.savingsRate => SavingsRateHomeWidget(state: state),
-    HomeDashboardWidgetId.tagCloud => TagCloudHomeWidget(state: state),
+    HomeDashboardWidgetId.savingsRate => SavingsRateHomeWidget(
+      state: state,
+      onTabSelected: onTabSelected,
+    ),
+    HomeDashboardWidgetId.tagCloud => TagCloudHomeWidget(
+      state: state,
+      onTabSelected: onTabSelected,
+    ),
     HomeDashboardWidgetId.safeToSpend => SafeToSpendHomeWidget(state: state),
     HomeDashboardWidgetId.cashBurnRunway => CashBurnRunwayHomeWidget(
       state: state,
@@ -103,6 +110,7 @@ Widget buildHomeDashboardWidget({
     ),
     HomeDashboardWidgetId.weekendWeekdayRatio => WeekendWeekdayRatioHomeWidget(
       state: state,
+      onTabSelected: onTabSelected,
     ),
     HomeDashboardWidgetId.paydayCountdown => PaydayCountdownHomeWidget(
       state: state,
@@ -110,7 +118,7 @@ Widget buildHomeDashboardWidget({
     HomeDashboardWidgetId.nextCardBill => NextCardBillHomeWidget(state: state),
     HomeDashboardWidgetId.categorySpikes => CategorySpikesHomeWidget(
       state: state,
-      onRecords: () => onTabSelected(1),
+      onTabSelected: onTabSelected,
     ),
   };
 }
@@ -223,7 +231,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                     size: 32,
                     iconSize: 18,
                     borderRadius: AppRadii.sm,
-                    onTap: () => widget.onTabSelected(1),
+                    onTap: () => _openHistory(),
                     tooltip: 'View records',
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -421,13 +429,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
           LayoutBuilder(
             builder: (context, constraints) {
               final income = InkWell(
-                onTap: () {
-                  ref.read(transactionsTypeFilterProvider.notifier).state =
-                      'income';
-                  ref.read(transactionsDateFilterProvider.notifier).state =
-                      _mapPeriodToDateFilter(_period);
-                  widget.onTabSelected(1);
-                },
+                onTap: () => _openHistory(type: 'income'),
                 borderRadius: BorderRadius.circular(AppRadii.md),
                 child: HomeFlowPanel(
                   label: 'Income',
@@ -437,13 +439,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                 ),
               );
               final expense = InkWell(
-                onTap: () {
-                  ref.read(transactionsTypeFilterProvider.notifier).state =
-                      'expense';
-                  ref.read(transactionsDateFilterProvider.notifier).state =
-                      _mapPeriodToDateFilter(_period);
-                  widget.onTabSelected(1);
-                },
+                onTap: () => _openHistory(type: 'expense'),
                 borderRadius: BorderRadius.circular(AppRadii.md),
                 child: HomeFlowPanel(
                   label: 'Expense',
@@ -477,18 +473,14 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
     );
   }
 
-  String _mapPeriodToDateFilter(String period) {
-    if (period.startsWith('custom:')) return period;
-    return switch (period) {
-      'Today' => 'today',
-      'This week' => 'this_week',
-      'This month' => 'this_month',
-      '30 days' => '30_days',
-      '6 months' => '6_months',
-      'This year' => 'this_year',
-      _ => 'all',
-    };
-  }
+  /// Balance and flow follow the selected account, so History keeps it.
+  void _openHistory({String type = 'all'}) => openHistoryFromWidget(
+    ref,
+    widget.onTabSelected,
+    period: _period,
+    type: type,
+    keepAccount: true,
+  );
 }
 
 class AccountGridHomeWidget extends ConsumerWidget {
@@ -639,7 +631,12 @@ class RecentRecordsHomeWidget extends ConsumerWidget {
       icon: Icons.format_list_bulleted_rounded,
       iconColor: Theme.of(context).colorScheme.error,
       actionLabel: 'View',
-      onAction: () => onTabSelected(1),
+      onAction: () => openHistoryFromWidget(
+        ref,
+        onTabSelected,
+        period: period,
+        keepAccount: true,
+      ),
       dateFilter: period,
       dateFilterOptions: recentRecordsDateFilterOptions,
       onDateFilterChanged: (value) {
@@ -2650,12 +2647,12 @@ class _AccountGroupRow extends StatelessWidget {
 class TopCategoriesHomeWidget extends ConsumerWidget {
   const TopCategoriesHomeWidget({
     required this.state,
-    required this.onRecords,
+    required this.onTabSelected,
     super.key,
   });
 
   final LedgerState state;
-  final VoidCallback onRecords;
+  final ValueChanged<int> onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2671,7 +2668,13 @@ class TopCategoriesHomeWidget extends ConsumerWidget {
       icon: Icons.category_outlined,
       iconColor: Theme.of(context).colorScheme.error,
       actionLabel: 'Records',
-      onRecords: onRecords,
+      onOpenHistory: (categoryIds) => openHistoryFromWidget(
+        ref,
+        onTabSelected,
+        period: period,
+        type: 'expense',
+        categoryIds: categoryIds,
+      ),
       items: items,
       period: period,
       onPeriodChanged: (val) {
@@ -2697,7 +2700,7 @@ class _CategoryListWidget extends ConsumerStatefulWidget {
     required this.icon,
     required this.iconColor,
     required this.actionLabel,
-    required this.onRecords,
+    required this.onOpenHistory,
     required this.items,
     required this.period,
     required this.onPeriodChanged,
@@ -2708,7 +2711,9 @@ class _CategoryListWidget extends ConsumerStatefulWidget {
   final IconData icon;
   final Color iconColor;
   final String actionLabel;
-  final VoidCallback onRecords;
+
+  /// Opens History for the widget period; an empty set means every category.
+  final ValueChanged<Set<String>> onOpenHistory;
   final List<_CategoryTotal> items;
   final String period;
   final ValueChanged<String> onPeriodChanged;
@@ -2721,10 +2726,8 @@ class _CategoryListWidget extends ConsumerStatefulWidget {
 class _CategoryListWidgetState extends ConsumerState<_CategoryListWidget> {
   final Set<String> _expandedCategoryIds = {};
 
-  void _onSelectCategory(Set<String> categoryIds) {
-    ref.read(transactionsCategoryFilterProvider.notifier).state = categoryIds;
-    widget.onRecords();
-  }
+  void _onSelectCategory(Set<String> categoryIds) =>
+      widget.onOpenHistory(categoryIds);
 
   @override
   Widget build(BuildContext context) {
@@ -2738,7 +2741,7 @@ class _CategoryListWidgetState extends ConsumerState<_CategoryListWidget> {
         icon: widget.icon,
         iconColor: widget.iconColor,
         actionLabel: widget.actionLabel,
-        onAction: widget.onRecords,
+        onAction: () => widget.onOpenHistory(const {}),
         dateFilter: widget.period,
         onDateFilterChanged: widget.onPeriodChanged,
         child: widget.items.isEmpty
@@ -3466,15 +3469,23 @@ List<_CategoryTotal> _categoryTotals(
       bucket.categoryIds.add(category.id);
 
       if (category.id != root.id) {
-        final currentSub = bucket.subTotals[category.id];
+        // Deeper levels roll into the root's direct child, so tapping it in
+        // History (which includes subcategories) shows the same records.
+        var child = category;
+        while (child.parentId != null && child.parentId != root.id) {
+          final parent = categoryById(state, child.parentId);
+          if (parent == null) break;
+          child = parent;
+        }
+        final currentSub = bucket.subTotals[child.id];
         if (currentSub != null) {
           currentSub.amountMinor += amount;
         } else {
-          bucket.subTotals[category.id] = _SubcategoryEntry(
-            id: category.id,
-            label: category.name,
+          bucket.subTotals[child.id] = _SubcategoryEntry(
+            id: child.id,
+            label: child.name,
             amountMinor: amount,
-            color: category.color ?? root.color,
+            color: child.color ?? root.color,
           );
         }
       } else {
@@ -3505,7 +3516,7 @@ List<_CategoryTotal> _categoryTotals(
             label: '${b.label} (Direct)',
             amountMinor: b.directAmountMinor,
             color: b.color,
-            allCategoryIds: {b.id},
+            allCategoryIds: {'$kExactCategoryFilterPrefix${b.id}'},
           ),
         );
       }

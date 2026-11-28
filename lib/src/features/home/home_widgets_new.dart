@@ -10,6 +10,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import 'home_components.dart';
+import 'home_history_link.dart';
 import 'home_widget_card.dart';
 import 'home_widget_models.dart';
 
@@ -138,9 +139,14 @@ class PendingReviewHomeWidget extends ConsumerWidget {
 // 2. Savings Rate & Flow Ratio Widget
 // ─────────────────────────────────────────────────────────────────────────────
 class SavingsRateHomeWidget extends ConsumerWidget {
-  const SavingsRateHomeWidget({required this.state, super.key});
+  const SavingsRateHomeWidget({
+    required this.state,
+    required this.onTabSelected,
+    super.key,
+  });
 
   final LedgerState state;
+  final ValueChanged<int> onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -200,6 +206,8 @@ class SavingsRateHomeWidget extends ConsumerWidget {
           : '$savingsPercentage% of income saved · $period',
       icon: Icons.trending_up_rounded,
       iconColor: toneColor,
+      actionLabel: 'Records',
+      onAction: () => openHistoryFromWidget(ref, onTabSelected, period: period),
       dateFilter: period,
       onDateFilterChanged: (val) {
         final newFilters = Map<String, String>.from(
@@ -308,6 +316,12 @@ class SavingsRateHomeWidget extends ConsumerWidget {
                     ),
                     icon: Icons.arrow_downward_rounded,
                     tone: MetricTone.positive,
+                    onTap: () => openHistoryFromWidget(
+                      ref,
+                      onTabSelected,
+                      period: period,
+                      type: 'income',
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -326,6 +340,12 @@ class SavingsRateHomeWidget extends ConsumerWidget {
                     ),
                     icon: Icons.arrow_upward_rounded,
                     tone: MetricTone.danger,
+                    onTap: () => openHistoryFromWidget(
+                      ref,
+                      onTabSelected,
+                      period: period,
+                      type: 'expense',
+                    ),
                   ),
                 ),
               ],
@@ -341,9 +361,14 @@ class SavingsRateHomeWidget extends ConsumerWidget {
 // 4. Tag Spending Breakdown Widget
 // ─────────────────────────────────────────────────────────────────────────────
 class TagCloudHomeWidget extends ConsumerWidget {
-  const TagCloudHomeWidget({required this.state, super.key});
+  const TagCloudHomeWidget({
+    required this.state,
+    required this.onTabSelected,
+    super.key,
+  });
 
   final LedgerState state;
+  final ValueChanged<int> onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -424,47 +449,56 @@ class TagCloudHomeWidget extends ConsumerWidget {
               runSpacing: AppSpacing.xs,
               children: [
                 for (final tagEntry in topTags)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.xs,
+                  InkWell(
+                    onTap: () => openHistoryFromWidget(
+                      ref,
+                      onTabSelected,
+                      period: period,
+                      tag: tagEntry.key,
                     ),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                      border: Border.all(
-                        color: scheme.outlineVariant.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tagEntry.key.startsWith('#')
-                              ? tagEntry.key
-                              : '#${tagEntry.key}',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: scheme.primary,
-                              ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: Border.all(
+                          color: scheme.outlineVariant.withValues(alpha: 0.5),
                         ),
-                        const SizedBox(width: AppSpacing.xs),
-                        PrivacyText(
-                          _signedMoneyLabel(
-                            tagEntry.value,
-                            displayCurrency,
-                            state.preferences.locale,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tagEntry.key.startsWith('#')
+                                ? tagEntry.key
+                                : '#${tagEntry.key}',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.primary,
+                                ),
                           ),
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: _signedTone(
-                                  tagEntry.value,
-                                ).resolve(scheme, standard: scheme.onSurface),
-                              ),
-                        ),
-                      ],
+                          const SizedBox(width: AppSpacing.xs),
+                          PrivacyText(
+                            _signedMoneyLabel(
+                              tagEntry.value,
+                              displayCurrency,
+                              state.preferences.locale,
+                            ),
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: _signedTone(
+                                    tagEntry.value,
+                                  ).resolve(scheme, standard: scheme.onSurface),
+                                ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
@@ -1106,9 +1140,14 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
 // 9. Weekend vs Weekday Spend Ratio Widget
 // ─────────────────────────────────────────────────────────────────────────────
 class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
-  const WeekendWeekdayRatioHomeWidget({required this.state, super.key});
+  const WeekendWeekdayRatioHomeWidget({
+    required this.state,
+    required this.onTabSelected,
+    super.key,
+  });
 
   final LedgerState state;
+  final ValueChanged<int> onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1161,6 +1200,15 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
           : '$weekendPct% weekend · $weekdayPct% weekday',
       icon: Icons.weekend_outlined,
       iconColor: scheme.secondary,
+      actionLabel: totalMinor == 0 ? null : 'Records',
+      onAction: totalMinor == 0
+          ? null
+          : () => openHistoryFromWidget(
+              ref,
+              onTabSelected,
+              period: period,
+              type: 'expense',
+            ),
       dateFilter: period,
       onDateFilterChanged: (val) {
         final newFilters = Map<String, String>.from(

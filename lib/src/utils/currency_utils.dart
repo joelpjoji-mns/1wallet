@@ -193,8 +193,7 @@ IconData iconForCurrency(String code) {
     'MXN' ||
     'CLP' ||
     'COP' ||
-    'ARS' =>
-      Icons.attach_money_rounded,
+    'ARS' => Icons.attach_money_rounded,
     'EUR' => Icons.euro_rounded,
     'GBP' => Icons.currency_pound_rounded,
     'INR' => Icons.currency_rupee_rounded,

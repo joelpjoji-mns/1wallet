@@ -124,7 +124,8 @@ class BottomIslandNavBar extends StatelessWidget {
             final requiredLabelWidth =
                 labelWidths.fold<double>(
                   0,
-                  (widest, width) => math.max(widest, math.max(48.0, width + 12)),
+                  (widest, width) =>
+                      math.max(widest, math.max(48.0, width + 12)),
                 ) *
                 items.length;
             final normalWidth = math.min(totalWidth, AppSizes.islandMaxWidth);
@@ -168,10 +169,9 @@ class BottomIslandNavBar extends StatelessWidget {
             final otherWidth = items.length > 1
                 ? (islandWidth - selectedWidth) / (items.length - 1)
                 : 0.0;
-            final indicatorAlignment = compactLabels &&
-                    islandWidth > selectedWidth
-                ? (activeTab * otherWidth / (islandWidth - selectedWidth)) *
-                          2 -
+            final indicatorAlignment =
+                compactLabels && islandWidth > selectedWidth
+                ? (activeTab * otherWidth / (islandWidth - selectedWidth)) * 2 -
                       1
                 : items.length > 1
                 ? -1.0 +
@@ -294,37 +294,41 @@ class BottomIslandNavBar extends StatelessWidget {
                                       border: Border.all(
                                         color: isDark
                                             ? (hasIslandBorder
-                                                ? borderColor
-                                                : Colors.transparent)
+                                                  ? borderColor
+                                                  : Colors.transparent)
                                             : const Color(0x330F172A),
                                         width: isDark ? borderWidth : 1.0,
                                       ),
                                       gradient: isDark
                                           ? (fillAlphaTop > 0 ||
-                                                  fillAlphaBottom > 0)
-                                              ? LinearGradient(
-                                                  begin: Alignment.topCenter,
-                                                  end: Alignment.bottomCenter,
-                                                  colors: [
-                                                    const Color(
-                                                      0xFF1E2026,
-                                                    ).withAlphaFactor(
-                                                      fillAlphaTop,
-                                                    ),
-                                                    const Color(
-                                                      0xFF121418,
-                                                    ).withAlphaFactor(
-                                                      fillAlphaBottom,
-                                                    ),
-                                                  ],
-                                                )
-                                              : null
+                                                    fillAlphaBottom > 0)
+                                                ? LinearGradient(
+                                                    begin: Alignment.topCenter,
+                                                    end: Alignment.bottomCenter,
+                                                    colors: [
+                                                      const Color(
+                                                        0xFF1E2026,
+                                                      ).withAlphaFactor(
+                                                        fillAlphaTop,
+                                                      ),
+                                                      const Color(
+                                                        0xFF121418,
+                                                      ).withAlphaFactor(
+                                                        fillAlphaBottom,
+                                                      ),
+                                                    ],
+                                                  )
+                                                : null
                                           : LinearGradient(
                                               begin: Alignment.topCenter,
                                               end: Alignment.bottomCenter,
                                               colors: [
-                                                Colors.white.withValues(alpha: 0.85),
-                                                Colors.white.withValues(alpha: 0.65),
+                                                Colors.white.withValues(
+                                                  alpha: 0.85,
+                                                ),
+                                                Colors.white.withValues(
+                                                  alpha: 0.65,
+                                                ),
                                               ],
                                             ),
                                       boxShadow: [
@@ -347,7 +351,8 @@ class BottomIslandNavBar extends StatelessWidget {
                                               0.0,
                                             ),
                                             child: FractionallySizedBox(
-                                              widthFactor: compactLabels &&
+                                              widthFactor:
+                                                  compactLabels &&
                                                       islandWidth > 0
                                                   ? selectedWidth / islandWidth
                                                   : 1.0 / items.length,

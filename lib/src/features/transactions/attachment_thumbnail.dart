@@ -142,7 +142,8 @@ Future<void> showAttachmentPreviewDialog(
                       tooltip: 'Open with external viewer',
                       onPressed: () async {
                         try {
-                          final uri = Uri.tryParse(attachment.uri) ??
+                          final uri =
+                              Uri.tryParse(attachment.uri) ??
                               Uri.file(attachment.uri);
                           await launchUrl(
                             uri,

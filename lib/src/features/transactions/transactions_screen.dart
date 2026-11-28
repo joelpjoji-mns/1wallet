@@ -362,9 +362,15 @@ final _monthlyStatsProvider = Provider.autoDispose
 final transactionsTypeFilterProvider = StateProvider<String>((ref) => 'all');
 final transactionsDateFilterProvider = StateProvider<String>((ref) => 'all');
 final transactionsStatusFilterProvider = StateProvider<String>((ref) => 'all');
+
+/// History's category selection. Ids match their subcategories too; an id
+/// prefixed with [kExactCategoryFilterPrefix] matches only that category, and
+/// [categoryTreeUncategorizedKey] selects records without a category.
 final transactionsCategoryFilterProvider = StateProvider<Set<String>>(
   (ref) => <String>{},
 );
+
+const String kExactCategoryFilterPrefix = '=';
 final transactionsTagFilterProvider = StateProvider<String>((ref) => 'all');
 
 class TransactionsScreen extends ConsumerStatefulWidget {
@@ -381,8 +387,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   final _commandStripKey = GlobalKey();
   var _query = '';
-  final Set<String> _categoryFilters = <String>{};
-  var _includeUncategorizedCategory = false;
   final Set<String> _selectedTransactionIds = <String>{};
 
   @override
@@ -393,17 +397,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final dateFilter = ref.watch(transactionsDateFilterProvider);
     final statusFilter = ref.watch(transactionsStatusFilterProvider);
     final tagFilter = ref.watch(transactionsTagFilterProvider);
-    final globalCategoryFilter = ref.watch(transactionsCategoryFilterProvider);
-    final effectiveCategoryFilters = globalCategoryFilter.isNotEmpty
-        ? globalCategoryFilter
-        : _categoryFilters;
+    final categorySelection = ref.watch(transactionsCategoryFilterProvider);
+    final includeUncategorized = categorySelection.contains(
+      categoryTreeUncategorizedKey,
+    );
+    final categoryIds = categorySelection
+        .where((id) => id != categoryTreeUncategorizedKey)
+        .toSet();
     final filterState = _TransactionFilterState(
       query: _query,
       typeFilter: typeFilter,
       dateFilter: dateFilter,
       statusFilter: statusFilter,
-      categoryFilterIds: effectiveCategoryFilters,
-      includeUncategorizedCategory: _includeUncategorizedCategory,
+      categoryFilterIds: categoryIds,
+      includeUncategorizedCategory: includeUncategorized,
       accountFilter: accountFilter,
       tagFilter: tagFilter,
     );
@@ -441,8 +448,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       typeActive: typeFilter != 'all',
       dateActive: dateFilter != _defaultDateFilter,
       accountActive: accountFilter != null,
-      categoryActive:
-          _categoryFilters.isNotEmpty || _includeUncategorizedCategory,
+      categoryActive: categorySelection.isNotEmpty,
       statusActive: statusFilter != 'all',
       hasActiveFilters: hasActiveFilters,
       onQueryChanged: (value) => setState(() => _query = value),
@@ -969,18 +975,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         statusFilter != 'all' ||
         tagFilter != 'all' ||
         accountFilter != null ||
-        _categoryFilters.isNotEmpty ||
-        ref.read(transactionsCategoryFilterProvider).isNotEmpty ||
-        _includeUncategorizedCategory;
+        ref.read(transactionsCategoryFilterProvider).isNotEmpty;
   }
 
   void _clearFilters() {
     ref.read(transactionsCategoryFilterProvider.notifier).state = {};
-    setState(() {
-      _query = '';
-      _categoryFilters.clear();
-      _includeUncategorizedCategory = false;
-    });
+    setState(() => _query = '');
     ref.read(transactionsTypeFilterProvider.notifier).state = 'all';
     ref.read(transactionsDateFilterProvider.notifier).state =
         _defaultDateFilter;
@@ -1079,35 +1079,33 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Future<void> _showCategoryFilter(LedgerState state) async {
+    final selection = ref.read(transactionsCategoryFilterProvider);
     final result = await showCategoryTreeMultiSelectPicker(
       context: context,
       state: state,
-      initialSelectedCategoryIds: _categoryFilters,
-      initialIncludeUncategorized: _includeUncategorizedCategory,
+      initialSelectedCategoryIds: {
+        for (final id in selection)
+          if (id != categoryTreeUncategorizedKey) _plainCategoryId(id),
+      },
+      initialIncludeUncategorized: selection.contains(
+        categoryTreeUncategorizedKey,
+      ),
       title: 'Choose categories',
     );
     if (result == null) return;
-
-    final hasUncategorized = result.contains(categoryTreeUncategorizedKey);
-    final categoryIds = result
-        .where((id) => id != categoryTreeUncategorizedKey)
+    ref.read(transactionsCategoryFilterProvider.notifier).state = result
         .toSet();
-
-    setState(() {
-      _categoryFilters
-        ..clear()
-        ..addAll(categoryIds);
-      _includeUncategorizedCategory = hasUncategorized;
-    });
   }
 
   String _categoryFilterLabel(LedgerState state) {
-    final count =
-        _categoryFilters.length + (_includeUncategorizedCategory ? 1 : 0);
+    final selection = ref.read(transactionsCategoryFilterProvider);
+    final count = selection.length;
     if (count == 0) return 'All categories';
-    if (count == 1 && _includeUncategorizedCategory) return 'Uncategorized';
+    if (count == 1 && selection.first == categoryTreeUncategorizedKey) {
+      return 'Uncategorized';
+    }
     if (count == 1) {
-      final category = categoryById(state, _categoryFilters.first);
+      final category = categoryById(state, _plainCategoryId(selection.first));
       return category?.name ?? '1 category';
     }
     return '$count categories';
@@ -1273,6 +1271,12 @@ class _TransactionFilterState {
   );
 }
 
+@visibleForTesting
+Set<String> historyCategoryMatchIds(
+  LedgerState state,
+  List<String> categoryFilters,
+) => _selectedCategoryMatchIds(state, categoryFilters);
+
 Set<String> _selectedCategoryMatchIds(
   LedgerState state,
   List<String> categoryFilters,
@@ -1286,10 +1290,18 @@ Set<String> _selectedCategoryMatchIds(
   }
 
   for (final id in categoryFilters) {
-    addWithDescendants(id);
+    if (id.startsWith(kExactCategoryFilterPrefix)) {
+      ids.add(_plainCategoryId(id));
+    } else {
+      addWithDescendants(id);
+    }
   }
   return ids;
 }
+
+String _plainCategoryId(String id) => id.startsWith(kExactCategoryFilterPrefix)
+    ? id.substring(kExactCategoryFilterPrefix.length)
+    : id;
 
 bool _matchesDateFilter(DateTime date, String dateFilter, {DateTime? now}) {
   final norm = dateFilter.trim().toLowerCase().replaceAll(RegExp(r'[\s_]'), '');

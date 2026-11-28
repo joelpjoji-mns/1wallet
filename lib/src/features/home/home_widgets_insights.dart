@@ -11,6 +11,7 @@ import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import 'home_components.dart';
 import 'home_insight_selectors.dart';
+import 'home_history_link.dart';
 import 'home_widget_card.dart';
 
 String _shortDate(DateTime date, String locale) {
@@ -465,12 +466,12 @@ class NextCardBillHomeWidget extends ConsumerWidget {
 class CategorySpikesHomeWidget extends ConsumerWidget {
   const CategorySpikesHomeWidget({
     required this.state,
-    required this.onRecords,
+    required this.onTabSelected,
     super.key,
   });
 
   final LedgerState state;
-  final VoidCallback onRecords;
+  final ValueChanged<int> onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -500,7 +501,18 @@ class CategorySpikesHomeWidget extends ConsumerWidget {
           for (final spike in result.items) ...[
             if (spike != result.items.first)
               const Divider(height: AppSpacing.md),
-            _SpikeRow(spike: spike, locale: locale),
+            // Spikes compare this month so far, refunds included, per
+            // top-level category (with its subcategories).
+            InkWell(
+              onTap: () => openHistoryFromWidget(
+                ref,
+                onTabSelected,
+                period: 'This month',
+                categoryIds: {spike.category.id},
+              ),
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: _SpikeRow(spike: spike, locale: locale),
+            ),
           ],
         ],
       );
@@ -516,7 +528,14 @@ class CategorySpikesHomeWidget extends ConsumerWidget {
           ? scheme.error
           : scheme.primary,
       actionLabel: result.items.isEmpty ? null : 'Records',
-      onAction: result.items.isEmpty ? null : onRecords,
+      onAction: result.items.isEmpty
+          ? null
+          : () => openHistoryFromWidget(
+              ref,
+              onTabSelected,
+              period: 'This month',
+              type: 'expense',
+            ),
       child: DefaultTextStyle.merge(style: textTheme.bodyMedium, child: body),
     );
   }

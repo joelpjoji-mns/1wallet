@@ -180,6 +180,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.30',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.30',
+    versionCode: 30,
+    runtimeVersion: '1.0.30',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-29T09:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Tapping a home widget opens History with the same period and filters it shows',
+        'Categories and subcategories open History for that category and its time range',
+        'Tags, savings rate, weekend split and spending spikes link to their records',
+      ],
+      bugFixes: const [
+        'Category widget rolls deeper subcategories into their parent so totals match History',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.29',
     platform: 'android',
     channel: 'stable',

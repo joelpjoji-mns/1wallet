@@ -71,7 +71,9 @@ void main() {
   });
 
   group('PremiumSearchInput Cupertino icon bundling test', () {
-    testWidgets('PremiumSearchInput renders search bar successfully', (tester) async {
+    testWidgets('PremiumSearchInput renders search bar successfully', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

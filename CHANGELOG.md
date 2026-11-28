@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.30] - 2026-11-29
+
+### Added
+- Home widgets open History with the same filters they show: period (including Last month, 2 weeks and 1 year as exact date ranges), type, category with all its subcategories, and tag.
+- Top categories: tapping a category or subcategory opens History for it and the widget's time range. "(Direct)" rows match only the parent category, and Uncategorized opens uncategorized records.
+- Tag breakdown chips, Savings rate income and expense tiles, Weekend vs weekday, and Unusual spending rows now link to their records.
+
+### Fixed
+- The category widget rolls sub-subcategories into their top-level subcategory, so the amount shown matches what History lists.
+
 ## [1.0.29] - 2026-11-28
 
 ### Changed

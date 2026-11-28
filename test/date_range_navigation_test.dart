@@ -14,7 +14,10 @@ void main() {
     test('shiftDateFilter handles today', () {
       final shiftedPast = shiftDateFilter('today', -1, now: fixedNow);
       expect(shiftedPast, 'custom:2026-11-21..2026-11-21');
-      expect(formatCustomDateRangeLabel(shiftedPast, now: fixedNow), 'Yesterday');
+      expect(
+        formatCustomDateRangeLabel(shiftedPast, now: fixedNow),
+        'Yesterday',
+      );
 
       final shiftedFuture = shiftDateFilter(shiftedPast, 1, now: fixedNow);
       expect(shiftedFuture, 'today');
@@ -25,7 +28,10 @@ void main() {
       // Week of Nov 22, 2026 starts Monday Nov 16 to Sunday Nov 22.
       // Previous week starts Monday Nov 09 to Sunday Nov 15.
       expect(shiftedPast, 'custom:2026-11-09..2026-11-15');
-      expect(formatCustomDateRangeLabel(shiftedPast, now: fixedNow), 'Last week');
+      expect(
+        formatCustomDateRangeLabel(shiftedPast, now: fixedNow),
+        'Last week',
+      );
 
       final shiftedForward = shiftDateFilter(shiftedPast, 1, now: fixedNow);
       expect(shiftedForward, 'this_week');
@@ -34,7 +40,10 @@ void main() {
     test('shiftDateFilter handles this_month', () {
       final shiftedPast = shiftDateFilter('this_month', -1, now: fixedNow);
       expect(shiftedPast, 'custom:2026-10-01..2026-10-31');
-      expect(formatCustomDateRangeLabel(shiftedPast, now: fixedNow), 'Last month');
+      expect(
+        formatCustomDateRangeLabel(shiftedPast, now: fixedNow),
+        'Last month',
+      );
 
       final shiftedForward = shiftDateFilter(shiftedPast, 1, now: fixedNow);
       expect(shiftedForward, 'this_month');
@@ -43,7 +52,10 @@ void main() {
     test('shiftDateFilter handles this_year', () {
       final shiftedPast = shiftDateFilter('this_year', -1, now: fixedNow);
       expect(shiftedPast, 'custom:2025-01-01..2025-12-31');
-      expect(formatCustomDateRangeLabel(shiftedPast, now: fixedNow), 'Last year');
+      expect(
+        formatCustomDateRangeLabel(shiftedPast, now: fixedNow),
+        'Last year',
+      );
 
       final shiftedForward = shiftDateFilter(shiftedPast, 1, now: fixedNow);
       expect(shiftedForward, 'this_year');
@@ -62,46 +74,49 @@ void main() {
       expect(shiftDateFilter('all', 1, now: fixedNow), 'all');
     });
 
-    test('shiftDateFilter handles continuous 2+ shifts left and right seamlessly', () {
-      // Start from This month (Nov 2026)
-      var filter = 'This month';
-      // 1st shift left -> Oct 2026
-      filter = shiftDateFilter(filter, -1, now: fixedNow);
-      expect(filter, 'custom:2026-10-01..2026-10-31');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'Last month');
+    test(
+      'shiftDateFilter handles continuous 2+ shifts left and right seamlessly',
+      () {
+        // Start from This month (Nov 2026)
+        var filter = 'This month';
+        // 1st shift left -> Oct 2026
+        filter = shiftDateFilter(filter, -1, now: fixedNow);
+        expect(filter, 'custom:2026-10-01..2026-10-31');
+        expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'Last month');
 
-      // 2nd shift left -> Sep 2026
-      filter = shiftDateFilter(filter, -1, now: fixedNow);
-      expect(filter, 'custom:2026-09-01..2026-09-30');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'September');
+        // 2nd shift left -> Sep 2026
+        filter = shiftDateFilter(filter, -1, now: fixedNow);
+        expect(filter, 'custom:2026-09-01..2026-09-30');
+        expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'September');
 
-      // 3rd shift left -> Aug 2026
-      filter = shiftDateFilter(filter, -1, now: fixedNow);
-      expect(filter, 'custom:2026-08-01..2026-08-31');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'August');
+        // 3rd shift left -> Aug 2026
+        filter = shiftDateFilter(filter, -1, now: fixedNow);
+        expect(filter, 'custom:2026-08-01..2026-08-31');
+        expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'August');
 
-      // 1st shift right -> back to Sep 2026
-      filter = shiftDateFilter(filter, 1, now: fixedNow);
-      expect(filter, 'custom:2026-09-01..2026-09-30');
+        // 1st shift right -> back to Sep 2026
+        filter = shiftDateFilter(filter, 1, now: fixedNow);
+        expect(filter, 'custom:2026-09-01..2026-09-30');
 
-      // 2nd shift right -> back to Oct 2026
-      filter = shiftDateFilter(filter, 1, now: fixedNow);
-      expect(filter, 'custom:2026-10-01..2026-10-31');
+        // 2nd shift right -> back to Oct 2026
+        filter = shiftDateFilter(filter, 1, now: fixedNow);
+        expect(filter, 'custom:2026-10-01..2026-10-31');
 
-      // 3rd shift right -> back to current month
-      filter = shiftDateFilter(filter, 1, now: fixedNow);
-      expect(filter, 'this_month');
+        // 3rd shift right -> back to current month
+        filter = shiftDateFilter(filter, 1, now: fixedNow);
+        expect(filter, 'this_month');
 
-      // 4th shift right -> Dec 2026 (future)
-      filter = shiftDateFilter(filter, 1, now: fixedNow);
-      expect(filter, 'custom:2026-12-01..2026-12-31');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'December');
+        // 4th shift right -> Dec 2026 (future)
+        filter = shiftDateFilter(filter, 1, now: fixedNow);
+        expect(filter, 'custom:2026-12-01..2026-12-31');
+        expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'December');
 
-      // 5th shift right -> Jan 2027
-      filter = shiftDateFilter(filter, 1, now: fixedNow);
-      expect(filter, 'custom:2027-01-01..2027-01-31');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'Jan 2027');
-    });
+        // 5th shift right -> Jan 2027
+        filter = shiftDateFilter(filter, 1, now: fixedNow);
+        expect(filter, 'custom:2027-01-01..2027-01-31');
+        expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'Jan 2027');
+      },
+    );
 
     test('shiftDateFilter handles continuous 2+ shifts for weeks', () {
       var filter = 'This week';
@@ -114,7 +129,10 @@ void main() {
       // 2nd shift left -> Nov 2 .. Nov 8
       filter = shiftDateFilter(filter, -1, now: fixedNow);
       expect(filter, 'custom:2026-11-02..2026-11-08');
-      expect(formatCustomDateRangeLabel(filter, now: fixedNow), 'Nov 2 – Nov 8, 2026');
+      expect(
+        formatCustomDateRangeLabel(filter, now: fixedNow),
+        'Nov 2 – Nov 8, 2026',
+      );
 
       // 3rd shift left -> Oct 26 .. Nov 1
       filter = shiftDateFilter(filter, -1, now: fixedNow);
@@ -131,7 +149,9 @@ void main() {
   });
 
   group('GlassDropdownPill with Arrow and Swipe Navigation', () {
-    testWidgets('renders left and right arrows and responds to taps and swipes', (tester) async {
+    testWidgets('renders left and right arrows and responds to taps and swipes', (
+      tester,
+    ) async {
       int prevCalls = 0;
       int nextCalls = 0;
       String currentVal = 'this_week';

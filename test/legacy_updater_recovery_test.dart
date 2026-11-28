@@ -163,5 +163,4 @@ void main() {
       expect(provider.state.errorMessage, contains('integrity check failed'));
     },
   );
-
 }

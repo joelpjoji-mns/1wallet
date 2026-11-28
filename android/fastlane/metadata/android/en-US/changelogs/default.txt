@@ -1,3 +1,4 @@
-- Workflows: removed duplicate templates (subscriptions, refunds, captured review)
-- Use Auto-tag by keywords or the Review inbox instead
-- Your saved automations are unchanged
+- Tap any home widget to open History with the same period and filters
+- Categories and subcategories open History for that category and time range
+- Tags, savings rate, weekend split and spending spikes link to their records
+- Category totals now match History for deeper subcategories

@@ -679,7 +679,9 @@ class AuthRepository {
   }
 
   Future<void> updateDisplayName(String name) async {
-    await firebase_auth.FirebaseAuth.instance.currentUser?.updateDisplayName(name);
+    await firebase_auth.FirebaseAuth.instance.currentUser?.updateDisplayName(
+      name,
+    );
   }
 
   Future<void> signOut() async {

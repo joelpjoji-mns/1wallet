@@ -117,9 +117,7 @@ void main() {
     },
   );
 
-  testWidgets('AppMainDrawer does not show updates tab', (
-    tester,
-  ) async {
+  testWidgets('AppMainDrawer does not show updates tab', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1080, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 

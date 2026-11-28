@@ -427,17 +427,32 @@ class HomeMetricTile extends StatelessWidget {
     required this.icon,
     super.key,
     this.tone = MetricTone.standard,
+    this.onTap,
   });
 
   final String label;
   final String value;
   final IconData icon;
   final MetricTone tone;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = tone.resolve(scheme);
+    final tile = _buildTile(context, scheme, color);
+    if (onTap == null) return tile;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: tile,
+      ),
+    );
+  }
+
+  Widget _buildTile(BuildContext context, ColorScheme scheme, Color color) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(

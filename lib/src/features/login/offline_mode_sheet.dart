@@ -73,7 +73,9 @@ class _OfflineModeSheetState extends ConsumerState<OfflineModeSheet> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.xl),
             side: BorderSide(
-              color: scheme.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.8),
+              color: scheme.outlineVariant.withValues(
+                alpha: isDark ? 0.35 : 0.8,
+              ),
               width: 1.0,
             ),
           ),
@@ -91,7 +93,10 @@ class _OfflineModeSheetState extends ConsumerState<OfflineModeSheet> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.phonelink_lock_outlined, color: scheme.primary),
+                      Icon(
+                        Icons.phonelink_lock_outlined,
+                        color: scheme.primary,
+                      ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
@@ -169,44 +174,46 @@ class _OfflineModeSheetState extends ConsumerState<OfflineModeSheet> {
                       color: scheme.errorContainer.withValues(alpha: 0.2),
                       padding: const EdgeInsets.all(AppSpacing.sm),
                       child: Row(
-                      children: [
-                        Icon(
-                          Icons.error_outline_rounded,
-                          color: scheme.error,
-                          size: 20,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: scheme.error),
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            color: scheme.error,
+                            size: 20,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: TextStyle(color: scheme.error),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton.icon(
+                    key: OfflineModeSheet.confirmKey,
+                    onPressed: _acknowledged && !_busy
+                        ? _continueOffline
+                        : null,
+                    icon: _busy
+                        ? const AppInlineSpinner(size: 18)
+                        : const Icon(Icons.lock_outline_rounded),
+                    label: const Text('Continue offline'),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  TextButton(
+                    onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
                   ),
                 ],
-                const SizedBox(height: AppSpacing.md),
-                FilledButton.icon(
-                  key: OfflineModeSheet.confirmKey,
-                  onPressed: _acknowledged && !_busy ? _continueOffline : null,
-                  icon: _busy
-                      ? const AppInlineSpinner(size: 18)
-                      : const Icon(Icons.lock_outline_rounded),
-                  label: const Text('Continue offline'),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                TextButton(
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 }
 

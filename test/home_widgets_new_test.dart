@@ -206,7 +206,9 @@ void main() {
         );
 
         await tester.pumpWidget(
-          buildTestApp(SavingsRateHomeWidget(state: state)),
+          buildTestApp(
+            SavingsRateHomeWidget(state: state, onTabSelected: (_) {}),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -257,7 +259,9 @@ void main() {
           ),
         );
 
-        await tester.pumpWidget(buildTestApp(TagCloudHomeWidget(state: state)));
+        await tester.pumpWidget(
+          buildTestApp(TagCloudHomeWidget(state: state, onTabSelected: (_) {})),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Tag breakdown'), findsOneWidget);
@@ -399,7 +403,9 @@ void main() {
         );
 
         await tester.pumpWidget(
-          buildTestApp(WeekendWeekdayRatioHomeWidget(state: state)),
+          buildTestApp(
+            WeekendWeekdayRatioHomeWidget(state: state, onTabSelected: (_) {}),
+          ),
         );
         await tester.pumpAndSettle();
 

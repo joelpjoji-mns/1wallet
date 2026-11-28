@@ -246,7 +246,12 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                 _visibleMonth.month + 1,
                               );
                               setState(() => _visibleMonth = next);
-                              ref.read(calendarVisibleMonthProvider.notifier).state = next;
+                              ref
+                                      .read(
+                                        calendarVisibleMonthProvider.notifier,
+                                      )
+                                      .state =
+                                  next;
                             },
                           ),
                         ],
