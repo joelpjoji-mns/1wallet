@@ -75,7 +75,8 @@ final _filteredTransactionsProvider = Provider.autoDispose
               return false;
             }
             if (filter.typeFilter == 'transfer' &&
-                transaction.type != 'transfer') {
+                transaction.type != 'transfer' &&
+                transaction.type != cardPaymentType) {
               return false;
             }
             if (!_matchesDateFilter(
@@ -315,7 +316,7 @@ final _monthlyStatsProvider = Provider.autoDispose
         if (!sourceIncluded && !counterIncluded) continue;
 
         int flowMinor = 0;
-        if (t.type == 'transfer') {
+        if (t.type == 'transfer' || t.type == cardPaymentType) {
           if (sourceIncluded && !counterIncluded) {
             final converted = convertMoneyForDisplay(
               state,
@@ -699,7 +700,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           if (!sourceIncluded && !counterIncluded) continue;
 
                           int flowMinor = 0;
-                          if (t.type == 'transfer') {
+                          if (t.type == 'transfer' ||
+                              t.type == cardPaymentType) {
                             if (sourceIncluded && !counterIncluded) {
                               final converted = convertMoneyForDisplay(
                                 state,

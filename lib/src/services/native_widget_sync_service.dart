@@ -135,7 +135,7 @@ class NativeWidgetSyncService {
         final acc = accountMap[tx.accountId];
         final converted = convertMoneyForDisplay(state, tx.amount);
         final isIncome = tx.type == 'income';
-        final isTransfer = tx.type == 'transfer';
+        final isTransfer = tx.type == 'transfer' || tx.type == cardPaymentType;
         final isExpense = expenseTypes.contains(tx.type);
 
         recentEntries.add(
@@ -288,6 +288,8 @@ class NativeWidgetSyncService {
         if (t.occurredAt.isAfter(thirtyDaysAgo) && t.occurredAt.isBefore(now)) {
           final dayDiff = now.difference(t.occurredAt).inDays;
           final conv = convertMoneyForDisplay(state, t.amount, currency);
+          // A card bill payment moves money between own accounts.
+          if (t.type == cardPaymentType) continue;
           final sign = expenseTypes.contains(t.type) ? -1 : 1;
           dailyDelta[dayDiff] =
               (dailyDelta[dayDiff] ?? 0) + (conv.amountMinor * sign);

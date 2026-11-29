@@ -22,11 +22,21 @@ const expenseTypes = {
   'interest_out',
   'lent',
   'investment_buy',
-  'card_payment',
   'loan_repayment',
 };
 
 const transferTypes = {'transfer'};
+
+/// Paying a credit card bill moves money between the user's own accounts, so
+/// it lowers the paying account but is not spending. The card purchases were
+/// already counted as expenses when they were made.
+const cardPaymentType = 'card_payment';
+
+/// Types that take money out of the source account.
+bool debitsSourceAccount(String type) =>
+    expenseTypes.contains(type) ||
+    transferTypes.contains(type) ||
+    type == cardPaymentType;
 
 bool isHiddenInterest(LedgerState state, TransactionRecord transaction) {
   if (transaction.type != 'interest_in' && transaction.type != 'interest_out') {
@@ -296,8 +306,7 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
       if (incomeTypes.contains(transaction.type) ||
           transaction.type == 'adjustment') {
         direction = 1;
-      } else if (expenseTypes.contains(transaction.type) ||
-          transferTypes.contains(transaction.type)) {
+      } else if (debitsSourceAccount(transaction.type)) {
         direction = -1;
       }
       if (direction != 0) {
@@ -415,8 +424,7 @@ int sourceDelta(TransactionRecord transaction) {
   if (incomeTypes.contains(transaction.type)) {
     return transaction.amount.amountMinor;
   }
-  if (expenseTypes.contains(transaction.type) ||
-      transferTypes.contains(transaction.type)) {
+  if (debitsSourceAccount(transaction.type)) {
     return -transaction.amount.amountMinor.abs();
   }
   if (transaction.type == 'adjustment') return transaction.amount.amountMinor;

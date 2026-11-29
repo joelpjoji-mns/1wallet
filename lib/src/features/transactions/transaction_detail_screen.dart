@@ -245,7 +245,9 @@ class _TransactionDetailScreenState
                   PremiumRow(
                     icon: accountIcon(counterAccount),
                     title: counterAccount.name,
-                    subtitle: 'Counter account',
+                    subtitle: transaction.type == 'card_payment'
+                        ? 'Card paid'
+                        : 'Counter account',
                     meta: maskMoneyIfPrivate(
                       state,
                       formatMoney(

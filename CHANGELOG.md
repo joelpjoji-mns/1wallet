@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.33] - 2026-11-29
+
+### Fixed
+- Credit card bill payments (including imported ones) no longer count as spending or show up as Uncategorized. They still lower the paying account and reduce the card balance, like a transfer; the card purchases were already counted as expenses. History's Transfer filter now includes them.
+- Editing a card bill payment showed the Expense tab as selected; it now shows a Card tab, so tapping around no longer turns it into a plain expense.
+
 ## [1.0.32] - 2026-11-28
 
 ### Changed

@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.33',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.33',
+    versionCode: 33,
+    runtimeVersion: '1.0.33',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-29T00:39:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Credit card bill payments no longer count as expenses or Uncategorized',
+        'Card bill payments still update both account balances correctly',
+        'Editing a card bill payment now selects the Card tab',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.32',
     platform: 'android',
     channel: 'stable',

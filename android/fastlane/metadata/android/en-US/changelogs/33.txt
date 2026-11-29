@@ -1,0 +1,3 @@
+- Credit card bill payments no longer count as expenses or Uncategorized
+- Card bill payments update both account balances as an internal transfer
+- Editing a card bill payment now shows the Card tab

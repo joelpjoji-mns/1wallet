@@ -19,20 +19,28 @@ class AddRecordTypeTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isLoan = value == 'loan_repayment';
-    final options = isLoan
-        ? ['expense', 'income', 'transfer', 'loan_repayment']
-        : ['expense', 'income', 'transfer'];
+    // Loan repayments and card bill payments only appear as a fourth tab
+    // while editing one, so the record never shows up as a plain expense.
+    final extraType = value == 'loan_repayment' || value == 'card_payment'
+        ? value
+        : null;
+    final isCard = extraType == 'card_payment';
+    final options = ['expense', 'income', 'transfer', ?extraType];
     final selectedIndex = options.indexOf(value).clamp(0, options.length - 1);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        const labels = ['Expense', 'Income', 'Transfer', 'Loan'];
-        const icons = [
+        final labels = [
+          'Expense',
+          'Income',
+          'Transfer',
+          isCard ? 'Card' : 'Loan',
+        ];
+        final icons = [
           Icons.arrow_upward_rounded,
           Icons.arrow_downward_rounded,
           Icons.swap_horiz_rounded,
-          Icons.account_balance_outlined,
+          isCard ? Icons.credit_card_outlined : Icons.account_balance_outlined,
         ];
         final colors = [
           scheme.error,
@@ -151,20 +159,16 @@ class AddRecordTypeTabs extends StatelessWidget {
                 ],
               ),
             ),
-            if (isLoan)
+            if (extraType != null)
               GlassSegment(
                 icon: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.account_balance_outlined,
-                      size: 16,
-                      color: scheme.primary,
-                    ),
+                    Icon(icons[3], size: 16, color: scheme.primary),
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
-                      'Loan',
+                      labels[3],
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         fontWeight: selectedIndex == 3
                             ? FontWeight.w700

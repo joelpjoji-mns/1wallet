@@ -50,6 +50,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('card payment has its own selected Card type tab', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: AddRecordTypeTabs(value: 'card_payment', onChanged: (_) {}),
+        ),
+      ),
+    );
+
+    expect(find.text('Card'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('Card')).style?.fontWeight,
+      FontWeight.w700,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('account and category selectors reflow for large text', (
     tester,
   ) async {
