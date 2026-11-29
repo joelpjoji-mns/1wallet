@@ -138,6 +138,17 @@ jobs:
           RELEASE_STATUS: ${{ github.event.inputs.status || 'completed' }}
         run: |
           printf '%s' "$PLAY_STORE_JSON_KEY" > "$RUNNER_TEMP/play-store-key.json"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const credentialsPath = `${process.env.RUNNER_TEMP}/play-store-key.json`;
+          const credentials = JSON.parse(
+            fs.readFileSync(credentialsPath, 'utf8').replace(/^\uFEFF/, ''),
+          );
+          if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
+            throw new Error('Play service account credentials must be a JSON object.');
+          }
+          fs.writeFileSync(credentialsPath, `${JSON.stringify(credentials)}\n`, { mode: 0o600 });
+          NODE
           fastlane supply \
             --package_name com.joelpjoji.one.wallet \
             --json_key "$RUNNER_TEMP/play-store-key.json" \
