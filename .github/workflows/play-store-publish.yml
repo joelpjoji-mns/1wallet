@@ -98,9 +98,11 @@ jobs:
         run: node scripts/generate-play-store-release-notes.mjs
 
       - name: Build Release App Bundle
+        if: github.event.inputs.track != 'production'
         run: flutter build appbundle --release --android-skip-build-dependency-validation
 
       - name: Archive Production Release AAB
+        if: github.event.inputs.track != 'production'
         uses: actions/upload-artifact@v4
         with:
           name: app-release-aab
@@ -108,6 +110,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload to Google Play
+        if: github.event.inputs.track != 'production'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_JSON_KEY }}
@@ -117,3 +120,33 @@ jobs:
           tracks: ${{ github.event.inputs.track || 'alpha' }}
           status: ${{ github.event.inputs.status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
+
+      - name: Setup Ruby for Play track promotion
+        if: github.event.inputs.track == 'production'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+
+      - name: Install Fastlane
+        if: github.event.inputs.track == 'production'
+        run: gem install fastlane --no-document
+
+      - name: Promote alpha release to production
+        if: github.event.inputs.track == 'production'
+        env:
+          PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
+          RELEASE_STATUS: ${{ github.event.inputs.status || 'completed' }}
+        run: |
+          printf '%s' "$PLAY_STORE_JSON_KEY" > "$RUNNER_TEMP/play-store-key.json"
+          fastlane supply \
+            --package_name com.joelpjoji.one.wallet \
+            --json_key "$RUNNER_TEMP/play-store-key.json" \
+            --track alpha \
+            --track_promote_to production \
+            --track_promote_release_status "$RELEASE_STATUS" \
+            --skip_upload_aab true \
+            --skip_upload_apk true \
+            --skip_upload_metadata true \
+            --skip_upload_changelogs true \
+            --skip_upload_images true \
+            --skip_upload_screenshots true
