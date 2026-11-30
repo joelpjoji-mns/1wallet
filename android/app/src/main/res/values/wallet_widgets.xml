@@ -1,0 +1,63 @@
+<resources>
+    <string name="widget_recent_compact">Recent: %1$s</string>
+    <string name="widget_account_compact">Account: %1$s</string>
+    <string name="widget_group_compact">Group: %1$s</string>
+    <string name="widget_category_compact">Category: %1$s</string>
+    <string name="widget_tag_compact">#%1$s</string>
+    <string name="widget_stale_compact">Stale</string>
+    <color name="wallet_widget_foreground">#182528</color>
+    <color name="wallet_widget_secondary">#526368</color>
+    <item name="wallet_widget_system" type="drawable">@drawable/wallet_widget_light</item>
+    <string name="widget_title_balance">Balance</string>
+    <string name="widget_title_quick">Quick actions</string>
+    <string name="widget_title_recent">Recent records</string>
+    <string name="widget_title_safe">Safe to spend</string>
+    <string name="widget_title_upcoming">Upcoming payments</string>
+    <string name="widget_title_calendar">Daily spending</string>
+    <string name="widget_title_accounts">Accounts</string>
+    <string name="widget_title_trend">Net worth trend</string>
+    <string name="widget_title_categories">Top categories</string>
+    <string name="widget_title_currencies">Exchange rates</string>
+    <string name="widget_title_groups">Account groups</string>
+    <string name="widget_title_credit">Credit utilization</string>
+    <string name="widget_title_savings">Savings rate</string>
+    <string name="widget_title_tags">Tags</string>
+    <string name="widget_title_runway">Cash runway</string>
+    <string name="widget_title_streak">No-spend streak</string>
+    <string name="widget_title_weekend">Weekend vs weekday</string>
+    <string name="widget_title_review">Review inbox</string>
+    <string name="widget_private">Wallet hidden</string>
+    <string name="widget_signed_out">Sign in to 1Wallet</string>
+    <string name="widget_loading">Loading wallet</string>
+    <string name="widget_error">Update unavailable</string>
+    <string name="widget_open_app">Open 1Wallet</string>
+    <string name="widget_open_short">Open app</string>
+    <string name="widget_private_short">Hidden</string>
+    <string name="widget_sign_in_short">Sign in</string>
+    <string name="widget_retry_short">Retry in app</string>
+    <string name="widget_snapshot_hint">Offline snapshot · resizable</string>
+    <string name="widget_updated">Updated %1$s · open for details</string>
+    <string name="widget_stale">Last snapshot %1$s · refresh in app</string>
+    <string name="widget_stale_short">Older snapshot · open app to refresh</string>
+    <string name="widget_stale_label">Older snapshot</string>
+    <string name="widget_add">Expense</string>
+    <string name="widget_income">Income</string>
+    <string name="widget_scan">Scan</string>
+    <string name="widget_config_appearance">Appearance</string>
+    <string name="widget_config_system">Follow device</string>
+    <string name="widget_config_light">Light</string>
+    <string name="widget_config_dark">Dark</string>
+    <string name="widget_config_hide">Hide wallet information</string>
+    <string name="widget_config_privacy">Home-screen information is visible to anyone using this device. Privacy mode and app lock always hide it. Taps open the app through its normal authentication gate.</string>
+    <string name="widget_config_sizes">Resize in your launcher. Small sizes show the essentials; taller sizes add records, breakdowns and actions. Data updates when your wallet changes in the app; older snapshots are labelled.</string>
+    <string name="widget_config_save">Save widget</string>
+    <string name="widget_config_cancel">Cancel</string>
+    <style name="WalletWidgetConfigTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#BA1A36</item>
+        <item name="android:windowBackground">#F8FAFC</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F8FAFC</item>
+        <item name="android:navigationBarColor">#F8FAFC</item>
+    </style>
+</resources>

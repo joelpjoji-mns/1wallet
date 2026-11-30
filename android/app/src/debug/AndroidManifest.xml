@@ -4,5 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:networkSecurityConfig="@xml/debug_network_security_config"/>
+    <application android:networkSecurityConfig="@xml/debug_network_security_config">
+        <activity android:name=".WidgetQaActivity" android:exported="true"
+            android:theme="@style/WalletWidgetConfigTheme" />
+    </application>
 </manifest>

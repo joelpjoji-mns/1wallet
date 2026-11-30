@@ -54,6 +54,8 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         setHighRefreshRate()
         initialRoute = extractRoute(intent)
+        val widgetContext = applicationContext
+        WalletWidgets.background { WalletWidgetProvider.removeLegacyBitmaps(widgetContext) }
         NotificationReceiver.startBackgroundWorker(this)
     }
 
@@ -104,6 +106,7 @@ class MainActivity : FlutterFragmentActivity() {
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
+        WalletWidgetPublisher.register(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.joelpjoji.one.wallet/capture_queue").setMethodCallHandler { call, result ->
             CaptureQueue.executor.execute {

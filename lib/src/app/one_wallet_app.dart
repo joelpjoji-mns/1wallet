@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
@@ -13,6 +15,8 @@ import '../data/ledger_providers.dart';
 import '../features/capture/sms_inbox_reader.dart';
 import '../services/notification_service.dart';
 import '../services/native_widget_sync_service.dart';
+import '../services/native_widget_snapshot.dart';
+import '../services/native_widget_appearance.dart';
 import '../startup/startup_state.dart';
 import '../security/app_lock.dart';
 import '../features/updates/play_store_update_service.dart';
@@ -33,6 +37,29 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   String? _pendingSmsRoute;
   String? _pendingNotificationRoute;
   bool _processingSpooledForRoute = false;
+  Map<String, Object>? _nativeAppearance;
+  String? _nativeAppearanceSignature;
+
+  void _syncNativeWidgets() {
+    final startup = ref.read(startupStateProvider);
+    final availability = ref.read(appLockProvider).enabled
+        ? NativeWidgetAvailability.private
+        : startup.isRecoverableError
+        ? NativeWidgetAvailability.error
+        : startup.isPending
+        ? NativeWidgetAvailability.loading
+        : startup.destination == StartupDestination.home
+        ? NativeWidgetAvailability.ready
+        : startup.destination == StartupDestination.login ||
+              startup.destination == StartupDestination.deletion
+        ? NativeWidgetAvailability.signedOut
+        : NativeWidgetAvailability.loading;
+    NativeWidgetSyncService.syncWidgets(
+      ref.read(ledgerProvider),
+      availability: availability,
+      appearance: _nativeAppearance,
+    );
+  }
 
   @override
   void initState() {
@@ -54,6 +81,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     _listener = AppLifecycleListener(onStateChange: _onStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      _syncNativeWidgets();
       final route = await getInitialSmsRoute();
       if (!mounted) return;
       if (route != null && mounted) {
@@ -69,11 +97,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       await ref
           .read(cloudSyncControllerProvider.notifier)
           .checkAndTriggerSync();
-      if (mounted &&
-          ref.read(startupStateProvider).destination ==
-              StartupDestination.home) {
-        NativeWidgetSyncService.syncWidgets(ref.read(ledgerProvider));
-      }
+      if (mounted) _syncNativeWidgets();
     });
     _cancelSmsRoute = listenForSmsRoute((route) {
       if (mounted) {
@@ -173,6 +197,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       final startup = ref.read(startupStateProvider);
       if (!startup.isPending &&
           startup.destination == StartupDestination.home) {
+        _syncNativeWidgets();
         ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
       }
     } else if (state == AppLifecycleState.paused ||
@@ -185,77 +210,20 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   @override
   Widget build(BuildContext context) {
     final themeState = ref.watch(themeControllerProvider);
-    final activeTheme = themeState.themeMode == ThemeMode.light
-        ? AppTheme.light(
-            customAccentColor: themeState.customAccentColor,
-            colorIntensity: themeState.colorIntensity,
-            useSystemColor: themeState.useSystemColor,
-            surfaceContrast: themeState.surfaceContrast,
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-          )
-        : AppTheme.amoled(
-            customAccentColor: themeState.customAccentColor,
-            colorIntensity: themeState.colorIntensity,
-            useSystemColor: themeState.useSystemColor,
-            surfaceContrast: themeState.surfaceContrast,
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-          );
-
     ref.listen(startupStateProvider, (prev, next) {
+      _syncNativeWidgets();
       if (!next.isPending && next.destination == StartupDestination.home) {
         _tryPushPendingRoute();
-        NativeWidgetSyncService.syncWidgets(
-          ref.read(ledgerProvider),
-          theme: activeTheme,
-        );
         ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
       }
     });
 
     ref.listen(ledgerProvider, (prev, next) {
-      NativeWidgetSyncService.syncWidgets(next, theme: activeTheme);
+      _syncNativeWidgets();
     });
 
-    ref.listen(themeControllerProvider, (prev, next) {
-      final newTheme = next.themeMode == ThemeMode.light
-          ? AppTheme.light(
-              customAccentColor: next.customAccentColor,
-              colorIntensity: next.colorIntensity,
-              useSystemColor: next.useSystemColor,
-              surfaceContrast: next.surfaceContrast,
-              outlineThickness: next.outlineThickness,
-              outlineOpacity: next.outlineOpacity,
-              islandOutlineThickness: next.islandOutlineThickness,
-              islandOutlineOpacity: next.islandOutlineOpacity,
-              fabOutlineThickness: next.fabOutlineThickness,
-              fabOutlineOpacity: next.fabOutlineOpacity,
-            )
-          : AppTheme.amoled(
-              customAccentColor: next.customAccentColor,
-              colorIntensity: next.colorIntensity,
-              useSystemColor: next.useSystemColor,
-              surfaceContrast: next.surfaceContrast,
-              outlineThickness: next.outlineThickness,
-              outlineOpacity: next.outlineOpacity,
-              islandOutlineThickness: next.islandOutlineThickness,
-              islandOutlineOpacity: next.islandOutlineOpacity,
-              fabOutlineThickness: next.fabOutlineThickness,
-              fabOutlineOpacity: next.fabOutlineOpacity,
-            );
-      NativeWidgetSyncService.syncWidgets(
-        ref.read(ledgerProvider),
-        theme: newTheme,
-      );
+    ref.listen(appLockProvider, (prev, next) {
+      if (prev?.enabled != next.enabled) _syncNativeWidgets();
     });
 
     final router = ref.watch(appRouterProvider);
@@ -340,12 +308,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
         }
       },
       child: DynamicColorBuilder(
-        builder: (lightDynamic, darkDynamic) => MaterialApp.router(
-          title: '1Wallet',
-          scaffoldMessengerKey: rootScaffoldMessengerKey,
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.light(
+        builder: (lightDynamic, darkDynamic) {
+          final lightTheme = AppTheme.light(
             systemColorScheme: themeState.useSystemColor ? lightDynamic : null,
             customAccentColor: themeState.customAccentColor,
             colorIntensity: themeState.colorIntensity,
@@ -357,8 +321,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
-          ),
-          darkTheme: AppTheme.amoled(
+          );
+          final darkTheme = AppTheme.amoled(
             systemColorScheme: themeState.useSystemColor ? darkDynamic : null,
             customAccentColor: themeState.customAccentColor,
             colorIntensity: themeState.colorIntensity,
@@ -370,44 +334,64 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
-          ),
-          themeMode: themeState.themeMode,
-          builder: (context, child) {
-            if (child == null) return const SizedBox.shrink();
-            final isTest = WidgetsBinding.instance.runtimeType
-                .toString()
-                .contains('Test');
-            final appLock = AppLockGate(
-              child: PlayUpdatePromptHost(child: child),
-            );
-            final isDark =
-                themeState.themeMode == ThemeMode.dark ||
-                (themeState.themeMode == ThemeMode.system &&
-                    (MediaQuery.maybePlatformBrightnessOf(context) ??
-                            WidgetsBinding
-                                .instance
-                                .platformDispatcher
-                                .platformBrightness) ==
-                        Brightness.dark);
-            if (isTest) {
-              return appLock;
-            }
-            final glassFinish = ref.watch(glassFinishProvider);
-            return g1455.GlassHost(
-              key: ValueKey(
-                'glass_host_${themeState.themeMode}_${themeState.preference}_${themeState.customAccentColor?.toARGB32()}_${themeState.colorIntensity}_${themeState.useSystemColor}_${themeState.surfaceContrast}_${themeState.outlineThickness}_${themeState.outlineOpacity}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${themeState.fabOutlineThickness}_${themeState.fabOutlineOpacity}_${isDark}_${glassFinish.name}',
-              ),
-              content: g1455.GlassContentDeclaration.undeclared,
-              finish: glassFinish,
-              appearance: isDark ? Brightness.dark : Brightness.light,
-              backdrop: isDark
-                  ? const Color(0xFF000000)
-                  : const Color(0xFFF8FAFC),
-              richBackdrop: false,
-              child: appLock,
-            );
-          },
-        ),
+          );
+          final appearance = buildNativeWidgetAppearance(
+            light: lightTheme,
+            dark: darkTheme,
+          );
+          final signature = jsonEncode(appearance);
+          if (_nativeAppearanceSignature != signature) {
+            _nativeAppearance = appearance;
+            _nativeAppearanceSignature = signature;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _syncNativeWidgets();
+            });
+          }
+          return MaterialApp.router(
+            title: '1Wallet',
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
+            debugShowCheckedModeBanner: false,
+            routerConfig: router,
+            theme: lightTheme,
+            darkTheme: darkTheme,
+            themeMode: themeState.themeMode,
+            builder: (context, child) {
+              if (child == null) return const SizedBox.shrink();
+              final isTest = WidgetsBinding.instance.runtimeType
+                  .toString()
+                  .contains('Test');
+              final appLock = AppLockGate(
+                child: PlayUpdatePromptHost(child: child),
+              );
+              final isDark =
+                  themeState.themeMode == ThemeMode.dark ||
+                  (themeState.themeMode == ThemeMode.system &&
+                      (MediaQuery.maybePlatformBrightnessOf(context) ??
+                              WidgetsBinding
+                                  .instance
+                                  .platformDispatcher
+                                  .platformBrightness) ==
+                          Brightness.dark);
+              if (isTest) {
+                return appLock;
+              }
+              final glassFinish = ref.watch(glassFinishProvider);
+              return g1455.GlassHost(
+                key: ValueKey(
+                  'glass_host_${themeState.themeMode}_${themeState.preference}_${themeState.customAccentColor?.toARGB32()}_${themeState.colorIntensity}_${themeState.useSystemColor}_${themeState.surfaceContrast}_${themeState.outlineThickness}_${themeState.outlineOpacity}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${themeState.fabOutlineThickness}_${themeState.fabOutlineOpacity}_${isDark}_${glassFinish.name}',
+                ),
+                content: g1455.GlassContentDeclaration.undeclared,
+                finish: glassFinish,
+                appearance: isDark ? Brightness.dark : Brightness.light,
+                backdrop: isDark
+                    ? const Color(0xFF000000)
+                    : const Color(0xFFF8FAFC),
+                richBackdrop: false,
+                child: appLock,
+              );
+            },
+          );
+        },
       ),
     );
   }

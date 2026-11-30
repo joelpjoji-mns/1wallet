@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Redesigned all 18 Android launcher widgets with native, responsive text and layouts, coordinated light/dark styling, useful size-dependent detail, and real Add expense, Income, Scan and Review actions.
+- Launcher widgets now follow the existing Flutter cards: shared actual theme palettes and custom/system accents, Inter typography, matching purpose icons, tinted icon tiles and 14dp corners. Native panels replace Flutter-only backdrop blur.
+- Each widget now has launcher configuration for device/light/dark appearance and hiding wallet information. Dashboard cards and their gallery are unchanged.
+- Native selector previews match the new light/dark design. Compact widgets identify their displayed account, record, group, category or tag; tall narrow Quick actions expose additional full-width actions.
+
+### Fixed
+- Native widgets no longer crop a fixed Flutter bitmap when resized. Widget updates publish a single offline snapshot and resize callbacks select content for the space and system font size.
+- Privacy mode, app lock, sign-out and wallet-loading/error states no longer expose old financial widget data. Widget snapshots are excluded from Android backup and device transfer.
+- Removed invented safe-spend budgets, cash-burn defaults and best streaks. Missing exchange rates and undefined financial ratios show unavailable states; negative savings remain negative. Transfers and card payments no longer distort the native net-worth trend.
+- Missing credit limits no longer imply zero limits or a misleading utilization ratio. Spending today resets the current no-spend streak without erasing its best observed run.
+- Native monetary text now uses measured font and row budgets, including international glyphs and enlarged fonts, without truncating financial digits. Restored widgets without local settings default to hidden, and background updates cannot overwrite newer privacy settings.
+
 ## [1.0.33] - 2026-11-29
 
 ### Fixed

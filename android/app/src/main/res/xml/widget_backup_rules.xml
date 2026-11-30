@@ -1,0 +1,4 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
+    <exclude domain="sharedpref" path="wallet_widget_config.xml" />
+</full-backup-content>

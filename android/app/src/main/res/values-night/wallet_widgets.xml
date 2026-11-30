@@ -1,0 +1,13 @@
+<resources>
+    <color name="wallet_widget_foreground">#F1F5F9</color>
+    <color name="wallet_widget_secondary">#94A3B8</color>
+    <item name="wallet_widget_system" type="drawable">@drawable/wallet_widget_dark</item>
+    <style name="WalletWidgetConfigTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FFB2B9</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
+</resources>

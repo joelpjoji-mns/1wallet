@@ -20,6 +20,8 @@
     <application
         android:label="1wallet"
         android:name="${applicationName}"
+        android:fullBackupContent="@xml/widget_backup_rules"
+        android:dataExtractionRules="@xml/widget_data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -73,9 +75,18 @@
         </service>
 
         <!-- 1Wallet Native AppWidgets -->
+        <activity
+            android:name=".WalletWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/WalletWidgetConfigTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver
             android:name=".WalletBalanceWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_balance"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -86,7 +97,8 @@
 
         <receiver
             android:name=".QuickActionsWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_quick"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -97,7 +109,8 @@
 
         <receiver
             android:name=".RecentTransactionsWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_recent"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -108,7 +121,8 @@
 
         <receiver
             android:name=".SafeSpendWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_safe"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -119,7 +133,8 @@
 
         <receiver
             android:name=".UpcomingWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_upcoming"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -130,7 +145,8 @@
 
         <receiver
             android:name=".CalendarWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_calendar"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -141,7 +157,8 @@
 
         <receiver
             android:name=".AccountsWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_accounts"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -152,7 +169,8 @@
 
         <receiver
             android:name=".BalanceTrendWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_trend"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -163,7 +181,8 @@
 
         <receiver
             android:name=".TopCategoriesWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_categories"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -174,7 +193,8 @@
 
         <receiver
             android:name=".CurrencyValuesWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_currencies"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -185,7 +205,8 @@
 
         <receiver
             android:name=".AccountGroupsWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_groups"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -196,7 +217,8 @@
 
         <receiver
             android:name=".CreditUtilizationWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_credit"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -207,7 +229,8 @@
 
         <receiver
             android:name=".SavingsRateWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_savings"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -218,7 +241,8 @@
 
         <receiver
             android:name=".TagCloudWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_tags"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -229,7 +253,8 @@
 
         <receiver
             android:name=".CashBurnRunwayWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_runway"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -240,7 +265,8 @@
 
         <receiver
             android:name=".NoSpendStreakWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_streak"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -251,7 +277,8 @@
 
         <receiver
             android:name=".WeekendWeekdayWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_weekend"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -262,7 +289,8 @@
 
         <receiver
             android:name=".PendingReviewWidgetProvider"
-            android:exported="true">
+            android:label="@string/widget_title_review"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
