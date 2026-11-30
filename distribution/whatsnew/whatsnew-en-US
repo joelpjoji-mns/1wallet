@@ -1,3 +1,6 @@
-- Credit card bill payments no longer count as expenses or Uncategorized
-- Card bill payments update both account balances as an internal transfer
-- Editing a card bill payment now shows the Card tab
+- Redesigned all 18 Android launcher widgets with native responsive layouts
+- Configurable light, dark, and system appearance for home screen widgets
+- Widgets adopt app theme palettes, Inter typography, and purpose icons
+- Resized launcher widgets dynamically re-layout without cropping
+- Privacy mode and app lock reliably conceal widget snapshots
+- Accurate ledger calculations without distorted trends or ratios

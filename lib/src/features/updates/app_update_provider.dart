@@ -180,6 +180,33 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.34',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.34',
+    versionCode: 34,
+    runtimeVersion: '1.0.34',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-11-30T14:55:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Redesigned all 18 Android launcher widgets with native responsive layouts',
+        'Configurable light, dark, and system appearance for home screen widgets',
+        'Widgets adopt app theme palettes, Inter typography, and purpose icons',
+      ],
+      bugFixes: const [
+        'Resized launcher widgets dynamically re-layout without cropping',
+        'Privacy mode and app lock reliably conceal widget snapshots',
+        'Accurate ledger calculations without distorted trends or ratios',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.33',
     platform: 'android',
     channel: 'stable',

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.0.34] - 2026-11-30
 
 ### Changed
 - Redesigned all 18 Android launcher widgets with native, responsive text and layouts, coordinated light/dark styling, useful size-dependent detail, and real Add expense, Income, Scan and Review actions.
