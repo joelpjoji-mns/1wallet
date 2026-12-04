@@ -106,12 +106,6 @@ class _FeatureCoach extends ConsumerWidget {
     } catch (error, stack) {
       debugPrint('Feature guide failed: $error');
       debugPrintStack(stackTrace: stack);
-      if (context.mounted) {
-        showAppSnackBar(
-          context,
-          'Could not update this guide. Please try again.',
-        );
-      }
     }
   }
 

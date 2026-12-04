@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.35',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.35',
+    versionCode: 35,
+    runtimeVersion: '1.0.35',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-04T21:58:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Removed top-of-screen banner popups and dismiss alerts across all screens',
+      ],
+      notes: const [
+        'Actions such as dismissing review items, deleting records, and saving settings now complete quietly without a top banner',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.34',
     platform: 'android',
     channel: 'stable',

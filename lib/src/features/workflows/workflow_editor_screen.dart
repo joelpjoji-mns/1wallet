@@ -249,24 +249,17 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     final rule = _draft(state);
     final error = _validate(state, rule);
     if (error != null) {
-      showAppSnackBar(context, error);
       return;
     }
     setState(() => _saving = true);
     try {
-      final changed = await ref
+      await ref
           .read(ledgerProvider.notifier)
           .saveAutomationRule(
             rule,
             applyToExisting: _isNew && _applyToExisting,
           );
       if (!mounted) return;
-      showAppSnackBar(
-        context,
-        changed > 0
-            ? 'Saved “${rule.name}” and updated ${_records(changed)}.'
-            : 'Saved “${rule.name}”.',
-      );
       context.pop();
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -277,10 +270,9 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     final rule = _draft(state);
     final error = _validate(state, rule);
     if (error != null) {
-      showAppSnackBar(context, error);
       return;
     }
-    final changed = await ref
+    await ref
         .read(ledgerProvider.notifier)
         .saveAutomationRule(
           rule.copyWith(enabled: true),
@@ -288,12 +280,6 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
         );
     if (!mounted) return;
     setState(() => _enabled = true);
-    showAppSnackBar(
-      context,
-      changed > 0
-          ? 'Updated ${_records(changed)}.'
-          : 'Every matching record is already up to date.',
-    );
   }
 
   Future<void> _delete(AutomationRule rule) async {
@@ -311,7 +297,6 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     if (!confirmed || !mounted) return;
     await ref.read(ledgerProvider.notifier).deleteAutomationRule(rule.id);
     if (!mounted) return;
-    showAppSnackBar(context, 'Deleted “${rule.name}”.');
     context.pop();
   }
 
@@ -320,7 +305,6 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
         .read(ledgerProvider.notifier)
         .duplicateAutomationRule(rule.id, const Uuid().v4());
     if (copy == null || !mounted) return;
-    showAppSnackBar(context, 'Made a paused copy of “${rule.name}”.');
     context.pushReplacement('/workflows/${copy.id}');
   }
 
@@ -423,7 +407,6 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
       if (clean.isNotEmpty) byKey.putIfAbsent(clean.toLowerCase(), () => clean);
     }
     if (byKey.isEmpty) {
-      showAppSnackBar(context, 'No tags yet. Tag a record first.');
       return null;
     }
     final tags = byKey.values.toList()

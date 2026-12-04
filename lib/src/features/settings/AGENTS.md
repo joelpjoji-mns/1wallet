@@ -31,7 +31,7 @@ Manages application configuration, user preferences, security lock toggles, loca
    - Signing out clears the device-only wallet and returns to sign-in. Require the existing explicit confirmation and warn users to keep an encrypted backup first.
 4. **Canonical settings UI**:
    - Preference groups are `AppGroupedSection` + `AppGroupedTile` / `AppGroupedTile.toggle` (danger zone: `destructive: true`); never raw `GlassGroupedSection`/`GlassListTile` (they drop the app font) or bare `GlassSwitch` rows.
-   - Confirmations use `showAppConfirmDialog` (destructive when data is removed or overwritten); feedback uses `showAppSnackBar`; sheets use `showAppSheet`. The offline-upgrade sheet uses the standard panel, not the login-only `BrandFrostedPanel`.
+   - Confirmations use `showAppConfirmDialog` (destructive when data is removed or overwritten); sheets use `showAppSheet`. The offline-upgrade sheet uses the standard panel, not the login-only `BrandFrostedPanel`.
 
 ---
 

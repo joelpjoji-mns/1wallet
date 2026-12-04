@@ -266,7 +266,6 @@ class _CaptureDetailScreenState extends ConsumerState<CaptureDetailScreen> {
   Future<bool> _saveDraft(CaptureCandidate candidate, LedgerState state) async {
     final account = accountById(state, _accountId);
     if (account == null) {
-      _showCaptureMessage('Choose an account before saving.');
       return false;
     }
     final amountMinor = _amountMinorFromInput(
@@ -274,7 +273,6 @@ class _CaptureDetailScreenState extends ConsumerState<CaptureDetailScreen> {
       account.currency,
     );
     if (amountMinor <= 0) {
-      _showCaptureMessage('Enter an amount before saving.');
       return false;
     }
     await ref
@@ -291,7 +289,6 @@ class _CaptureDetailScreenState extends ConsumerState<CaptureDetailScreen> {
           suggestedCategoryId: _categoryId,
         );
     if (!mounted) return false;
-    _showCaptureMessage('Capture draft saved.');
     return true;
   }
 
@@ -305,21 +302,14 @@ class _CaptureDetailScreenState extends ConsumerState<CaptureDetailScreen> {
     final router = GoRouter.of(context);
     try {
       await router.push('/add?captureCandidateId=${candidate.id}');
-    } catch (_) {
-      if (!mounted) return;
-      _showCaptureMessage('Could not open this capture for confirmation.');
-    }
+    } catch (_) {}
   }
 
   Future<void> _dismissCandidate() async {
     await ref
         .read(ledgerProvider.notifier)
         .updateCaptureCandidateStatus(widget.candidateId, 'rejected');
-    if (!mounted) return;
-    _showCaptureMessage('Capture candidate marked rejected.');
   }
-
-  void _showCaptureMessage(String message) => showAppSnackBar(context, message);
 }
 
 String _formatAmountInput(int amountMinor, String currency) {

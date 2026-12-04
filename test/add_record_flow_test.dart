@@ -402,7 +402,6 @@ void main() {
     await tester.tap(find.byIcon(Icons.check_rounded).first);
     await tester.pumpAndSettle();
     expect(container.read(ledgerProvider).transactions.length, beforeCount);
-    expect(find.text('Choose a category.'), findsOneWidget);
 
     await tester.tap(find.text('Choose'));
     await tester.pumpAndSettle();

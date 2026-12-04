@@ -1206,16 +1206,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   name: name,
                   notes: notes,
                 );
-            if (mounted) {
-              showAppSnackBar(
-                context,
-                'Merged ${ids.length} transactions into one (${formatMoney(totalMoney, state.preferences.locale)}).',
-              );
-            }
           } catch (e) {
-            if (mounted) {
-              showAppSnackBar(context, 'Failed to merge transactions: $e');
-            }
+            debugPrint('Failed to merge transactions: $e');
           }
         },
       ),

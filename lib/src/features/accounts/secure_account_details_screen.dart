@@ -109,12 +109,6 @@ class _SecureAccountDetailsScreenState
           }
 
           if (mounted) setState(() {});
-          if (_decryptionFailed && mounted) {
-            showAppSnackBar(
-              context,
-              'Some secure fields cannot be decrypted on this device. Original data was preserved; saving is disabled.',
-            );
-          }
         } catch (e) {
           debugPrint('Decryption error: $e');
         }
@@ -140,7 +134,6 @@ class _SecureAccountDetailsScreenState
   void _copyToClipboard(String text) {
     if (text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text.replaceAll(RegExp(r'\s+'), '')));
-    showAppSnackBar(context, 'Copied to clipboard');
   }
 
   Future<void> _addCustomField() async {
@@ -195,10 +188,6 @@ class _SecureAccountDetailsScreenState
             _customFields.any((field) => field.key == nameCtrl.text))) {
       valueCtrl.dispose();
       nameCtrl.dispose();
-      showAppSnackBar(
-        context,
-        'That field name is reserved or already in use. Choose another name.',
-      );
       return;
     }
     if (result == true && nameCtrl.text.isNotEmpty && mounted) {
@@ -309,16 +298,9 @@ class _SecureAccountDetailsScreenState
           );
       if (!silent && mounted) {
         Navigator.of(context).pop();
-        showAppSnackBar(context, 'Secure details saved');
       }
     } catch (e) {
       debugPrint('Secure details save failed: ${e.runtimeType}');
-      if (mounted && !silent) {
-        showAppSnackBar(
-          context,
-          'Secure details could not be persisted. Review this wallet and retry.',
-        );
-      }
     } finally {
       _saving = false;
     }
@@ -359,7 +341,6 @@ class _SecureAccountDetailsScreenState
           );
       if (mounted) {
         Navigator.of(context).pop();
-        showAppSnackBar(context, 'Account closed and archived.');
       }
     }
   }

@@ -134,11 +134,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               privacyModeEnabled: value,
                             ),
                           );
-                      _showMessage(
-                        value
-                            ? 'Privacy mode enabled'
-                            : 'Privacy mode disabled',
-                      );
                     },
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -174,11 +169,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               hideSkippedInHistory: value,
                             ),
                           );
-                      _showMessage(
-                        value
-                            ? 'Skipped records hidden from history.'
-                            : 'Skipped records shown in history.',
-                      );
                     },
                     localeLabel: _localeLabel(state.preferences.locale),
                   ),
@@ -227,11 +217,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   notificationInboxEnabled: value,
                                 ),
                               );
-                          _showMessage(
-                            value
-                                ? 'Notification inbox enabled.'
-                                : 'Notification inbox paused.',
-                          );
                         },
                       ),
                       const GlassDivider(),
@@ -249,11 +234,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   deviceNotificationsEnabled: value,
                                 ),
                               );
-                          _showMessage(
-                            value
-                                ? 'Device notifications enabled.'
-                                : 'Device notifications disabled.',
-                          );
                         },
                       ),
                       const GlassDivider(),
@@ -272,11 +252,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   channelScheduledEnabled: value,
                                 ),
                               );
-                          _showMessage(
-                            value
-                                ? 'Scheduled records enabled'
-                                : 'Scheduled records paused',
-                          );
                         },
                       ),
                     ],
@@ -351,20 +326,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   await ref
                                       .read(appLockProvider.notifier)
                                       .enable();
-                                  final current = ref.read(appLockProvider);
-                                  _showMessage(
-                                    current.enabled
-                                        ? 'App lock enabled on this device.'
-                                        : current.message ??
-                                              'App lock was not enabled.',
-                                  );
                                 } else {
                                   await ref
                                       .read(appLockProvider.notifier)
                                       .disable();
-                                  _showMessage(
-                                    'App lock disabled on this device.',
-                                  );
                                 }
                               },
                       ),
@@ -567,8 +532,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await _replayDiscoveryHint(feature, route);
     } else if (guide.start != null && guide.end != null) {
       await _replayDiscovery(startStep: guide.start!, endStep: guide.end!);
-    } else {
-      _showMessage('Could not open the guide. Please try again.');
     }
   }
 
@@ -585,7 +548,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (error, stack) {
       debugPrint('Could not start workflow tour: $error');
       debugPrintStack(stackTrace: stack);
-      if (mounted) _showMessage('Could not start the guide. Please try again.');
     }
   }
 
@@ -619,16 +581,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (error, stack) {
       debugPrint('Could not resume guide: $error');
       debugPrintStack(stackTrace: stack);
-      if (mounted) {
-        _showMessage('Could not resume the guide. Please try again.');
-      }
     }
   }
 
   Future<void> _replayDiscoveryHint(String feature, String route) async {
     final owner = ref.read(authControllerProvider).ownerId;
     if (owner == null || GoRouter.maybeOf(context) == null) {
-      _showMessage('Open Home to start a feature guide.');
       return;
     }
     try {
@@ -637,14 +595,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .replayHint(feature);
       if (!mounted) return;
       if (ref.read(authControllerProvider).ownerId != owner) {
-        _showMessage('The active account changed. Please try again.');
         return;
       }
       context.push(route);
     } catch (error, stack) {
       debugPrint('Could not open feature guide: $error');
       debugPrintStack(stackTrace: stack);
-      if (mounted) _showMessage('Could not open the guide. Please try again.');
     }
   }
 
@@ -654,7 +610,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }) async {
     final owner = ref.read(authControllerProvider).ownerId;
     if (owner == null) {
-      _showMessage('Sign in before starting the tour.');
       return;
     }
     final confirmed = await showAppConfirmDialog(
@@ -667,7 +622,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (!mounted || !confirmed) return;
     if (ref.read(authControllerProvider).ownerId != owner) {
-      _showMessage('The active account changed. Please try again.');
       return;
     }
     try {
@@ -676,20 +630,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .replay(startStep: startStep, endStep: endStep);
       if (!mounted) return;
       if (ref.read(authControllerProvider).ownerId != owner) {
-        _showMessage('The active account changed. Please try again.');
         return;
       }
       if (GoRouter.maybeOf(context) == null) {
-        _showMessage('Open Home to continue the tour.');
         return;
       }
       context.go('/?tab=0');
     } catch (error, stack) {
       debugPrint('Could not restart the tour: $error');
       debugPrintStack(stackTrace: stack);
-      if (mounted) {
-        _showMessage('Could not restart the tour. Please try again.');
-      }
     }
   }
 
@@ -702,7 +651,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     if (!mounted) return;
     if (deleted == true) {
-      _showMessage('Verified cloud and device account data were deleted.');
       context.go('/login');
     }
   }
@@ -730,7 +678,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ref.read(permissionSetupControllerProvider.notifier).clear();
       await ref.read(authControllerProvider.notifier).setLocalDisplayName('');
       if (!mounted) return;
-      _showMessage('All local wallet data has been cleared.');
       context.go('/login');
     }
   }
@@ -751,7 +698,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     ref.read(ledgerProvider.notifier).setStartDayOfMonth(parsed);
     setState(() {});
-    _showMessage('Month start day updated.');
   }
 
   Future<void> _showLocalePicker(LedgerState state) async {
@@ -772,8 +718,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (next == null) return;
     await ref.read(ledgerProvider.notifier).setLocale(next);
-    if (!mounted) return;
-    _showMessage('Locale updated.');
   }
 
   Future<void> _editProfileName(
@@ -813,8 +757,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         await ref
             .read(authControllerProvider.notifier)
             .updateDisplayName(trimmed);
-        if (!mounted) return;
-        _showMessage('Name updated.');
       }
     }
   }
@@ -836,8 +778,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
     }
   }
-
-  void _showMessage(String message) => showAppSnackBar(context, message);
 
   String _localeLabel(String locale) {
     return switch (locale) {

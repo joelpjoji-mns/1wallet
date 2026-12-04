@@ -103,13 +103,11 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           } catch (forceError) {
             if (!mounted) return;
             setState(() => _status = 'Force restore failed: $forceError');
-            _showBackupMessage('Auto-backup restore failed.');
             return;
           }
         }
       }
       setState(() => _status = 'Auto-backup restore failed: $e');
-      _showBackupMessage('Auto-backup restore failed.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -121,11 +119,8 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     try {
       await ref.read(ledgerProvider.notifier).flushAutoBackupBeforeSignOut();
       await _checkLatestAutoBackup();
-      if (!mounted) return;
-      showAppSnackBar(context, 'Auto-backup created successfully.');
     } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(context, 'Failed to create auto-backup: $e');
+      debugPrint('Failed to create auto-backup: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -348,14 +343,10 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
       final saveLocation = outputFile ?? localSavedFile?.path;
       if (saveLocation != null) {
         setState(() => _status = 'Archive saved to $saveLocation');
-        _showBackupMessage('Archive saved successfully.');
-      } else {
-        _showBackupMessage('Save cancelled.');
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = 'Failed to save archive: $e');
-      _showBackupMessage('Failed to save archive.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -372,7 +363,6 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
         allowedExtensions: const ['json', 'txt', 'onewallet'],
       );
       if (file == null) {
-        _showBackupMessage('Archive file selection cancelled.');
         return;
       }
       fileText = file.text;
@@ -435,19 +425,15 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           } catch (e) {
             if (!mounted) return;
             setState(() => _status = 'Force restore failed: $e');
-            _showBackupMessage('Archive restore failed.');
             return;
           }
         }
       }
       setState(() => _status = 'Restore failed: $error');
-      _showBackupMessage('Archive restore failed.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
-
-  void _showBackupMessage(String message) => showAppSnackBar(context, message);
 
   Future<bool> _confirmWalletReplacement() => showAppConfirmDialog(
     context,
@@ -463,7 +449,6 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     if (ref.read(authControllerProvider).isLocalOnly) {
       const message = 'Backup restored on this device.';
       setState(() => _status = message);
-      _showBackupMessage(message);
       return;
     }
     final sync = ref.read(cloudSyncControllerProvider.notifier);
@@ -485,7 +470,6 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
         'Backup restored locally. Cloud sync failed; open Sync to retry.',
     };
     setState(() => _status = message);
-    _showBackupMessage(message);
   }
 }
 

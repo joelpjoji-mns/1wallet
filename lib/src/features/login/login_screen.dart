@@ -20,13 +20,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    ref.listen<AuthState>(authControllerProvider, (previous, next) {
-      if (next.errorMessage == null ||
-          next.errorMessage == previous?.errorMessage) {
-        return;
-      }
-      showAppSnackBar(context, next.errorMessage!);
-    });
 
     final unavailable = !auth.googleSignInAvailable;
     final textTheme = Theme.of(context).textTheme;

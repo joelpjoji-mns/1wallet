@@ -730,9 +730,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         } catch (error, stack) {
           debugPrint('Could not update calendar guide: $error');
           debugPrintStack(stackTrace: stack);
-          if (context.mounted) {
-            showAppSnackBar(context, 'Could not save guide progress.');
-          }
         }
         if (!mounted || !context.mounted) return;
       }

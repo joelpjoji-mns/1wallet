@@ -83,10 +83,6 @@ void main() {
     await tester.ensureVisible(find.text('Finish Setup'));
     await tester.tap(find.text('Finish Setup'));
     await _pumpBounded(tester);
-    expect(
-      find.text('Add at least one account to finish setup.'),
-      findsWidgets,
-    );
     expect(find.text('Step 2 of 4'), findsOneWidget);
     expect(container.read(ledgerProvider).accounts, isEmpty);
     expect(container.read(onboardingControllerProvider).completed, isFalse);
@@ -519,10 +515,6 @@ void main() {
     expect(repository.saved!.accounts.single.id, 'existing');
     expect(repository.saved!.accounts.single.openingBalance.amountMinor, 76543);
     expect(repository.saved!.preferences.smsCaptureEnabled, isFalse);
-    expect(
-      find.textContaining('Your existing wallet was kept.'),
-      findsOneWidget,
-    );
     expect(container.read(onboardingControllerProvider).completed, isTrue);
     expect(
       container.read(discoveryControllerProvider('local-user')).status,
@@ -603,7 +595,6 @@ void main() {
     await tester.tap(finish);
     await _pumpBounded(tester);
 
-    expect(find.textContaining('Could not finish setup.'), findsOneWidget);
     expect(container.read(ledgerProvider).accounts, isEmpty);
     expect(
       container.read(ledgerProvider).preferences.smsCaptureEnabled,

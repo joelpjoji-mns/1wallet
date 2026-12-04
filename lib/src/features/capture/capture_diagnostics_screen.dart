@@ -76,16 +76,8 @@ class _CaptureDiagnosticsScreenState
               title: 'Prune expired logs',
               icon: const Icon(Icons.cleaning_services_outlined),
               onTap: () async {
-                final pruned = await CaptureDiagnostics.pruneOldEvents(
-                  ownerId: state.userId,
-                );
-                if (!mounted || !context.mounted) return;
-                showAppSnackBar(
-                  context,
-                  pruned > 0
-                      ? 'Purged $pruned event(s) older than $_retentionDays days.'
-                      : 'No expired logs found (retention: $_retentionDays days).',
-                );
+                await CaptureDiagnostics.pruneOldEvents(ownerId: state.userId);
+                if (!mounted) return;
                 _refresh();
               },
             ),
@@ -121,23 +113,11 @@ class _CaptureDiagnosticsScreenState
                 }
                 try {
                   await CaptureDiagnostics.clearLegacy();
-                  if (mounted && context.mounted) {
-                    showAppSnackBar(
-                      context,
-                      'Unassigned diagnostic history cleared.',
-                    );
-                  }
                 } catch (error, stack) {
                   debugPrint(
                     'Could not clear unassigned history: ${error.runtimeType}',
                   );
                   debugPrintStack(stackTrace: stack);
-                  if (mounted && context.mounted) {
-                    showAppSnackBar(
-                      context,
-                      'Unassigned history could not be cleared.',
-                    );
-                  }
                 }
               },
             ),
@@ -183,17 +163,11 @@ class _CaptureDiagnosticsScreenState
                   onChanged: (days) async {
                     await CaptureDiagnostics.setRetentionDays(days);
                     if (mounted) setState(() => _retentionDays = days);
-                    final pruned = await CaptureDiagnostics.pruneOldEvents(
+                    await CaptureDiagnostics.pruneOldEvents(
                       ownerId: state.userId,
                       customRetentionDays: days,
                     );
-                    if (!mounted || !context.mounted) return;
-                    if (pruned > 0) {
-                      showAppSnackBar(
-                        context,
-                        'Cleaned up $pruned expired diagnostic log(s).',
-                      );
-                    }
+                    if (!mounted) return;
                     _refresh();
                   },
                 );

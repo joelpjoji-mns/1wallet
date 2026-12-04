@@ -516,15 +516,8 @@ class _TransactionDetailScreenState
       await ref
           .read(ledgerProvider.notifier)
           .addAttachment(transaction.id, attachment);
-      if (!mounted) return;
-      showAppSnackBar(context, 'Receipt attached');
     } catch (e) {
-      if (mounted) {
-        showAppSnackBar(
-          context,
-          'Could not attach the receipt. Please try again.',
-        );
-      }
+      debugPrint('Could not attach the receipt: $e');
     } finally {
       if (mounted) setState(() => _isAttaching = false);
     }
@@ -571,7 +564,6 @@ class _TransactionDetailScreenState
     if (!confirmed) return;
     await ref.read(ledgerProvider.notifier).deleteTransaction(transaction.id);
     if (!context.mounted) return;
-    showAppSnackBar(context, 'Record deleted.');
     if (context.canPop()) {
       context.pop();
     } else {

@@ -249,7 +249,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _finishOnboarding() async {
     if (_isFinishing) return;
     if (_accounts.isEmpty) {
-      showAppSnackBar(context, 'Add at least one account to finish setup.');
       _pageController.animateToPage(
         1,
         duration: const Duration(milliseconds: 400),
@@ -260,10 +259,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final auth = ref.read(authControllerProvider);
     final ownerId = auth.ownerId;
     if (ownerId == null) {
-      showAppSnackBar(
-        context,
-        'Your session ended. Sign in again to finish setup.',
-      );
       return;
     }
     final offline = auth.isLocalOnly;
@@ -289,10 +284,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         throw StateError('The wallet owner changed during setup.');
       }
       if (ref.read(cloudSyncControllerProvider).hasCloudWallet) {
-        showAppSnackBar(
-          context,
-          'Existing cloud wallet found. Restoring your wallet instead of creating a new account.',
-        );
         ref.read(cloudSyncControllerProvider.notifier).retryBootstrap();
         context.go('/launch');
         return;
@@ -357,23 +348,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               .uploadSnapshot(reason: 'onboarding'),
         );
       }
-      if (!initialized && accounts.isNotEmpty) {
-        showAppSnackBar(
-          context,
-          'Your existing wallet was kept. Add these accounts from Accounts.',
-        );
-      }
-
       context.go('/permissions-setup');
     } catch (error, stack) {
       debugPrint('Could not finish setup: ${error.runtimeType}');
       debugPrintStack(stackTrace: stack);
-      if (mounted) {
-        showAppSnackBar(
-          context,
-          'Could not finish setup. Check your connection or device storage and try again.',
-        );
-      }
     } finally {
       if (mounted) setState(() => _isFinishing = false);
     }

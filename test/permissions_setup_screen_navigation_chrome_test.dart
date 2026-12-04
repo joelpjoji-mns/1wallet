@@ -148,10 +148,6 @@ void main() {
       isTrue,
     );
     expect(find.text('Onboarding continues'), findsOneWidget);
-    expect(
-      find.text('You can manage permissions later in Settings.'),
-      findsOneWidget,
-    );
   });
 
   testWidgets('denied permissions are not reported as granted', (tester) async {
@@ -161,13 +157,6 @@ void main() {
 
     expect(calls.map((call) => call.method), contains('requestPermissions'));
     expect(container.read(permissionSetupControllerProvider).completed, isTrue);
-    expect(
-      find.text(
-        'Some permissions were not granted. Change them later in Settings.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Permissions are ready.'), findsNothing);
   });
 
   testWidgets('a failed permission request can be skipped', (tester) async {

@@ -1,6 +1,2 @@
-- Redesigned all 18 Android launcher widgets with native responsive layouts
-- Configurable light, dark, and system appearance for home screen widgets
-- Widgets adopt app theme palettes, Inter typography, and purpose icons
-- Resized launcher widgets dynamically re-layout without cropping
-- Privacy mode and app lock reliably conceal widget snapshots
-- Accurate ledger calculations without distorted trends or ratios
+- Removed top-of-screen banner popups and dismiss alerts across all screens
+- Dismissing items, saving settings, and deleting records now complete quietly without an alert under the header

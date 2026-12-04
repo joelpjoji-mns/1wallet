@@ -785,27 +785,19 @@ class _LoanFormState extends ConsumerState<LoanForm> {
     final rate = _optionalDouble(_rateController.text);
     final tenure = _optionalInt(_tenureController.text);
     if (name.isEmpty) {
-      _showRouteMessage(context, 'Enter a loan name.');
       return;
     }
     if (principalMinor <= 0) {
-      _showRouteMessage(context, 'Enter the loan principal.');
       return;
     }
     if (rate != null && rate < 0) {
-      _showRouteMessage(context, 'Interest rate cannot be negative.');
       return;
     }
     if (tenure != null && tenure <= 0) {
-      _showRouteMessage(
-        context,
-        'Tenure must be a positive number of payments.',
-      );
       return;
     }
     final sourceAccount = accountById(state, _sourceAccountId);
     if (emiMinor > 0 && sourceAccount == null) {
-      _showRouteMessage(context, 'Choose the account that pays the EMI.');
       return;
     }
     setState(() => _isSaving = true);
@@ -895,18 +887,13 @@ class _LoanFormState extends ConsumerState<LoanForm> {
         }
       }
       if (!mounted) return;
-      _showRouteMessage(
-        context,
-        existingLoan == null ? 'Loan created.' : 'Loan saved.',
-      );
       if (context.canPop()) {
         context.pop();
       } else {
         context.go('/loans');
       }
     } catch (error) {
-      if (!mounted) return;
-      _showRouteMessage(context, error.toString());
+      debugPrint('Failed to save loan: $error');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1265,7 +1252,6 @@ class LoanDetailView extends ConsumerWidget {
         .read(ledgerProvider.notifier)
         .setAccountArchived(loan.id, !reopen);
     if (!context.mounted) return;
-    _showRouteMessage(context, reopen ? 'Loan reopened.' : 'Loan closed.');
     if (reopen) return;
     if (context.canPop()) {
       context.pop();
@@ -3449,9 +3435,6 @@ int _amountMinorFromInput(String value, String currency) {
       : 0;
   return integer * math.pow(10, minorUnits(currency)).toInt() + fraction;
 }
-
-void _showRouteMessage(BuildContext context, String message) =>
-    showAppSnackBar(context, message);
 
 /// Loan metrics in equal-height pairs; one tile per row at large text so
 /// values wrap at word boundaries instead of mid-word.

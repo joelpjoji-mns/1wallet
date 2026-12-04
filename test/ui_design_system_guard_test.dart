@@ -69,7 +69,12 @@ final _featureRules = <_Rule>[
   _Rule(
     'inline SnackBar',
     RegExp(r'(?<![A-Za-z_])SnackBar\('),
-    'use showAppSnackBar',
+    'do not show snackbar or banner feedback',
+  ),
+  _Rule(
+    'MaterialBanner',
+    RegExp(r'\b(MaterialBanner|showMaterialBanner)\b'),
+    'do not show top banner feedback',
   ),
   _Rule(
     'raw bottom sheet',

@@ -145,8 +145,6 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
     if (confirmed && mounted) {
       await ref.read(ledgerProvider.notifier).resetCategoriesToDefault();
-      if (!mounted) return;
-      showAppSnackBar(context, 'Categories and rules reset to defaults.');
     }
   }
 
@@ -281,15 +279,6 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     );
                 if (!dialogContext.mounted) return;
                 Navigator.of(dialogContext).pop();
-                if (!screenContext.mounted) return;
-                showAppSnackBar(
-                  screenContext,
-                  category == null
-                      ? parentId == null
-                            ? 'Category created.'
-                            : 'Subcategory created.'
-                      : 'Category saved.',
-                );
               },
               child: const Text('Save'),
             ),

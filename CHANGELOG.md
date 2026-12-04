@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.35] - 2026-12-04
+
+### Removed
+- Removed the top-of-screen `MaterialBanner` feedback popup (`showAppSnackBar`) and its Dismiss button across all screens, so dismissing items, saving settings, or deleting records completes quietly without an alert banner under the header.
+
 ## [1.0.34] - 2026-11-30
 
 ### Changed

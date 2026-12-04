@@ -715,19 +715,13 @@ class _ImportStatementScreenState extends ConsumerState<ImportStatementScreen> {
     });
 
     try {
-      final imported = await ref
-          .read(ledgerProvider.notifier)
-          .importWalletCsvRows(rows);
+      await ref.read(ledgerProvider.notifier).importWalletCsvRows(rows);
 
       if (!mounted) return;
       setState(() {
         _busy = false;
         _step = _ImportStep.done;
       });
-      showAppSnackBar(
-        context,
-        'Imported $imported transactions from $_fileName.',
-      );
     } catch (e) {
       if (!mounted) return;
       setState(() {

@@ -701,12 +701,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     } catch (e, stack) {
       debugPrint('Secure card access failed: ${e.runtimeType}');
       debugPrintStack(stackTrace: stack);
-      if (mounted && ref.read(ledgerProvider).userId == owner) {
-        showAppSnackBar(
-          context,
-          'Secure details could not be unlocked. Original data was preserved.',
-        );
-      }
     }
   }
 
@@ -822,7 +816,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     if (_isSaving) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      _showAccountMessage('Enter an account name before saving.');
       return;
     }
     final type = _selectedType ?? account?.type ?? 'bank';
@@ -925,17 +918,13 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             notifyDaysBeforeDue: notifyDays,
           );
       if (!mounted) return;
-      _showAccountMessage(
-        account == null ? 'Account created.' : 'Account saved.',
-      );
       if (context.canPop()) {
         context.pop();
       } else {
         context.go('/');
       }
     } catch (error) {
-      if (!mounted) return;
-      _showAccountMessage(error.toString());
+      debugPrint('Save account failed: $error');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -994,19 +983,13 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     try {
       await ref.read(ledgerProvider.notifier).deleteAccount(account.id);
       if (!mounted) return;
-      _showAccountMessage(
-        hasLinkedTransactions
-            ? 'Account deleted. Historical transactions preserved.'
-            : 'Account deleted. Sync will update shortly.',
-      );
       if (context.canPop()) {
         context.pop();
       } else {
         context.go('/');
       }
     } catch (error) {
-      if (!mounted) return;
-      _showAccountMessage(error.toString());
+      debugPrint('Delete account failed: $error');
     }
   }
 
@@ -1017,8 +1000,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
           transaction.counterAccountId == account.id,
     );
   }
-
-  void _showAccountMessage(String message) => showAppSnackBar(context, message);
 
   Future<void> _chooseAccountType(BuildContext context) async {
     final next = await showFullScreenPicker<String>(
@@ -1080,7 +1061,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     );
     if (next != null) {
       if (_cashOpenings.any((e) => e.currency == next)) {
-        _showAccountMessage('$next is already in the list.');
         return;
       }
       setState(() {
@@ -1112,7 +1092,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             );
             if (next != null && next != entry.currency) {
               if (_cashOpenings.any((e) => e.currency == next)) {
-                _showAccountMessage('$next is already in the list.');
                 return;
               }
               setState(() => entry.currency = next);
@@ -1261,7 +1240,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       confirmLabel: 'Archive',
     );
     if (!confirmed) return;
-    await _updateArchiveState(account, true, 'Account archived.');
+    await _updateArchiveState(account, true);
   }
 
   Future<void> _reopenAccount(LedgerState state, Account account) async {
@@ -1272,14 +1251,10 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       confirmLabel: 'Unarchive',
     );
     if (!confirmed) return;
-    await _updateArchiveState(account, false, 'Account unarchived.');
+    await _updateArchiveState(account, false);
   }
 
-  Future<void> _updateArchiveState(
-    Account account,
-    bool isArchived,
-    String message,
-  ) async {
+  Future<void> _updateArchiveState(Account account, bool isArchived) async {
     try {
       await ref
           .read(ledgerProvider.notifier)
@@ -1304,15 +1279,13 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             isArchived: isArchived,
           );
       if (!mounted) return;
-      _showAccountMessage(message);
       if (context.canPop()) {
         context.pop();
       } else {
         context.go('/');
       }
     } catch (error) {
-      if (!mounted) return;
-      _showAccountMessage(error.toString());
+      debugPrint('Update archive state failed: $error');
     }
   }
 }

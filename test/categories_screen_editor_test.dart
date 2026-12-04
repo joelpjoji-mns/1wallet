@@ -75,8 +75,7 @@ void main() {
   });
 
   testWidgets(
-    'saving a valid name creates the category, closes the dialog, and '
-    'shows a confirmation SnackBar',
+    'saving a valid name creates the category and closes the dialog',
     (tester) async {
       final container = await pumpCategoriesScreen(tester);
 
@@ -92,9 +91,6 @@ void main() {
 
       // Dialog closed.
       expect(find.text('New category'), findsNothing);
-      // Confirmation SnackBar shown via the screen's (still-mounted)
-      // context, not the popped dialog context.
-      expect(find.text('Category created.'), findsOneWidget);
 
       final categories = container.read(ledgerProvider).categories;
       expect(categories.where((c) => c.name == 'Groceries Test').length, 1);

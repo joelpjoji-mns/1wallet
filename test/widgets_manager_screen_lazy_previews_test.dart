@@ -57,7 +57,6 @@ void main() {
     expect(tester.getSize(summary).width, greaterThan(150));
     await tester.tap(reset);
     await tester.pump();
-    expect(find.text('Home widgets reset'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

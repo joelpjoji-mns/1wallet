@@ -45,10 +45,6 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
               for (final c in _selectedForDeletion) {
                 ref.read(ledgerProvider.notifier).removeEnabledCurrency(c);
               }
-              showAppSnackBar(
-                context,
-                '${_selectedForDeletion.length} currencies removed.',
-              );
               setState(() => _selectedForDeletion.clear());
             },
           )
@@ -66,20 +62,12 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
                   ),
                   label: 'Refresh rates',
                   onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
                     try {
                       await ref
                           .read(exchangeRateServiceProvider)
                           .refreshRates();
-                      if (mounted) {
-                        messenger.showAppSnackBar('Exchange rates updated.');
-                      }
                     } catch (e) {
-                      if (mounted) {
-                        messenger.showAppSnackBar(
-                          'Failed to update exchange rates: $e',
-                        );
-                      }
+                      debugPrint('Failed to update exchange rates: $e');
                     }
                   },
                 ),
@@ -141,7 +129,6 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
                       ref
                           .read(ledgerProvider.notifier)
                           .removeEnabledCurrency(currency);
-                      showAppSnackBar(context, '$currency removed.');
                     },
                     background: Container(
                       alignment: Alignment.centerRight,
@@ -209,19 +196,10 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
                 : '${state.exchangeRates.length} explicit rate records saved.',
             actionLabel: 'Refresh',
             onAction: () async {
-              showAppSnackBar(context, 'Refreshing exchange rates…');
               try {
                 await ref.read(exchangeRateServiceProvider).refreshRates();
-                if (context.mounted) {
-                  showAppSnackBar(context, 'Exchange rates updated.');
-                }
               } catch (e) {
-                if (context.mounted) {
-                  showAppSnackBar(
-                    context,
-                    'Failed to update exchange rates: $e',
-                  );
-                }
+                debugPrint('Failed to update exchange rates: $e');
               }
             },
             child: Column(

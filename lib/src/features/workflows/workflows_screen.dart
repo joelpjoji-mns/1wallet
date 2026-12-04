@@ -110,12 +110,6 @@ class WorkflowsScreen extends ConsumerWidget {
               )
               .length;
     if (pending == 0) {
-      showAppSnackBar(
-        context,
-        rules.isEmpty
-            ? 'Turn on an automation first.'
-            : 'Every record is already up to date.',
-      );
       return;
     }
     final records = pending == 1 ? '1 record' : '$pending records';
@@ -130,14 +124,7 @@ class WorkflowsScreen extends ConsumerWidget {
       confirmKey: const ValueKey('confirm-run-all-workflows'),
     );
     if (!confirmed || !context.mounted) return;
-    final changed = await ref
-        .read(ledgerProvider.notifier)
-        .runAutomationsOnExisting();
-    if (!context.mounted) return;
-    showAppSnackBar(
-      context,
-      changed == 1 ? 'Updated 1 record.' : 'Updated $changed records.',
-    );
+    await ref.read(ledgerProvider.notifier).runAutomationsOnExisting();
   }
 
   void _showReorderSheet(BuildContext context) {

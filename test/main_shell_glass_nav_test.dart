@@ -6,8 +6,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/app/one_wallet_app.dart';
-import 'package:one_wallet_flutter/src/features/main/main_shell.dart';
-import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import 'test_harness.dart';
 
@@ -96,41 +94,4 @@ void main() {
       expect(handled, isFalse);
     },
   );
-
-  testWidgets('feedback does not cover the mobile navigation or add action', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: authenticatedSampleOverrides(prefs: prefs),
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const OneWalletApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    showAppSnackBar(tester.element(find.byType(MainShell)), 'Could not save');
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-
-    final feedback = tester.getRect(find.text('Could not save'));
-    expect(
-      feedback.overlaps(tester.getRect(find.byType(GlassTabBar))),
-      isFalse,
-    );
-    expect(
-      feedback.overlaps(
-        tester.getRect(find.byType(IslandFloatingActionButton)),
-      ),
-      isFalse,
-    );
-  });
 }

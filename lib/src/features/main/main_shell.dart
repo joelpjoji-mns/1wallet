@@ -137,11 +137,6 @@ class _MainShellState extends ConsumerState<MainShell>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref.read(offlineModeControllerProvider.notifier).markAnnounced();
-        showAppSnackBar(
-          context,
-          'Backup & sync is on for '
-          '${next.accountEmail ?? 'your Google account'}.',
-        );
       });
     }, fireImmediately: true);
     _lightBackgroundPeriodicTimer = Timer.periodic(
@@ -289,12 +284,6 @@ class _MainShellState extends ConsumerState<MainShell>
       operation.catchError((Object error, StackTrace stack) {
         debugPrint('Could not save guide progress: $error');
         debugPrintStack(stackTrace: stack);
-        if (mounted) {
-          showAppSnackBar(
-            context,
-            'Could not save tour progress. Please try again.',
-          );
-        }
       }),
     );
   }

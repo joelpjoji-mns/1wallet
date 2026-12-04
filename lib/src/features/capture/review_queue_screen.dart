@@ -44,7 +44,6 @@ class ReviewQueueScreen extends ConsumerStatefulWidget {
 class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
     with WidgetsBindingObserver {
   bool _legacyPromptShown = false;
-  int _reportedQuarantineCount = 0;
   @override
   void initState() {
     super.initState();
@@ -101,26 +100,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
       await ref.read(ledgerProvider.notifier).processSpooledSms();
       if (!mounted) return;
       await ref.read(ledgerProvider.notifier).processSpooledNotifications();
-      if (!mounted) return;
-      final count = await CaptureQueue.client.quarantineCount(
-        ref.read(ledgerProvider).userId,
-      );
-      if (mounted && count > _reportedQuarantineCount) {
-        _reportedQuarantineCount = count;
-        showAppSnackBar(
-          context,
-          '$count invalid capture item(s) were retained in quarantine, not imported.',
-        );
-      }
     } catch (error, stack) {
       debugPrint('Queued capture processing failed: $error');
       debugPrintStack(stackTrace: stack);
-      if (mounted) {
-        showAppSnackBar(
-          context,
-          'Queued captures could not be processed. Unacknowledged items were retained for retry.',
-        );
-      }
     }
   }
 
@@ -646,20 +628,6 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                           .read(ledgerProvider.notifier)
                           .markCardBillPaid(account.id, cycle);
                       await _dismiss(ref, notification.id);
-                      if (context.mounted) {
-                        showAppSnackBar(
-                          context,
-                          'Marked ${account.name} bill as paid',
-                          action: SnackBarAction(
-                            label: 'Undo',
-                            onPressed: () {
-                              ref
-                                  .read(ledgerProvider.notifier)
-                                  .markCardBillPaid(account.id, null);
-                            },
-                          ),
-                        );
-                      }
                     },
                   ),
                 ],
@@ -973,11 +941,8 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
             .read(ledgerProvider.notifier)
             .updateCaptureCandidateStatus(id, status);
       }
-      if (!context.mounted) return;
-      showAppSnackBar(context, 'Capture candidate marked $status.');
     } catch (e) {
-      if (!context.mounted) return;
-      showAppSnackBar(context, e.toString());
+      debugPrint('Update capture candidate status failed: $e');
     }
   }
 
@@ -1368,8 +1333,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
       final router = GoRouter.of(context);
       await router.push('/add?captureCandidateId=${pair.debitCandidate.id}');
     } catch (e) {
-      if (!context.mounted) return;
-      showAppSnackBar(context, e.toString());
+      debugPrint('Link transfer candidates failed: $e');
     }
   }
 
@@ -1385,11 +1349,8 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
       await ref
           .read(ledgerProvider.notifier)
           .updateCaptureCandidateStatus(pair.creditCandidate.id, 'rejected');
-      if (!context.mounted) return;
-      showAppSnackBar(context, 'Transfer candidates dismissed.');
     } catch (e) {
-      if (!context.mounted) return;
-      showAppSnackBar(context, e.toString());
+      debugPrint('Dismiss transfer candidates failed: $e');
     }
   }
 

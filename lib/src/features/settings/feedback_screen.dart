@@ -154,9 +154,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
-        showAppSnackBar(context, 'Could not select media file: $e');
-      }
+      debugPrint('Could not select media file: $e');
     }
   }
 
@@ -221,22 +219,12 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
         uri,
         mode: LaunchMode.externalApplication,
       );
-      if (launched && mounted && _attachments.isNotEmpty) {
-        showAppSnackBar(
-          context,
-          'Email app opened! Remember to tap 📎 to attach your ${_attachments.length} selected media file(s).',
-        );
-      } else if (!launched && mounted) {
+      if (!launched && mounted) {
         // Fallback: copy to clipboard
         await Clipboard.setData(
           ClipboardData(
             text: 'To: $_recipientEmail\nSubject: $subject\n\n$body',
           ),
-        );
-        if (!mounted) return;
-        showAppSnackBar(
-          context,
-          'Could not launch email app. Message copied to clipboard!',
         );
       }
     } catch (_) {
@@ -245,11 +233,6 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
           ClipboardData(
             text: 'To: $_recipientEmail\nSubject: $subject\n\n$body',
           ),
-        );
-        if (!mounted) return;
-        showAppSnackBar(
-          context,
-          'Copied feedback to clipboard. Send to $_recipientEmail',
         );
       }
     }
@@ -261,8 +244,6 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
     final body = _buildFullEmailBody();
     final fullText = 'To: $_recipientEmail\nSubject: $subject\n\n$body';
     await Clipboard.setData(ClipboardData(text: fullText));
-    if (!mounted) return;
-    showAppSnackBar(context, 'Feedback & diagnostics copied to clipboard!');
   }
 
   @override

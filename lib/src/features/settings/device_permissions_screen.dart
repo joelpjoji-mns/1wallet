@@ -67,18 +67,8 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
     if (_requestingSms) return;
     setState(() => _requestingSms = true);
     try {
-      final status = await requestAndroidSmsPermission();
+      await requestAndroidSmsPermission();
       await _refresh();
-      if (!mounted) return;
-      final message = switch (status) {
-        AndroidSmsPermissionStatus.granted => 'SMS permission granted.',
-        AndroidSmsPermissionStatus.blocked =>
-          'SMS permission is blocked by the OS. Open app settings to allow it.',
-        AndroidSmsPermissionStatus.denied => 'SMS permission denied.',
-        AndroidSmsPermissionStatus.unavailable =>
-          'SMS permission is available on Android only.',
-      };
-      showAppSnackBar(context, message);
     } finally {
       if (mounted) setState(() => _requestingSms = false);
     }

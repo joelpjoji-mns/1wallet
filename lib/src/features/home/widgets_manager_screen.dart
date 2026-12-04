@@ -67,7 +67,6 @@ class WidgetsManagerScreen extends ConsumerWidget {
           final reset = FilledButton.tonalIcon(
             onPressed: () {
               ref.read(ledgerProvider.notifier).resetHomeWidgetOrder();
-              showAppSnackBar(context, 'Home widgets reset');
             },
             icon: const Icon(Icons.restart_alt_rounded),
             label: const Text('Reset order'),

@@ -319,7 +319,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
                                 smsIgnoreWords: nextIgnores,
                               ),
                             );
-                            _showMessage('Removed "$word" from ignore words.');
                           },
                           icon: const Icon(
                             Icons.delete_outline_rounded,
@@ -352,7 +351,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
                                 smsTriggerWords: nextTriggers,
                               ),
                             );
-                            _showMessage('Removed "$word" from trigger words.');
                           },
                           icon: const Icon(
                             Icons.delete_outline_rounded,
@@ -397,7 +395,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
                                     smsTriggerWords: nextTriggers,
                                   ),
                                 );
-                                _showMessage('Added "$word" to trigger words.');
                               },
                             ),
                         ],
@@ -489,18 +486,16 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
   }
 
   Future<void> _queueTestMessage() async {
-    final result = await ref
+    await ref
         .read(ledgerProvider.notifier)
         .importSmsMessageDetailed(_testController.text, stage: 'test-message');
     if (!mounted) return;
-    _showMessage(result.userMessage);
     setState(() => _preview = null);
   }
 
   Future<void> _startBatchScan() async {
     final status = await requestAndroidSmsPermission();
     if (status != AndroidSmsPermissionStatus.granted) {
-      _showMessage('SMS permission is required to scan the inbox.');
       await _refreshPermission();
       return;
     }
@@ -519,7 +514,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
         minDate: minDate.millisecondsSinceEpoch,
       );
       if (messages.isEmpty) {
-        _showMessage('No messages found in that timeframe.');
         return;
       }
 
@@ -547,11 +541,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           .where((r) => r.queued || r.duplicate)
           .toList();
 
-      if (interestingResults.isEmpty) {
-        _showMessage(
-          'Scanned ${messages.length} messages · no transactions found.',
-        );
-      } else {
+      if (interestingResults.isNotEmpty) {
         _showScanResultsSheet(
           totalScanned: messages.length,
           queued: queued,
@@ -561,7 +551,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
         );
       }
     } catch (e) {
-      _showMessage('Could not scan inbox: $e');
+      debugPrint('Could not scan inbox: $e');
     } finally {
       if (mounted) setState(() => _isScanning = false);
     }
@@ -660,11 +650,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
       result.add(raw.trim());
     }
     return result.take(8).toList();
-  }
-
-  void _showMessage(String message) {
-    if (!mounted) return;
-    showAppSnackBar(context, message);
   }
 
   void _showScanResultsSheet({

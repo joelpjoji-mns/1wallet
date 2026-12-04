@@ -1589,7 +1589,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     final state = ref.read(ledgerProvider);
     final account = accountById(state, _accountId);
     if (account == null) {
-      _showMessage('Choose an account.');
       return;
     }
 
@@ -1599,7 +1598,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       txCurrency,
     );
     if (parsedMinor <= 0) {
-      _showMessage('Enter an amount.');
       return;
     }
 
@@ -1626,13 +1624,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         _type == 'card_payment';
     if (isDoubleEntry) {
       if (counterAcc == null) {
-        _showMessage(
-          _type == 'loan_repayment'
-              ? 'Choose the loan account.'
-              : (_type == 'card_payment'
-                    ? 'Choose the card account.'
-                    : 'Choose a destination account.'),
-        );
         return;
       }
       final isCrossTransfer =
@@ -1643,7 +1634,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
           counterAcc.currency,
         );
         if (finalCounterAmountMinor <= 0) {
-          _showMessage('Enter received amount.');
           return;
         }
       }
@@ -1657,7 +1647,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     if (_type != 'transfer' &&
         _type != 'loan_repayment' &&
         selectedCategory == null) {
-      _showMessage('Choose a category.');
       return;
     }
 
@@ -1818,14 +1807,11 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         context.go('/');
       }
     } catch (e) {
-      if (!mounted) return;
-      _showMessage('Could not save the record. Please try again.');
+      debugPrint('Could not save the record: $e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
-
-  void _showMessage(String msg) => showAppSnackBar(context, msg);
 
   void _syncDrafts(
     TransactionRecord? tx,

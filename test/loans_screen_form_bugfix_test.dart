@@ -812,10 +812,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Tenure must be a positive number of payments.'),
-      findsOneWidget,
-    );
-    expect(
       container.read(ledgerProvider).accounts.length,
       loansBefore,
       reason: 'An invalid tenure must not reach the ledger notifier.',

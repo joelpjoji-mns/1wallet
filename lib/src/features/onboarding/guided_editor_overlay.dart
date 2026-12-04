@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/auth_controller.dart';
-import '../../widgets/app_kit.dart';
 import 'discovery_controller.dart';
 import 'discovery_overlay.dart';
 
@@ -49,9 +48,6 @@ class GuidedEditorOverlay extends ConsumerWidget {
       } catch (error, stack) {
         debugPrint('Could not save guide preference: $error');
         debugPrintStack(stackTrace: stack);
-        if (context.mounted) {
-          showAppSnackBar(context, 'Could not save this preference.');
-        }
       }
     }
 

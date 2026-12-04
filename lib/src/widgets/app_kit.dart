@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -2662,105 +2661,9 @@ class AppBackAction extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────────────
 // Canonical helpers. Feature screens use these instead of building their own
-// snackbars, confirmation dialogs, sheets, loading states, destructive button
-// styles and grouped settings rows. See lib/src/widgets/AGENTS.md.
+// confirmation dialogs, sheets, loading states, destructive button styles and
+// grouped settings rows. See lib/src/widgets/AGENTS.md.
 // ─────────────────────────────────────────────────────────────────────────
-
-/// Legacy-named feedback helper. Messages now occupy an inline banner, never
-/// a floating snackbar, so errors and undo actions do not cover wallet content.
-void showAppSnackBar(
-  BuildContext context,
-  String message, {
-  SnackBarAction? action,
-  Duration? duration,
-}) {
-  ScaffoldMessenger.maybeOf(
-    context,
-  )?.showAppSnackBar(message, action: action, duration: duration);
-}
-
-extension AppSnackBarMessenger on ScaffoldMessengerState {
-  /// Messenger-based variant of [showAppSnackBar] for call sites that capture
-  /// the messenger before an `await`.
-  void showAppSnackBar(
-    String message, {
-    SnackBarAction? action,
-    Duration? duration,
-  }) {
-    final theme = Theme.of(context);
-    void dismiss() => hideCurrentMaterialBanner();
-
-    removeCurrentMaterialBanner();
-    showMaterialBanner(
-      MaterialBanner(
-        backgroundColor: theme.colorScheme.surfaceContainerLow,
-        contentTextStyle: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurface,
-        ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
-        content: _AppFeedbackMessage(
-          key: UniqueKey(),
-          message: message,
-          duration: duration ?? const Duration(seconds: 4),
-          onExpired: dismiss,
-        ),
-        actions: [
-          if (action != null)
-            TextButton(
-              onPressed: () {
-                dismiss();
-                action.onPressed();
-              },
-              child: AppButtonLabel(label: action.label),
-            ),
-          TextButton(
-            onPressed: dismiss,
-            child: AppButtonLabel(label: 'Dismiss'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AppFeedbackMessage extends StatefulWidget {
-  const _AppFeedbackMessage({
-    required this.message,
-    required this.duration,
-    required this.onExpired,
-    super.key,
-  });
-
-  final String message;
-  final Duration duration;
-  final VoidCallback onExpired;
-
-  @override
-  State<_AppFeedbackMessage> createState() => _AppFeedbackMessageState();
-}
-
-class _AppFeedbackMessageState extends State<_AppFeedbackMessage> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer(widget.duration, widget.onExpired);
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      Semantics(liveRegion: true, child: Text(widget.message));
-}
 
 /// Canonical button styles for destructive actions at each button level.
 /// Use with the Material button that matches the action's hierarchy:

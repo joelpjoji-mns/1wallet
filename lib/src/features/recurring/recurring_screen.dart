@@ -157,7 +157,6 @@ class RecurringScreen extends ConsumerWidget {
                     .read(ledgerProvider.notifier)
                     .deleteTransaction(selected.id);
                 if (context.mounted) {
-                  showAppSnackBar(context, 'Plan deleted.');
                   if (context.canPop()) {
                     context.pop();
                   } else {
@@ -1343,24 +1342,17 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
     ).abs();
     final account = accountById(state, _accountId);
     if (amountMinor <= 0) {
-      _showRouteMessage(context, 'Enter an amount.');
       return;
     }
     if (account == null) {
-      _showRouteMessage(context, 'Choose an account.');
       return;
     }
     if (_needsCounterAccount && _counterAccountId == null) {
-      _showRouteMessage(context, 'Choose the linked account.');
       return;
     }
     if (_frequency != 'once' &&
         _recurrenceEnds == 'occurrences' &&
         (_recurrenceLimit == null || _recurrenceLimit! < 1)) {
-      _showRouteMessage(
-        context,
-        'Enter a number of occurrences of at least 1.',
-      );
       return;
     }
     setState(() => _isSaving = true);
@@ -1435,20 +1427,13 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
             postMode: _postMode == 'auto' ? 'auto' : null,
           );
       if (!mounted) return;
-      _showRouteMessage(
-        context,
-        existing == null
-            ? 'Scheduled record created.'
-            : 'Scheduled record saved.',
-      );
       if (context.canPop()) {
         context.pop();
       } else {
         context.go('/recurring');
       }
     } catch (error) {
-      if (!mounted) return;
-      _showRouteMessage(context, error.toString());
+      debugPrint('Failed to save scheduled record: $error');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1779,11 +1764,6 @@ class RecurringDetailView extends ConsumerWidget {
         .postponeTransaction(transaction.id, picked);
     if (!context.mounted) return;
 
-    final locale = ref.read(ledgerProvider).preferences.locale;
-    _showRouteMessage(
-      context,
-      'Scheduled record postponed to ${formatLedgerDate(picked, locale)}.',
-    );
     if (context.canPop()) {
       context.pop();
     } else {
@@ -1851,7 +1831,6 @@ class RecurringDetailView extends ConsumerWidget {
       );
     }
     if (!context.mounted) return;
-    _showRouteMessage(context, 'Scheduled record skipped.');
     if (context.canPop()) {
       context.pop();
     } else {
@@ -1864,7 +1843,6 @@ class RecurringDetailView extends ConsumerWidget {
         .read(ledgerProvider.notifier)
         .updateTransactionStatus(transaction.id, 'paused');
     if (!context.mounted) return;
-    _showRouteMessage(context, 'Scheduled record paused.');
     if (context.canPop()) {
       context.pop();
     } else {
@@ -1901,11 +1879,6 @@ class RecurringDetailView extends ConsumerWidget {
       occurredAt: nextDate,
     );
     if (!context.mounted) return;
-    final locale = ref.read(ledgerProvider).preferences.locale;
-    _showRouteMessage(
-      context,
-      'Scheduled record resumed for ${formatLedgerDate(nextDate, locale)}.',
-    );
     if (context.canPop()) {
       context.pop();
     } else {
@@ -2095,9 +2068,6 @@ int _amountMinorFromInput(String value, String currency) {
   final parsed = double.tryParse(clean) ?? 0;
   return (parsed * math.pow(10, minorUnits(currency))).round();
 }
-
-void _showRouteMessage(BuildContext context, String message) =>
-    showAppSnackBar(context, message);
 
 String _recurringPrimaryTitle(
   LedgerState state,

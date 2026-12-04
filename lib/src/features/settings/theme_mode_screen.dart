@@ -214,8 +214,6 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
   Future<void> _resetTheme() async {
     HapticFeedback.selectionClick();
     await ref.read(themeControllerProvider.notifier).resetToDefaults();
-    if (!mounted) return;
-    showAppSnackBar(context, 'Theme reset to default.');
   }
 
   Future<void> _showCustomColorDialog() async {
@@ -291,8 +289,6 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
     await ref
         .read(themeControllerProvider.notifier)
         .setCustomAccentColor(color);
-    if (!mounted) return;
-    showAppSnackBar(context, 'Custom accent color applied.');
   }
 
   @override

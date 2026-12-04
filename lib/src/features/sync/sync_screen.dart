@@ -432,7 +432,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 onPressed: isWorking
                     ? null
                     : () {
-                        showAppSnackBar(context, 'Starting manual sync...');
                         ref
                             .read(cloudSyncControllerProvider.notifier)
                             .fullSync(reason: 'manual');
@@ -838,10 +837,6 @@ class ImportBatchDetailScreen extends ConsumerWidget {
       destructive: true,
     );
     if (!confirmed) return;
-    final removed = await ref
-        .read(ledgerProvider.notifier)
-        .rollbackImportBatch(batch.id);
-    if (!context.mounted) return;
-    showAppSnackBar(context, 'Rolled back $removed imported transactions.');
+    await ref.read(ledgerProvider.notifier).rollbackImportBatch(batch.id);
   }
 }

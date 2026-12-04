@@ -376,7 +376,6 @@ class _NotificationCaptureScreenState
   Future<void> _startNotificationScan() async {
     final granted = await getAndroidNotificationPermissionState();
     if (!granted) {
-      _showMessage('Notification Access permission is required to scan.');
       await requestAndroidNotificationPermission();
       await _refreshPermission();
       return;
@@ -397,11 +396,6 @@ class _NotificationCaptureScreenState
       );
 
       if (notifications.isEmpty) {
-        if (!mounted) return;
-        final scopeMsg = (_scanOnlyTargetApps && targetPkgs.isNotEmpty)
-            ? 'No active notifications found from monitored apps.'
-            : 'No active notifications found in notification drawer.';
-        _showMessage(scopeMsg);
         return;
       }
 
@@ -430,11 +424,7 @@ class _NotificationCaptureScreenState
           .where((r) => r.queued || r.duplicate)
           .toList();
 
-      if (interestingResults.isEmpty) {
-        _showMessage(
-          'Scanned ${notifications.length} active notification${notifications.length == 1 ? '' : 's'} · no transactions found.',
-        );
-      } else {
+      if (interestingResults.isNotEmpty) {
         _showScanResultsSheet(
           totalScanned: notifications.length,
           queued: queued,
@@ -445,15 +435,10 @@ class _NotificationCaptureScreenState
         );
       }
     } catch (e) {
-      _showMessage('Could not scan notifications: $e');
+      debugPrint('Could not scan notifications: $e');
     } finally {
       if (mounted) setState(() => _isScanning = false);
     }
-  }
-
-  void _showMessage(String message) {
-    if (!mounted) return;
-    showAppSnackBar(context, message);
   }
 
   void _showScanResultsSheet({
@@ -790,14 +775,13 @@ class _NotificationCaptureScreenState
   }
 
   Future<void> _queueTestMessage() async {
-    final result = await ref
+    await ref
         .read(ledgerProvider.notifier)
         .importNotificationMessageDetailed(
           _testController.text,
           stage: 'test-notification',
         );
     if (!mounted) return;
-    _showMessage(result.userMessage);
     setState(() => _preview = null);
   }
 

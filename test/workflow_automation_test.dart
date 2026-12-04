@@ -755,7 +755,6 @@ void main() {
       );
       await tester.tap(find.byIcon(Icons.check_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('Choose at least one thing to do.'), findsOneWidget);
       expect(
         container.read(ledgerProvider).preferences.automationRules,
         isEmpty,

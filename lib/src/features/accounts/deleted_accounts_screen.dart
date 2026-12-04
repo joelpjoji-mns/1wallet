@@ -117,8 +117,6 @@ class _DeletedAccountTile extends ConsumerWidget {
     );
     if (!confirmed) return;
     await ref.read(ledgerProvider.notifier).purgeAccount(account.id);
-    if (!context.mounted) return;
-    showAppSnackBar(context, '${account.name} deleted permanently.');
   }
 
   Future<void> _restore(BuildContext context, WidgetRef ref) async {
@@ -132,7 +130,5 @@ class _DeletedAccountTile extends ConsumerWidget {
     );
     if (!confirmed) return;
     await ref.read(ledgerProvider.notifier).restoreAccount(account.id);
-    if (!context.mounted) return;
-    showAppSnackBar(context, '${account.name} restored.');
   }
 }

@@ -38,7 +38,6 @@ class _PermissionsSetupScreenState
     });
     var requesting = requestPermissions;
     try {
-      var allGranted = false;
       if (requestPermissions) {
         final permissions = [
           Permission.notification,
@@ -49,10 +48,7 @@ class _PermissionsSetupScreenState
             Permission.sms,
           ],
         ];
-        final statuses = await permissions.request();
-        allGranted = permissions.every(
-          (permission) => statuses[permission]?.isGranted ?? false,
-        );
+        await permissions.request();
       }
       requesting = false;
 
@@ -70,14 +66,6 @@ class _PermissionsSetupScreenState
         context.go('/login');
         return;
       }
-      showAppSnackBar(
-        context,
-        !requestPermissions
-            ? 'You can manage permissions later in Settings.'
-            : allGranted
-            ? 'Permissions are ready.'
-            : 'Some permissions were not granted. Change them later in Settings.',
-      );
       context.go('/');
     } catch (error, stack) {
       debugPrint('Could not finish permission setup: ${error.runtimeType}');

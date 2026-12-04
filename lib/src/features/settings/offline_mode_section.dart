@@ -86,12 +86,6 @@ Future<void> confirmOfflineSignOut(BuildContext context, WidgetRef ref) async {
     if (context.mounted) context.go('/login');
   } catch (error) {
     debugPrint('Offline sign-out failed: $error');
-    if (context.mounted) {
-      showAppSnackBar(
-        context,
-        'Could not sign out. Your offline wallet was not changed.',
-      );
-    }
   } finally {
     _offlineSignOutInFlight = false;
   }

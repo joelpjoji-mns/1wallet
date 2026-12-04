@@ -1,0 +1,2 @@
+- Removed top-of-screen banner popups and dismiss alerts across all screens
+- Dismissing items, saving settings, and deleting records now complete quietly without an alert under the header
