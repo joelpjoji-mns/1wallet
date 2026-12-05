@@ -59,14 +59,19 @@ Future<int> rescanRecentDeviceCaptures(
           minDate: since.millisecondsSinceEpoch,
         );
         if (messages.isNotEmpty) {
-          final results = await controller.importSmsMessagesBatchDetailed([
-            for (final m in messages)
-              (
-                text: m.body,
-                receivedAt: (DateTime.tryParse(m.receivedAt) ?? DateTime.now())
-                    .toLocal(),
-              ),
-          ], skipReviewed: true);
+          final results = await controller.importSmsMessagesBatchDetailed(
+            [
+              for (final m in messages)
+                (
+                  text: m.body,
+                  receivedAt:
+                      (DateTime.tryParse(m.receivedAt) ?? DateTime.now())
+                          .toLocal(),
+                ),
+            ],
+            skipReviewed: true,
+            senders: [for (final m in messages) m.sender],
+          );
           added += results.where((r) => r.queued).length;
         }
       }
@@ -83,15 +88,23 @@ Future<int> rescanRecentDeviceCaptures(
           packageNames: packages,
         );
         if (notifications.isNotEmpty) {
-          final results = await controller.importNotificationsBatchDetailed([
-            for (final n in notifications)
-              (
-                text: n.body,
-                receivedAt: (DateTime.tryParse(n.receivedAt) ?? DateTime.now())
-                    .toLocal(),
-                sender: n.appName.isNotEmpty ? n.appName : n.title,
-              ),
-          ], skipReviewed: true);
+          final results = await controller.importNotificationsBatchDetailed(
+            [
+              for (final n in notifications)
+                (
+                  text: n.body,
+                  receivedAt:
+                      (DateTime.tryParse(n.receivedAt) ?? DateTime.now())
+                          .toLocal(),
+                  sender: n.appName.isNotEmpty ? n.appName : n.title,
+                ),
+            ],
+            skipReviewed: true,
+            metadata: [
+              for (final n in notifications)
+                (packageName: n.packageName, appName: n.appName),
+            ],
+          );
           added += results.where((r) => r.queued).length;
         }
       }

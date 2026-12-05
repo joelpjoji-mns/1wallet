@@ -86,4 +86,79 @@ To MUTUAL FUNDS ICCL''';
       expect(dt2?.minute, 15);
     },
   );
+
+  group('Real-world notification and merchant edge cases', () {
+    test('extracts Monzo merchant before colon and ignores daily total', () {
+      final p1 = parseTransactionMessage(
+        "🛒 £46.93 at Medina Food Store: You've spent £80.93 on your card today.",
+        fallbackCurrency: 'GBP',
+        packageName: 'co.uk.getmondo',
+        appName: 'Monzo',
+      );
+      expect(p1.ignored, isFalse);
+      expect(p1.amount?.amountMinor, 4693);
+      expect(p1.amount?.currency, 'GBP');
+      expect(p1.merchant, 'Medina Food Store');
+      expect(p1.transactionType, 'expense');
+      expect(p1.institutionName, 'Monzo');
+
+      final p2 = parseTransactionMessage(
+        "💳 £24 at www.perksatwork.com: You've spent £34 on your card today.",
+        fallbackCurrency: 'GBP',
+        packageName: 'co.uk.getmondo',
+        appName: 'Monzo',
+      );
+      expect(p2.ignored, isFalse);
+      expect(p2.amount?.amountMinor, 2400);
+      expect(p2.merchant, 'www.perksatwork.com');
+    });
+
+    test('never captures English infinitive stop-phrases like "think about"', () {
+      final parsed = parseTransactionMessage(
+        'LebaraMobile: MyLebara - Auto Renew paid £10.00 so you never have to think about topping up.',
+        fallbackCurrency: 'GBP',
+      );
+      expect(parsed.ignored, isFalse);
+      expect(parsed.amount?.amountMinor, 1000);
+      expect(parsed.merchant, isNot('think about'));
+      expect(parsed.merchant, 'LebaraMobile');
+    });
+
+    test(
+      'ignores preceding Available Balance when extracting transaction amount',
+      () {
+        final parsed = parseTransactionMessage(
+          "Avl Bal: £1,250.00. You spent £14.50 at Sainsbury's on 04-12-2026.",
+          fallbackCurrency: 'GBP',
+        );
+        expect(parsed.ignored, isFalse);
+        expect(parsed.amount?.amountMinor, 1450);
+        expect(parsed.merchant, "Sainsbury's");
+      },
+    );
+
+    test(
+      'detects P2P incoming "sent you" as income with sender as merchant',
+      () {
+        final parsed = parseTransactionMessage(
+          'Monzo: Alice sent you £25.00',
+          fallbackCurrency: 'GBP',
+        );
+        expect(parsed.ignored, isFalse);
+        expect(parsed.amount?.amountMinor, 2500);
+        expect(parsed.transactionType, 'income');
+        expect(parsed.merchant, 'Alice');
+      },
+    );
+
+    test('does not capture source bank after "from" on expense messages', () {
+      final parsed = parseTransactionMessage(
+        'Spent £10.00 from Monzo on 04-12-2026.',
+        fallbackCurrency: 'GBP',
+      );
+      expect(parsed.ignored, isFalse);
+      expect(parsed.transactionType, 'expense');
+      expect(parsed.merchant, isNull);
+    });
+  });
 }

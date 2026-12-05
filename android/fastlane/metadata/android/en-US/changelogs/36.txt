@@ -1,0 +1,5 @@
+- Fixed SMS/notification parsing & account matching (Monzo capture, merchant names, and no false "card" matches)
+- Added single-message From -> To transfer detection and improved duplicate filtering
+- Regular liquid glass is now the default finish; renamed navbar Workflows to Automations
+- Tag breakdown hides zero-net tags; compact Balance Income/Expense spacing
+- Fixed App updates & version checking spinner circle and removed duplicate header delete button

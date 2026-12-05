@@ -180,15 +180,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             )
           : null,
       actions: [
-        if (account != null)
-          HeaderIconButton(
-            tooltip: 'Archive or delete account',
-            semanticLabel: 'Archive or delete account',
-            icon: Icons.delete_outline_rounded,
-            onPressed: _isSaving
-                ? null
-                : () => _chooseRemoveAction(state, account),
-          ),
         DiscoveryGuideAnchor(
           id: 'save',
           child: HeaderSaveAction(
@@ -1188,46 +1179,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     );
     if (next != null) {
       setState(() => _selectedCurrency = next);
-    }
-  }
-
-  Future<void> _chooseRemoveAction(LedgerState state, Account account) async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remove “${account.name}”?'),
-        content: Text(
-          account.isArchived
-              ? 'This account is archived. Unarchive it to use it again, or delete it.'
-              : 'Archive hides the account; you can show archived accounts from Settings. Delete removes it from your accounts; if it has records you can restore it from Settings › Deleted accounts.',
-        ),
-        actions: appDialogActions([
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('archive'),
-            child: Text(account.isArchived ? 'Unarchive' : 'Archive'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(context).pop('delete'),
-            child: const Text('Delete'),
-          ),
-        ]),
-      ),
-    );
-    if (!mounted || choice == null) return;
-    if (choice == 'archive') {
-      await (account.isArchived
-          ? _reopenAccount(state, account)
-          : _closeAccount(state, account));
-    } else {
-      await _confirmDeleteAccount(state, account);
     }
   }
 

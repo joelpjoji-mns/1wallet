@@ -300,28 +300,27 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              // ── Glass Finish Presets (Clear vs Regular) ──
+              // ── Glass Finish Presets (Regular vs Clear) ──
               AppGroupedSection(
                 header: '${_selectedTarget.label} Finish',
                 children: [
-                  _GlassFinishOptionTile(
-                    title: 'Clear',
-                    subtitle:
-                        'Crystal-clear optical liquid glass with subtle 0.5 px blur & pure refraction',
-                    icon: Icons.water_drop_outlined,
-                    badge: 'Recommended',
-                    isSelected: _currentFinish == AppGlassFinish.clear,
-                    onTap: () => _selectFinish(AppGlassFinish.clear),
-                  ),
-                  const GlassDivider(),
                   _GlassFinishOptionTile(
                     title: 'Regular',
                     subtitle:
                         'Apple Liquid Glass with calibrated blur & adaptive transmission',
                     icon: Icons.blur_linear_outlined,
-                    badge: 'Apple Standard',
+                    badge: 'Recommended',
                     isSelected: _currentFinish == AppGlassFinish.regular,
                     onTap: () => _selectFinish(AppGlassFinish.regular),
+                  ),
+                  const GlassDivider(),
+                  _GlassFinishOptionTile(
+                    title: 'Clear',
+                    subtitle:
+                        'Crystal-clear optical liquid glass with subtle 0.5 px blur & pure refraction',
+                    icon: Icons.water_drop_outlined,
+                    isSelected: _currentFinish == AppGlassFinish.clear,
+                    onTap: () => _selectFinish(AppGlassFinish.clear),
                   ),
                 ],
               ),
@@ -1492,7 +1491,7 @@ class _GlassFinishOptionTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? scheme.primary.withAlphaFactor(0.20)
+                    ? scheme.primaryContainer
                     : scheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
@@ -1506,7 +1505,9 @@ class _GlassFinishOptionTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
-                  color: isSelected ? scheme.primary : scheme.onSurfaceVariant,
+                  color: isSelected
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurfaceVariant,
                 ),
               ),
             ),

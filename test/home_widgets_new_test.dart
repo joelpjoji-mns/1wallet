@@ -273,6 +273,65 @@ void main() {
       },
     );
 
+    testWidgets('4b. TagCloudHomeWidget hides tags whose net amount is zero', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final base = sampleLedgerState();
+      final sampleTx = base.transactions.first;
+
+      final txZeroSpend = sampleTx.copyWith(
+        id: 'tx-zero-1',
+        type: 'expense',
+        status: 'cleared',
+        amount: usd(2500),
+        tags: ['reimbursed'],
+        occurredAt: now,
+      );
+      final txZeroRefund = sampleTx.copyWith(
+        id: 'tx-zero-2',
+        type: 'income',
+        status: 'cleared',
+        amount: usd(2500),
+        tags: ['reimbursed'],
+        occurredAt: now,
+      );
+      final txZeroRecord = sampleTx.copyWith(
+        id: 'tx-zero-3',
+        type: 'expense',
+        status: 'cleared',
+        amount: usd(0),
+        tags: ['emptytag'],
+        occurredAt: now,
+      );
+      final txActive = sampleTx.copyWith(
+        id: 'tx-active-1',
+        type: 'expense',
+        status: 'cleared',
+        amount: usd(1200),
+        tags: ['coffee'],
+        occurredAt: now,
+      );
+
+      final state = base.copyWith(
+        transactions: [txZeroSpend, txZeroRefund, txZeroRecord, txActive],
+        preferences: base.preferences.copyWith(
+          displayCurrency: 'USD',
+          locale: 'en_US',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(TagCloudHomeWidget(state: state, onTabSelected: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('#coffee'), findsOneWidget);
+      expect(find.text('#reimbursed'), findsNothing);
+      expect(find.text('#emptytag'), findsNothing);
+      expect(find.text('1 active tags · This month'), findsOneWidget);
+    });
+
     testWidgets('6. SafeToSpendHomeWidget renders daily allowance metrics', (
       tester,
     ) async {

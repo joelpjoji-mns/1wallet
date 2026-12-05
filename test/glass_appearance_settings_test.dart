@@ -34,16 +34,16 @@ void main() {
 
   group('Glass intensity and component optics preferences model & codec', () {
     test(
-      'default preferences have clear finish, medium intensity and standard values',
+      'default preferences have regular finish, medium intensity and standard values',
       () {
         const prefs = LedgerPreferences();
-        expect(prefs.glassFinish, AppGlassFinish.clear);
+        expect(prefs.glassFinish, AppGlassFinish.regular);
         expect(prefs.glassIntensity, GlassIntensity.medium);
-        expect(prefs.glassBlurLevel, 0.5);
-        expect(prefs.glassBackgroundOpacity, 0.04);
+        expect(prefs.glassBlurLevel, 14.0);
+        expect(prefs.glassBackgroundOpacity, 0.16);
         expect(prefs.glassRefractionLevel, 1.0);
         expect(prefs.glassInteractionStrength, 0.35);
-        expect(prefs.glassSpecularOpacity, 0.30);
+        expect(prefs.glassSpecularOpacity, 0.45);
         expect(prefs.glassComponentOptics, isEmpty);
       },
     );
@@ -69,31 +69,31 @@ void main() {
       () {
         const base = LedgerPreferences();
 
-        // Every component defaults to the Clear finish.
+        // Every component defaults to the Regular finish.
         for (final target in GlassComponentTarget.values) {
           expect(
             base.opticsFor(target).finish,
-            AppGlassFinish.clear,
+            AppGlassFinish.regular,
             reason: target.name,
           );
         }
         final defaultIsland = base.opticsFor(GlassComponentTarget.islandBar);
-        expect(defaultIsland.blur, 0.5);
+        expect(defaultIsland.blur, 14.0);
 
         final defaultFab = base.opticsFor(GlassComponentTarget.fab);
-        expect(defaultFab.finish, AppGlassFinish.clear);
-        expect(defaultFab.blur, 1.0);
+        expect(defaultFab.finish, AppGlassFinish.regular);
+        expect(defaultFab.blur, 14.0);
 
         // Customize Island Bar
         final updatedIsland = base.withComponentOptics(
           GlassComponentTarget.islandBar,
-          finish: AppGlassFinish.regular,
+          finish: AppGlassFinish.clear,
           blur: 10.0,
           backgroundOpacity: 0.18,
         );
         expect(
           updatedIsland.opticsFor(GlassComponentTarget.islandBar).finish,
-          AppGlassFinish.regular,
+          AppGlassFinish.clear,
         );
         expect(
           updatedIsland.opticsFor(GlassComponentTarget.islandBar).blur,
@@ -106,7 +106,7 @@ void main() {
           0.18,
         );
         // FAB remains unchanged
-        expect(updatedIsland.opticsFor(GlassComponentTarget.fab).blur, 1.0);
+        expect(updatedIsland.opticsFor(GlassComponentTarget.fab).blur, 14.0);
 
         // Customize Dropdown Menu
         final updatedMenu = updatedIsland.withComponentOptics(
@@ -133,10 +133,13 @@ void main() {
         final resetIsland = updatedMenu.resetComponentOptics(
           GlassComponentTarget.islandBar,
         );
-        expect(resetIsland.opticsFor(GlassComponentTarget.islandBar).blur, 0.5);
+        expect(
+          resetIsland.opticsFor(GlassComponentTarget.islandBar).blur,
+          14.0,
+        );
         expect(
           resetIsland.opticsFor(GlassComponentTarget.islandBar).finish,
-          AppGlassFinish.clear,
+          AppGlassFinish.regular,
         );
         // Menu still retains its custom optics
         expect(
@@ -345,7 +348,7 @@ void main() {
         // Section and tile should exist
         expect(find.text('Glass appearance'), findsOneWidget);
         expect(find.text('Glass effect'), findsOneWidget);
-        expect(find.textContaining('Clear'), findsOneWidget);
+        expect(find.textContaining('Regular'), findsOneWidget);
 
         // Tap to open glass effect options and live preview screen
         await tester.tap(find.text('Glass effect'));
@@ -369,7 +372,17 @@ void main() {
         expect(find.text('Refraction Strength'), findsOneWidget);
         expect(find.text('Rim Sheen / Specular'), findsOneWidget);
 
-        // Select 'Regular' finish for the current target (Island Bar)
+        // Select 'Clear' finish first, then switch back to 'Regular'
+        await tester.tap(find.text('Clear').first);
+        await tester.pumpAndSettle();
+        expect(
+          container
+              .read(ledgerProvider)
+              .preferences
+              .opticsFor(GlassComponentTarget.islandBar)
+              .finish,
+          AppGlassFinish.clear,
+        );
         await tester.tap(find.text('Regular').first);
         await tester.pumpAndSettle();
         expect(

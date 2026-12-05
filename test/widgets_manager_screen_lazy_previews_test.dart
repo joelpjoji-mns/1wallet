@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/home/home_widget_models.dart';
 import 'package:one_wallet_flutter/src/features/home/widgets_manager_screen.dart';
+import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import 'fixtures/sample_ledger.dart';
 import 'test_harness.dart';
@@ -83,12 +84,12 @@ void main() {
     // `pumpAndSettle` here so in-flight per-tile animations don't matter.
     await tester.pump();
 
-    // Every preview renders exactly one date-preset `ActionChip`, which
-    // makes it a reliable, type-safe proxy for "how many previews have
-    // actually been built" without needing to reach into the private
-    // `_LiveWidgetPreview` widget.
+    // Every preview renders an `AppSwitchListTile` header (`Added to Home` /
+    // `Hidden`), making it a reliable proxy for every built preview (including
+    // undated widgets near the bottom such as `Payday`).
     final totalWidgetCount = HomeDashboardWidgetId.values.length;
-    final builtInitially = find.byType(ActionChip).evaluate().length;
+    final initialElements = find.byType(AppSwitchListTile).evaluate().toSet();
+    final builtInitially = initialElements.length;
 
     expect(
       builtInitially,
@@ -99,13 +100,21 @@ void main() {
           '$builtInitially, suggesting the list is no longer lazy.',
     );
     expect(builtInitially, greaterThan(0));
+    expect(find.text('Payday'), findsNothing);
 
-    // Scrolling reveals (and builds) more previews further down the list.
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
+    // Scrolling reveals (and builds) offscreen previews further down the list
+    // without eagerly building all ~19 previews at once.
+    await tester.dragUntilVisible(
+      find.text('Payday'),
+      find.byType(CustomScrollView),
+      const Offset(0, -400),
+    );
     await tester.pumpAndSettle();
 
-    final builtAfterScroll = find.byType(ActionChip).evaluate().length;
-    expect(builtAfterScroll, greaterThan(builtInitially));
+    final afterElements = find.byType(AppSwitchListTile).evaluate().toSet();
+    expect(find.text('Payday'), findsOneWidget);
+    expect(afterElements.difference(initialElements), isNotEmpty);
+    expect(afterElements.length, lessThan(totalWidgetCount));
   });
 
   testWidgets(

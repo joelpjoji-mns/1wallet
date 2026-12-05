@@ -47,6 +47,29 @@ void main() {
 
     expect(find.text(formatMoney(end, locale)), findsOneWidget);
   });
+
+  testWidgets('HomeFlowPanel uses 25% reduced vertical padding and spacing', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const HomeFlowPanel(
+          label: 'Income',
+          value: Money(amountMinor: 10000, currency: 'USD'),
+          locale: 'en_US',
+          tone: MetricTone.positive,
+        ),
+      ),
+    );
+
+    final container = tester.widget<Container>(find.byType(Container).first);
+    expect(
+      container.padding,
+      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    );
+    final gap = tester.widget<SizedBox>(find.byType(SizedBox).first);
+    expect(gap.height, 1.5);
+  });
 }
 
 Widget _wrap(Widget child) {

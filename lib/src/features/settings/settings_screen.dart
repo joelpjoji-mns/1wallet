@@ -1023,10 +1023,11 @@ class _AppUpdatesSection extends ConsumerWidget {
 
     switch (updateState.status) {
       case PlayStoreUpdateStatus.checking:
-        leadingIcon = const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        leadingIcon = const Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         );
         statusSubtitle = 'Checking Google Play for updates...';
         trailingWidget = null;
@@ -1034,10 +1035,11 @@ class _AppUpdatesSection extends ConsumerWidget {
         break;
       case PlayStoreUpdateStatus.downloading:
         final fraction = updateState.progress?.fraction;
-        leadingIcon = SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2, value: fraction),
+        leadingIcon = Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2, value: fraction),
+          ),
         );
         statusSubtitle = fraction == null
             ? 'Downloading update from Google Play...'
@@ -1046,10 +1048,11 @@ class _AppUpdatesSection extends ConsumerWidget {
         onUpdateTap = null;
         break;
       case PlayStoreUpdateStatus.installing:
-        leadingIcon = const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        leadingIcon = const Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         );
         statusSubtitle = 'Installing update...';
         trailingWidget = null;

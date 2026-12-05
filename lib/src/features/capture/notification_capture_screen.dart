@@ -410,9 +410,13 @@ class _NotificationCaptureScreenState
           )
           .toList();
 
+      final metadata = notifications
+          .map((n) => (packageName: n.packageName, appName: n.appName))
+          .toList();
+
       final results = await ref
           .read(ledgerProvider.notifier)
-          .importNotificationsBatchDetailed(items);
+          .importNotificationsBatchDetailed(items, metadata: metadata);
 
       final queued = results.where((r) => r.queued).length;
       final duplicates = results.where((r) => r.duplicate).length;

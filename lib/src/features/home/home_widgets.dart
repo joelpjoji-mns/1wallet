@@ -215,7 +215,10 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
     );
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.sm * 0.75,
+      ),
       decoration: AppSurfaces.panel(context, color: scheme.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -367,7 +370,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.xxxs),
+          const SizedBox(height: AppSpacing.xxxs * 0.75),
           TweenAnimationBuilder<double>(
             duration: const Duration(milliseconds: 600),
             curve: Curves.easeOutCubic,
@@ -393,7 +396,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
               );
             },
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.xs * 0.75),
           if (currencyBreakdown.isNotEmpty) ...[
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -424,7 +427,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: AppSpacing.xs * 0.75),
           ],
           LayoutBuilder(
             builder: (context, constraints) {
@@ -454,7 +457,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     income,
-                    const SizedBox(height: AppSpacing.sm),
+                    const SizedBox(height: AppSpacing.sm * 0.75),
                     expense,
                   ],
                 );

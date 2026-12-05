@@ -24,7 +24,10 @@ class NotificationReceiver : NotificationListenerService() {
             "com.google.android.apps.walletnfcrel",
             "com.venmo",
             "com.paypal.android.p2pmobile",
+            "co.uk.getmondo",
             "com.monzo.android",
+            "com.starlingbank.android",
+            "com.transferwise.android",
             "com.capitalone.mobile",
             "com.amex.android.amexmobile",
             "org.westpac.bank",
@@ -258,7 +261,13 @@ class NotificationReceiver : NotificationListenerService() {
             return
         }
 
-        // 3. Extract title and body/text
+        // 3. Extract title, body/text, and app display name
+        val appName = try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            context.packageManager.getApplicationLabel(appInfo).toString().trim()
+        } catch (_: Exception) {
+            ""
+        }
         val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
@@ -309,7 +318,9 @@ class NotificationReceiver : NotificationListenerService() {
                 isBillStatement = true,
                 expectedOwner = captureOwner,
                 expectedRevision = captureConfiguration.revision,
-                postTime = sbn.postTime
+                postTime = sbn.postTime,
+                packageName = packageName,
+                appName = appName
             )
             val notificationShown = showBillStatementNotification(context, amount, extractLast4(combinedText))
             appendDiagnostic(
@@ -341,7 +352,9 @@ class NotificationReceiver : NotificationListenerService() {
                 context, title.ifEmpty { "Notification" }, combinedText, amount, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
                 notificationShown = shouldNotify,
-                postTime = sbn.postTime
+                postTime = sbn.postTime,
+                packageName = packageName,
+                appName = appName
             )
             val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4) else false
             appendDiagnostic(
@@ -413,7 +426,8 @@ class NotificationReceiver : NotificationListenerService() {
     private fun spoolMessage(
         context: Context, sender: String, body: String, amount: String?,
         matchedTrigger: String?, isBillStatement: Boolean = false, expectedOwner: String, expectedRevision: Long,
-        notificationShown: Boolean = true, postTime: Long = 0
+        notificationShown: Boolean = true, postTime: Long = 0,
+        packageName: String = "", appName: String = ""
     ): Boolean {
         val payload = org.json.JSONObject()
         payload.put("sender", sender)
@@ -421,6 +435,8 @@ class NotificationReceiver : NotificationListenerService() {
         payload.put("nativeSource", "notification")
         payload.put("nativeAccepted", true)
         payload.put("notificationShown", notificationShown)
+        if (packageName.isNotBlank()) payload.put("packageName", packageName)
+        if (appName.isNotBlank()) payload.put("appName", appName)
         val isoTimestamp = if (postTime > 0) {
             java.time.Instant.ofEpochMilli(postTime).toString()
         } else {

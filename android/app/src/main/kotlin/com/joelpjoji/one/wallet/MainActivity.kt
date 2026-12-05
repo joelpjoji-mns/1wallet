@@ -276,12 +276,23 @@ class MainActivity : FlutterFragmentActivity() {
 							}
 
 							val extras = sbn.notification?.extras
-							val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-							val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-							val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
-							val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: ""
+							val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
+							val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+							val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
+							val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
 
-							val combinedText = "$title $text $bigText".trim()
+							val contentBody = when {
+								bigText.isNotBlank() && text.isNotBlank() && bigText.contains(text) -> bigText
+								text.isNotBlank() && bigText.isNotBlank() && text.contains(bigText) -> text
+								bigText.isNotBlank() && text.isNotBlank() -> "$text $bigText"
+								bigText.isNotBlank() -> bigText
+								else -> text
+							}.trim()
+							val combinedText = if (title.isNotBlank()) {
+								if (contentBody.isNotBlank()) "$title: $contentBody" else title
+							} else {
+								contentBody
+							}.trim()
 							if (combinedText.isEmpty()) continue
 
 							val appName = try {

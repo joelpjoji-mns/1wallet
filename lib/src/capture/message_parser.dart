@@ -18,6 +18,13 @@ class ParsedTransactionMessage {
     this.matchedTriggerWord,
     this.matchedIgnoreWord,
     this.transactionDate,
+    this.sender,
+    this.packageName,
+    this.appName,
+    this.fromLast4,
+    this.toLast4,
+    this.fromAccountHint,
+    this.toAccountHint,
   });
 
   final String rawText;
@@ -32,6 +39,13 @@ class ParsedTransactionMessage {
   final String? matchedTriggerWord;
   final String? matchedIgnoreWord;
   final DateTime? transactionDate;
+  final String? sender;
+  final String? packageName;
+  final String? appName;
+  final String? fromLast4;
+  final String? toLast4;
+  final String? fromAccountHint;
+  final String? toAccountHint;
 }
 
 ParsedTransactionMessage parseTransactionMessage(
@@ -39,10 +53,19 @@ ParsedTransactionMessage parseTransactionMessage(
   String fallbackCurrency = kDefaultCurrency,
   List<String> triggerWords = kDefaultSmsTriggerWords,
   List<String> ignoreWords = kDefaultSmsIgnoreWords,
+  String? sender,
+  String? packageName,
+  String? appName,
 }) {
   final text = rawText.trim();
   if (text.isEmpty) {
-    return const ParsedTransactionMessage(rawText: '', ignored: true);
+    return ParsedTransactionMessage(
+      rawText: '',
+      ignored: true,
+      sender: sender,
+      packageName: packageName,
+      appName: appName,
+    );
   }
 
   final normalized = text.toLowerCase();
@@ -52,11 +75,21 @@ ParsedTransactionMessage parseTransactionMessage(
   final parsedAmount = amountMinor == null
       ? null
       : Money(amountMinor: amountMinor, currency: currency);
-  final merchant = _extractMerchant(text);
   final transactionType = _detectTransactionType(normalized);
+  final institutionName = _detectInstitution(
+    normalized,
+    sender: sender,
+    packageName: packageName,
+    appName: appName,
+  );
+  final merchant = _extractMerchant(
+    text,
+    transactionType: transactionType,
+    institutionName: institutionName,
+  );
   final last4 = _extractLast4(text);
-  final institutionName = _detectInstitution(normalized);
   final txDate = extractTransactionDateTime(text);
+  final transferCues = _extractTransferClauses(text);
 
   // 1. Reject anything matching an ignore word (OTP, promo, reminder,
   //    request, failure, ...) even if it also looks transactional.
@@ -75,6 +108,13 @@ ParsedTransactionMessage parseTransactionMessage(
       matchedTriggerWord: matchedTrigger,
       matchedIgnoreWord: matchedIgnore,
       transactionDate: txDate,
+      sender: sender,
+      packageName: packageName,
+      appName: appName,
+      fromLast4: transferCues?.fromLast4,
+      toLast4: transferCues?.toLast4,
+      fromAccountHint: transferCues?.fromHint,
+      toAccountHint: transferCues?.toHint,
     );
   }
 
@@ -94,6 +134,13 @@ ParsedTransactionMessage parseTransactionMessage(
       institutionName: institutionName,
       matchedTriggerWord: matchedTrigger,
       transactionDate: txDate,
+      sender: sender,
+      packageName: packageName,
+      appName: appName,
+      fromLast4: transferCues?.fromLast4,
+      toLast4: transferCues?.toLast4,
+      fromAccountHint: transferCues?.fromHint,
+      toAccountHint: transferCues?.toHint,
     );
   }
 
@@ -109,6 +156,13 @@ ParsedTransactionMessage parseTransactionMessage(
     institutionName: institutionName,
     matchedTriggerWord: matchedTrigger,
     transactionDate: txDate,
+    sender: sender,
+    packageName: packageName,
+    appName: appName,
+    fromLast4: transferCues?.fromLast4,
+    toLast4: transferCues?.toLast4,
+    fromAccountHint: transferCues?.fromHint,
+    toAccountHint: transferCues?.toHint,
   );
 }
 
@@ -144,38 +198,192 @@ String? _findMatchingWord(String normalizedText, List<String> words) {
   return null;
 }
 
+const Map<String, String> _packageToInstitution = {
+  'co.uk.getmondo': 'Monzo',
+  'com.monzo.android': 'Monzo',
+  'com.revolut.revolut': 'Revolut',
+  'com.chase.sig.android': 'Chase',
+  'com.amex.android.amexmobile': 'Amex',
+  'com.capitalone.mobile': 'Capital One',
+  'com.paypal.android.p2pmobile': 'PayPal',
+  'com.venmo': 'Venmo',
+  'com.starlingbank.android': 'Starling',
+  'com.transferwise.android': 'Wise',
+  'org.westpac.bank': 'Westpac',
+  'com.commbank.netbank': 'CommBank',
+  'net.bnz.boost': 'BNZ',
+  'com.phonepe.app': 'PhonePe',
+  'net.one97.paytm': 'Paytm',
+  'com.google.android.apps.nbu.paisa.user': 'GPay',
+};
+
+/// Generic financial/email aggregator packages whose app name should NOT be
+/// treated as the bank institution or account name.
+const Set<String> kAggregatorNotificationPackages = {
+  'com.google.android.gm',
+  'com.microsoft.office.outlook',
+  'com.samsung.android.email.provider',
+  'com.yahoo.mobile.client.android.mail',
+  'com.google.android.apps.walletnfcrel',
+};
+
 final Map<String, RegExp> _institutionPatterns = {
-  'HDFC': RegExp(r'\b(?:hdfc|hdfcbank)\b'),
-  'ICICI': RegExp(r'\b(?:icici|icicibank)\b'),
-  'SBI': RegExp(r'\b(?:sbi|state bank)\b'),
-  'Axis': RegExp(r'\b(?:axis|axisbank)\b'),
-  'Kotak': RegExp(r'\b(?:kotak)\b'),
-  'Yes Bank': RegExp(r'\b(?:yes bank|yesbank)\b'),
+  'HDFC': RegExp(r'\b(?:hdfc|hdfcbank|hdfcbk)\b'),
+  'ICICI': RegExp(r'\b(?:icici|icicibank|icicib)\b'),
+  'SBI': RegExp(r'\b(?:sbi|sbiinb|sbiupi|state bank)\b'),
+  'Axis': RegExp(r'\b(?:axis|axisbank|axisbk)\b'),
+  'Kotak': RegExp(r'\b(?:kotak|kotakb)\b'),
+  'Yes Bank': RegExp(r'\b(?:yes bank|yesbank|yesbnk)\b'),
   'IndusInd': RegExp(r'\b(?:indusind)\b'),
   'Chase': RegExp(r'\b(?:chase)\b'),
-  'Citi': RegExp(r'\b(?:citi|citibank)\b'),
+  'Citi': RegExp(r'\b(?:citi|citibank|citibk)\b'),
+  'Capital One': RegExp(r'\b(?:capital one|capitalone)\b'),
   'Wells Fargo': RegExp(r'\b(?:wells fargo)\b'),
   'BoA': RegExp(r'\b(?:bank of america|bofa)\b'),
   'Amex': RegExp(r'\b(?:amex|american express)\b'),
   'Discover': RegExp(r'\b(?:discover)\b'),
   'Revolut': RegExp(r'\b(?:revolut)\b'),
-  'Monzo': RegExp(r'\b(?:monzo)\b'),
+  'Monzo': RegExp(r'\b(?:monzo|getmondo)\b'),
+  'Starling': RegExp(r'\b(?:starling|starling bank)\b'),
   'Wise': RegExp(r'\b(?:wise|transferwise)\b'),
   'Barclays': RegExp(r'\b(?:barclays)\b'),
   'HSBC': RegExp(r'\b(?:hsbc)\b'),
+  'Lloyds': RegExp(r'\b(?:lloyds|lloyds bank)\b'),
+  'Halifax': RegExp(r'\b(?:halifax)\b'),
+  'NatWest': RegExp(r'\b(?:natwest)\b'),
+  'Santander': RegExp(r'\b(?:santander)\b'),
+  'Nationwide': RegExp(r'\b(?:nationwide)\b'),
   'Standard Chartered': RegExp(r'\b(?:standard chartered|stanchart)\b'),
+  'CommBank': RegExp(r'\b(?:commbank|commonwealth bank)\b'),
+  'Westpac': RegExp(r'\b(?:westpac)\b'),
+  'BNZ': RegExp(r'\b(?:bnz)\b'),
+  'PayPal': RegExp(r'\b(?:paypal)\b'),
+  'Venmo': RegExp(r'\b(?:venmo)\b'),
   'Paytm': RegExp(r'\b(?:paytm|paytm bank)\b'),
   'PhonePe': RegExp(r'\b(?:phonepe)\b'),
   'GPay': RegExp(r'\b(?:gpay|google pay)\b'),
 };
 
-String? _detectInstitution(String normalized) {
+final RegExp _smsDltPrefixRegex = RegExp(r'^[A-Za-z]{2}-');
+
+String? _detectInstitution(
+  String normalized, {
+  String? sender,
+  String? packageName,
+  String? appName,
+}) {
+  if (packageName != null && packageName.trim().isNotEmpty) {
+    final pkgInst = _packageToInstitution[packageName.trim().toLowerCase()];
+    if (pkgInst != null) return pkgInst;
+  }
   for (final entry in _institutionPatterns.entries) {
     if (entry.value.hasMatch(normalized)) {
       return entry.key;
     }
   }
+  final isAggregator =
+      packageName != null &&
+      kAggregatorNotificationPackages.contains(
+        packageName.trim().toLowerCase(),
+      );
+  if (!isAggregator) {
+    for (final rawHint in [sender, appName]) {
+      if (rawHint == null || rawHint.trim().isEmpty) continue;
+      final hintNorm = rawHint
+          .trim()
+          .replaceFirst(_smsDltPrefixRegex, '')
+          .toLowerCase();
+      for (final entry in _institutionPatterns.entries) {
+        if (entry.value.hasMatch(hintNorm)) {
+          return entry.key;
+        }
+      }
+    }
+  }
   return null;
+}
+
+/// Generic financial/descriptive words excluded from distinctive account-name
+/// token matching so generic messages like "on your card today" never match an
+/// account named "Oyster Card" or "Savings Account".
+const Set<String> kAccountNameStopWords = {
+  'card',
+  'cards',
+  'bank',
+  'banks',
+  'account',
+  'accounts',
+  'acct',
+  'ac',
+  'savings',
+  'saving',
+  'checking',
+  'current',
+  'credit',
+  'debit',
+  'wallet',
+  'wallets',
+  'cash',
+  'money',
+  'pay',
+  'payment',
+  'payments',
+  'fund',
+  'funds',
+  'loan',
+  'loans',
+  'overdraft',
+  'investment',
+  'investments',
+  'my',
+  'the',
+  'and',
+  'for',
+  'main',
+  'primary',
+  'personal',
+  'joint',
+  'business',
+  'online',
+  'digital',
+  'prepaid',
+  'virtual',
+  'everyday',
+  'spending',
+  'bills',
+  'usd',
+  'gbp',
+  'inr',
+  'eur',
+  'aed',
+  'aud',
+  'cad',
+  'sgd',
+  'jpy',
+  'chf',
+  'cny',
+};
+
+final RegExp _accountTokenSplitRegex = RegExp(r'[^a-z0-9]+');
+
+/// Tokenizes [text] into lowercase alphanumeric words (>1 char), excluding
+/// generic financial stop-words in [kAccountNameStopWords].
+Set<String> tokenizeDistinctiveAccountWords(String text) {
+  return text
+      .toLowerCase()
+      .split(_accountTokenSplitRegex)
+      .where((t) => t.length > 1 && !kAccountNameStopWords.contains(t))
+      .toSet();
+}
+
+/// Checks whether [phrase] appears in [haystack] on word boundaries.
+bool containsWholePhrase(String haystack, String phrase) {
+  final clean = phrase.trim().toLowerCase();
+  if (clean.isEmpty) return false;
+  return RegExp(
+    '(^|[^a-z0-9])${RegExp.escape(clean)}(?=[^a-z0-9]|\$)',
+    caseSensitive: false,
+  ).hasMatch(haystack);
 }
 
 final Map<String, RegExp> _currencyPatterns = {
@@ -240,75 +448,91 @@ final List<RegExp> _amountPatterns = [
   ),
 ];
 final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,2}$');
+final RegExp _balanceAndLimitClauseRegex = RegExp(
+  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)?\s*[0-9]+(?:[.,\s][0-9]+)*',
+  caseSensitive: false,
+);
 
 int? _extractAmountMinor(String text, {String? currency}) {
-  for (final pattern in _amountPatterns) {
-    final match = pattern.firstMatch(text);
-    if (match == null) continue;
+  final sanitized = text.replaceAll(_balanceAndLimitClauseRegex, ' ');
+  final candidates = sanitized.trim().isNotEmpty ? [sanitized, text] : [text];
+  for (final target in candidates) {
+    for (final pattern in _amountPatterns) {
+      final match = pattern.firstMatch(target);
+      if (match == null) continue;
 
-    var value = match.group(1)!;
-    value = value.replaceAll(' ', '');
-    // Handle European comma format vs thousands comma format
-    // If the last non-digit is a comma and there are 1-2 digits after it, it's a decimal comma.
-    if (_europeanDecimalCommaRegex.hasMatch(value)) {
-      value = value.replaceAll('.', '').replaceAll(',', '.');
-    } else {
-      value = value.replaceAll(',', '');
-    }
+      var value = match.group(1)!;
+      value = value.replaceAll(' ', '');
+      // Handle European comma format vs thousands comma format
+      // If the last non-digit is a comma and there are 1-2 digits after it, it's a decimal comma.
+      if (_europeanDecimalCommaRegex.hasMatch(value)) {
+        value = value.replaceAll('.', '').replaceAll(',', '.');
+      } else {
+        value = value.replaceAll(',', '');
+      }
 
-    final parsed = double.tryParse(value);
-    if (parsed == null) continue;
+      final parsed = double.tryParse(value);
+      if (parsed == null) continue;
 
-    // Sanity check: ignore very small or very large amounts that are likely not transactions
-    final digits = _minorDigits(currency ?? 'USD');
-    if (parsed > 0 && parsed < 10000000) {
-      return (parsed * math.pow(10, digits)).round();
+      // Sanity check: ignore very small or very large amounts that are likely not transactions
+      final digits = _minorDigits(currency ?? 'USD');
+      if (parsed > 0 && parsed < 10000000) {
+        return (parsed * math.pow(10, digits)).round();
+      }
     }
   }
   return null;
 }
 
 final RegExp _emojiStripRegex = RegExp(
-  r'[\u{1F300}-\u{1F5FF}\u{1F900}-\u{1F9FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]',
+  r'[\u{1F300}-\u{1F5FF}\u{1F900}-\u{1F9FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE0F}]',
   unicode: true,
 );
 final RegExp _whitespaceRegex = RegExp(r'\s+');
+const String _merchantChars = r"A-Za-z0-9 &._'\/+-";
+const String _merchantStops =
+    r"(?:from|on|using|via|ref|bal|avl|available|was|has|is|effectu|effectué|you(?:'ve|\s+have)\s+spent|your\s+new\s+balance|₹|\$|€|£|Rs)";
 final List<RegExp> _merchantPatterns = [
   // 0. Explicit Refunds
   RegExp(
-    r'\brefund of\s+.*?\bfrom\s+([A-Za-z0-9 &._-]+?)(?=\s+(?:has|is|was|on|via|ref)|[\.,]\s|[\.,]?$)',
+    '\\brefund of\\s+.*?\\bfrom\\s+([$_merchantChars]+?)(?=\\s+(?:has|is|was|on|via|ref)|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 1. Generic postpositions with semicolons (very strong separator in Indian bank SMS)
   RegExp(
-    r'[;]\s*([A-Za-z0-9 &._-]+)\s+(?:credited|debited)\b',
+    '[;]\\s*([$_merchantChars]+)\\s+(?:credited|debited)\\b',
     caseSensitive: false,
   ),
   // 2. UPI / VPA markers (very common in India)
   RegExp(r'\b(?:vpa|upi|info)[:\s-]+([A-Za-z0-9&@._-]+)', caseSensitive: false),
-  // 3. "paid <merchant>" or "transfer to <merchant>"
+  // 3. "paid <merchant>" or "transfer to <merchant>" or "spent at <merchant>"
   RegExp(
-    r'\b(?:paid to|paid|transfer to|spent at)\s+([A-Za-z0-9 &._-]+?)(?=\s+(?:from|on|using|via|ref|bal|avl|available|₹|\$|€|£|Rs)|[\.,]\s|[\.,]?$)',
+    '\\b(?:paid to|paid|transfer to|spent at)\\s+([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 4. Indian explicit "debited from ... to <merchant>"
   RegExp(
-    r'\bfrom\s+(?:[A-Za-z0-9]+\s+)*(?:a/c|card|acct).*?\bto\s+([A-Za-z0-9 &@._-]+?)(?=\s+(?:on|using|via|ref)|[\(\[]|[\.,]\s|[\.,]?$)',
+    '\\bfrom\\s+(?:[A-Za-z0-9]+\\s+)*(?:a\\/c|card|acct).*?\\bto\\s+([A-Za-z0-9 &@._\'\\/+-]+?)(?=\\s+(?:on|using|via|ref)|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
+    caseSensitive: false,
+  ),
+  // 4b. P2P incoming: "<Name> sent you £25.00" / "Monzo: Alice paid you"
+  RegExp(
+    '(?:^|:\\s+)([$_merchantChars]+?)\\s+(?:sent you|paid you|transferred you)\\b',
     caseSensitive: false,
   ),
   // 5. "at <merchant>" or "to <merchant>" (avoiding common false positives)
   RegExp(
-    r'\b(?:at|to|towards|favouring|for)\s+(?!your\s+card|card\b|a/c\b|account\b)([A-Za-z0-9 &._-]+?)(?=\s+(?:from|on|using|via|ref|bal|avl|available|was|effectu|effectué|₹|\$|€|£|Rs)|[\.,]\s|[\.,]?$)',
+    '\\b(?:at|to|towards|favouring|for)\\s+(?!your\\s+(?:card|account|a\\/c|bank)\\b|card\\b|a\\/c\\b|acct\\b|account\\b|the\\s+rate\\b|more\\s+(?:details|info|information)\\b)([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 6. "credited by <merchant>" or "from <merchant>"
   RegExp(
-    r'\b(?:by|from)\s+([A-Za-z0-9 &._-]+?)(?=\s+(?:on|using|via|ref|bal|avl|available|has|is)|[\.,]\s|[\.,]?$)',
+    '\\b(?:by|from)\\s+(?!your\\s+(?:card|account|a\\/c|bank|savings|checking)\\b|a\\/c\\b|acct\\b|account\\b|card\\b|bank\\b)([$_merchantChars]+?)(?=\\s+(?:on|using|via|ref|bal|avl|available|has|is|to\\b)|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 7. Generic postpositions with dashes
   RegExp(
-    r'[-]\s*([A-Za-z0-9 &._-]+)\s+(?:credited|debited)\b',
+    '[-]\\s*([$_merchantChars]+)\\s+(?:credited|debited)\\b',
     caseSensitive: false,
   ),
 ];
@@ -344,7 +568,114 @@ const Set<String> _merchantNoiseWords = {
   'transferred',
   'transaction',
   'txn',
+  'notification',
+  'alert',
+  'statement notice',
+  'help',
+  'support',
+  'assistance',
+  'queries',
+  'details',
+  'info',
+  'information',
+  'fraud',
+  'security',
+  'dispute',
+  'auto renew',
+  'auto-renew',
+  'renew',
+  'unknown',
 };
+
+const Set<String> _nonMerchantPhrases = {
+  'think about',
+  'more details',
+  'more info',
+  'more information',
+  'full details',
+  'your card',
+  'your account',
+  'your a/c',
+  'your bank',
+  'my account',
+  'this transaction',
+  'this payment',
+  'customer care',
+  'auto renew',
+  'auto-renew',
+  'stop this',
+  'report fraud',
+  'block card',
+  'view statement',
+  'check balance',
+  'learn more',
+  'opt out',
+};
+
+const Set<String> _nonMerchantInfinitiveStarters = {
+  'think',
+  'view',
+  'check',
+  'know',
+  'manage',
+  'block',
+  'report',
+  'cancel',
+  'stop',
+  'verify',
+  'confirm',
+  'update',
+  'activate',
+  'disable',
+  'enable',
+  'download',
+  'protect',
+  'secure',
+  'approve',
+  'decline',
+  'learn',
+  'see',
+  'get',
+  'make',
+  'keep',
+  'track',
+  'claim',
+  'redeem',
+  'avoid',
+  'change',
+  'reset',
+  'login',
+  'unsubscribe',
+};
+
+bool _isNonMerchantPhrase(String candidate) {
+  final lower = candidate.trim().toLowerCase();
+  if (lower.isEmpty) return true;
+  if (_merchantNoiseWords.contains(lower) ||
+      _nonMerchantPhrases.contains(lower)) {
+    return true;
+  }
+  final words = lower
+      .split(_whitespaceRegex)
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.isEmpty) return true;
+  if (words.length >= 2 &&
+      _nonMerchantInfinitiveStarters.contains(words.first) &&
+      candidate.trim() == candidate.trim().toLowerCase()) {
+    // Lowercase verb phrases like "think about", "block your card", "view details"
+    return true;
+  }
+  if (words.length >= 2 &&
+      (words.first == 'your' ||
+          words.first == 'this' ||
+          words.first == 'my' ||
+          words.first == 'the') &&
+      _merchantNoiseWords.contains(words[1])) {
+    return true;
+  }
+  return false;
+}
 
 /// Checks whether a raw merchant string is noise, a preposition,
 /// or a sender ID / phone number (e.g. "to", "at", "919951860002 AXISBK").
@@ -352,8 +683,7 @@ bool isNoiseOrSenderMerchant(String? name) {
   if (name == null) return true;
   final trimmed = name.trim();
   if (trimmed.isEmpty) return true;
-  final lower = trimmed.toLowerCase();
-  if (_merchantNoiseWords.contains(lower)) return true;
+  if (_isNonMerchantPhrase(trimmed)) return true;
   // If it starts with 7+ digits (e.g. phone number like "919951860002 AXISBK" or "+91995...")
   if (RegExp(r'^\+?\d{7,}').hasMatch(trimmed)) return true;
   return false;
@@ -374,50 +704,90 @@ String? resolveCleanMerchant(String? candidateMerchant, {String? rawText}) {
   return null;
 }
 
-String? _extractMerchant(String text) {
+String? _extractMerchant(
+  String text, {
+  String? transactionType,
+  String? institutionName,
+}) {
   // Strip emojis and normalize whitespace
   final cleanText = text
       .replaceAll(_emojiStripRegex, '')
       .replaceAll(_whitespaceRegex, ' ')
       .trim();
 
-  for (final pattern in _merchantPatterns) {
-    final match = pattern.firstMatch(cleanText);
-    var candidate = match?.group(1)?.trim();
-    if (candidate == null || candidate.isEmpty) continue;
+  for (var i = 0; i < _merchantPatterns.length; i++) {
+    final pattern = _merchantPatterns[i];
+    for (final match in pattern.allMatches(cleanText)) {
+      var candidate = match.group(1)?.trim();
+      if (candidate == null || candidate.isEmpty) continue;
 
-    // Ignore candidates that are just phone numbers following "SMS BLOCK"
-    if (_smsBlockDigitsRegex.hasMatch(candidate) &&
-        _smsBlockTextRegex.hasMatch(cleanText)) {
-      continue;
+      // Strip trailing punctuation left over by permissive classes
+      candidate = candidate
+          .replaceAll(RegExp(r'^[-:.,\s]+|[-:.,\s]+$'), '')
+          .trim();
+      if (candidate.isEmpty) continue;
+
+      // Ignore candidates that are just phone numbers following "SMS BLOCK"
+      if (_smsBlockDigitsRegex.hasMatch(candidate) &&
+          _smsBlockTextRegex.hasMatch(cleanText)) {
+        continue;
+      }
+
+      // Filter out candidates that start with 7+ digits (phone number / SMS sender)
+      if (RegExp(r'^\+?\d{7,}').hasMatch(candidate)) {
+        continue;
+      }
+
+      // Filter out purely numeric reference numbers (unless it's a VPA with @)
+      if (_numericRefRegex.hasMatch(candidate) && !candidate.contains('@')) {
+        continue;
+      }
+
+      // Clean up asterisks, hashes, and leading/trailing noise
+      candidate = candidate.replaceAll(_asteriskHashRegex, '').trim();
+      if (candidate.isEmpty) continue;
+
+      if (_isNonMerchantPhrase(candidate)) {
+        continue;
+      }
+
+      // Pattern index 7 is `by|from`: for expenses, avoid capturing source
+      // bank/institution (e.g. "Spent £10 from Monzo") as the merchant.
+      if (i == 7 && transactionType != 'income') {
+        final candLower = candidate.toLowerCase();
+        if (institutionName != null &&
+            candLower == institutionName.toLowerCase()) {
+          continue;
+        }
+        if (_institutionPatterns.values.any((rx) => rx.hasMatch(candLower))) {
+          continue;
+        }
+      }
+
+      return candidate;
     }
+  }
 
-    // Filter out candidates that start with 7+ digits (phone number / SMS sender)
-    if (RegExp(r'^\+?\d{7,}').hasMatch(candidate)) {
-      continue;
+  // Fallback for notifications/SMS shaped as "<BrandTitle>: <Body>" when body
+  // didn't have an explicit `at`/`to` merchant (e.g. "LebaraMobile: MyLebara - Auto Renew...").
+  final colonIdx = cleanText.indexOf(':');
+  if (colonIdx > 1 && colonIdx <= 40) {
+    final prefix = cleanText.substring(0, colonIdx).trim();
+    if (!RegExp(r'\d').hasMatch(prefix) &&
+        !_isNonMerchantPhrase(prefix) &&
+        !_institutionPatterns.values.any(
+          (rx) => rx.hasMatch(prefix.toLowerCase()),
+        )) {
+      return prefix;
     }
-
-    // Filter out purely numeric reference numbers (unless it's a VPA with @)
-    if (_numericRefRegex.hasMatch(candidate) && !candidate.contains('@')) {
-      continue;
-    }
-
-    // Filter out common bank noise
-    final lowercaseCandidate = candidate.toLowerCase();
-    if (_merchantNoiseWords.contains(lowercaseCandidate)) {
-      continue;
-    }
-
-    // Clean up asterisks, hashes, and leading/trailing noise
-    candidate = candidate.replaceAll(_asteriskHashRegex, '').trim();
-    if (candidate.isEmpty) continue;
-
-    return candidate;
   }
   return null;
 }
 
 final RegExp _refundTypeRegex = RegExp(r'\b(refund|reversal|reversed)\b');
+final RegExp _p2pIncomingTypeRegex = RegExp(
+  r'\b(sent you|paid you|transferred you)\b',
+);
 final RegExp _explicitExpenseTypeRegex = RegExp(
   r'\b(charge of|direct debit|standing order|cash withdrawal|purchase|fee|deducted|remitted|dr)\b',
 );
@@ -430,7 +800,8 @@ final RegExp _expenseTypeRegex = RegExp(
 
 String? _detectTransactionType(String normalized) {
   // If specific phrases exist, prioritize them
-  if (_refundTypeRegex.hasMatch(normalized)) {
+  if (_refundTypeRegex.hasMatch(normalized) ||
+      _p2pIncomingTypeRegex.hasMatch(normalized)) {
     return 'income';
   }
   if (_explicitExpenseTypeRegex.hasMatch(normalized)) {
@@ -505,6 +876,14 @@ final RegExp _keywordFragmentPattern = RegExp(
   caseSensitive: false,
 );
 final RegExp _bareFragmentPattern = RegExp(r'(?<!\d)(\d{3,4})(?!\d)');
+final RegExp _amountStripForFragmentsRegex = RegExp(
+  r'(?:INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)\s*[0-9]+(?:[.,\s][0-9]+)*|[0-9]+(?:[.,][0-9]+)?\s*(?:INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€)',
+  caseSensitive: false,
+);
+final RegExp _dateOrTimeStripRegex = RegExp(
+  r'\b(?:\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}:\d{2}(?::\d{2})?)\b',
+);
+final RegExp _yearTokenRegex = RegExp(r'^(?:19\d{2}|20\d{2})$');
 
 /// Extracts all candidate digit sequences (3–6 digits) from the raw SMS,
 /// stripping masking characters (X, x, *, •, .) beforehand. This provides a
@@ -538,14 +917,62 @@ List<String> extractAllNumberFragments(String text) {
     }
   }
 
-  // 3. Find all standalone 3-4 digit sequences (non-greedy, avoid matching
-  //    amounts, years, times, OTPs etc. — but include them for exhaustive
-  //    matching; the scorer will rank account matches by signal strength)
-  for (final match in _bareFragmentPattern.allMatches(text)) {
-    results.add(match.group(1)!);
+  // 3. Find standalone 3-4 digit sequences after stripping currency amounts,
+  //    dates, times, and 4-digit calendar years so "£1000" or "2026" is never
+  //    confused with an account last-4.
+  final bareText = text
+      .replaceAll(_amountStripForFragmentsRegex, ' ')
+      .replaceAll(_dateOrTimeStripRegex, ' ');
+  for (final match in _bareFragmentPattern.allMatches(bareText)) {
+    final digits = match.group(1)!;
+    if (_yearTokenRegex.hasMatch(digits)) continue;
+    results.add(digits);
   }
 
   return results.toList();
+}
+
+final RegExp _fromToClauseRegex = RegExp(
+  r'\bfrom\s+(.+?)\s+\bto\s+(.+?)(?=\s+(?:on|at|for|via|ref|with|bal|avl|available|₹|\$|€|£|INR|Rs)|[:;\r\n]|[\.,]\s|[\.,]?$)',
+  caseSensitive: false,
+);
+final RegExp _toFromClauseRegex = RegExp(
+  r'\bto\s+(.+?)\s+\bfrom\s+(.+?)(?=\s+(?:on|at|for|via|ref|with|bal|avl|available|₹|\$|€|£|INR|Rs)|[:;\r\n]|[\.,]\s|[\.,]?$)',
+  caseSensitive: false,
+);
+
+({String fromHint, String toHint, String? fromLast4, String? toLast4})?
+_extractTransferClauses(String text) {
+  final clean = text
+      .replaceAll(_emojiStripRegex, '')
+      .replaceAll(_whitespaceRegex, ' ')
+      .trim();
+
+  var match = _fromToClauseRegex.firstMatch(clean);
+  String? fromHint;
+  String? toHint;
+  if (match != null) {
+    fromHint = match.group(1)?.trim();
+    toHint = match.group(2)?.trim();
+  } else {
+    match = _toFromClauseRegex.firstMatch(clean);
+    if (match != null) {
+      toHint = match.group(1)?.trim();
+      fromHint = match.group(2)?.trim();
+    }
+  }
+  if (fromHint == null ||
+      toHint == null ||
+      fromHint.isEmpty ||
+      toHint.isEmpty) {
+    return null;
+  }
+  return (
+    fromHint: fromHint,
+    toHint: toHint,
+    fromLast4: _extractLast4(fromHint),
+    toLast4: _extractLast4(toHint),
+  );
 }
 
 bool digitsSuffixMatch(String? candidate, String query) {
@@ -1098,27 +1525,21 @@ Account? matchAccountForStatement(
           noticeInstLower.contains(instLower)) {
         score += 50;
       }
-    } else if (account.institution != null) {
-      final instLower = account.institution!.toLowerCase();
-      if (rawLower.contains(instLower)) {
-        score += 35;
-      }
+    } else if (account.institution != null &&
+        containsWholePhrase(rawLower, account.institution!)) {
+      score += 35;
     }
 
-    // 4. Account name match
-    final nameLower = account.name.toLowerCase();
-    if (rawLower.contains(nameLower)) {
+    // 4. Distinctive account name match (ignore generic words like "card")
+    final distinctiveTokens = tokenizeDistinctiveAccountWords(account.name);
+    if (distinctiveTokens.isNotEmpty &&
+        containsWholePhrase(rawLower, account.name)) {
       score += 50;
-    } else {
-      final nameTokens = nameLower
-          .split(RegExp(r'\s+'))
-          .where((t) => t.length > 2)
-          .toList();
-      if (nameTokens.isNotEmpty) {
-        final matched = nameTokens.where((t) => rawLower.contains(t)).length;
-        if (matched > 0) {
-          score += (40 * matched / nameTokens.length).round();
-        }
+    } else if (distinctiveTokens.isNotEmpty) {
+      final rawTokens = tokenizeDistinctiveAccountWords(notice.rawText);
+      final matched = distinctiveTokens.where(rawTokens.contains).length;
+      if (matched > 0) {
+        score += (40 * matched / distinctiveTokens.length).round();
       }
     }
 

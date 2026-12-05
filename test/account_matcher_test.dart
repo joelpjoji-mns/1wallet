@@ -1,5 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:one_wallet_flutter/src/capture/message_parser.dart';
+import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
+import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Helpers — lightweight account & state builders
@@ -309,5 +313,206 @@ void main() {
       final p = parseTransactionMessage('rs 500 DEBITED FROM CARD xx1234.');
       expect(p.last4, '1234');
     });
+  });
+
+  group('Account matching edge cases', () {
+    test(
+      'generic "on your card today" notification never falsely matches "Oyster Card"',
+      () {
+        final state = emptyLedgerState().copyWith(
+          accounts: const [
+            Account(
+              id: 'acc-oyster',
+              name: 'Oyster Card',
+              type: 'card',
+              currency: 'GBP',
+              color: Colors.blue,
+              openingBalance: Money(amountMinor: 2000, currency: 'GBP'),
+            ),
+            Account(
+              id: 'acc-cash',
+              name: 'Cash Wallet',
+              type: 'cash',
+              currency: 'GBP',
+              color: Colors.green,
+              openingBalance: Money(amountMinor: 5000, currency: 'GBP'),
+            ),
+          ],
+        );
+
+        final parsedWithoutMonzo = parseTransactionMessage(
+          "🛒 £46.93 at Medina Food Store: You've spent £80.93 on your card today.",
+          fallbackCurrency: 'GBP',
+          packageName: 'co.uk.getmondo',
+          appName: 'Monzo',
+        );
+        expect(parsedWithoutMonzo.institutionName, 'Monzo');
+        expect(parsedWithoutMonzo.merchant, 'Medina Food Store');
+        expect(
+          matchAccountToCapturedMessage(state, parsedWithoutMonzo),
+          isNull,
+        );
+
+        // Once a Monzo account exists (even with institution blank and only name "Monzo"),
+        // it matches Monzo instead of Oyster Card.
+        final withMonzo = state.copyWith(
+          accounts: [
+            ...state.accounts,
+            const Account(
+              id: 'acc-monzo',
+              name: 'Monzo',
+              type: 'bank',
+              currency: 'GBP',
+              color: Colors.orange,
+              openingBalance: Money(amountMinor: 100000, currency: 'GBP'),
+            ),
+          ],
+        );
+        expect(
+          matchAccountToCapturedMessage(withMonzo, parsedWithoutMonzo),
+          'acc-monzo',
+        );
+      },
+    );
+
+    test(
+      'generic account names ("Savings Account", "Credit Card") do not match generic text',
+      () {
+        final state = emptyLedgerState().copyWith(
+          accounts: const [
+            Account(
+              id: 'acc-savings',
+              name: 'Savings Account',
+              type: 'savings',
+              currency: 'GBP',
+              color: Colors.teal,
+              openingBalance: Money(amountMinor: 0, currency: 'GBP'),
+            ),
+            Account(
+              id: 'acc-credit',
+              name: 'Credit Card',
+              type: 'credit_card',
+              currency: 'GBP',
+              color: Colors.red,
+              openingBalance: Money(amountMinor: 0, currency: 'GBP'),
+            ),
+          ],
+        );
+
+        final parsedCard = parseTransactionMessage(
+          'Paid £24 at www.perksatwork.com on your card today.',
+          fallbackCurrency: 'GBP',
+        );
+        final parsedAcct = parseTransactionMessage(
+          'Paid £15 from your bank account.',
+          fallbackCurrency: 'GBP',
+        );
+        expect(matchAccountToCapturedMessage(state, parsedCard), isNull);
+        expect(matchAccountToCapturedMessage(state, parsedAcct), isNull);
+      },
+    );
+
+    test(
+      'amounts and years (e.g. £1000 on 04-12-2026) are not treated as last4 fragments',
+      () {
+        final state = emptyLedgerState().copyWith(
+          accounts: const [
+            Account(
+              id: 'acc-1000',
+              name: 'Vault',
+              type: 'bank',
+              currency: 'GBP',
+              accountLast4: '1000',
+              color: Colors.indigo,
+              openingBalance: Money(amountMinor: 0, currency: 'GBP'),
+            ),
+            Account(
+              id: 'acc-2026',
+              name: 'Reserve',
+              type: 'card',
+              currency: 'GBP',
+              cardLast4: '2026',
+              color: Colors.purple,
+              openingBalance: Money(amountMinor: 0, currency: 'GBP'),
+            ),
+          ],
+        );
+
+        final parsed = parseTransactionMessage(
+          'You spent £1000 at Apple Store on 04-12-2026.',
+          fallbackCurrency: 'GBP',
+        );
+        expect(matchAccountToCapturedMessage(state, parsed), isNull);
+      },
+    );
+
+    test('SMS DLT sender ID resolves bank institution when body omits it', () {
+      final state = emptyLedgerState().copyWith(
+        accounts: const [
+          Account(
+            id: 'acc-hdfc',
+            name: 'Salary',
+            type: 'bank',
+            institution: 'HDFC',
+            currency: 'INR',
+            color: Colors.blue,
+            openingBalance: Money(amountMinor: 0, currency: 'INR'),
+          ),
+        ],
+      );
+
+      final parsed = parseTransactionMessage(
+        'INR 450.00 debited at Blue Tokai on 04-12-26.',
+        fallbackCurrency: 'INR',
+        sender: 'VK-HDFCBK',
+      );
+      expect(parsed.institutionName, 'HDFC');
+      expect(matchAccountToCapturedMessage(state, parsed), 'acc-hdfc');
+    });
+
+    test(
+      'single message with explicit "from X to Y" resolves From and To accounts',
+      () {
+        final state = emptyLedgerState().copyWith(
+          accounts: const [
+            Account(
+              id: 'acc-monzo',
+              name: 'Monzo',
+              type: 'bank',
+              currency: 'GBP',
+              accountLast4: '1234',
+              color: Colors.orange,
+              openingBalance: Money(amountMinor: 100000, currency: 'GBP'),
+            ),
+            Account(
+              id: 'acc-oyster',
+              name: 'Oyster Card',
+              type: 'card',
+              currency: 'GBP',
+              cardLast4: '5678',
+              color: Colors.blue,
+              openingBalance: Money(amountMinor: 2000, currency: 'GBP'),
+            ),
+          ],
+        );
+
+        final parsedTransfer = parseTransactionMessage(
+          'Transferred £20.00 from Monzo 1234 to Oyster Card 5678 on 04-12-26.',
+          fallbackCurrency: 'GBP',
+        );
+        final match = matchAccountsForTransferMessage(state, parsedTransfer);
+        expect(match, isNotNull);
+        expect(match!.fromAccountId, 'acc-monzo');
+        expect(match.toAccountId, 'acc-oyster');
+
+        // External recipient is NOT treated as a transfer
+        final parsedP2p = parseTransactionMessage(
+          'Paid £50.00 to Alice from Monzo 1234.',
+          fallbackCurrency: 'GBP',
+        );
+        expect(matchAccountsForTransferMessage(state, parsedP2p), isNull);
+        expect(parsedP2p.merchant, 'Alice');
+      },
+    );
   });
 }

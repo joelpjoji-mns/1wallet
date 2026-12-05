@@ -868,7 +868,7 @@ class AppMainDrawer extends ConsumerWidget {
                         '/auto-capture',
                       ),
                       DrawerRowConfig.route(
-                        'Workflows',
+                        'Automations',
                         Icons.auto_awesome_outlined,
                         '/workflows',
                       ),

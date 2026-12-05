@@ -475,9 +475,11 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
       json['notificationIgnoreWords'],
       fallback: fallback.notificationIgnoreWords,
     ),
-    notificationTargetPackages: _stringList(
-      json['notificationTargetPackages'],
-      fallback: fallback.notificationTargetPackages,
+    notificationTargetPackages: _normalizeNotificationPackages(
+      _stringList(
+        json['notificationTargetPackages'],
+        fallback: fallback.notificationTargetPackages,
+      ),
     ),
     merchantCategoryRules: _stringMap(
       json['merchantCategoryRules'],
@@ -1055,6 +1057,14 @@ Color? _color(Object? value) {
   }
   final intValue = _int(value, fallback: -1);
   return intValue < 0 ? null : Color(intValue);
+}
+
+List<String> _normalizeNotificationPackages(List<String> packages) {
+  final hasLegacyMonzo = packages.contains('com.monzo.android');
+  if (hasLegacyMonzo && !packages.contains('co.uk.getmondo')) {
+    return [...packages, 'co.uk.getmondo'];
+  }
+  return packages;
 }
 
 DateTime _date(Object? value) {

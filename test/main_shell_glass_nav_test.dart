@@ -94,4 +94,41 @@ void main() {
       expect(handled, isFalse);
     },
   );
+
+  testWidgets('navigation drawer labels Automations instead of Workflows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: authenticatedSampleOverrides(prefs: prefs),
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const OneWalletApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffoldState = tester.state<ScaffoldState>(
+      find.byType(Scaffold).first,
+    );
+    scaffoldState.openDrawer();
+    await tester.pumpAndSettle();
+
+    final automationsFinder = find.text('Automations');
+    await tester.scrollUntilVisible(
+      automationsFinder,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(automationsFinder, findsOneWidget);
+    expect(find.text('Workflows'), findsNothing);
+  });
 }

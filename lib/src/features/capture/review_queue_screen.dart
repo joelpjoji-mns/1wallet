@@ -263,8 +263,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
   ) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isTransfer =
+        candidate.transactionType == 'transfer' &&
+        candidate.suggestedCounterAccountId != null;
     final isIncome = candidate.transactionType == 'income';
-    final matchedPlan = _findMatchingPlan(state, candidate);
+    final matchedPlan = isTransfer ? null : _findMatchingPlan(state, candidate);
 
     // Glass is reserved for navigation/control chrome (per the
     // liquid_glass_widgets guidance); scrolling list rows stay opaque.
@@ -277,21 +280,27 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
           // ── Header: icon + merchant/date + amount ──────────────────
           _ReviewCardHeader(
             leading: IconBubble(
-              icon: candidate.source == 'sms'
-                  ? Icons.sms_rounded
-                  : Icons.receipt_long_rounded,
-              color: isIncome ? scheme.positive : scheme.primary,
+              icon: isTransfer
+                  ? Icons.swap_horiz_rounded
+                  : (candidate.source == 'sms'
+                        ? Icons.sms_rounded
+                        : Icons.receipt_long_rounded),
+              color: isTransfer
+                  ? scheme.primary
+                  : (isIncome ? scheme.positive : scheme.primary),
               compact: true,
             ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _candidateDisplayName(
-                    state,
-                    candidate,
-                    matchedPlan: matchedPlan,
-                  ),
+                  isTransfer
+                      ? 'Transfer detected'
+                      : _candidateDisplayName(
+                          state,
+                          candidate,
+                          matchedPlan: matchedPlan,
+                        ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -327,7 +336,28 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
           ),
 
           // ── Suggestion chips ────────────────────────────────────────
-          if (candidate.suggestedAccountId != null ||
+          if (isTransfer) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _ReviewQueueChip(
+                  label:
+                      'From: ${state.accounts.where((a) => a.id == candidate.suggestedAccountId).firstOrNull?.name ?? 'Account'}',
+                  icon: const Icon(Icons.call_made_rounded),
+                  iconColor: scheme.error,
+                ),
+                _ReviewQueueChip(
+                  label:
+                      'To: ${state.accounts.where((a) => a.id == candidate.suggestedCounterAccountId).firstOrNull?.name ?? 'Account'}',
+                  icon: const Icon(Icons.call_received_rounded),
+                  iconColor: scheme.positive,
+                ),
+              ],
+            ),
+          ] else if (candidate.suggestedAccountId != null ||
               matchedPlan != null ||
               candidate.suggestedCategoryId != null) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -1024,12 +1054,15 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
 
     // 2. Discover potential transfer pairs:
     // Same amountMinor & currency, opposite directions (one expense, one income),
-    // different accounts (or different texts), within 24 hours.
+    // different accounts, within 24 hours—paired by closest timestamp.
     for (final c in pendingCandidates) {
       if (pairedIds.contains(c.id) || c.parsedAmount == null) continue;
       if (c.transactionType != 'expense' && c.transactionType != 'income') {
         continue;
       }
+
+      CaptureCandidate? bestOther;
+      int? bestDiffMinutes;
 
       for (final other in pendingCandidates) {
         if (other.id == c.id ||
@@ -1053,25 +1086,38 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
         }
 
         // Within 24 hours
-        if ((c.createdAt.difference(other.createdAt).inHours).abs() > 24) {
+        final diffMinutes = c.createdAt
+            .difference(other.createdAt)
+            .inMinutes
+            .abs();
+        if (diffMinutes > 24 * 60) {
           continue;
         }
 
-        // Different accounts if both are present
+        // Require at least one identified account, and different accounts if both known
+        if (c.suggestedAccountId == null && other.suggestedAccountId == null) {
+          continue;
+        }
         if (c.suggestedAccountId != null &&
             other.suggestedAccountId != null &&
             c.suggestedAccountId == other.suggestedAccountId) {
           continue;
         }
 
-        final debit = c.transactionType == 'expense' ? c : other;
-        final credit = c.transactionType == 'expense' ? other : c;
+        if (bestDiffMinutes == null || diffMinutes < bestDiffMinutes) {
+          bestDiffMinutes = diffMinutes;
+          bestOther = other;
+        }
+      }
+
+      if (bestOther != null) {
+        final debit = c.transactionType == 'expense' ? c : bestOther;
+        final credit = c.transactionType == 'expense' ? bestOther : c;
         pairs.add(
           TransferCandidatePair(debitCandidate: debit, creditCandidate: credit),
         );
         pairedIds.add(debit.id);
         pairedIds.add(credit.id);
-        break;
       }
     }
 

@@ -103,7 +103,7 @@ class HomeFlowPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
+        vertical: AppSpacing.xs * 0.75,
       ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
@@ -120,7 +120,7 @@ class HomeFlowPanel extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: AppSpacing.xxxs),
+          const SizedBox(height: AppSpacing.xxxs * 0.75),
           TweenAnimationBuilder<double>(
             duration: const Duration(milliseconds: 600),
             curve: Curves.easeOutCubic,

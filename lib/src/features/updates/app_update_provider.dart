@@ -180,6 +180,35 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.36',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.36',
+    versionCode: 36,
+    runtimeVersion: '1.0.36',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-04T23:59:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Smart single-message From → To transfer detection for bank alerts',
+        'Regular liquid glass preset is now the default finish across the app',
+        'Renamed Workflows to Automations in the navigation menu',
+      ],
+      bugFixes: const [
+        'Fixed SMS and notification account matching so generic words like "card" no longer falsely match unrelated accounts (e.g. Oyster Card)',
+        'Fixed Monzo notification capture, merchant extraction, balance-vs-amount parsing, and P2P incoming type detection',
+        'Tag Breakdown now hides tags with a zero net total',
+        'Fixed the App updates & version checking indicator rendering as an oval instead of a circle',
+        'Removed the duplicate delete button in the Account Detail header and compacted Balance Income/Expense spacing',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.35',
     platform: 'android',
     channel: 'stable',

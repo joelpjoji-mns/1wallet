@@ -1462,6 +1462,9 @@ class LedgerController extends StateNotifier<LedgerState> {
           nativeMatchedAmount: payload['nativeMatchedAmount'] as String?,
           nativeMatchedTriggerWord:
               payload['nativeMatchedTriggerWord'] as String?,
+          sender: payload['sender'] as String?,
+          packageName: payload['packageName'] as String?,
+          appName: payload['appName'] as String?,
         );
         if (result.queued && result.candidate != null) {
           newCandidates.add(result.candidate!);
@@ -3139,6 +3142,34 @@ class LedgerController extends StateNotifier<LedgerState> {
           return false;
         }
 
+        // If an already-queued transfer candidate covers both legs (From -> To)
+        // and this incoming credit matches its destination account, treat it as
+        // already represented by that transfer candidate.
+        if (c.transactionType == 'transfer' &&
+            c.suggestedCounterAccountId != null &&
+            matchedAccountId == c.suggestedCounterAccountId &&
+            parsed.transactionType == 'income') {
+          return true;
+        }
+
+        // Opposite flow directions (income vs expense) are distinct legs of a
+        // transfer or separate cash flows, never duplicates—check this BEFORE
+        // rawText/last4/merchant heuristics so a transfer mentioning both
+        // accounts never swallows the second leg.
+        if (c.transactionType != null &&
+            parsed.transactionType != null &&
+            c.transactionType != 'transfer' &&
+            c.transactionType != parsed.transactionType) {
+          return false;
+        }
+
+        // Known different accounts are distinct flows (e.g. transfer pair).
+        if (matchedAccountId != null &&
+            c.suggestedAccountId != null &&
+            matchedAccountId != c.suggestedAccountId) {
+          return false;
+        }
+
         if (matchedAccountId != null &&
             c.suggestedAccountId == matchedAccountId) {
           return true;
@@ -3172,21 +3203,6 @@ class LedgerController extends StateNotifier<LedgerState> {
               return false;
             }
           }
-        }
-
-        // If transaction types are explicitly known and opposite (income vs expense),
-        // they are opposite flow directions (e.g. transfer pair or separate flows), NOT duplicates.
-        if (c.transactionType != null &&
-            parsed.transactionType != null &&
-            c.transactionType != parsed.transactionType) {
-          return false;
-        }
-
-        // If both accounts are known and different, they are different accounts (e.g. transfer pair).
-        if (matchedAccountId != null &&
-            c.suggestedAccountId != null &&
-            matchedAccountId != c.suggestedAccountId) {
-          return false;
         }
 
         if (matchedAccountId == null ||
@@ -3256,12 +3272,27 @@ class LedgerController extends StateNotifier<LedgerState> {
         continue;
       }
 
+      // Skip clearly opposite directions (e.g., income vs expense).
+      if (parsed.transactionType != null &&
+          (tx.type == 'income' || tx.type == 'expense') &&
+          tx.type != parsed.transactionType) {
+        continue;
+      }
+
       // Must be within 7 days of each other.
       final daysDiff = tx.occurredAt.difference(receivedAt).abs().inDays;
       if (daysDiff > 7) continue;
 
-      // If we know the account, it must match.
-      if (matchedAccountId != null && tx.accountId != matchedAccountId) {
+      // If we know the account, it must match (or match the destination leg of
+      // an already-posted transfer when this message is the incoming leg).
+      final matchesTransferDestination =
+          tx.type == 'transfer' &&
+          matchedAccountId != null &&
+          tx.counterAccountId == matchedAccountId &&
+          parsed.transactionType == 'income';
+      if (matchedAccountId != null &&
+          tx.accountId != matchedAccountId &&
+          !matchesTransferDestination) {
         continue;
       }
 
@@ -3448,6 +3479,9 @@ class LedgerController extends StateNotifier<LedgerState> {
     String? nativeMatchedAmount,
     String? nativeMatchedTriggerWord,
     bool skipReviewed = false,
+    String? sender,
+    String? packageName,
+    String? appName,
   }) {
     final rawTxDate = extractTransactionDateTime(rawText);
     final actualReceivedAt = (rawTxDate ?? receivedAt ?? DateTime.now())
@@ -3463,7 +3497,13 @@ class LedgerController extends StateNotifier<LedgerState> {
             status: CaptureImportStatus.ignored,
             reason: CaptureBlockReason.blockedPattern,
             receivedAt: actualReceivedAt,
-            parsed: const ParsedTransactionMessage(rawText: '', ignored: true),
+            parsed: ParsedTransactionMessage(
+              rawText: '',
+              ignored: true,
+              sender: sender,
+              packageName: packageName,
+              appName: appName,
+            ),
             nativeAccepted: nativeAccepted,
             notificationShown: notificationShown,
           );
@@ -3487,6 +3527,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       fallbackCurrency: state.preferences.baseCurrency,
       triggerWords: triggerWords,
       ignoreWords: ignoreWords,
+      sender: sender,
+      packageName: packageName,
+      appName: appName,
     );
 
     final blockReason = blockReasonForParsedMessage(parsed);
@@ -3556,9 +3599,29 @@ class LedgerController extends StateNotifier<LedgerState> {
       matchedIgnoreWord: statementNotice != null
           ? null
           : parsed.matchedIgnoreWord,
+      transactionDate: parsed.transactionDate,
+      sender: parsed.sender,
+      packageName: parsed.packageName,
+      appName: parsed.appName,
+      fromLast4: parsed.fromLast4,
+      toLast4: parsed.toLast4,
+      fromAccountHint: parsed.fromAccountHint,
+      toAccountHint: parsed.toAccountHint,
     );
 
-    matchedAccountId ??= matchAccountToCapturedMessage(state, effectiveParsed);
+    final transferAccounts = statementNotice == null
+        ? matchAccountsForTransferMessage(state, effectiveParsed)
+        : null;
+    String? matchedCounterAccountId;
+    if (transferAccounts != null) {
+      matchedAccountId = transferAccounts.fromAccountId;
+      matchedCounterAccountId = transferAccounts.toAccountId;
+    } else {
+      matchedAccountId ??= matchAccountToCapturedMessage(
+        state,
+        effectiveParsed,
+      );
+    }
     final duplicateMatch = _captureDuplicateKind(
       state: state,
       parsed: effectiveParsed,
@@ -3583,17 +3646,19 @@ class LedgerController extends StateNotifier<LedgerState> {
       );
     }
 
-    final type = effectiveParsed.transactionType == 'income'
-        ? 'income'
-        : 'expense';
-    final category = _suggestCategory(
-      state,
-      effectiveParsed.merchant ?? effectiveParsed.rawText,
-      type,
-      isMerchant:
-          effectiveParsed.merchant != null &&
-          effectiveParsed.merchant!.isNotEmpty,
-    );
+    final type = transferAccounts != null
+        ? 'transfer'
+        : (effectiveParsed.transactionType == 'income' ? 'income' : 'expense');
+    final category = type == 'transfer'
+        ? null
+        : _suggestCategory(
+            state,
+            effectiveParsed.merchant ?? effectiveParsed.rawText,
+            type,
+            isMerchant:
+                effectiveParsed.merchant != null &&
+                effectiveParsed.merchant!.isNotEmpty,
+          );
     final candidate = CaptureCandidate(
       id: _newId('cap'),
       source: source,
@@ -3606,6 +3671,7 @@ class LedgerController extends StateNotifier<LedgerState> {
       merchant: effectiveParsed.merchant,
       transactionType: type,
       suggestedAccountId: matchedAccountId,
+      suggestedCounterAccountId: matchedCounterAccountId,
       suggestedCategoryId: category?.category.id,
       suggestedCategoryConfidence: category?.confidence,
       suggestedCategoryReason: category?.reason,
@@ -3626,12 +3692,15 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<List<CaptureImportResult>> importSmsMessagesBatchDetailed(
     List<({String text, DateTime receivedAt})> messages, {
     bool skipReviewed = false,
+    List<String?>? senders,
   }) => _runMutation(() async {
     final results = <CaptureImportResult>[];
     final newCandidates = <CaptureCandidate>[];
     final updatedAccounts = <String, Account>{};
 
-    for (final message in messages) {
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      final sender = senders != null && i < senders.length ? senders[i] : null;
       if (isBillStatementMessage(message.text)) {
         final notice = parseBillStatementNotice(
           message.text,
@@ -3657,6 +3726,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         receivedAt: message.receivedAt,
         additionalCandidates: newCandidates,
         skipReviewed: skipReviewed,
+        sender: sender,
       );
       if (result.queued && result.candidate != null) {
         newCandidates.add(result.candidate!);
@@ -3698,12 +3768,15 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<List<CaptureImportResult>> importNotificationsBatchDetailed(
     List<({String text, DateTime receivedAt, String? sender})> notifications, {
     bool skipReviewed = false,
+    List<({String? packageName, String? appName})>? metadata,
   }) => _runMutation(() async {
     final results = <CaptureImportResult>[];
     final newCandidates = <CaptureCandidate>[];
     final updatedAccounts = <String, Account>{};
 
-    for (final notification in notifications) {
+    for (var i = 0; i < notifications.length; i++) {
+      final notification = notifications[i];
+      final meta = metadata != null && i < metadata.length ? metadata[i] : null;
       if (isBillStatementMessage(notification.text)) {
         final notice = parseBillStatementNotice(
           notification.text,
@@ -3729,6 +3802,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         receivedAt: notification.receivedAt,
         additionalCandidates: newCandidates,
         skipReviewed: skipReviewed,
+        sender: notification.sender,
+        packageName: meta?.packageName,
+        appName: meta?.appName,
       );
       if (result.queued && result.candidate != null) {
         newCandidates.add(result.candidate!);
@@ -4804,6 +4880,38 @@ final RegExp _bankContextRegex = RegExp(
   caseSensitive: false,
 );
 
+/// Matches a single message containing explicit `from <X> to <Y>` transfer
+/// cues to two distinct active accounts in [state].
+({String fromAccountId, String toAccountId})? matchAccountsForTransferMessage(
+  LedgerState state,
+  ParsedTransactionMessage parsed,
+) {
+  final fromHint = parsed.fromAccountHint;
+  final toHint = parsed.toAccountHint;
+  if (fromHint == null || toHint == null) return null;
+
+  final activeAccounts = state.accounts.where((a) => !a.isArchived).toList();
+  if (activeAccounts.length < 2) return null;
+
+  final fromMatch = _bestAccountMatchForText(
+    activeAccounts: activeAccounts,
+    text: fromHint,
+    primaryLast4: parsed.fromLast4,
+    currency: parsed.amount?.currency,
+  );
+  final toMatch = _bestAccountMatchForText(
+    activeAccounts: activeAccounts,
+    text: toHint,
+    primaryLast4: parsed.toLast4,
+    currency: parsed.amount?.currency,
+  );
+
+  if (fromMatch != null && toMatch != null && fromMatch.id != toMatch.id) {
+    return (fromAccountId: fromMatch.id, toAccountId: toMatch.id);
+  }
+  return null;
+}
+
 String? matchAccountToCapturedMessage(
   LedgerState state,
   ParsedTransactionMessage parsed,
@@ -4811,54 +4919,76 @@ String? matchAccountToCapturedMessage(
   final activeAccounts = state.accounts.where((a) => !a.isArchived).toList();
   if (activeAccounts.isEmpty) return null;
 
-  final rawTextLower = parsed.rawText.toLowerCase();
+  final isAggregator =
+      parsed.packageName != null &&
+      kAggregatorNotificationPackages.contains(
+        parsed.packageName!.trim().toLowerCase(),
+      );
+  final extraHints = [
+    if (!isAggregator && parsed.sender != null) parsed.sender!,
+    if (!isAggregator && parsed.appName != null) parsed.appName!,
+  ].join(' ');
+  final combinedText = extraHints.isEmpty
+      ? parsed.rawText
+      : '${parsed.rawText} $extraHints';
 
-  // Tokenize the raw SMS into lowercase words for word-level matching.
+  return _bestAccountMatchForText(
+    activeAccounts: activeAccounts,
+    text: combinedText,
+    primaryLast4: parsed.last4,
+    institutionName: parsed.institutionName,
+    currency: parsed.amount?.currency,
+  )?.id;
+}
+
+Account? _bestAccountMatchForText({
+  required List<Account> activeAccounts,
+  required String text,
+  String? primaryLast4,
+  String? institutionName,
+  String? currency,
+}) {
+  final rawTextLower = text.toLowerCase();
   final smsTokens = rawTextLower
       .replaceAll(_smsTokenCleanupRegex, ' ')
       .split(_smsWhitespaceRegex)
       .where((t) => t.isNotEmpty)
       .toSet();
-
-  // Extract ALL digit fragments from the SMS for exhaustive number matching.
-  final allFragments = extractAllNumberFragments(parsed.rawText);
-  final hasCardContext = _cardContextRegex.hasMatch(parsed.rawText);
-  final hasBankContext = _bankContextRegex.hasMatch(parsed.rawText);
+  final distinctiveTextTokens = tokenizeDistinctiveAccountWords(text);
+  final allFragments = extractAllNumberFragments(text);
+  final hasCardContext = _cardContextRegex.hasMatch(text);
+  final hasBankContext = _bankContextRegex.hasMatch(text);
 
   Account? bestMatch;
-  int highestScore = -1;
+  var highestScore = -1;
 
   for (final account in activeAccounts) {
-    int score = 0;
+    var identifyingScore = 0;
 
-    // ── 1. Primary last4 match (from _extractLast4 result) ──────────
-    if (parsed.last4 != null) {
-      if (_digitsSuffixMatch(account.cardLast4, parsed.last4!) ||
-          _digitsSuffixMatch(account.accountLast4, parsed.last4!)) {
-        score += 100;
+    // ── 1. Primary last4 match ───────────────────────────────────────
+    if (primaryLast4 != null) {
+      if (_digitsSuffixMatch(account.cardLast4, primaryLast4) ||
+          _digitsSuffixMatch(account.accountLast4, primaryLast4)) {
+        identifyingScore += 100;
       }
 
-      // Full account number suffix match from encrypted details
       if (account.encryptedDetails != null) {
         final accNum = account.encryptedDetails!['accountNumber'];
         if (accNum != null) {
           final cleanAccNum = accNum.replaceAll(_nonDigitRegex, '');
-          if (cleanAccNum.isNotEmpty && cleanAccNum.endsWith(parsed.last4!)) {
-            score += 150;
+          if (cleanAccNum.isNotEmpty && cleanAccNum.endsWith(primaryLast4)) {
+            identifyingScore += 150;
           }
         }
       }
     }
 
-    // ── 2. Exhaustive fragment matching ──────────────────────────────
-    // Try every digit fragment found in the SMS against this account's
-    // cardLast4 / accountLast4 / full account number.
-    if (score < 100) {
-      // Only bother if we haven't already matched via primary last4
+    // ── 2. Exhaustive fragment matching (amounts/dates/years excluded) ─
+    if (identifyingScore < 100) {
       for (final fragment in allFragments) {
         if (_digitsSuffixMatch(account.cardLast4, fragment) ||
             _digitsSuffixMatch(account.accountLast4, fragment)) {
-          score += 80;
+          identifyingScore += 60;
           break;
         }
       }
@@ -4870,7 +5000,7 @@ String? matchAccountToCapturedMessage(
         if (cleanAccNum.isNotEmpty) {
           for (final fragment in allFragments) {
             if (fragment.length >= 3 && cleanAccNum.endsWith(fragment)) {
-              score += 120;
+              identifyingScore += 100;
               break;
             }
           }
@@ -4878,71 +5008,90 @@ String? matchAccountToCapturedMessage(
       }
     }
 
-    // ── 3. Institution match ─────────────────────────────────────────
-    if (parsed.institutionName != null && account.institution != null) {
-      final instLower = account.institution!.toLowerCase();
-      final parsedInstLower = parsed.institutionName!.toLowerCase();
-      if (instLower.contains(parsedInstLower) ||
-          parsedInstLower.contains(instLower)) {
-        score += 50;
-      }
-    } else if (account.institution != null) {
-      final instLower = account.institution!.toLowerCase();
-      if (rawTextLower.contains(instLower)) {
-        score += 30;
-      }
-      // Also try word-level institution matching
-      final instTokens = instLower
-          .split(_smsWhitespaceRegex)
-          .where((t) => t.length > 2)
-          .toSet();
-      if (instTokens.isNotEmpty &&
-          instTokens.every((t) => smsTokens.contains(t))) {
-        score += 35;
-      }
-    }
-
-    // ── 4. Account name matching ─────────────────────────────────────
-    final nameLower = account.name.toLowerCase();
-    // Full name match
-    if (rawTextLower.contains(nameLower)) {
-      score += 50;
-    } else {
-      // Word-level name matching: each word of the account name found in
-      // the SMS contributes proportionally.
-      final nameTokens = nameLower
-          .split(_smsWhitespaceRegex)
-          .where((t) => t.length > 2)
-          .toList();
-      if (nameTokens.isNotEmpty) {
-        final matched = nameTokens.where((t) => smsTokens.contains(t)).length;
-        if (matched > 0) {
-          // Scale: 1 of 1 word = 40, 2 of 3 words ≈ 27, etc.
-          score += (40 * matched / nameTokens.length).round();
+    // ── 3. Institution / package / sender match ──────────────────────
+    if (institutionName != null) {
+      final parsedInstLower = institutionName.toLowerCase();
+      var matchedByInstitution = false;
+      if (account.institution != null &&
+          account.institution!.trim().isNotEmpty) {
+        final instLower = account.institution!.toLowerCase();
+        if (instLower.contains(parsedInstLower) ||
+            parsedInstLower.contains(instLower)) {
+          identifyingScore += 60;
+          matchedByInstitution = true;
         }
       }
-    }
-
-    // ── 5. Group name match ──────────────────────────────────────────
-    if (account.groupName != null) {
-      final groupLower = account.groupName!.toLowerCase();
-      if (rawTextLower.contains(groupLower)) {
-        score += 20;
+      // Also match institution against account.name when account.institution
+      // wasn't filled in (e.g. account named "Monzo" or "Monzo Current").
+      if (!matchedByInstitution) {
+        final accNameDistinctive = tokenizeDistinctiveAccountWords(
+          account.name,
+        );
+        final instDistinctive = tokenizeDistinctiveAccountWords(
+          institutionName,
+        );
+        if (containsWholePhrase(account.name, institutionName) ||
+            (instDistinctive.isNotEmpty &&
+                instDistinctive.every(accNameDistinctive.contains))) {
+          identifyingScore += 50;
+        }
+      }
+    } else if (account.institution != null &&
+        account.institution!.trim().isNotEmpty) {
+      final instTrimmed = account.institution!.trim();
+      if (containsWholePhrase(rawTextLower, instTrimmed)) {
+        identifyingScore += 40;
       } else {
-        final groupTokens = groupLower
-            .split(_smsWhitespaceRegex)
-            .where((t) => t.length > 2)
-            .toSet();
-        if (groupTokens.isNotEmpty &&
-            groupTokens.every((t) => smsTokens.contains(t))) {
-          score += 15;
+        final instTokens = tokenizeDistinctiveAccountWords(instTrimmed);
+        if (instTokens.isNotEmpty && instTokens.every(smsTokens.contains)) {
+          identifyingScore += 35;
         }
       }
     }
 
-    // ── 6. Account type contextual match ─────────────────────────────
-    // If the SMS explicitly mentions "card" and the account type is "card",
-    // or mentions "a/c" / "account" and the type is "bank", boost slightly.
+    // ── 4. Distinctive account name matching (ignores generic words) ───
+    final distinctiveNameTokens = tokenizeDistinctiveAccountWords(account.name);
+    if (distinctiveNameTokens.isNotEmpty) {
+      if (containsWholePhrase(rawTextLower, account.name)) {
+        identifyingScore += 55;
+      } else {
+        final matched = distinctiveNameTokens
+            .where(distinctiveTextTokens.contains)
+            .length;
+        if (matched == distinctiveNameTokens.length) {
+          identifyingScore += 45;
+        } else if (matched > 0) {
+          identifyingScore += (35 * matched / distinctiveNameTokens.length)
+              .round();
+        }
+      }
+    }
+
+    // ── 5. Group name match (ignores generic words) ──────────────────
+    if (account.groupName != null && account.groupName!.trim().isNotEmpty) {
+      final distinctiveGroupTokens = tokenizeDistinctiveAccountWords(
+        account.groupName!,
+      );
+      if (distinctiveGroupTokens.isNotEmpty) {
+        if (containsWholePhrase(rawTextLower, account.groupName!)) {
+          identifyingScore += 25;
+        } else if (distinctiveGroupTokens.every(
+          distinctiveTextTokens.contains,
+        )) {
+          identifyingScore += 20;
+        }
+      }
+    }
+
+    // Without any identifying signal, generic context ("card", "account")
+    // or currency must NEVER match an unrelated account like "Oyster Card".
+    if (identifyingScore == 0) {
+      continue;
+    }
+
+    var score = identifyingScore;
+
+    // ── 6. Account type contextual tie-breaker ───────────────────────
     if ((account.type == 'card' || account.type == 'credit_card') &&
         hasCardContext) {
       score += 10;
@@ -4954,20 +5103,19 @@ String? matchAccountToCapturedMessage(
     }
 
     // ── 7. Currency tie-breaker ──────────────────────────────────────
-    if (parsed.amount != null &&
-        parsed.amount!.currency.toUpperCase() ==
-            account.currency.toUpperCase()) {
+    if (currency != null &&
+        currency.toUpperCase() == account.currency.toUpperCase()) {
       score += 5;
     }
 
     // ── Accumulate best ──────────────────────────────────────────────
-    if (score > highestScore && score >= 20) {
+    if (score > highestScore && score >= 25) {
       highestScore = score;
       bestMatch = account;
     }
   }
 
-  return bestMatch?.id;
+  return bestMatch;
 }
 
 /// Checks whether [accountDigits] suffix-matches [smsDigits], handling the

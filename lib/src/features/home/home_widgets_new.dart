@@ -414,7 +414,7 @@ class TagCloudHomeWidget extends ConsumerWidget {
       }
     }
 
-    final sorted = tagTotals.entries.toList()
+    final sorted = tagTotals.entries.where((e) => e.value != 0).toList()
       ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
     final topTags = sorted.take(8).toList();
 

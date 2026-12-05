@@ -272,12 +272,17 @@ const List<String> kDefaultNotificationPackages = [
   'com.google.android.apps.walletnfcrel',
   'com.venmo',
   'com.paypal.android.p2pmobile',
+  'co.uk.getmondo',
   'com.monzo.android',
+  'com.starlingbank.android',
+  'com.transferwise.android',
   'com.capitalone.mobile',
   'com.amex.android.amexmobile',
   'org.westpac.bank',
   'com.commbank.netbank',
   'net.bnz.boost',
+  'com.phonepe.app',
+  'net.one97.paytm',
   'com.google.android.gm',
   'com.microsoft.office.outlook',
   'com.samsung.android.email.provider',
@@ -290,7 +295,7 @@ enum AppGlassFinish {
 
   static AppGlassFinish fromString(
     String? value, {
-    AppGlassFinish fallback = AppGlassFinish.clear,
+    AppGlassFinish fallback = AppGlassFinish.regular,
   }) {
     if (value == null) return fallback;
     return switch (value.toLowerCase()) {
@@ -480,40 +485,40 @@ class GlassComponentOptics {
   static GlassComponentOptics defaultFor(GlassComponentTarget target) {
     return switch (target) {
       GlassComponentTarget.islandBar => const GlassComponentOptics(
-        finish: AppGlassFinish.clear,
-        blur: 0.5,
-        backgroundOpacity: 0.04,
+        finish: AppGlassFinish.regular,
+        blur: 14.0,
+        backgroundOpacity: 0.16,
         refractionLevel: 1.0,
-        specularOpacity: 0.30,
+        specularOpacity: 0.45,
       ),
       GlassComponentTarget.fab => const GlassComponentOptics(
-        finish: AppGlassFinish.clear,
-        blur: 1.0,
-        backgroundOpacity: 0.04,
+        finish: AppGlassFinish.regular,
+        blur: 14.0,
+        backgroundOpacity: 0.16,
         refractionLevel: 1.0,
         specularOpacity: 0.55,
       ),
-      // Clear, but with a denser tint so menu text stays legible over content.
+      // Regular, with a denser tint so menu text stays legible over content.
       GlassComponentTarget.dropdownMenu => const GlassComponentOptics(
-        finish: AppGlassFinish.clear,
-        blur: 0.5,
+        finish: AppGlassFinish.regular,
+        blur: 14.0,
         backgroundOpacity: 0.75,
         refractionLevel: 1.0,
-        specularOpacity: 0.30,
+        specularOpacity: 0.45,
       ),
       GlassComponentTarget.toolbars => const GlassComponentOptics(
-        finish: AppGlassFinish.clear,
-        blur: 0.5,
-        backgroundOpacity: 0.04,
+        finish: AppGlassFinish.regular,
+        blur: 14.0,
+        backgroundOpacity: 0.16,
         refractionLevel: 1.0,
-        specularOpacity: 0.30,
+        specularOpacity: 0.45,
       ),
       GlassComponentTarget.general => const GlassComponentOptics(
-        finish: AppGlassFinish.clear,
-        blur: 0.5,
-        backgroundOpacity: 0.04,
+        finish: AppGlassFinish.regular,
+        blur: 14.0,
+        backgroundOpacity: 0.16,
         refractionLevel: 1.0,
-        specularOpacity: 0.30,
+        specularOpacity: 0.45,
       ),
     };
   }
@@ -638,14 +643,14 @@ class LedgerPreferences {
     this.homeWidgetSizes = const {},
     this.homeWidgetFilters = const {},
     this.futureGenerationRules,
-    this.glassFinish = AppGlassFinish.clear,
+    this.glassFinish = AppGlassFinish.regular,
     this.glassIntensity = GlassIntensity.medium,
-    this.glassSpecularOpacity = 0.30,
+    this.glassSpecularOpacity = 0.45,
     this.glassSpecularSaturation = 2.0,
     this.glassRefractionLevel = 1.0,
-    this.glassBlurLevel = 0.5,
+    this.glassBlurLevel = 14.0,
     this.glassProgressiveBlurStrength = 0.0,
-    this.glassBackgroundOpacity = 0.04,
+    this.glassBackgroundOpacity = 0.16,
     this.glassInteractionStrength = 0.35,
     this.glassComponentOptics = const {},
     this.notificationInboxEnabled = true,

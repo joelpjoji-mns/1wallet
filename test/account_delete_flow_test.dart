@@ -544,5 +544,34 @@ void main() {
       );
       expect(visiblePlansLinkedToAccount(state, 'acc-bank'), isEmpty);
     });
+
+    testWidgets(
+      'AccountEditorScreen does not show delete button in header and keeps bottom delete button',
+      (tester) async {
+        final base = sampleLedgerState();
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+        );
+        addTearDown(container.dispose);
+        await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: AccountEditorScreen(accountId: 'acc-bank'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.bySemanticsLabel('Archive or delete account'),
+          findsNothing,
+        );
+        expect(find.text('Delete account'), findsOneWidget);
+      },
+    );
   });
 }

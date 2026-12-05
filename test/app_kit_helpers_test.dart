@@ -929,4 +929,29 @@ void main() {
     expect(pills.right, tester.getRect(find.byKey(headerKey)).right);
     expect(pills.top, greaterThan(title.bottom));
   });
+
+  testWidgets(
+    'AppGroupedTile keeps CircularProgressIndicator leading widget strictly square/circular',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          const AppGroupedSection(
+            children: [
+              AppGroupedTile(
+                leading: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                title: Text('Checking updates'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      final size = tester.getSize(find.byType(CircularProgressIndicator));
+      expect(size.width, closeTo(size.height, 0.01));
+      expect(size.width, closeTo(20, 0.01));
+    },
+  );
 }

@@ -454,6 +454,7 @@ Map<String, Object?> buildNativeWidgetSnapshot(
         tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
       }
     }
+    tags.removeWhere((_, total) => total == 0);
     final sortedTags = tags.keys.toList()
       ..sort((a, b) => tagCounts[b]!.compareTo(tagCounts[a]!));
     widgets['tag_cloud'] = content(

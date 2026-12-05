@@ -4137,7 +4137,7 @@ class AppGroupedTile extends StatelessWidget {
     }
 
     final tile = GlassListTile(
-      leading: leading,
+      leading: leading == null ? null : Center(child: leading),
       leadingIconColor: destructive ? scheme.error : scheme.primary,
       title: title,
       subtitle: subtitle,

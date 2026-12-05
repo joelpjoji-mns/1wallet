@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.36] - 2026-12-04
+
+### Changed
+- Set **Regular** as the default liquid glass finish across all surfaces.
+- Renamed **Workflows** to **Automations** in the navigation drawer.
+- Compacted vertical padding and spacing in the Home Balance tile and its Income/Expense panels by 25% without changing text sizes.
+- Removed the duplicate delete button from the Account Detail header (the bottom Danger Zone Archive/Delete controls remain).
+
+### Fixed
+- Overhauled SMS and notification capture parsing and account matching: added Monzo's `co.uk.getmondo` package ID, preserved app package/name and SMS sender metadata, filtered generic financial stop-words (`card`, `account`, `bank`, etc.) so notifications like `"on your card today"` never falsely match unrelated accounts such as `Oyster Card`, fixed merchant extraction before colons and English stop-phrases, stripped balance/limit clauses before amount extraction, prioritized `"sent you"` P2P income detection, and prevented two-leg transfer SMSes from swallowing each other as duplicates.
+- Added single-message `From → To` transfer detection in the parser and Review Queue.
+- Filtered zero-net tags out of the Tag Breakdown widget and native Android tag cloud snapshot.
+- Fixed the App updates & version checking `CircularProgressIndicator` stretching into an oval inside `AppGroupedTile`.
+
 ## [1.0.35] - 2026-12-04
 
 ### Removed
