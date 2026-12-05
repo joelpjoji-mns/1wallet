@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.38',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.38',
+    versionCode: 38,
+    runtimeVersion: '1.0.38',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-05T18:52:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Retired legacy background update notification polling on Android so Play Store builds never show false "Update Available" notifications at launch',
+        'Removed opaque panel backing behind the "Use offline" button and smoothed the login backdrop glow on AMOLED screens',
+        'Fixed the Offline Mode sheet checkbox corner clipping, compact 320dp pinned actions and scrollbar clearance, and primary button contrast',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.37',
     platform: 'android',
     channel: 'stable',

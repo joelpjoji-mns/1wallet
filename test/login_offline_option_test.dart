@@ -9,10 +9,12 @@ import 'package:one_wallet_flutter/src/auth/app_mode.dart';
 import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/design/tokens.dart';
 import 'package:one_wallet_flutter/src/features/login/login_screen.dart';
 import 'package:one_wallet_flutter/src/features/login/offline_mode_sheet.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
+import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import 'fixtures/sample_ledger.dart';
 import 'offline_mode_fakes.dart';
@@ -318,4 +320,64 @@ void main() {
     expect(ledger.userId, 'google-uid-1');
     expect(ledger.transactions, isNotEmpty);
   });
+
+  testWidgets('use offline button avoids opaque panel backing', (tester) async {
+    await _pumpLogin(tester, size: const Size(390, 844));
+    expect(
+      find.ancestor(
+        of: find.byKey(LoginScreen.offlineButtonKey),
+        matching: find.byType(AppPanel),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+    'compact 320x568 offline sheet keeps actions visible and checkbox rounded',
+    (tester) async {
+      await _pumpLogin(tester, size: const Size(320, 568));
+      await _openOfflineSheet(tester);
+
+      final confirmRect = tester.getRect(
+        find.byKey(OfflineModeSheet.confirmKey),
+      );
+      final cancelRect = tester.getRect(find.text('Cancel'));
+      expect(confirmRect.bottom, lessThanOrEqualTo(568));
+      expect(cancelRect.bottom, lessThanOrEqualTo(568));
+
+      final tile = tester.widget<CheckboxListTile>(
+        find.byKey(OfflineModeSheet.acknowledgeKey),
+      );
+      expect(
+        tile.shape,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+        ),
+      );
+      expect(tile.tileColor, Colors.transparent);
+
+      final panel = tester.widget<AppPanel>(
+        find
+            .ancestor(
+              of: find.byKey(OfflineModeSheet.acknowledgeKey),
+              matching: find.byType(AppPanel),
+            )
+            .first,
+      );
+      expect(panel.padding, EdgeInsets.zero);
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find
+            .descendant(
+              of: find.byType(OfflineModeSheet),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first,
+      );
+      expect(
+        (scrollView.padding! as EdgeInsets).right,
+        greaterThanOrEqualTo(AppSpacing.sm),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

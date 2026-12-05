@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.38] - 2026-12-05
+
+### Fixed
+- Retired the legacy Android background update worker in `NotificationReceiver` (`MainActivity`, `NotificationReceiver`, `SmsReceiver`) so Google Play Store builds (`PlayStoreUpdateService`) never poll the legacy `appUpdates/android/channels/stable` channel or display false `"Update Available"` top notifications.
+- Removed the redundant `AppPanel` wrapper around the `"Use offline"` button on `LoginScreen` (preventing an opaque near-black pill behind it on AMOLED and nested glass shader artifacts during fade-in) and smoothed the lower ambient glow in `LaunchBackdrop`.
+- Fixed `OfflineModeSheet` visual issues: removed the sharp 90° inner rectangle inside the rounded checkbox card, pinned the header and action buttons cleanly on compact `320x568` screens with a dedicated right scrollbar gutter, added `Semantics(liveRegion: true)` for inline errors, and strengthened primary `Continue offline` button contrast in Light theme.
+
 ## [1.0.37] - 2026-12-05
 
 ### Fixed

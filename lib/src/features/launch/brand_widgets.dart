@@ -212,15 +212,18 @@ class _LaunchBackdropState extends State<LaunchBackdrop>
                 ),
               ),
               Positioned(
-                bottom: -50 + yOffset2,
-                right: -50 + xOffset2,
-                child: Container(
-                  width: 350,
-                  height: 350,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: theme.colorScheme.tertiary.withValues(
-                      alpha: isDark ? 0.3 : 0.5,
+                bottom: -20 + yOffset2,
+                left: 0,
+                right: -40 + xOffset2,
+                child: Center(
+                  child: Container(
+                    width: 380,
+                    height: 380,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: theme.colorScheme.tertiary.withValues(
+                        alpha: isDark ? 0.3 : 0.5,
+                      ),
                     ),
                   ),
                 ),

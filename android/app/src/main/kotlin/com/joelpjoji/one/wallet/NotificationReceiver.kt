@@ -14,9 +14,6 @@ class NotificationReceiver : NotificationListenerService() {
         @Volatile
         var instance: NotificationReceiver? = null
 
-        @Volatile
-        private var isBackgroundWorkerRunning = false
-
         private val DEFAULT_PACKAGES = listOf(
             "com.chase.sig.android",
             "com.revolut.revolut",
@@ -73,52 +70,12 @@ class NotificationReceiver : NotificationListenerService() {
             }
         }
 
+        // Legacy native update polling has been retired: Play Store builds use
+        // Google Play In-App Updates (`PlayStoreUpdateService`), and polling the
+        // old `appUpdates/android/channels/stable` channel (versionCode 210xxxx)
+        // triggered bogus "Update Available" top notifications on Play installs.
         fun startBackgroundWorker(context: Context) {
-            if (isBackgroundWorkerRunning) return
-            synchronized(this) {
-                if (isBackgroundWorkerRunning) return
-                isBackgroundWorkerRunning = true
-                val appContext = context.applicationContext
-                val thread = Thread {
-                    while (true) {
-                        try {
-                            checkAppUpdates(appContext)
-                        } catch (_: Exception) {
-                        }
-                        try {
-                            // Very light background thread: checks update channel every 15 minutes
-                            Thread.sleep(15 * 60 * 1000L)
-                        } catch (_: InterruptedException) {
-                            break
-                        }
-                    }
-                }
-                thread.isDaemon = true
-                thread.name = "1wallet-light-bg-thread"
-                thread.start()
-            }
-        }
-
-        private fun checkAppUpdates(context: Context) {
-            try {
-                val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                val projectId = prefs.getString("flutter.firebase_project_id", "wallet-1a5af")?.takeIf { it.isNotBlank() } ?: "wallet-1a5af"
-                val apiKey = prefs.getString("flutter.firebase_api_key", "") ?: ""
-                val queryParam = if (apiKey.isNotBlank()) "?key=$apiKey" else ""
-                val url = java.net.URL("https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/appUpdates/android/channels/stable$queryParam")
-                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    requestMethod = "GET"
-                }
-                if (conn.responseCode == 200) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val json = org.json.JSONObject(body)
-                    val fields = json.optJSONObject("fields") ?: return
-                    processAppUpdateFields(context, fields)
-                }
-            } catch (_: Exception) {
-            }
+            // Intentional no-op.
         }
 
         // Keep the shipped raw-code/shared-preference contract covered: older
@@ -219,7 +176,6 @@ class NotificationReceiver : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        startBackgroundWorker(this)
     }
 
     override fun onListenerDisconnected() {

@@ -51,4 +51,16 @@ class LegacyUpdateRecoveryTest {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         assertEquals(2104206L, prefs.getLong("flutter.lastNotifiedVersionCode.stable", 0L))
     }
+
+    @Test fun startBackgroundWorkerIsRetiredForPlayBuilds() {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.longVersionCode = 38L
+        info.versionName = "1.0.38"
+        shadowOf(context.packageManager).installPackage(info)
+
+        NotificationReceiver.startBackgroundWorker(context)
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        assertFalse(prefs.contains("flutter.lastNotifiedVersionCode.stable"))
+        assertFalse(prefs.contains("flutter.cached_latest_release_json"))
+    }
 }

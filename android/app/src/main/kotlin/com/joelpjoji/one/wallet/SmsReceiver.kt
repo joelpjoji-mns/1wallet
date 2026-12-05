@@ -40,7 +40,6 @@ class SmsReceiver : BroadcastReceiver() {
 
         val captureConfiguration = CaptureQueue.configuration(context) ?: return
         val captureOwner = captureConfiguration.owner
-        NotificationReceiver.startBackgroundWorker(context)
 
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         val combinedBody = StringBuilder()

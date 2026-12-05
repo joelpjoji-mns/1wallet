@@ -56,7 +56,6 @@ class MainActivity : FlutterFragmentActivity() {
         initialRoute = extractRoute(intent)
         val widgetContext = applicationContext
         WalletWidgets.background { WalletWidgetProvider.removeLegacyBitmaps(widgetContext) }
-        NotificationReceiver.startBackgroundWorker(this)
     }
 
     override fun onResume() {

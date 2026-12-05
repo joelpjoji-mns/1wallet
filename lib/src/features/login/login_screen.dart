@@ -334,28 +334,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         StaggeredFadeIn(
                           delay: const Duration(milliseconds: 260),
                           child: Center(
-                            child: AppPanel(
-                              glass: true,
-                              radius: AppRadii.pill,
-                              padding: EdgeInsets.zero,
-                              child: TextButton.icon(
-                                key: LoginScreen.offlineButtonKey,
-                                onPressed: auth.isSigningIn
-                                    ? null
-                                    : () => showOfflineModeSheet(context),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.lg,
-                                    vertical: AppSpacing.sm,
-                                  ),
+                            child: TextButton.icon(
+                              key: LoginScreen.offlineButtonKey,
+                              onPressed: auth.isSigningIn
+                                  ? null
+                                  : () => showOfflineModeSheet(context),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.lg,
+                                  vertical: AppSpacing.sm,
                                 ),
-                                icon: const Icon(Icons.phonelink_lock_outlined),
-                                label: const Text(
-                                  'Use offline',
-                                  semanticsLabel:
-                                      'Use without an account (Offline)',
-                                  style: TextStyle(fontWeight: FontWeight.w600),
-                                ),
+                              ),
+                              icon: const Icon(Icons.phonelink_lock_outlined),
+                              label: const Text(
+                                'Use offline',
+                                semanticsLabel:
+                                    'Use without an account (Offline)',
+                                style: TextStyle(fontWeight: FontWeight.w600),
                               ),
                             ),
                           ),
