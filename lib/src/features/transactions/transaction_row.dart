@@ -272,7 +272,9 @@ class TransactionRow extends StatelessWidget {
       );
       list.add('From ${_formatSignedMoney(fromAmt)}');
       displayedCurrencies.add(fromAmt.currency.toUpperCase());
-    } else if (transaction.type == 'transfer' &&
+    } else if ((transaction.type == 'transfer' ||
+            transaction.type == 'loan_repayment' ||
+            transaction.type == cardPaymentType) &&
         transaction.counterAmount != null &&
         transaction.counterAmount!.currency.toUpperCase() !=
             primary.currency.toUpperCase()) {

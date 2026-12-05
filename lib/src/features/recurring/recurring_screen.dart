@@ -1360,13 +1360,23 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
       final originalCurrency = _currency ?? state.preferences.baseCurrency;
 
       int finalAmountMinor = amountMinor;
-      if (originalCurrency != account.currency) {
+      if (originalCurrency.toUpperCase() != account.currency.toUpperCase()) {
         final converted = convertMoneyForDisplay(
           state,
           Money(amountMinor: amountMinor, currency: originalCurrency),
           account.currency,
         );
-        finalAmountMinor = converted.amountMinor;
+        if (converted.currency.toUpperCase() ==
+            account.currency.toUpperCase()) {
+          finalAmountMinor = converted.amountMinor;
+        } else if (existing != null &&
+            existing.accountId == account.id &&
+            existing.amount.currency.toUpperCase() ==
+                account.currency.toUpperCase()) {
+          finalAmountMinor = existing.amount.amountMinor;
+        } else {
+          finalAmountMinor = 0;
+        }
       }
 
       int? counterAmountMinor;
@@ -1380,7 +1390,16 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
             Money(amountMinor: finalAmountMinor, currency: account.currency),
             counterAccount.currency,
           );
-          counterAmountMinor = converted.amountMinor;
+          if (converted.currency.toUpperCase() ==
+              counterAccount.currency.toUpperCase()) {
+            counterAmountMinor = converted.amountMinor;
+          } else if (existing?.counterAmount != null &&
+              existing!.counterAmount!.currency.toUpperCase() ==
+                  counterAccount.currency.toUpperCase()) {
+            counterAmountMinor = existing.counterAmount!.amountMinor;
+          } else {
+            counterAmountMinor = 0;
+          }
         }
       }
 

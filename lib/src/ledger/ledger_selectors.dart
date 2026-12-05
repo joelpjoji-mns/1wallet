@@ -241,25 +241,28 @@ Money accountBalance(LedgerState state, Account account) {
   return Money(amountMinor: amountMinor, currency: account.currency);
 }
 
-Money cashSourceTransactionMoney(TransactionRecord transaction) {
+Money cashSourceTransactionMoney(
+  TransactionRecord transaction, {
+  Set<String>? heldCurrencies,
+}) {
   final originalCurrency = transaction.originalAmount?.currency.toUpperCase();
   final amountCurrency = transaction.amount.currency.toUpperCase();
 
-  if (transferTypes.contains(transaction.type)) {
-    // For transfers out of a cash wallet, if there's a counter amount in a different currency
-    // and an original amount is specified matching the counter amount, we should use that to reflect
-    // the actual physical currency that left the wallet.
-    // If no originalAmount is given, we might need to assume the counterAmount currency is what left the wallet
-    // IF the wallet is considered multi-currency. But safely, if originalCurrency differs, we use it.
-    if (originalCurrency != null && originalCurrency != amountCurrency) {
-      return transaction.originalAmount!;
-    }
+  final hasDistinctOriginal =
+      originalCurrency != null && originalCurrency != amountCurrency;
+  if (!hasDistinctOriginal) {
     return transaction.amount;
   }
 
-  return originalCurrency != null && originalCurrency != amountCurrency
-      ? transaction.originalAmount!
-      : transaction.amount;
+  // Only deduct/credit the foreign original currency pocket if the cash account
+  // actually holds that currency (or if the account-currency amount is zero).
+  // Otherwise respect the equivalent amount recorded in the account's currency.
+  if (heldCurrencies == null ||
+      heldCurrencies.contains(originalCurrency) ||
+      transaction.amount.amountMinor == 0) {
+    return transaction.originalAmount!;
+  }
+  return transaction.amount;
 }
 
 Money cashDestinationTransferMoney(
@@ -269,9 +272,36 @@ Money cashDestinationTransferMoney(
   return transaction.counterAmount ?? transaction.amount;
 }
 
+Set<String> cashHeldCurrenciesForAccount(LedgerState state, Account account) {
+  final held = <String>{
+    account.currency.toUpperCase(),
+    for (final opening in account.effectiveOpeningBalances)
+      opening.currency.toUpperCase(),
+  };
+  for (final transaction in state.transactions) {
+    if (transaction.status == 'scheduled' ||
+        transaction.status == 'paused' ||
+        transaction.status == 'void' ||
+        transaction.status == 'finished') {
+      continue;
+    }
+    if (transferTypes.contains(transaction.type) &&
+        transaction.counterAccountId == account.id) {
+      held.add(
+        cashDestinationTransferMoney(
+          transaction,
+          account,
+        ).currency.toUpperCase(),
+      );
+    }
+  }
+  return held;
+}
+
 List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
   if (account.type != 'cash') return [];
 
+  final heldCurrencies = cashHeldCurrenciesForAccount(state, account);
   final balancesByCurrency = <String, Money>{};
   void addMoney(Money? money, int direction) {
     if (money == null || money.amountMinor == 0) return;
@@ -310,7 +340,13 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
         direction = -1;
       }
       if (direction != 0) {
-        addMoney(cashSourceTransactionMoney(transaction), direction);
+        addMoney(
+          cashSourceTransactionMoney(
+            transaction,
+            heldCurrencies: heldCurrencies,
+          ),
+          direction,
+        );
       }
     }
 
@@ -372,11 +408,23 @@ double? rateBetween(LedgerState state, String from, String to) {
   if (cache.containsKey(cacheKey)) return cache[cacheKey];
 
   final direct = latestExchangeRate(state, source, target);
+  final inverse = latestExchangeRate(state, target, source);
+  if (direct != null && inverse != null && inverse.rate > 0) {
+    final directDate = direct.updatedAt ?? direct.asOfDate;
+    final inverseDate = inverse.updatedAt ?? inverse.asOfDate;
+    final useInverse =
+        inverseDate.isAfter(directDate) ||
+        (!directDate.isAfter(inverseDate) &&
+            inverse.provider == null &&
+            direct.provider != null);
+    final result = useInverse ? 1 / inverse.rate : direct.rate;
+    cache[cacheKey] = result;
+    return result;
+  }
   if (direct != null) {
     cache[cacheKey] = direct.rate;
     return direct.rate;
   }
-  final inverse = latestExchangeRate(state, target, source);
   if (inverse != null && inverse.rate > 0) {
     final result = 1 / inverse.rate;
     cache[cacheKey] = result;
@@ -432,7 +480,9 @@ int sourceDelta(TransactionRecord transaction) {
 }
 
 int counterDelta(TransactionRecord transaction) {
-  if (transferTypes.contains(transaction.type)) {
+  if (transferTypes.contains(transaction.type) ||
+      transaction.type == cardPaymentType ||
+      transaction.type == 'loan_repayment') {
     final counterAmt = transaction.counterAmount ?? transaction.amount;
     if (counterAmt.amountMinor == 0 && transaction.amount.amountMinor != 0) {
       if (transaction.counterAmount?.currency.toUpperCase() ==
@@ -441,10 +491,6 @@ int counterDelta(TransactionRecord transaction) {
       }
     }
     return counterAmt.amountMinor.abs();
-  }
-  if (transaction.type == 'card_payment' ||
-      transaction.type == 'loan_repayment') {
-    return transaction.amount.amountMinor.abs();
   }
   return 0;
 }

@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.37',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.37',
+    versionCode: 37,
+    runtimeVersion: '1.0.37',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-05T15:55:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Editing foreign-currency transactions and cross-currency transfers now preserves saved equivalent amounts instead of overwriting them with live FX rates',
+        'Cross-currency transfers entered in the destination or a third currency now show the Charged field for the source account and update its balance on save',
+        'Fixed cross-currency card payments and loan repayments so destination balances use the received amount',
+        'Fixed single-currency cash accounts, calculator expressions, and manual FX rate updates',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.36',
     platform: 'android',
     channel: 'stable',

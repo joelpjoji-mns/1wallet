@@ -1976,11 +1976,25 @@ class LedgerController extends StateNotifier<LedgerState> {
           sourceAccount.currency.toUpperCase()) {
         counterAmount = amount;
       } else {
-        counterAmount = convertMoneyForDisplay(
+        final converted = convertMoneyForDisplay(
           state,
           amount,
           counterAccount.currency,
         );
+        if (converted.currency.toUpperCase() ==
+            counterAccount.currency.toUpperCase()) {
+          counterAmount = converted;
+        } else if (existing?.counterAmount != null &&
+            existing!.counterAmount!.currency.toUpperCase() ==
+                counterAccount.currency.toUpperCase() &&
+            existing.counterAmount!.amountMinor > 0) {
+          counterAmount = existing.counterAmount;
+        } else {
+          counterAmount = Money(
+            amountMinor: 0,
+            currency: counterAccount.currency,
+          );
+        }
       }
     }
 
@@ -2078,8 +2092,16 @@ class LedgerController extends StateNotifier<LedgerState> {
       if (loanIndex != -1) {
         final loan = accounts[loanIndex];
         if (loan.loanDetails != null) {
+          final loanCurrencyRepayment =
+              transaction.counterAmount != null &&
+                  transaction.counterAmount!.currency.toUpperCase() ==
+                      loan.currency.toUpperCase() &&
+                  transaction.counterAmount!.currency.toUpperCase() !=
+                      transaction.amount.currency.toUpperCase()
+              ? transaction.counterAmount!
+              : (transaction.originalAmount ?? transaction.amount);
           final updatedDetails = loan.loanDetails!.copyWith(
-            repaymentAmount: transaction.originalAmount ?? transaction.amount,
+            repaymentAmount: loanCurrencyRepayment,
             recurrenceFrequency: transaction.recurrenceFrequency,
             recurrenceInterval: transaction.recurrenceInterval,
             recurrenceDaysOfWeek: transaction.recurrenceDaysOfWeek,
@@ -2971,11 +2993,14 @@ class LedgerController extends StateNotifier<LedgerState> {
       final accountCurrency = account.currency.toUpperCase();
       if (parsedCurrency != accountCurrency) {
         originalAmount = candidate.parsedAmount!;
-        amount = convertMoneyForDisplay(
+        final converted = convertMoneyForDisplay(
           state,
           candidate.parsedAmount!,
           account.currency,
         );
+        amount = converted.currency.toUpperCase() == accountCurrency
+            ? converted
+            : Money(amountMinor: 0, currency: account.currency);
       } else {
         amount = candidate.parsedAmount!;
       }
@@ -3980,6 +4005,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     final normalizedQuote = quote.trim().toUpperCase();
     if (normalizedBase == normalizedQuote) return;
 
+    final now = DateTime.now();
     final existingIndex = state.exchangeRates.indexWhere(
       (r) =>
           r.base.toUpperCase() == normalizedBase &&
@@ -3990,8 +4016,8 @@ class LedgerController extends StateNotifier<LedgerState> {
       base: normalizedBase,
       quote: normalizedQuote,
       rate: rate,
-      asOfDate: DateTime.now(),
-      updatedAt: DateTime.now(),
+      asOfDate: now,
+      updatedAt: now,
     );
 
     final rates = [...state.exchangeRates];
@@ -3999,6 +4025,23 @@ class LedgerController extends StateNotifier<LedgerState> {
       rates[existingIndex] = record;
     } else {
       rates.add(record);
+    }
+
+    // Keep any pre-existing inverse record synchronized so callers checking
+    // either direction never read a stale cached/API rate.
+    final inverseIndex = rates.indexWhere(
+      (r) =>
+          r.base.toUpperCase() == normalizedQuote &&
+          r.quote.toUpperCase() == normalizedBase,
+    );
+    if (inverseIndex >= 0 && rate > 0 && rate.isFinite) {
+      rates[inverseIndex] = ExchangeRateRecord(
+        base: normalizedQuote,
+        quote: normalizedBase,
+        rate: 1 / rate,
+        asOfDate: now,
+        updatedAt: now,
+      );
     }
     await _commit(state.copyWith(exchangeRates: rates));
   });

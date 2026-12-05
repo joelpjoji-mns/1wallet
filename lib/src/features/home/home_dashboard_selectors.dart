@@ -310,7 +310,7 @@ List<Money> balanceBreakdownByCurrency(LedgerState state, {String? accountId}) {
       if (sourceAccount != null) {
         final delta = sourceDelta(transaction);
         if (delta != 0) {
-          final money = _sourceCurrencyMoney(transaction, sourceAccount);
+          final money = _sourceCurrencyMoney(state, transaction, sourceAccount);
           _addSignedMoney(totals, money, delta);
         }
       }
@@ -348,8 +348,17 @@ List<Money> balanceBreakdownByCurrency(LedgerState state, {String? accountId}) {
   return items;
 }
 
-Money _sourceCurrencyMoney(TransactionRecord transaction, Account account) {
-  if (account.type == 'cash') return cashSourceTransactionMoney(transaction);
+Money _sourceCurrencyMoney(
+  LedgerState state,
+  TransactionRecord transaction,
+  Account account,
+) {
+  if (account.type == 'cash') {
+    return cashSourceTransactionMoney(
+      transaction,
+      heldCurrencies: cashHeldCurrenciesForAccount(state, account),
+    );
+  }
   return transaction.amount;
 }
 
@@ -476,6 +485,28 @@ int _includedTotalDelta(
 
 _RateSnapshot? _rateBetween(LedgerState state, String base, String quote) {
   final direct = _latestExchangeRate(state, base, quote);
+  final inverse = _latestExchangeRate(state, quote, base);
+  if (direct != null && inverse != null && inverse.rate != 0) {
+    final directDate = direct.updatedAt ?? direct.asOfDate;
+    final inverseDate = inverse.updatedAt ?? inverse.asOfDate;
+    final useInverse =
+        inverseDate.isAfter(directDate) ||
+        (!directDate.isAfter(inverseDate) &&
+            inverse.provider == null &&
+            direct.provider != null);
+    if (useInverse) {
+      return _RateSnapshot(
+        rate: 1 / inverse.rate,
+        asOfDate: inverse.asOfDate,
+        sourceLabel: inverse.provider ?? inverse.source ?? 'Saved FX rate',
+      );
+    }
+    return _RateSnapshot(
+      rate: direct.rate,
+      asOfDate: direct.asOfDate,
+      sourceLabel: direct.provider ?? direct.source ?? 'Saved FX rate',
+    );
+  }
   if (direct != null) {
     return _RateSnapshot(
       rate: direct.rate,
@@ -483,7 +514,6 @@ _RateSnapshot? _rateBetween(LedgerState state, String base, String quote) {
       sourceLabel: direct.provider ?? direct.source ?? 'Saved FX rate',
     );
   }
-  final inverse = _latestExchangeRate(state, quote, base);
   if (inverse != null && inverse.rate != 0) {
     return _RateSnapshot(
       rate: 1 / inverse.rate,

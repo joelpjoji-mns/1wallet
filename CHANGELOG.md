@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.37] - 2026-12-05
+
+### Fixed
+- Preserved saved `Charged` and `Received` equivalent amounts when editing existing foreign-currency transactions and cross-currency transfers instead of overwriting them with live exchange rates, and scaled them proportionally if only the primary amount is edited.
+- Exposed the source account's `Charged` field when entering or editing cross-currency transfers in the destination or a third currency so the main account updates reliably, and switched the displayed currency pill to match the active `Charged` or `Received` field.
+- Evaluated pending calculator expressions (`+`, `-`, `x`, `/`) on `Charged`/`Received` fields upon saving, guarded against saving zero-amount foreign entries, and prevented `"To account"` labels from wrapping on compact 320dp screens.
+- Fixed cross-currency `card_payment` and `loan_repayment` destination balance calculations (`counterDelta`) and `AddRecordScreen` saving without requiring a manual category.
+- Fixed single-currency cash accounts ignoring custom `Charged` amounts, stale inverse exchange rates shadowing newer manual rates, and missing-rate currency fallbacks in transaction/capture/recurring writes.
+
 ## [1.0.36] - 2026-12-04
 
 ### Changed

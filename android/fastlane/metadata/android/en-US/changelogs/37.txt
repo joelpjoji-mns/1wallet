@@ -1,0 +1,3 @@
+- Editing foreign-currency transactions and cross-currency transfers now preserves saved equivalent amounts instead of overwriting them with live FX rates
+- Cross-currency transfers entered in the destination or a third currency now show the Charged field for the source account and update its balance on save
+- Fixed cross-currency card payments and loan repayments so destination balances use the received amount

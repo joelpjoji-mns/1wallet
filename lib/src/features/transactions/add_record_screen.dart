@@ -86,6 +86,10 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   bool _isSaving = false;
   bool _localAmountEdited = false;
   bool _counterAmountEdited = false;
+  bool _localAmountManuallyEdited = false;
+  bool _counterAmountManuallyEdited = false;
+  double? _loadedLocalRatio;
+  double? _loadedCounterRatio;
   String? _status;
   final _attachments = <TransactionAttachment>[];
 
@@ -257,11 +261,21 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         (sourceAccount?.currency.toUpperCase() ??
             state.preferences.baseCurrency.toUpperCase());
     final isCrossTransfer =
-        (_type == 'transfer' || _type == 'loan_repayment') &&
+        (_type == 'transfer' ||
+            _type == 'loan_repayment' ||
+            _type == 'card_payment') &&
         counterAccount != null &&
         counterAccount.currency.toUpperCase() !=
             (sourceAccount?.currency.toUpperCase() ??
                 state.preferences.baseCurrency.toUpperCase());
+    final isSameCounterCurrency =
+        isCrossTransfer &&
+        txCurrency.toUpperCase() == counterAccount.currency.toUpperCase();
+    final effectiveActiveField = switch (_activeField) {
+      1 => isForeign ? 1 : 0,
+      2 => (isCrossTransfer && !isSameCounterCurrency) ? 2 : 0,
+      _ => 0,
+    };
     _syncConvertedAmountDraft(
       state: state,
       sourceAccount: sourceAccount,
@@ -339,6 +353,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                               value != 'loan_repayment' &&
                               value != 'card_payment') {
                             _counterAccountId = null;
+                            _resetCounterDraft();
                           }
                         }),
                       ),
@@ -383,7 +398,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            if (_activeField == 1)
+                            if (effectiveActiveField == 1)
                               Text(
                                 'Amount charged in ${sourceAccount?.currency ?? ""}',
                                 textAlign: TextAlign.right,
@@ -393,7 +408,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                       fontWeight: FontWeight.w700,
                                     ),
                               )
-                            else if (_activeField == 2)
+                            else if (effectiveActiveField == 2)
                               Text(
                                 'Amount received in ${counterAccount?.currency ?? ""}',
                                 textAlign: TextAlign.right,
@@ -413,19 +428,19 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                       Builder(
                                         builder: (context) {
                                           final displayAmount =
-                                              _activeField == 0
+                                              effectiveActiveField == 0
                                               ? _amount
-                                              : _activeField == 1
+                                              : effectiveActiveField == 1
                                               ? _localAmount
-                                              : _activeField == 2
+                                              : effectiveActiveField == 2
                                               ? _counterAmount
                                               : '0';
                                           final displayExpression =
-                                              _activeField == 0
+                                              effectiveActiveField == 0
                                               ? _expression
-                                              : _activeField == 1
+                                              : effectiveActiveField == 1
                                               ? _localExpression
-                                              : _activeField == 2
+                                              : effectiveActiveField == 2
                                               ? _counterExpression
                                               : '';
                                           final fullText =
@@ -472,20 +487,59 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
-                                GlassDropdownPill<String>(
-                                  value: txCurrency,
-                                  options: availableCurrencies(state)
-                                      .map((c) => GlassDropdownOption(c, c))
-                                      .toList(),
-                                  onChanged: (val) => setState(() {
-                                    _transactionCurrency = val;
-                                    _localAmountEdited = false;
-                                    _localAmount = '';
-                                    _localExpression = '';
-                                    _localAmountController.clear();
-                                  }),
-                                  semanticLabel: 'Select currency',
-                                ),
+                                if (effectiveActiveField == 0)
+                                  GlassDropdownPill<String>(
+                                    value: txCurrency,
+                                    options: availableCurrencies(state)
+                                        .map((c) => GlassDropdownOption(c, c))
+                                        .toList(),
+                                    onChanged: (val) => setState(() {
+                                      _transactionCurrency = val;
+                                      _resetLocalDraft();
+                                      _resetCounterDraft();
+                                    }),
+                                    semanticLabel: 'Select currency',
+                                  )
+                                else
+                                  Container(
+                                    key: const Key(
+                                      'addRecordActiveFieldCurrency',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.sm,
+                                      vertical: AppSpacing.xs,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer
+                                          .withValues(alpha: 0.45),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.pill,
+                                      ),
+                                      border: Border.all(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.primary,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      effectiveActiveField == 1
+                                          ? (sourceAccount?.currency ??
+                                                txCurrency)
+                                          : (counterAccount?.currency ??
+                                                txCurrency),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelLarge
+                                          ?.copyWith(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ],
@@ -506,9 +560,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                           isForeign: isForeign,
                           isCrossTransfer: isCrossTransfer,
                           sentAmount: _resolvedMainAmountInput(),
-                          localAmount: _localAmountController.text,
-                          counterAmount: _counterAmountController.text,
-                          activeField: _activeField,
+                          localAmount: _resolvedLocalAmountInput(),
+                          counterAmount: _resolvedCounterAmountInput(),
+                          activeField: effectiveActiveField,
                           onEditMain: () => setState(() => _activeField = 0),
                           onEditLocal: () => setState(() => _activeField = 1),
                           onEditCounter: () => setState(() => _activeField = 2),
@@ -561,7 +615,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                           AddRecordCalculatorPad(
                             type: _type,
                             onKey: (key) => setState(() {
-                              if (_activeField == 0) {
+                              if (effectiveActiveField == 0) {
                                 final next = _applyKey(
                                   _amount,
                                   _expression,
@@ -569,8 +623,15 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                 );
                                 _amount = next.amount;
                                 _expression = next.expression;
-                              } else if (_activeField == 1) {
+                                if (!_localAmountManuallyEdited) {
+                                  _localAmountEdited = false;
+                                }
+                                if (!_counterAmountManuallyEdited) {
+                                  _counterAmountEdited = false;
+                                }
+                              } else if (effectiveActiveField == 1) {
                                 _localAmountEdited = true;
+                                _localAmountManuallyEdited = true;
                                 final next = _applyKey(
                                   _localAmount,
                                   _localExpression,
@@ -579,8 +640,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                 _localAmount = next.amount;
                                 _localExpression = next.expression;
                                 _localAmountController.text = next.amount;
-                              } else if (_activeField == 2) {
+                              } else if (effectiveActiveField == 2) {
                                 _counterAmountEdited = true;
+                                _counterAmountManuallyEdited = true;
                                 final next = _applyKey(
                                   _counterAmount,
                                   _counterExpression,
@@ -1455,10 +1517,17 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     if (nextId != null) {
       setState(() {
         if (counter) {
-          _counterAccountId = nextId;
+          if (nextId != _counterAccountId) {
+            _counterAccountId = nextId;
+            _resetCounterDraft();
+          }
         } else {
           final oldAccountId = _accountId;
-          _accountId = nextId;
+          if (nextId != oldAccountId) {
+            _accountId = nextId;
+            _resetLocalDraft();
+            _resetCounterDraft();
+          }
           final oldAcc = oldAccountId == null
               ? null
               : state.accounts.firstWhereOrNull((a) => a.id == oldAccountId);
@@ -1528,9 +1597,62 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     }
   }
 
+  void _resetLocalDraft() {
+    _localAmountEdited = false;
+    _localAmountManuallyEdited = false;
+    _loadedLocalRatio = null;
+    _localAmount = '';
+    _localExpression = '';
+    _localAmountController.clear();
+    if (_activeField == 1) _activeField = 0;
+  }
+
+  void _resetCounterDraft() {
+    _counterAmountEdited = false;
+    _counterAmountManuallyEdited = false;
+    _loadedCounterRatio = null;
+    _counterAmount = '';
+    _counterExpression = '';
+    _counterAmountController.clear();
+    if (_activeField == 2) _activeField = 0;
+  }
+
   String _resolvedMainAmountInput() => _expression.isNotEmpty
       ? _evaluate('$_expression ${_amount.isEmpty ? "0" : _amount}')
       : _amount;
+
+  String _resolvedLocalAmountInput() => _localExpression.isNotEmpty
+      ? _evaluate(
+          '$_localExpression ${_localAmount.isEmpty ? "0" : _localAmount}',
+        )
+      : _localAmountController.text;
+
+  String _resolvedCounterAmountInput() => _counterExpression.isNotEmpty
+      ? _evaluate(
+          '$_counterExpression ${_counterAmount.isEmpty ? "0" : _counterAmount}',
+        )
+      : _counterAmountController.text;
+
+  double? _ratioBetweenMoney(Money from, Money to) {
+    if (from.amountMinor <= 0 || to.amountMinor <= 0) return null;
+    final fromMajor =
+        from.amountMinor / math.pow(10, minorUnits(from.currency));
+    final toMajor = to.amountMinor / math.pow(10, minorUnits(to.currency));
+    if (fromMajor <= 0 || toMajor <= 0) return null;
+    return toMajor / fromMajor;
+  }
+
+  String _ratioConvertedAmountInput({
+    required int amountMinor,
+    required String fromCurrency,
+    required String toCurrency,
+    required double ratio,
+  }) {
+    final fromMajor = amountMinor / math.pow(10, minorUnits(fromCurrency));
+    final convertedMinor =
+        (fromMajor * ratio * math.pow(10, minorUnits(toCurrency))).round();
+    return _formatAmountInput(convertedMinor, toCurrency);
+  }
 
   void _syncConvertedAmountDraft({
     required LedgerState state,
@@ -1540,28 +1662,58 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     required bool isForeign,
     required bool isCrossTransfer,
   }) {
-    final parsedMinor = _amountMinorFromInput(
-      _resolvedMainAmountInput(),
-      txCurrency,
-    );
-    if (parsedMinor <= 0) return;
+    final mainResolved = _resolvedMainAmountInput();
+    final parsedMinor = _amountMinorFromInput(mainResolved, txCurrency);
+    if (parsedMinor <= 0) {
+      if (isForeign && !_localAmountEdited) {
+        _localAmountController.clear();
+        _localAmount = '';
+      }
+      if (isCrossTransfer && !_counterAmountEdited) {
+        _counterAmountController.clear();
+        _counterAmount = '';
+      }
+      return;
+    }
     if (isForeign && sourceAccount != null && !_localAmountEdited) {
-      _localAmountController.text = _convertedAmountInput(
-        state: state,
-        amountMinor: parsedMinor,
-        fromCurrency: txCurrency,
-        toCurrency: sourceAccount.currency,
-      );
+      _localAmountController.text =
+          _loadedLocalRatio != null && _loadedLocalRatio! > 0
+          ? _ratioConvertedAmountInput(
+              amountMinor: parsedMinor,
+              fromCurrency: txCurrency,
+              toCurrency: sourceAccount.currency,
+              ratio: _loadedLocalRatio!,
+            )
+          : _convertedAmountInput(
+              state: state,
+              amountMinor: parsedMinor,
+              fromCurrency: txCurrency,
+              toCurrency: sourceAccount.currency,
+            );
       _localAmount = _localAmountController.text;
     }
-    if (isCrossTransfer && counterAccount != null && !_counterAmountEdited) {
-      _counterAmountController.text = _convertedAmountInput(
-        state: state,
-        amountMinor: parsedMinor,
-        fromCurrency: txCurrency,
-        toCurrency: counterAccount.currency,
-      );
-      _counterAmount = _counterAmountController.text;
+    if (isCrossTransfer && counterAccount != null) {
+      if (txCurrency.toUpperCase() == counterAccount.currency.toUpperCase() &&
+          !_counterAmountManuallyEdited) {
+        _counterAmountController.text = mainResolved;
+        _counterAmount = mainResolved;
+      } else if (!_counterAmountEdited) {
+        _counterAmountController.text =
+            _loadedCounterRatio != null && _loadedCounterRatio! > 0
+            ? _ratioConvertedAmountInput(
+                amountMinor: parsedMinor,
+                fromCurrency: txCurrency,
+                toCurrency: counterAccount.currency,
+                ratio: _loadedCounterRatio!,
+              )
+            : _convertedAmountInput(
+                state: state,
+                amountMinor: parsedMinor,
+                fromCurrency: txCurrency,
+                toCurrency: counterAccount.currency,
+              );
+        _counterAmount = _counterAmountController.text;
+      }
     }
   }
 
@@ -1612,9 +1764,12 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       finalOriginalAmountMinor = parsedMinor;
       finalOriginalCurrency = txCurrency;
       finalAmountMinor = _amountMinorFromInput(
-        _localAmountController.text,
+        _resolvedLocalAmountInput(),
         account.currency,
       );
+      if (finalAmountMinor <= 0) {
+        return;
+      }
     }
 
     final counterAcc = accountById(state, _counterAccountId);
@@ -1629,10 +1784,15 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       final isCrossTransfer =
           counterAcc.currency.toUpperCase() != account.currency.toUpperCase();
       if (isCrossTransfer) {
-        finalCounterAmountMinor = _amountMinorFromInput(
-          _counterAmountController.text,
-          counterAcc.currency,
-        );
+        if (txCurrency.toUpperCase() == counterAcc.currency.toUpperCase() &&
+            !_counterAmountManuallyEdited) {
+          finalCounterAmountMinor = parsedMinor;
+        } else {
+          finalCounterAmountMinor = _amountMinorFromInput(
+            _resolvedCounterAmountInput(),
+            counterAcc.currency,
+          );
+        }
         if (finalCounterAmountMinor <= 0) {
           return;
         }
@@ -1642,10 +1802,15 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     if (_type == 'loan_repayment' && _categoryId == null) {
       _categoryId =
           firstActiveCategory(state, preferred: 'emi')?.id ?? 'cat-emi';
+    } else if (_type == 'card_payment' && _categoryId == null) {
+      _categoryId =
+          firstActiveCategory(state, preferred: 'credit card')?.id ??
+          'cat-credit-card-payment';
     }
     final selectedCategory = categoryById(state, _categoryId);
     if (_type != 'transfer' &&
         _type != 'loan_repayment' &&
+        _type != 'card_payment' &&
         selectedCategory == null) {
       return;
     }
@@ -1883,10 +2048,58 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       _paymentMethodController.text = source.paymentMethod ?? '';
       _transactionCurrency =
           source.originalAmount?.currency ?? source.amount.currency;
+      final mainMoney = source.originalAmount ?? source.amount;
       _amount = _formatAmountInput(
-        (source.originalAmount ?? source.amount).amountMinor,
+        mainMoney.amountMinor,
         _transactionCurrency!,
       );
+      _expression = '';
+      _localExpression = '';
+      _counterExpression = '';
+      _activeField = 0;
+      _localAmountManuallyEdited = false;
+      _counterAmountManuallyEdited = false;
+      final sourceAcc = accountById(state, _accountId);
+      final counterAcc = accountById(state, _counterAccountId);
+      if (sourceAcc != null &&
+          _transactionCurrency!.toUpperCase() !=
+              sourceAcc.currency.toUpperCase() &&
+          source.amount.amountMinor > 0) {
+        _localAmount = _formatAmountInput(
+          source.amount.amountMinor,
+          sourceAcc.currency,
+        );
+        _localAmountController.text = _localAmount;
+        _localAmountEdited = true;
+        _loadedLocalRatio = _ratioBetweenMoney(mainMoney, source.amount);
+      } else {
+        _localAmount = '';
+        _localAmountController.clear();
+        _localAmountEdited = false;
+        _loadedLocalRatio = null;
+      }
+      if (counterAcc != null &&
+          sourceAcc != null &&
+          counterAcc.currency.toUpperCase() !=
+              sourceAcc.currency.toUpperCase() &&
+          source.counterAmount != null &&
+          source.counterAmount!.amountMinor > 0) {
+        _counterAmount = _formatAmountInput(
+          source.counterAmount!.amountMinor,
+          counterAcc.currency,
+        );
+        _counterAmountController.text = _counterAmount;
+        _counterAmountEdited = true;
+        _loadedCounterRatio = _ratioBetweenMoney(
+          mainMoney,
+          source.counterAmount!,
+        );
+      } else {
+        _counterAmount = '';
+        _counterAmountController.clear();
+        _counterAmountEdited = false;
+        _loadedCounterRatio = null;
+      }
       _occurredAt = source.occurredAt.toLocal();
       _status = (tx == null && planned != null) ? 'cleared' : source.status;
       _attachments
@@ -1965,6 +2178,94 @@ class _FxAmountPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isCrossTransfer && counterAccount != null) {
+      if (isForeign && sourceAccount != null) {
+        if (txCurrency.toUpperCase() ==
+            counterAccount!.currency.toUpperCase()) {
+          return Row(
+            children: [
+              Expanded(
+                child: _FxAmountCard(
+                  title: 'Charged',
+                  subtitle: sourceAccount!.name,
+                  amount: localAmount,
+                  currency: sourceAccount!.currency,
+                  icon: Icons.upload_rounded,
+                  selected: activeField == 1,
+                  onTap: onEditLocal,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: _FxAmountCard(
+                  title: 'Received',
+                  subtitle: counterAccount!.name,
+                  amount: sentAmount,
+                  currency: txCurrency,
+                  icon: Icons.download_rounded,
+                  selected: activeField == 0,
+                  onTap: onEditMain,
+                ),
+              ),
+            ],
+          );
+        }
+        final originalCard = _FxAmountCard(
+          title: 'Original',
+          subtitle: 'Transaction',
+          amount: sentAmount,
+          currency: txCurrency,
+          icon: Icons.receipt_long_outlined,
+          selected: activeField == 0,
+          onTap: onEditMain,
+        );
+        final chargedCard = _FxAmountCard(
+          title: 'Charged',
+          subtitle: sourceAccount!.name,
+          amount: localAmount,
+          currency: sourceAccount!.currency,
+          icon: Icons.upload_rounded,
+          selected: activeField == 1,
+          onTap: onEditLocal,
+        );
+        final receivedCard = _FxAmountCard(
+          title: 'Received',
+          subtitle: counterAccount!.name,
+          amount: counterAmount,
+          currency: counterAccount!.currency,
+          icon: Icons.download_rounded,
+          selected: activeField == 2,
+          onTap: onEditCounter,
+        );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 380) {
+              return Row(
+                children: [
+                  Expanded(child: originalCard),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(child: chargedCard),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(child: receivedCard),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: originalCard),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(child: chargedCard),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                receivedCard,
+              ],
+            );
+          },
+        );
+      }
       return Row(
         children: [
           Expanded(

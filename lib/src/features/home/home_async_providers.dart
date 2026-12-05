@@ -118,14 +118,20 @@ final homeBalanceFutureTrendProvider = FutureProvider.family
 final homeAccountBalanceMapProvider = Provider.autoDispose<Map<String, Money>>((
   ref,
 ) {
-  ref.watch(ledgerProvider.select((s) => (s.accounts, s.transactions)));
+  ref.watch(
+    ledgerProvider.select((s) => (s.accounts, s.transactions, s.exchangeRates)),
+  );
   final state = ref.read(ledgerProvider);
   return accountBalanceMap(state);
 });
 
 final homeCurrencyBreakdownProvider = Provider.family
     .autoDispose<List<Money>, String?>((ref, accountId) {
-      ref.watch(ledgerProvider.select((s) => (s.accounts, s.transactions)));
+      ref.watch(
+        ledgerProvider.select(
+          (s) => (s.accounts, s.transactions, s.preferences.displayCurrency),
+        ),
+      );
       final state = ref.read(ledgerProvider);
       return balanceBreakdownByCurrency(state, accountId: accountId);
     });
