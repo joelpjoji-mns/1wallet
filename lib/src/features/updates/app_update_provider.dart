@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.39',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.39',
+    versionCode: 39,
+    runtimeVersion: '1.0.39',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-05T19:45:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added Notification Access prompting during permission setup and in Device Permissions for Auto-Capture',
+        'Turned Auto Capture into a hub screen with dedicated navigation to both SMS Auto-Capture and Notification Auto-Capture',
+        'Moved Categories, Dashboard widgets, and Import statements from the sidebar drawer into Settings',
+      ],
+      bugFixes: const [],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.38',
     platform: 'android',
     channel: 'stable',

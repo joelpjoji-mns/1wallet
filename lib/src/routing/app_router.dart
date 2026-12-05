@@ -480,10 +480,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/auto-capture',
         builder: (context, state) => const AppGlassPage(
-          child: DrawerConfig(
-            hasDrawer: true,
-            child: SmsCaptureScreen(title: 'Auto capture'),
-          ),
+          child: DrawerConfig(hasDrawer: true, child: AutoCaptureHubScreen()),
         ),
       ),
       GoRoute(

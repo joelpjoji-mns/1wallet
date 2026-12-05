@@ -47,7 +47,7 @@ export const screens = [
   ['Capture & import', 'Unmatched capture', '/capture/demo-capture-no-account', 'Choose the account for an unrecognized alert before saving'],
   ['Capture & import', 'Statement import', '/import-statement', 'Import a CSV or PDF using the browser file picker'],
   ['Capture & import', 'Import batch detail', '/imports/demo-import', 'Inspect a sample completed import'],
-  ['Capture & import', 'Auto capture', '/auto-capture', 'Device capture setup; Android features unavailable in browser'],
+  ['Capture & import', 'Auto capture', '/auto-capture', 'Hub to open SMS and notification auto-capture settings'],
   ['Capture & import', 'Workflows', '/workflows', 'Automations that tag, categorize, rename or flag records by keyword'],
   ['Capture & import', 'New automation', '/workflows/new?template=tag', 'Keyword auto-tag editor with live preview'],
   ['Capture & import', 'Edit automation', '/workflows/demo-rule-travel', 'Sample travel auto-tag rule'],

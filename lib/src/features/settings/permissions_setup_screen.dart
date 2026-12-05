@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../design/tokens.dart';
+import '../../features/capture/sms_inbox_reader.dart';
 import '../../features/launch/brand_widgets.dart';
 import '../../features/settings/permission_setup_controller.dart';
 import '../../widgets/app_kit.dart';
@@ -19,10 +20,48 @@ class PermissionsSetupScreen extends ConsumerStatefulWidget {
       _PermissionsSetupScreenState();
 }
 
-class _PermissionsSetupScreenState
-    extends ConsumerState<PermissionsSetupScreen> {
+class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
+    with WidgetsBindingObserver {
   bool _finishing = false;
+  bool _notificationAccessGranted = false;
   String? _errorMessage;
+
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (_isAndroid) {
+      _refreshNotificationAccess();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isAndroid) {
+      _refreshNotificationAccess();
+    }
+  }
+
+  Future<void> _refreshNotificationAccess() async {
+    final granted = await getAndroidNotificationPermissionState();
+    if (!mounted) return;
+    setState(() => _notificationAccessGranted = granted);
+  }
+
+  Future<void> _requestNotificationAccess() async {
+    await requestAndroidNotificationPermission();
+    if (!mounted) return;
+    await _refreshNotificationAccess();
+  }
 
   Future<void> _finishSetup({required bool requestPermissions}) async {
     if (_finishing) return;
@@ -43,12 +82,42 @@ class _PermissionsSetupScreenState
           Permission.notification,
           Permission.camera,
           if (!kIsWeb) Permission.photos,
-          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
-            Permission.storage,
-            Permission.sms,
-          ],
+          if (_isAndroid) ...[Permission.storage, Permission.sms],
         ];
         await permissions.request();
+        if (_isAndroid && mounted) {
+          final channelAvailable = await isAndroidSmsInboxAvailable().timeout(
+            const Duration(milliseconds: 400),
+            onTimeout: () => false,
+          );
+          final notificationGranted = channelAvailable
+              ? await getAndroidNotificationPermissionState()
+              : false;
+          if (mounted) {
+            setState(() => _notificationAccessGranted = notificationGranted);
+          }
+          if (channelAvailable && !notificationGranted && mounted) {
+            setState(() => _finishing = false);
+            final openSettings = await showAppConfirmDialog(
+              context,
+              title: 'Allow notification reading?',
+              message:
+                  'To auto-capture transactions from bank & payment notifications, allow Notification Access for 1Wallet in Android Settings.',
+              confirmLabel: 'Open settings',
+              cancelLabel: 'Skip for now',
+              icon: Icons.notifications_outlined,
+            );
+            if (!mounted) return;
+            if (openSettings) {
+              await requestAndroidNotificationPermission();
+              if (mounted) {
+                await _refreshNotificationAccess();
+              }
+              return;
+            }
+            setState(() => _finishing = true);
+          }
+        }
       }
       requesting = false;
 
@@ -136,15 +205,43 @@ class _PermissionsSetupScreenState
                       padding: EdgeInsets.zero,
                       child: Column(
                         children: [
-                          if (!kIsWeb &&
-                              defaultTargetPlatform ==
-                                  TargetPlatform.android) ...[
+                          if (_isAndroid) ...[
                             _buildPermissionItem(
                               context,
                               icon: Icons.sms_rounded,
                               title: 'Auto-Capture (SMS)',
                               description:
                                   'Automatically track expenses from bank messages.',
+                            ),
+                            Divider(
+                              height: 1,
+                              color: scheme.outlineVariant.withValues(
+                                alpha: 0.3,
+                              ),
+                              indent: 64,
+                            ),
+                            _buildPermissionItem(
+                              context,
+                              icon: Icons.notifications_outlined,
+                              title: 'Auto-Capture (Notifications)',
+                              description:
+                                  'Read bank & payment notifications to log transactions automatically.',
+                              trailing: _notificationAccessGranted
+                                  ? Text(
+                                      'Granted',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: scheme.positive,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    )
+                                  : FilledButton.tonal(
+                                      onPressed: _finishing
+                                          ? null
+                                          : _requestNotificationAccess,
+                                      style: AppButtonStyles.compact(context),
+                                      child: const Text('Enable'),
+                                    ),
                             ),
                             Divider(
                               height: 1,
@@ -232,6 +329,7 @@ class _PermissionsSetupScreenState
     required IconData icon,
     required String title,
     required String description,
+    Widget? trailing,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -271,6 +369,10 @@ class _PermissionsSetupScreenState
                     height: 1.3,
                   ),
                 ),
+                if (trailing != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  trailing,
+                ],
               ],
             ),
           ),

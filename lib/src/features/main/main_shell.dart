@@ -873,30 +873,15 @@ class AppMainDrawer extends ConsumerWidget {
                         '/workflows',
                       ),
                       DrawerRowConfig.route(
-                        'Categories',
-                        Icons.category_outlined,
-                        '/categories',
-                      ),
-                      DrawerRowConfig.route(
                         'Currencies',
                         Icons.currency_exchange_outlined,
                         '/currencies',
-                      ),
-                      DrawerRowConfig.route(
-                        'Widgets',
-                        Icons.dashboard_customize_outlined,
-                        '/widgets',
                       ),
                       DrawerRowConfig.route(
                         'Sync',
                         Icons.cloud_done_outlined,
                         '/sync',
                         badge: syncBadge,
-                      ),
-                      DrawerRowConfig.route(
-                        'Import statements',
-                        Icons.receipt_long_outlined,
-                        '/import-statement',
                       ),
                       DrawerRowConfig.route(
                         'Data backup',

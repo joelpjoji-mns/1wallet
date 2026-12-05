@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -15,10 +16,14 @@ class DevicePermissionsScreen extends StatefulWidget {
       _DevicePermissionsScreenState();
 }
 
-class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
+class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
+    with WidgetsBindingObserver {
   var _loading = true;
   var _smsAvailable = false;
+  var _notificationAvailable = false;
+  var _notificationGranted = false;
   var _requestingSms = false;
+  var _requestingNotifications = false;
   var _requestingMedia = false;
   AndroidSmsPermissionState _smsState = const AndroidSmsPermissionState(
     read: AndroidSmsPermissionStatus.unavailable,
@@ -26,10 +31,27 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
     overall: 'unavailable',
   );
 
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+    }
   }
 
   Future<void> _refresh() async {
@@ -43,15 +65,23 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
               receive: AndroidSmsPermissionStatus.unavailable,
               overall: 'unavailable',
             );
+      final notificationAvailable = _isAndroid && available;
+      final notificationGranted = notificationAvailable
+          ? await getAndroidNotificationPermissionState()
+          : false;
       if (!mounted) return;
       setState(() {
         _smsAvailable = available;
         _smsState = state;
+        _notificationAvailable = notificationAvailable;
+        _notificationGranted = notificationGranted;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _smsAvailable = false;
+        _notificationAvailable = false;
+        _notificationGranted = false;
         _smsState = const AndroidSmsPermissionState(
           read: AndroidSmsPermissionStatus.unavailable,
           receive: AndroidSmsPermissionStatus.unavailable,
@@ -71,6 +101,17 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
       await _refresh();
     } finally {
       if (mounted) setState(() => _requestingSms = false);
+    }
+  }
+
+  Future<void> _requestNotifications() async {
+    if (_requestingNotifications) return;
+    setState(() => _requestingNotifications = true);
+    try {
+      await requestAndroidNotificationPermission();
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _requestingNotifications = false);
     }
   }
 
@@ -135,6 +176,61 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen> {
                             label: const Text(
                               'Auto Capture',
                               semanticsLabel: 'Open Auto Capture',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+          const Gap(AppSpacing.sm),
+          SectionCard(
+            title: 'Notification capture',
+            subtitle:
+                'Used to read bank and payment app notifications for transaction capture.',
+            child: _loading
+                ? const AppLoadingState(
+                    message: 'Checking notification access…',
+                  )
+                : Column(
+                    children: [
+                      InfoRow(
+                        icon: Icons.notifications_outlined,
+                        label: 'Notification Access',
+                        value: !_notificationAvailable
+                            ? 'Android only'
+                            : (_notificationGranted
+                                  ? 'Granted'
+                                  : 'Not granted'),
+                        tone: !_notificationAvailable
+                            ? MetricTone.warning
+                            : (_notificationGranted
+                                  ? MetricTone.positive
+                                  : MetricTone.warning),
+                      ),
+                      const Gap(AppSpacing.xs),
+                      AppActionGroup(
+                        children: [
+                          FilledButton.icon(
+                            onPressed:
+                                (!_notificationAvailable ||
+                                    _requestingNotifications)
+                                ? null
+                                : _requestNotifications,
+                            icon: const Icon(Icons.settings_suggest_outlined),
+                            label: Text(
+                              _requestingNotifications
+                                  ? 'Opening…'
+                                  : 'Open settings',
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () =>
+                                context.push('/notification-capture'),
+                            icon: const Icon(Icons.tune_rounded),
+                            label: const Text(
+                              'Open alerts',
+                              semanticsLabel: 'Open Notification Capture',
                             ),
                           ),
                         ],

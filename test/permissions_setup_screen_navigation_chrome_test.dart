@@ -216,6 +216,105 @@ void main() {
       expect(controller.state.completed, isFalse);
     },
   );
+
+  testWidgets('asks for notification access during Android setup', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      AppModeStore.storageKey: 'offline',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    const permChannel = MethodChannel(
+      'flutter.baseflow.com/permissions/methods',
+    );
+    const smsChannel = MethodChannel('com.joelpjoji.one.wallet/sms');
+    final smsCalls = <String>[];
+    var notificationGranted = false;
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(permChannel, (call) async {
+      final arguments = call.arguments;
+      if (call.method == 'requestPermissions' && arguments is List) {
+        return {for (final id in arguments.whereType<int>()) id: 1};
+      }
+      return {};
+    });
+    messenger.setMockMethodCallHandler(smsChannel, (call) async {
+      smsCalls.add(call.method);
+      switch (call.method) {
+        case 'isAvailable':
+          return true;
+        case 'checkNotificationPermission':
+          return notificationGranted;
+        case 'requestNotificationPermission':
+          notificationGranted = true;
+          return true;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(permChannel, null);
+      messenger.setMockMethodCallHandler(smsChannel, null);
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        ledgerRepositoryProvider.overrideWithValue(MemoryLedgerRepository()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final router = GoRouter(
+      initialLocation: '/permissions-setup',
+      routes: [
+        GoRoute(
+          path: '/permissions-setup',
+          builder: (_, _) => const PermissionsSetupScreen(),
+        ),
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('Onboarding continues')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Auto-Capture (Notifications)'), findsOneWidget);
+    expect(find.text('Enable'), findsOneWidget);
+
+    await tester.tap(find.text('Allow access'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Allow notification reading?'), findsOneWidget);
+    await tester.tap(find.text('Open settings'));
+    await tester.pumpAndSettle();
+
+    expect(smsCalls, contains('requestNotificationPermission'));
+    expect(find.text('Granted'), findsOneWidget);
+    expect(
+      container.read(permissionSetupControllerProvider).completed,
+      isFalse,
+    );
+
+    await tester.tap(find.text('Allow access'));
+    await tester.pumpAndSettle();
+    expect(container.read(permissionSetupControllerProvider).completed, isTrue);
+    expect(find.text('Onboarding continues'), findsOneWidget);
+  });
 }
 
 class _FailingPreferencesStore extends InMemorySharedPreferencesStore {

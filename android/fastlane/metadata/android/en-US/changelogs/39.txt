@@ -1,0 +1,3 @@
+- Added Notification Access prompting during permission setup and in Device Permissions for Auto-Capture
+- Replaced direct SMS routing with an Auto Capture hub screen linking to both SMS Capture and Notification Capture
+- Moved Categories, Dashboard widgets, and Import statements from the sidebar drawer into Settings

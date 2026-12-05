@@ -201,6 +201,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
+                  // ── Workspace & organization ──
+                  AppGroupedSection(
+                    header: 'Workspace & organization',
+                    children: [
+                      AppGroupedTile(
+                        leading: const Icon(Icons.category_outlined),
+                        title: const Text('Categories'),
+                        subtitle: const Text(
+                          'Manage income and expense categories.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/categories'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        leading: const Icon(Icons.dashboard_customize_outlined),
+                        title: const Text('Dashboard widgets'),
+                        subtitle: const Text(
+                          'Choose and arrange dashboard cards.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/widgets'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
                   // ── Notifications ──
                   AppGroupedSection(
                     header: 'Notifications',
@@ -342,6 +369,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         showChevron: true,
                         onTap: () => context.push('/device-permissions'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
+                  // ── Data & imports ──
+                  AppGroupedSection(
+                    header: 'Data & imports',
+                    children: [
+                      AppGroupedTile(
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: const Text('Import statements'),
+                        subtitle: const Text(
+                          'Import transactions from CSV or PDF bank statements.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/import-statement'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        leading: const Icon(Icons.backup_outlined),
+                        title: const Text('Data backup'),
+                        subtitle: const Text(
+                          'Export encrypted backups or restore from a file.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/data-backup'),
                       ),
                     ],
                   ),

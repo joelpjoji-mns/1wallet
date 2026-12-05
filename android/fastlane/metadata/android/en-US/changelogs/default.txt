@@ -1,3 +1,3 @@
-- Stopped false "Update Available" top notifications from appearing on Play Store installs
-- Fixed the dark background behind the "Use offline" sign-in button on AMOLED displays
-- Polished the Offline Mode consent sheet layout, checkbox card corners, button contrast, and compact-screen scrolling
+- Added Notification Access prompting during permission setup and in Device Permissions for Auto-Capture
+- Replaced direct SMS routing with an Auto Capture hub screen linking to both SMS Capture and Notification Capture
+- Moved Categories, Dashboard widgets, and Import statements from the sidebar drawer into Settings

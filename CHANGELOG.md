@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.39] - 2026-12-05
+
+### Added
+- Added Android Notification Access (`Auto-Capture (Notifications)`) setup and confirmation prompt in `PermissionsSetupScreen`, plus a `Notification capture` status and action card in `DevicePermissionsScreen`.
+- Added `AutoCaptureHubScreen` on `/auto-capture` so **Auto Capture** opens a hub page with dedicated links to **SMS Auto-Capture** (`/import-sms`), **Notification Auto-Capture** (`/notification-capture`), and capture tools.
+
+### Changed
+- Removed **Categories**, **Widgets**, and **Import statements** from `AppMainDrawer` and exposed **Categories**, **Dashboard widgets**, and **Import statements** inside **Settings** (`Workspace & organization` and `Data & imports`).
+
 ## [1.0.38] - 2026-12-05
 
 ### Fixed
