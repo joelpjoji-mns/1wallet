@@ -574,4 +574,160 @@ void main() {
       },
     );
   });
+
+  group('Hard delete (Delete forever) removes the account and its records', () {
+    test(
+      'deleteAccountPermanently removes the account, its transactions and its planned-payment templates',
+      () async {
+        final now = DateTime.now();
+        final base = sampleLedgerState().copyWith(
+          preferences: const LedgerPreferences().copyWith(
+            futureGenerationRules: [
+              FutureGenerationRule(
+                id: 'rule-bank',
+                name: 'Bank plan',
+                enabled: true,
+                type: 'expense',
+                accountId: 'acc-bank',
+                amountMinor: 10000,
+                currency: 'INR',
+                frequency: 'monthly',
+                interval: 1,
+                startsOn: now,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            ],
+          ),
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+        );
+        addTearDown(container.dispose);
+        final controller = container.read(ledgerProvider.notifier);
+        await controller.restoreLedgerState(base);
+
+        final removed = await controller.deleteAccountPermanently('acc-bank');
+        expect(removed, greaterThan(0));
+
+        final state = container.read(ledgerProvider);
+        expect(accountById(state, 'acc-bank'), isNull);
+        expect(
+          state.transactions.where(
+            (t) =>
+                t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
+          ),
+          isEmpty,
+        );
+        expect(state.preferences.futureGenerationRules, isEmpty);
+        // Soft delete alone would have kept the account and its history.
+        expect(
+          totalBalance(state).amountMinor,
+          isNot(totalBalance(base).amountMinor),
+        );
+      },
+    );
+
+    test(
+      'purgeAccount removes planned-payment templates for the purged account',
+      () async {
+        final now = DateTime.now();
+        final base = sampleLedgerState().copyWith(
+          preferences: const LedgerPreferences().copyWith(
+            futureGenerationRules: [
+              FutureGenerationRule(
+                id: 'rule-bank',
+                name: 'Bank plan',
+                enabled: true,
+                type: 'expense',
+                accountId: 'acc-bank',
+                amountMinor: 10000,
+                currency: 'INR',
+                frequency: 'monthly',
+                interval: 1,
+                startsOn: now,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            ],
+          ),
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+        );
+        addTearDown(container.dispose);
+        final controller = container.read(ledgerProvider.notifier);
+        await controller.restoreLedgerState(base);
+
+        await controller.deleteAccount('acc-bank');
+        expect(
+          accountById(container.read(ledgerProvider), 'acc-bank')!.isDeleted,
+          isTrue,
+        );
+        await controller.purgeAccount('acc-bank');
+
+        final state = container.read(ledgerProvider);
+        expect(accountById(state, 'acc-bank'), isNull);
+        expect(
+          state.transactions.where(
+            (t) =>
+                t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
+          ),
+          isEmpty,
+        );
+        expect(state.preferences.futureGenerationRules, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'AccountEditorScreen Delete forever purges the account and its transactions',
+      (tester) async {
+        final base = sampleLedgerState();
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+        );
+        addTearDown(container.dispose);
+        await container
+            .read(ledgerProvider.notifier)
+            .restoreLedgerState(base);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: AccountEditorScreen(accountId: 'acc-bank'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final deleteForeverBtn = find.text('Delete forever');
+        await tester.ensureVisible(deleteForeverBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(deleteForeverBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('permanently?'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('confirm-delete-forever-account')),
+        );
+        await tester.pumpAndSettle();
+
+        final state = container.read(ledgerProvider);
+        expect(accountById(state, 'acc-bank'), isNull);
+        expect(
+          state.transactions.where(
+            (t) =>
+                t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
+          ),
+          isEmpty,
+        );
+      },
+    );
+  });
 }
