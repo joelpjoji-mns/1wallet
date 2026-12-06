@@ -582,8 +582,11 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             SectionCard(
               title: 'Danger Zone',
               subtitle:
-                  'Archive to hide the account, or delete it. Deleted accounts with records can be restored from Settings.',
-              child: Row(
+                  'Archive to hide the account, delete it to move it to Deleted accounts where it can be restored, or delete it forever to permanently remove the account and all of its records.',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                 children: [
                   Expanded(
                     child: account.isArchived
@@ -618,6 +621,21 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                       style: _dangerZoneButtonStyle.merge(
                         AppButtonStyles.destructiveOutlined(context),
                       ),
+                    ),
+                  ),
+                ],
+              ),
+                  const Gap(AppSpacing.sm),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _confirmDeleteAccountPermanently(state, account),
+                    icon: const Icon(Icons.delete_forever_outlined),
+                    label: const _OneLineLabel(
+                      'Delete forever',
+                      short: 'Delete forever',
+                    ),
+                    style: _dangerZoneButtonStyle.merge(
+                      AppButtonStyles.destructiveOutlined(context),
                     ),
                   ),
                 ],
@@ -1009,6 +1027,54 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       }
     } catch (error) {
       debugPrint('Delete account failed: $error');
+    }
+  }
+
+  /// Hard delete: permanently removes the account and every record
+  /// that touches it, via [LedgerController.deleteAccountPermanently].
+  /// Unlike [_confirmDeleteAccount], which soft-deletes so the account
+  /// can be restored from Settings > Deleted accounts (and its history
+  /// keeps counting in totals), this cannot be undone and leaves
+  /// nothing behind to count.
+  Future<void> _confirmDeleteAccountPermanently(
+    LedgerState state,
+    Account account,
+  ) async {
+    final recordCount = state.transactions
+        .where(
+          (transaction) =>
+              transaction.accountId == account.id ||
+              transaction.counterAccountId == account.id,
+        )
+        .length;
+    final recordLabel =
+        recordCount == 1 ? '1 record' : '$recordCount records';
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Delete \u201c${account.name}\u201d permanently?',
+      message:
+          'This also deletes its $recordLabel, including transfers with other '
+          'accounts and planned payments. Balances of linked accounts change. '
+          'This cannot be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+      icon: Icons.delete_forever_outlined,
+      confirmKey: const ValueKey('confirm-delete-forever-account'),
+    );
+    if (!confirmed) return;
+
+    try {
+      await ref
+          .read(ledgerProvider.notifier)
+          .deleteAccountPermanently(account.id);
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
+    } catch (error) {
+      debugPrint('Delete account permanently failed: $error');
     }
   }
 
