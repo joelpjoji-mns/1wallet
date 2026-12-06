@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,8 +9,12 @@ import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/auth/auth_user.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_metadata.dart';
+import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
+import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/home/home_screen.dart';
 import 'package:one_wallet_flutter/src/features/home/home_widgets.dart';
+import 'package:one_wallet_flutter/src/features/main/main_shell.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_components.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
 import 'package:one_wallet_flutter/src/features/sync/sync_screen.dart';
@@ -327,6 +332,185 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(controller.positions.length, 2);
       expect(find.text('Home'), findsAtLeastNWidgets(1));
+    },
+  );
+
+  testWidgets(
+    'Read-only Web mode renders honest pull-only labels across Home, Settings, and SyncScreen',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      final prefs = await SharedPreferences.getInstance();
+      const readOnlySyncState = CloudSyncState(
+        phase: CloudSyncPhase.idle,
+        isReadOnly: true,
+        metadata: CloudSyncMetadata(
+          deviceId: 'web-viewer-1',
+          lastCloudRevision: 12,
+          lastPulledAt: '2026-12-06T12:00:00.000Z',
+        ),
+      );
+      await tester.pumpWidget(
+        _wrapWithProviders(
+          prefs: prefs,
+          syncState: readOnlySyncState,
+          syncController: _RecordingCloudSyncController(readOnlySyncState),
+          child: HomeScreen(onMenuPressed: () {}, onTabSelected: (_) {}),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Synced'), findsNothing);
+      expect(find.textContaining('Read-only on Web'), findsNothing);
+
+      await tester.pumpWidget(
+        _wrapWithProviders(
+          prefs: prefs,
+          syncState: readOnlySyncState,
+          syncController: _RecordingCloudSyncController(readOnlySyncState),
+          child: const SettingsScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Read-only on Web'), findsOneWidget);
+      expect(find.text('Sync & cloud verification'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _wrapWithProviders(
+          prefs: prefs,
+          syncState: readOnlySyncState,
+          syncController: _RecordingCloudSyncController(readOnlySyncState),
+          child: const SyncScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(
+        find.textContaining(
+          'Read-only on Web: changes made in your Android app',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Last restore'), findsOneWidget);
+      expect(find.text('Last upload'), findsNothing);
+      expect(find.text('Auto Upload Interval'), findsNothing);
+      expect(find.text('Sync now'), findsOneWidget);
+    },
+  );
+
+  test(
+    'LedgerController blocks authenticated Web mutations while still allowing cloud restore',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final repo = StaticLedgerRepository(sampleLedgerState());
+      final previousOverride = LedgerProvidersConfig.readOnlyWebOverride;
+      LedgerProvidersConfig.readOnlyWebOverride = true;
+      addTearDown(
+        () => LedgerProvidersConfig.readOnlyWebOverride = previousOverride,
+      );
+
+      final controller = LedgerController(
+        repo,
+        initialState: sampleLedgerState().copyWith(userId: 'sample-uid'),
+        initialUser: const LedgerUserIdentity(
+          userId: 'sample-uid',
+          email: 'sample@example.test',
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await expectLater(
+        () => controller.updatePreferences(
+          const LedgerPreferences(baseCurrency: 'GBP'),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(prefs.getBool('has_unsynced_changes'), isNull);
+
+      final restoredState = emptyLedgerState(
+        userId: 'sample-uid',
+      ).copyWith(preferences: const LedgerPreferences(baseCurrency: 'GBP'));
+      await controller.restoreLedgerState(
+        restoredState,
+        expectedUserId: 'sample-uid',
+      );
+      expect(controller.state.preferences.baseCurrency, 'GBP');
+    },
+  );
+
+  testWidgets(
+    'MainShell keeps BottomIslandNavBar visible on desktop Web viewports',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      final previousOverride =
+          CloudSyncController.readOnlyModeOverrideForTesting;
+      CloudSyncController.readOnlyModeOverrideForTesting = true;
+      addTearDown(
+        () => CloudSyncController.readOnlyModeOverrideForTesting =
+            previousOverride,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      const readOnlySyncState = CloudSyncState(
+        phase: CloudSyncPhase.idle,
+        isReadOnly: true,
+      );
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const AdaptiveLiquidGlassLayer(
+              settings: LiquidGlassSettings(),
+              child: MainShell(),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            ...authenticatedSampleOverrides(prefs: prefs),
+            themeControllerProvider.overrideWith(
+              (_) => _StaticThemeController(),
+            ),
+            authControllerProvider.overrideWith(
+              (_) => _RecordingAuthController(
+                const AuthState(
+                  phase: AuthPhase.signedIn,
+                  googleSignInAvailable: true,
+                  user: AuthUser(
+                    id: 'sample-uid',
+                    email: 'sample-user@example.test',
+                    displayName: 'Sample User',
+                    provider: 'google.com',
+                  ),
+                ),
+              ),
+            ),
+            cloudSyncControllerProvider.overrideWith(
+              (_) => _RecordingCloudSyncController(readOnlySyncState),
+            ),
+          ],
+          child: MaterialApp.router(
+            theme: AppTheme.light(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(BottomIslandNavBar), findsOneWidget);
+      expect(find.byTooltip('Add record'), findsNothing);
     },
   );
 }

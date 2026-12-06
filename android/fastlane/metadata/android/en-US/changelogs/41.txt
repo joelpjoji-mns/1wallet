@@ -1,0 +1,4 @@
+- Updated Home screen to stay uncluttered when synced while keeping Sync failed and pending change alerts visible
+- Restored the floating BottomIslandNavBar on desktop and wide Web layouts so navigation matches Android consistently
+- Made Google-signed-in Web sessions strictly read-only pull-only so stale browser caches cannot trigger two-version sync conflicts against Android
+- Fixed Firebase Hosting Content Security Policy rules so Google profile avatars load cleanly on Web

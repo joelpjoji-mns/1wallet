@@ -136,7 +136,6 @@ class HomeScreen extends ConsumerWidget {
       maxWidth: 1400,
       child: Column(
         children: [
-          const SizedBox(height: AppSpacing.xxs),
           const _HomeSyncStatusStrip(),
           Expanded(
             child: _HomeDashboardList(
@@ -166,6 +165,13 @@ class _HomeSyncStatusStrip extends ConsumerWidget {
     if (sync.phase == CloudSyncPhase.disabled && sync.disabledReason == null) {
       return const SizedBox.shrink();
     }
+    final isFailed =
+        sync.phase == CloudSyncPhase.error ||
+        sync.phase == CloudSyncPhase.disabled;
+    if (!isFailed && !sync.pendingUpload) {
+      return const SizedBox.shrink();
+    }
+
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -173,9 +179,6 @@ class _HomeSyncStatusStrip extends ConsumerWidget {
         sync.phase == CloudSyncPhase.checking ||
         sync.phase == CloudSyncPhase.restoring ||
         sync.phase == CloudSyncPhase.uploading;
-    final isFailed =
-        sync.phase == CloudSyncPhase.error ||
-        sync.phase == CloudSyncPhase.disabled;
     final lastSynced = sync.lastSyncedAt;
     final lastSyncedText = lastSynced == null
         ? 'Never synced'
@@ -184,22 +187,18 @@ class _HomeSyncStatusStrip extends ConsumerWidget {
         ? 'Syncing…'
         : isFailed
         ? 'Sync failed'
-        : sync.pendingUpload
-        ? 'Changes pending'
-        : 'Synced';
+        : 'Changes pending';
 
     final statusColor = isFailed
         ? scheme.error
         : isWorking
         ? scheme.primary
-        : sync.pendingUpload
-        ? scheme.tertiary
-        : scheme.positive;
+        : scheme.tertiary;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.md,
-        0,
+        AppSpacing.xxs,
         AppSpacing.md,
         AppSpacing.xs,
       ),
@@ -244,7 +243,9 @@ class _HomeSyncStatusStrip extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        'Last synced: $lastSyncedText',
+                        sync.isReadOnly
+                            ? 'Read-only on Web · Last synced: $lastSyncedText'
+                            : 'Last synced: $lastSyncedText',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: textTheme.labelSmall?.copyWith(

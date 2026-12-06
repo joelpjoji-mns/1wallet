@@ -1163,5 +1163,24 @@ void main() {
         expect(restored.transactions.single.counterAmount?.amountMinor, 100);
       },
     );
+
+    test('cloudWritesAllowed blocks readOnlyClient even when signed in', () {
+      expect(
+        cloudWritesAllowed(
+          localOnlyMode: false,
+          signedInUserId: 'sample-uid',
+          readOnlyClient: true,
+        ),
+        isFalse,
+      );
+      expect(
+        cloudWritesAllowed(
+          localOnlyMode: false,
+          signedInUserId: 'sample-uid',
+          readOnlyClient: false,
+        ),
+        isTrue,
+      );
+    });
   });
 }

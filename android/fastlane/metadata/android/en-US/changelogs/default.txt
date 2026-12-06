@@ -1,3 +1,4 @@
-- Fixed cross-client cloud sync between Android and the Web PWA (removed legacy merge-write blocks and stale cache reads)
-- Added live sync status, last synced time, Sync now actions on Home and Settings, plain-word errors, and Stale badges
-- Preserved offline/pending edits across upload failures with automatic retry on resume/reconnect
+- Updated Home screen to stay uncluttered when synced while keeping Sync failed and pending change alerts visible
+- Restored the floating BottomIslandNavBar on desktop and wide Web layouts so navigation matches Android consistently
+- Made Google-signed-in Web sessions strictly read-only pull-only so stale browser caches cannot trigger two-version sync conflicts against Android
+- Fixed Firebase Hosting Content Security Policy rules so Google profile avatars load cleanly on Web

@@ -678,6 +678,7 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
 
 abstract final class LedgerProvidersConfig {
   static bool disableAutoBackup = false;
+  static bool? readOnlyWebOverride;
 }
 
 class LedgerController extends StateNotifier<LedgerState> {
@@ -962,6 +963,7 @@ class LedgerController extends StateNotifier<LedgerState> {
   ) => _runMutation(() async {
     await null;
     if (!mounted || loadEpoch != _sessionEpoch) return;
+    if (_isReadOnlyWebSession) return;
     await _publishCaptureConfiguration();
     _checkSession();
     final current = state;
@@ -1737,6 +1739,7 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<void> updatePreferencesWith(
     LedgerPreferences Function(LedgerPreferences) update,
   ) => _runMutation(() async {
+    _assertEditableForCurrentSession();
     final before = state.preferences;
     final preferences = update(before);
     final active = _activeUser;
@@ -4115,10 +4118,26 @@ class LedgerController extends StateNotifier<LedgerState> {
     return next.copyWith(accounts: accounts, transactions: transactions);
   }
 
+  bool get _isReadOnlyWebSession {
+    final active = _activeUser;
+    return (LedgerProvidersConfig.readOnlyWebOverride ?? foundation.kIsWeb) &&
+        active != null &&
+        active.isAuthenticated;
+  }
+
+  void _assertEditableForCurrentSession() {
+    if (!_isRestoring && _isReadOnlyWebSession) {
+      throw StateError(
+        'Web app is read-only. Make edits in the Android app and tap Sync now.',
+      );
+    }
+  }
+
   Future<void> _commit(
     LedgerState next, {
     bool publishAfterSave = false,
   }) async {
+    _assertEditableForCurrentSession();
     final active = _activeUser;
     final withOwner =
         (active != null &&

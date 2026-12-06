@@ -180,6 +180,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.41',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.41',
+    versionCode: 41,
+    runtimeVersion: '1.0.41',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-06T18:15:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Updated Home screen to stay uncluttered when synced while keeping Sync failed and pending change alerts visible',
+      ],
+      bugFixes: const [
+        'Restored the floating BottomIslandNavBar on desktop and wide Web layouts so navigation matches Android consistently',
+        'Made Google-signed-in Web sessions strictly read-only pull-only so stale browser caches cannot trigger two-version sync conflicts against Android',
+        'Fixed Firebase Hosting Content Security Policy rules so Google profile avatars load cleanly on Web',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.40',
     platform: 'android',
     channel: 'stable',

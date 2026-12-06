@@ -21,6 +21,10 @@ class ExchangeRateService {
     Duration maxAge = const Duration(hours: 1),
   }) async {
     final state = _ref.read(ledgerProvider);
+    if ((LedgerProvidersConfig.readOnlyWebOverride ?? kIsWeb) &&
+        state.userId != 'local-user') {
+      return;
+    }
     bool isStale = false;
 
     // Check if any API-provided rate is older than maxAge (defaults to 1 hour to prevent radio battery churn)

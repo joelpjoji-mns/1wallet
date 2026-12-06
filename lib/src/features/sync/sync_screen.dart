@@ -133,7 +133,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                             const SizedBox(height: AppSpacing.xxxs),
                             Text(
                               enabled
-                                  ? 'Cloud sync is connected for this Google account.'
+                                  ? (sync.isReadOnly
+                                        ? 'Read-only on Web: changes made in your Android app sync automatically here.'
+                                        : 'Cloud sync is connected for this Google account.')
                                   : sync.disabledReason ??
                                         'Sign in to enable sync.',
                               style: theme.textTheme.bodySmall?.copyWith(
@@ -153,24 +155,26 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                       ? DateFormat.yMMMd().add_jm().format(sync.lastSyncedAt!)
                       : 'Never',
                 ),
-                InfoRow(
-                  icon: Icons.cloud_upload_outlined,
-                  label: 'Last upload',
-                  value: _dateValue(sync.metadata?.lastPushedAt),
-                ),
+                if (!sync.isReadOnly)
+                  InfoRow(
+                    icon: Icons.cloud_upload_outlined,
+                    label: 'Last upload',
+                    value: _dateValue(sync.metadata?.lastPushedAt),
+                  ),
                 InfoRow(
                   icon: Icons.cloud_download_outlined,
                   label: 'Last restore',
                   value: _dateValue(sync.metadata?.lastPulledAt),
                 ),
-                InfoRow(
-                  icon: Icons.hourglass_empty_outlined,
-                  label: 'Pending upload',
-                  value: sync.pendingUpload ? 'Yes' : 'No',
-                  tone: sync.pendingUpload
-                      ? MetricTone.warning
-                      : MetricTone.positive,
-                ),
+                if (!sync.isReadOnly)
+                  InfoRow(
+                    icon: Icons.hourglass_empty_outlined,
+                    label: 'Pending upload',
+                    value: sync.pendingUpload ? 'Yes' : 'No',
+                    tone: sync.pendingUpload
+                        ? MetricTone.warning
+                        : MetricTone.positive,
+                  ),
                 if (sync.error != null)
                   InfoRow(
                     icon: Icons.error_outline_rounded,
@@ -384,54 +388,62 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
           ),
 
           if (enabled) ...[
-            const SizedBox(height: AppSpacing.md),
-            SectionCard(
-              title: 'Auto Upload Interval',
-              compact: true,
-              child: Column(
-                children: [
-                  const SizedBox(height: AppSpacing.xs),
-                  DropdownButtonFormField<int?>(
-                    initialValue:
-                        const [
-                          null,
-                          4,
-                          6,
-                          12,
-                          24,
-                        ].contains(sync.metadata?.syncIntervalHours)
-                        ? sync.metadata?.syncIntervalHours
-                        : null,
-                    decoration: InputDecoration(
-                      labelText: 'Interval',
-                      labelStyle: theme.textTheme.bodyMedium,
-                      border: const OutlineInputBorder(),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.xs,
+            if (!sync.isReadOnly) ...[
+              const SizedBox(height: AppSpacing.md),
+              SectionCard(
+                title: 'Auto Upload Interval',
+                compact: true,
+                child: Column(
+                  children: [
+                    const SizedBox(height: AppSpacing.xs),
+                    DropdownButtonFormField<int?>(
+                      initialValue:
+                          const [
+                            null,
+                            4,
+                            6,
+                            12,
+                            24,
+                          ].contains(sync.metadata?.syncIntervalHours)
+                          ? sync.metadata?.syncIntervalHours
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: 'Interval',
+                        labelStyle: theme.textTheme.bodyMedium,
+                        border: const OutlineInputBorder(),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
+                        ),
                       ),
+                      items: const [
+                        DropdownMenuItem(
+                          child: Text('Automatic (On change - Default)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 4,
+                          child: Text('Every 4 hours'),
+                        ),
+                        DropdownMenuItem(
+                          value: 6,
+                          child: Text('Every 6 hours'),
+                        ),
+                        DropdownMenuItem(
+                          value: 12,
+                          child: Text('Every 12 hours'),
+                        ),
+                        DropdownMenuItem(value: 24, child: Text('Daily')),
+                      ],
+                      onChanged: (value) {
+                        ref
+                            .read(cloudSyncControllerProvider.notifier)
+                            .updateSyncInterval(value);
+                      },
                     ),
-                    items: const [
-                      DropdownMenuItem(
-                        child: Text('Automatic (On change - Default)'),
-                      ),
-                      DropdownMenuItem(value: 4, child: Text('Every 4 hours')),
-                      DropdownMenuItem(value: 6, child: Text('Every 6 hours')),
-                      DropdownMenuItem(
-                        value: 12,
-                        child: Text('Every 12 hours'),
-                      ),
-                      DropdownMenuItem(value: 24, child: Text('Daily')),
-                    ],
-                    onChanged: (value) {
-                      ref
-                          .read(cloudSyncControllerProvider.notifier)
-                          .updateSyncInterval(value);
-                    },
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.xs),
