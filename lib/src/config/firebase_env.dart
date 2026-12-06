@@ -59,19 +59,23 @@ abstract final class FirebaseEnv {
   }
 
   static bool get googleSignInConfigured {
+    if (kIsWeb) return firebaseConfigured;
     final platformClientId = googleClientIdForPlatform;
     return _hasValue(googleWebClientId) || _hasValue(platformClientId);
   }
 
   static bool get emailPasswordAuthEnabled {
+    if (kIsWeb) return false;
     return _bool('ONEWALLET_ENABLE_EMAIL_PASSWORD_AUTH');
   }
 
   static String? get qaEmailPasswordEmail {
+    if (kIsWeb) return null;
     return _value('ONEWALLET_QA_EMAIL');
   }
 
   static String? get qaEmailPasswordPassword {
+    if (kIsWeb) return null;
     return _value('ONEWALLET_QA_PASSWORD');
   }
 
@@ -104,7 +108,9 @@ abstract final class FirebaseEnv {
   static void assertProductionReady() {
     if (!kReleaseMode) return;
     final missing = [...missingFirebaseKeys];
-    if (!_hasValue(googleWebClientId)) missing.add('GOOGLE_WEB_CLIENT_ID');
+    if (!kIsWeb && !_hasValue(googleWebClientId)) {
+      missing.add('GOOGLE_WEB_CLIENT_ID');
+    }
     if (useFirebaseEmulator) missing.add('FIREBASE_USE_EMULATOR=false');
     if (missing.isNotEmpty) {
       throw StateError(

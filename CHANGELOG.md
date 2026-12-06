@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- Switched Firebase Hosting (`wallet-1a5af.web.app`) from the separate React PWA to the unified Flutter Web build (`build/web` via `scripts/build-web.ps1` and `firebase.json`), so Web serves the exact same Flutter UI as Android.
+- Updated web authentication (`AuthRepository`) to use `FirebaseAuth.instance.signInWithPopup` / `reauthenticateWithPopup`, disabled QA email/password shortcuts on `kIsWeb`, added `kIsWeb` safety guards in notifications, app lock, receipt OCR, and hardware-encrypted account details, and added a self-unregistering cleanup service worker (`web/sw.js`) for returning browsers.
+
+### Fixed
+- Guarded `BottomIslandNavBar` and `MainShell` against reading `PageController.page` while `positions.length != 1` (and keyed `_mainBody` for breakpoint reparenting), eliminating transient `Bad state: Too many elements` errors on mobile Web and breakpoint resizes.
+
 ## [1.0.40] - 2026-12-06
 
 ### Fixed

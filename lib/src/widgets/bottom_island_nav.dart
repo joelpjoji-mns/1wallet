@@ -77,7 +77,8 @@ class BottomIslandNavBar extends StatelessWidget {
           final currentScheme = currentTheme.colorScheme;
           final currentIsDark = currentTheme.brightness == Brightness.dark;
           final page =
-              pageController!.hasClients && pageController!.page != null
+              pageController!.positions.length == 1 &&
+                  pageController!.page != null
               ? pageController!.page!
               : selectedIndex.toDouble();
           return _buildContent(

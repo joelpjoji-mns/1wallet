@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,7 +46,7 @@ class NotificationService {
   }
 
   static Future<void> initialize() async {
-    if (_initialized) return;
+    if (kIsWeb || _initialized) return;
 
     const androidSettings = AndroidInitializationSettings(androidSmallIcon);
     const darwinSettings = DarwinInitializationSettings(
@@ -98,6 +99,7 @@ class NotificationService {
   }
 
   static Future<void> requestPermissions() async {
+    if (kIsWeb) return;
     await _notificationsPlugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -118,6 +120,7 @@ class NotificationService {
   }
 
   static Future<void> showUpdateNotification(String version) async {
+    if (kIsWeb) return;
     await initialize();
     await requestPermissions();
 
@@ -161,7 +164,7 @@ class NotificationService {
   }
 
   static Future<void> syncScheduledNotifications(LedgerState state) async {
-    if (!_initialized) return;
+    if (kIsWeb || !_initialized) return;
 
     // Clear old schedules
     await _notificationsPlugin.cancelAll();

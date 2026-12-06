@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../../data/ledger_models.dart';
 
@@ -175,6 +176,13 @@ Future<ReceiptPhotoFields> extractReceiptFieldsFromPhoto(
   String imagePath,
   ReceiptPhotoOptions options,
 ) async {
+  if (kIsWeb) {
+    return _emptyReceiptFields(
+      ReceiptOcrStatus.skipped,
+      options,
+      errorMessage: 'Receipt photo OCR is available on mobile devices only.',
+    );
+  }
   final textRecognizer = TextRecognizer();
   try {
     final inputImage = InputImage.fromFilePath(imagePath);

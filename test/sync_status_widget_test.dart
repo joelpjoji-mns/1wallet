@@ -15,6 +15,7 @@ import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
 import 'package:one_wallet_flutter/src/features/sync/sync_screen.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
+import 'package:one_wallet_flutter/src/widgets/bottom_island_nav.dart';
 
 import 'fixtures/sample_ledger.dart';
 import 'test_harness.dart';
@@ -274,4 +275,58 @@ void main() {
 
     expect(find.text('Syncing…'), findsAtLeastNWidgets(1));
   });
+
+  testWidgets(
+    'BottomIslandNavBar tolerates transient multi-position PageController during breakpoint switches',
+    (tester) async {
+      final controller = PageController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: AdaptiveLiquidGlassLayer(
+            settings: const LiquidGlassSettings(),
+            child: Scaffold(
+              body: Stack(
+                children: [
+                  PageView(
+                    controller: controller,
+                    children: const [SizedBox(), SizedBox()],
+                  ),
+                  PageView(
+                    controller: controller,
+                    children: const [SizedBox(), SizedBox()],
+                  ),
+                ],
+              ),
+              bottomNavigationBar: BottomIslandNavBar(
+                items: const [
+                  IslandTabItem(
+                    title: 'Home',
+                    icon: Icons.home_outlined,
+                    activeIcon: Icons.home_rounded,
+                  ),
+                  IslandTabItem(
+                    title: 'Accounts',
+                    icon: Icons.wallet_outlined,
+                    activeIcon: Icons.wallet_rounded,
+                    pageIndex: 1,
+                  ),
+                ],
+                selectedIndex: 0,
+                pageController: controller,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(controller.positions.length, 2);
+      expect(find.text('Home'), findsAtLeastNWidgets(1));
+    },
+  );
 }

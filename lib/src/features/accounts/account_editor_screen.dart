@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -628,7 +629,30 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     );
   }
 
+  Future<void> _showSecureMobileOnlyDialog() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Encrypted on mobile device'),
+        content: const Text(
+          'Card and account numbers are encrypted with your mobile device\'s hardware keystore, so they stay locked on the web and are preserved untouched during sync.',
+        ),
+        actions: appDialogActions([
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _unlockCardInline(Account account) async {
+    if (kIsWeb) {
+      await _showSecureMobileOnlyDialog();
+      return;
+    }
     final owner = ref.read(ledgerProvider).userId;
     final auth = LocalAuthentication();
     try {
@@ -699,6 +723,10 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     BuildContext context,
     String accountId,
   ) async {
+    if (kIsWeb) {
+      await _showSecureMobileOnlyDialog();
+      return;
+    }
     if (_isCardUnlocked) {
       await context.push('/account/$accountId/secure');
       if (mounted) {
