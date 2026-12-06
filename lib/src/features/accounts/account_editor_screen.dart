@@ -587,44 +587,45 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                children: [
-                  Expanded(
-                    child: account.isArchived
-                        ? OutlinedButton.icon(
-                            onPressed: () => _reopenAccount(state, account),
-                            icon: const Icon(Icons.unarchive_outlined),
-                            label: const _OneLineLabel(
-                              'Unarchive account',
-                              short: 'Unarchive',
-                            ),
-                            style: _dangerZoneButtonStyle,
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: () => _closeAccount(state, account),
-                            icon: const Icon(Icons.archive_outlined),
-                            label: const _OneLineLabel(
-                              'Archive account',
-                              short: 'Archive',
-                            ),
-                            style: _dangerZoneButtonStyle,
+                    children: [
+                      Expanded(
+                        child: account.isArchived
+                            ? OutlinedButton.icon(
+                                onPressed: () => _reopenAccount(state, account),
+                                icon: const Icon(Icons.unarchive_outlined),
+                                label: const _OneLineLabel(
+                                  'Unarchive account',
+                                  short: 'Unarchive',
+                                ),
+                                style: _dangerZoneButtonStyle,
+                              )
+                            : OutlinedButton.icon(
+                                onPressed: () => _closeAccount(state, account),
+                                icon: const Icon(Icons.archive_outlined),
+                                label: const _OneLineLabel(
+                                  'Archive account',
+                                  short: 'Archive',
+                                ),
+                                style: _dangerZoneButtonStyle,
+                              ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () =>
+                              _confirmDeleteAccount(state, account),
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          label: const _OneLineLabel(
+                            'Delete account',
+                            short: 'Delete',
                           ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _confirmDeleteAccount(state, account),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      label: const _OneLineLabel(
-                        'Delete account',
-                        short: 'Delete',
+                          style: _dangerZoneButtonStyle.merge(
+                            AppButtonStyles.destructiveOutlined(context),
+                          ),
+                        ),
                       ),
-                      style: _dangerZoneButtonStyle.merge(
-                        AppButtonStyles.destructiveOutlined(context),
-                      ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
                   const Gap(AppSpacing.sm),
                   OutlinedButton.icon(
                     onPressed: () =>
@@ -1047,8 +1048,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               transaction.counterAccountId == account.id,
         )
         .length;
-    final recordLabel =
-        recordCount == 1 ? '1 record' : '$recordCount records';
+    final recordLabel = recordCount == 1 ? '1 record' : '$recordCount records';
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Delete \u201c${account.name}\u201d permanently?',

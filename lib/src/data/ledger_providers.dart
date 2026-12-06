@@ -2646,8 +2646,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         accounts: state.accounts.where((a) => a.id != id).toList(),
         transactions: state.transactions.where((t) => !touches(t)).toList(),
         preferences: prefs.copyWith(
-          loanPriorityIds:
-              prefs.loanPriorityIds.where((loanId) => loanId != id).toList(),
+          loanPriorityIds: prefs.loanPriorityIds
+              .where((loanId) => loanId != id)
+              .toList(),
           futureGenerationRules: remainingRules,
         ),
       ),
@@ -2679,8 +2680,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         accounts: state.accounts.where((a) => a.id != id).toList(),
         transactions: state.transactions.where((t) => !touches(t)).toList(),
         preferences: prefs.copyWith(
-          loanPriorityIds:
-              prefs.loanPriorityIds.where((loanId) => loanId != id).toList(),
+          loanPriorityIds: prefs.loanPriorityIds
+              .where((loanId) => loanId != id)
+              .toList(),
           futureGenerationRules: remainingRules,
         ),
       ),

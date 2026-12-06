@@ -692,9 +692,7 @@ void main() {
           overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
         );
         addTearDown(container.dispose);
-        await container
-            .read(ledgerProvider.notifier)
-            .restoreLedgerState(base);
+        await container.read(ledgerProvider.notifier).restoreLedgerState(base);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
