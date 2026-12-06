@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,4 +42,20 @@ class StaticLedgerRepository extends LedgerRepository {
   Future<void> clear() async {
     _saved = null;
   }
+}
+
+Future<void>? _interFontLoadFuture;
+
+/// Loads bundled Inter font weights once per test isolate and lets the engine
+/// deliver any asynchronous `fontsChange` platform message before any
+/// `testWidgets` callback mounts a widget tree.
+Future<void> ensureInterFontLoadedForTests() {
+  return _interFontLoadFuture ??= () async {
+    final font = FontLoader('Inter');
+    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      font.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
+    }
+    await font.load();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }();
 }

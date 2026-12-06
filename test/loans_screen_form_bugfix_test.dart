@@ -14,7 +14,6 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -39,6 +38,8 @@ import 'test_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(ensureInterFontLoadedForTests);
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
@@ -46,11 +47,6 @@ void main() {
   testWidgets('loan actions align in columns and stack at large text', (
     tester,
   ) async {
-    final font = FontLoader('Inter');
-    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-      font.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
-    }
-    await font.load();
     final sample = sampleLedgerState();
     final state = sample.copyWith(
       transactions: [
@@ -194,11 +190,6 @@ void main() {
   testWidgets('loan repayments match History row width and alignment', (
     tester,
   ) async {
-    final font = FontLoader('Inter');
-    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-      font.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
-    }
-    await font.load();
     final state = sampleLedgerState();
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(

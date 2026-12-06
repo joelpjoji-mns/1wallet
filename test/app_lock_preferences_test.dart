@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +8,7 @@ import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/security/app_lock.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'fixtures/sample_ledger.dart';
+import 'test_harness.dart';
 
 class _FakeAuthenticator implements AppAuthenticator {
   bool supported = true;
@@ -28,16 +28,13 @@ class _FakeAuthenticator implements AppAuthenticator {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(ensureInterFontLoadedForTests);
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('locked screen keeps Unlock reachable at large landscape text', (
     tester,
   ) async {
-    final font = FontLoader('Inter');
-    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-      font.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
-    }
-    await font.load();
     tester.view.physicalSize = const Size(568, 320);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

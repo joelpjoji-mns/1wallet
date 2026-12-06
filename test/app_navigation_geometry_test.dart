@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -9,8 +8,12 @@ import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 import 'package:one_wallet_flutter/src/widgets/bottom_island_nav.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 
+import 'test_harness.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(ensureInterFontLoadedForTests);
 
   testWidgets('island and floating action keep a consistent safe-area gap', (
     tester,
@@ -114,11 +117,6 @@ void main() {
   testWidgets(
     'large-text navigation keeps the selected label and all targets',
     (tester) async {
-      final fontLoader = FontLoader('Inter');
-      for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-        fontLoader.addFont(rootBundle.load('assets/fonts/Inter-$weight.ttf'));
-      }
-      await fontLoader.load();
       tester.view.physicalSize = const Size(320, 700);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
