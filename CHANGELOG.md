@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.42] - 2026-12-06
+
+### Fixed
+- Hard delete now actually deletes: "Delete forever" in the account editor permanently removes the account together with all of its transactions and planned-payment templates, so a hard-deleted account no longer counts in totals, reports or net worth. The existing "Delete account" action still soft-deletes (restorable from Settings > Deleted accounts), and "Delete permanently" there now also removes planned-payment templates.
+- `purgeAccount` now also removes the purged account's planned-payment templates (`FutureGenerationRule`s), so a purged account cannot regenerate planned payments afterwards.
+
 ## [1.0.41] - 2026-12-06
 
 ### Changed
