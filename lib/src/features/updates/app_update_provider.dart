@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.42',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.42',
+    versionCode: 42,
+    runtimeVersion: '1.0.42',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-06T19:20:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added a "Delete forever" action in the account editor that permanently removes an account and all of its records',
+      ],
+      bugFixes: const [
+        'Fixed hard-deleted accounts still counting in totals because delete only soft-deleted them; Delete forever now purges the account, its transactions and its planned-payment templates',
+        'Fixed purge leaving planned-payment templates behind, so a purged account could regenerate planned payments',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.41',
     platform: 'android',
     channel: 'stable',
