@@ -430,8 +430,9 @@ bool shouldPullCloudSnapshot({
       cloudUpdatedAt.isAfter(localModifiedAt);
   final isCloudRevisionAhead =
       cloudRevision != null &&
-      lastKnownCloudRevision != null &&
-      cloudRevision > lastKnownCloudRevision;
+      ((lastKnownCloudRevision != null &&
+              cloudRevision > lastKnownCloudRevision) ||
+          (lastKnownCloudRevision == null && !hasUnsyncedLocalChanges));
 
   return !hasLocalUserData ||
       isCloudNewer ||
@@ -646,3 +647,109 @@ bool cloudWritesAllowed({
     !localOnlyMode &&
     signedInUserId != null &&
     signedInUserId.trim().isNotEmpty;
+
+/// Keys permitted on `users/{uid}` by `firebase/firestore.rules`
+/// (`isValidUserDocument`).
+const Set<String> allowedUserDocumentKeys = {
+  'email',
+  'displayName',
+  'authProvider',
+  'createdAt',
+  'updatedAt',
+  'lastWriterDeviceId',
+  'cloudRevision',
+  'ledgerVersion',
+};
+
+/// Builds a sanitized `users/{uid}` document payload that replaces any legacy
+/// unallowed keys (such as `transactionCount`, `accountCount`, or
+/// `latestTransactionAt` written by pre-`6fe083df` clients) while preserving
+/// valid allowlisted optional fields (`createdAt`, `ledgerVersion`).
+///
+/// Writing this map without `SetOptions(merge: true)` ensures legacy extra
+/// fields on existing accounts never remain in `request.resource.data` and
+/// trigger `permission-denied` rejections under `isValidUserDocument()`.
+Map<String, Object?> buildSanitizedUserDocument({
+  required Map<String, dynamic>? liveData,
+  required String? email,
+  required String? displayName,
+  required Object updatedAt,
+  required String deviceId,
+  required int cloudRevision,
+  bool Function(Object? value)? isValidTimestamp,
+}) {
+  final doc = <String, Object?>{
+    'email': email,
+    'displayName': displayName,
+    'authProvider': 'google',
+    'updatedAt': updatedAt,
+    'lastWriterDeviceId': deviceId,
+    'cloudRevision': cloudRevision,
+  };
+
+  if (liveData != null) {
+    final rawCreatedAt = liveData['createdAt'];
+    final createdAtValid = isValidTimestamp != null
+        ? isValidTimestamp(rawCreatedAt)
+        : rawCreatedAt is DateTime;
+    if (createdAtValid && rawCreatedAt != null) {
+      doc['createdAt'] = rawCreatedAt;
+    }
+
+    final rawLedgerVersion = liveData['ledgerVersion'];
+    if (rawLedgerVersion is int &&
+        rawLedgerVersion >= 1 &&
+        rawLedgerVersion <= 1000) {
+      doc['ledgerVersion'] = rawLedgerVersion;
+    }
+  }
+
+  return doc;
+}
+
+/// True when [error] describes a sync conflict between local and cloud copies.
+bool isCloudSyncConflictError(String? error) {
+  if (error == null) return false;
+  final lower = error.toLowerCase();
+  return lower.contains('conflict') ||
+      lower.contains('wallet changed') ||
+      lower.contains('changed on another device');
+}
+
+/// Converts a sync exception into a clear, plain-language message for UI.
+String friendlyCloudSyncError(Object error) {
+  if (error is CloudSyncConflictException) {
+    return error.message;
+  }
+  if (error is CloudSyncOversizeException ||
+      error is CloudSyncRevisionOverflowException ||
+      error is CloudSyncUnstableException) {
+    return error.toString();
+  }
+  final text = error.toString();
+  final lower = text.toLowerCase();
+  if (lower.contains('permission-denied') ||
+      lower.contains('permission denied')) {
+    return 'Cloud sync permission was denied. Try signing out and back in.';
+  }
+  if (lower.contains('timeout') || lower.contains('timed out')) {
+    return 'Sync timed out. Check your internet connection and try again.';
+  }
+  if (lower.contains('unavailable') ||
+      lower.contains('offline') ||
+      lower.contains('network') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('socketexception')) {
+    return 'You appear to be offline. Local changes are saved on this device and will sync when you reconnect.';
+  }
+  return 'Could not sync with cloud: $text';
+}
+
+/// Returns the newer of [lastPushedAt] and [lastPulledAt] as a local [DateTime].
+DateTime? latestSyncTimestamp({String? lastPushedAt, String? lastPulledAt}) {
+  final pushed = lastPushedAt != null ? DateTime.tryParse(lastPushedAt) : null;
+  final pulled = lastPulledAt != null ? DateTime.tryParse(lastPulledAt) : null;
+  if (pushed == null) return pulled?.toLocal();
+  if (pulled == null) return pushed.toLocal();
+  return (pushed.isAfter(pulled) ? pushed : pulled).toLocal();
+}

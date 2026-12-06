@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.40] - 2026-12-06
+
+### Fixed
+- Fixed cross-client cloud sync stalls caused by merging updates over legacy unallowed user-document keys (`transactionCount`, `accountCount`, `latestTransactionAt`), stale cached Firestore reads in both Flutter and the PWA, and dropped local edits after transient PWA upload failures.
+- Added honest sync status indicators, last-synced timestamps, manual `"Sync now"` actions on Home and Settings, plain-language sync error explanations, explicit stale badges when totals may be behind cloud, and reconnect/resume sync retries in both Flutter and the PWA.
+- Aligned PWA `finished` transaction status, `card_payment` cashflow exclusion, deleted-history account inclusion, and service-worker app-shell network-first loading with the Flutter ledger.
+
 ## [1.0.39] - 2026-12-05
 
 ### Added

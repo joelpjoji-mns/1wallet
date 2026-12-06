@@ -6,7 +6,7 @@
 // part of the bundle the login screen needs, since a signed-out visitor has
 // no use for any of it yet.
 import type { LucideIcon } from 'lucide-react';
-import { Calendar, LayoutDashboard, LineChart, LogOut, Receipt, Wallet } from 'lucide-react';
+import { Calendar, LayoutDashboard, LineChart, LogOut, Receipt, RefreshCw, Settings, Wallet } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { useAuth } from './context/AuthContext';
 import { WalletDataProvider, useWalletData } from './context/WalletDataContext';
@@ -26,8 +26,11 @@ const HomePage = lazy(() =>
 const PlannerPage = lazy(() =>
   import('./pages/PlannerPage').then((module) => ({ default: module.PlannerPage })),
 );
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+);
 
-type SectionId = 'home' | 'history' | 'calendar' | 'planner' | 'accounts';
+type SectionId = 'home' | 'history' | 'calendar' | 'planner' | 'accounts' | 'settings';
 
 type NavItem = {
   id: SectionId;
@@ -42,17 +45,58 @@ const navItems: NavItem[] = [
   { id: 'calendar', name: 'Calendar', description: 'Review cashflow by date', icon: Calendar },
   { id: 'planner', name: 'Planner', description: 'Plan budgets, goals, and forecasts', icon: LineChart },
   { id: 'accounts', name: 'Accounts', description: 'Manage wallets, cards, and balances', icon: Wallet },
+  { id: 'settings', name: 'Settings', description: 'Sync status and account settings', icon: Settings },
 ];
 
+function formatShortSyncTime(iso: string | null): string {
+  if (!iso) return 'Never';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return 'Never';
+  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
 function SyncBadge() {
-  const { phase, error } = useWalletData();
-  if (phase === 'error' || phase === 'conflict') {
-    return <span className="sync-badge sync-badge--error">{error ?? 'Sync issue'}</span>;
-  }
-  if (phase === 'loading' || phase === 'saving') {
-    return <span className="sync-badge">{phase === 'loading' ? 'Loading…' : 'Syncing…'}</span>;
-  }
-  return <span className="sync-badge sync-badge--ok">Synced</span>;
+  const { phase, error, lastSyncedAt, isOnline, hasUnsyncedChanges, refresh } = useWalletData();
+  const isWorking = phase === 'loading' || phase === 'saving';
+  const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span
+          className={`sync-badge ${
+            isFailed ? 'sync-badge--error' : isWorking ? '' : 'sync-badge--ok'
+          }`}
+          title={error ?? undefined}
+        >
+          {isWorking
+            ? 'Syncing…'
+            : isFailed
+              ? 'Sync failed'
+              : hasUnsyncedChanges
+                ? 'Unsynced'
+                : 'Synced'}
+        </span>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 28, height: 28 }}
+          disabled={isWorking}
+          onClick={() => void refresh()}
+          aria-label="Sync now"
+          title="Sync now"
+        >
+          <RefreshCw size={13} className={isWorking ? 'spin' : undefined} />
+        </button>
+      </div>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        Last synced: {formatShortSyncTime(lastSyncedAt)}
+      </span>
+      {isFailed && error && (
+        <span style={{ fontSize: 11, color: '#f87171', lineHeight: 1.3 }}>{error}</span>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -86,8 +130,23 @@ function SyncBadge() {
  * only ever runs if that second, explicit confirmation is accepted.
  */
 function ConflictBanner() {
-  const { phase, error, discardConflictAndReload } = useWalletData();
+  const {
+    phase,
+    error,
+    snapshot,
+    conflictCloud,
+    keepLocalAndOverwriteCloud,
+    discardConflictAndReload,
+  } = useWalletData();
   if (phase !== 'conflict') return null;
+
+  const handleKeepLocalClick = () => {
+    const confirmed = window.confirm(
+      'Keep your unsaved edit from this browser tab and overwrite the newer cloud wallet? Any changes made on another device since your last sync will be replaced.',
+    );
+    if (!confirmed) return;
+    void keepLocalAndOverwriteCloud();
+  };
 
   const handleDiscardClick = () => {
     const confirmed = window.confirm(
@@ -99,16 +158,33 @@ function ConflictBanner() {
 
   return (
     <div className="conflict-banner" role="alert" aria-live="assertive">
-      <p className="conflict-banner__message">
-        {error ?? 'Your wallet changed on another device or tab. Your edit was not saved — it remains visible only in this browser tab and will be lost if you reload or close it before resolving.'}
-      </p>
-      <button
-        type="button"
-        className="btn-danger"
-        onClick={handleDiscardClick}
-      >
-        Discard unsaved edit and load cloud
-      </button>
+      <div style={{ flex: 1, minWidth: 240 }}>
+        <p className="conflict-banner__message">
+          {error ?? 'Your wallet changed on another device or tab. Your edit was not saved — it remains visible only in this browser tab and will be lost if you reload or close it before resolving.'}
+        </p>
+        {conflictCloud && (
+          <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+            This browser tab: {snapshot.accounts.length} accounts, {snapshot.transactions.length} transactions ·{' '}
+            Cloud copy (rev #{conflictCloud.meta.cloudRevision ?? '?'}): {conflictCloud.snapshot.accounts.length} accounts, {conflictCloud.snapshot.transactions.length} transactions
+          </p>
+        )}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={handleKeepLocalClick}
+        >
+          Keep my edit &amp; overwrite cloud
+        </button>
+        <button
+          type="button"
+          className="btn-danger"
+          onClick={handleDiscardClick}
+        >
+          Discard unsaved edit and load cloud
+        </button>
+      </div>
     </div>
   );
 }
@@ -171,10 +247,11 @@ function Sidebar({
 }
 
 function HomeBottomIsland({ activeSection, onSectionChange }: { activeSection: SectionId; onSectionChange: (section: SectionId) => void }) {
+  const mobileItems = navItems.filter((item) => item.id !== 'settings');
   return (
     <nav className="home-bottom-island" aria-label="Home quick navigation">
       <div className="home-bottom-island__track">
-        {navItems.map(item => (
+        {mobileItems.map(item => (
           <button
             key={item.id}
             type="button"
@@ -207,6 +284,8 @@ export function Workspace() {
         return <PlannerPage />;
       case 'accounts':
         return <AccountsPage />;
+      case 'settings':
+        return <SettingsPage />;
       default:
         return null;
     }

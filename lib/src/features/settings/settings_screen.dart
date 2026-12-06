@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../auth/auth_session_teardown.dart';
+import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_providers.dart';
 import '../../data/ledger_models.dart';
 import '../../design/tokens.dart';
@@ -72,6 +74,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(ledgerProvider);
     final auth = ref.watch(authControllerProvider);
+    final syncState = ref.watch(cloudSyncControllerProvider);
     final themeState = ref.watch(themeControllerProvider);
     final appLock = ref.watch(appLockProvider);
     final discovery = auth.ownerId == null
@@ -108,6 +111,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SettingsProfileSection(
                     user: auth.profileUser,
                     offline: auth.isLocalOnly,
+                    syncState: syncState,
                     onSignOut: () => _signOut(ref),
                     onUpgrade: () => showOfflineUpgradeSheet(context),
                     onEditName: () => _editProfileName(
@@ -117,6 +121,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
+
+                  if (!auth.isLocalOnly) ...[
+                    _SettingsCloudSyncSection(syncState: syncState),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
 
                   if (auth.isLocalOnly) ...[
                     const OfflineModeCard(),
@@ -1416,6 +1425,89 @@ class _ReleaseCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SettingsCloudSyncSection extends ConsumerWidget {
+  const _SettingsCloudSyncSection({required this.syncState});
+
+  final CloudSyncState syncState;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isWorking =
+        syncState.phase == CloudSyncPhase.checking ||
+        syncState.phase == CloudSyncPhase.restoring ||
+        syncState.phase == CloudSyncPhase.uploading;
+    final isFailed =
+        syncState.phase == CloudSyncPhase.error ||
+        syncState.phase == CloudSyncPhase.disabled;
+    final lastSynced = syncState.lastSyncedAt;
+    final lastSyncedLabel = lastSynced == null
+        ? 'Never synced'
+        : DateFormat.yMMMd().add_jm().format(lastSynced);
+    final statusTitle = isWorking
+        ? 'Syncing…'
+        : isFailed
+        ? 'Sync failed'
+        : syncState.pendingUpload
+        ? 'Changes pending'
+        : 'Synced';
+
+    return AppGroupedSection(
+      header: 'Cloud sync',
+      children: [
+        AppGroupedTile(
+          leading: isWorking
+              ? const AppInlineSpinner(size: 18)
+              : Icon(
+                  isFailed
+                      ? Icons.cloud_off_outlined
+                      : Icons.cloud_done_outlined,
+                  color: isFailed
+                      ? scheme.error
+                      : syncState.pendingUpload
+                      ? scheme.tertiary
+                      : scheme.positive,
+                ),
+          title: Text(statusTitle),
+          subtitle: Text(
+            isFailed &&
+                    (syncState.error != null ||
+                        syncState.disabledReason != null)
+                ? '${syncState.error ?? syncState.disabledReason!}\nLast synced: $lastSyncedLabel'
+                : 'Last synced: $lastSyncedLabel',
+          ),
+          trailing: FilledButton.tonalIcon(
+            onPressed: isWorking
+                ? null
+                : () => ref
+                      .read(cloudSyncControllerProvider.notifier)
+                      .fullSync(reason: 'manual_settings'),
+            style: AppButtonStyles.compact(context),
+            icon: const Icon(Icons.sync_rounded, size: 16),
+            label: Text(isWorking ? 'Syncing…' : 'Sync now'),
+          ),
+        ),
+        const GlassDivider(),
+        AppGroupedTile(
+          leading: const Icon(Icons.tune_rounded),
+          title: const Text('Sync details & conflict resolution'),
+          subtitle: Text(
+            syncState.hasConflict
+                ? 'Conflict needs your choice'
+                : 'Interval, live verification, and backup status',
+            style: syncState.hasConflict
+                ? textTheme.bodySmall?.copyWith(color: scheme.error)
+                : null,
+          ),
+          showChevron: true,
+          onTap: () => context.push('/sync'),
+        ),
+      ],
     );
   }
 }

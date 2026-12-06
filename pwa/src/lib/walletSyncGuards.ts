@@ -395,3 +395,101 @@ export function shouldAcceptCloudLoad({
 }): boolean {
   return !hasUnsyncedLocalChanges;
 }
+
+export const ALLOWED_USER_DOC_KEYS = [
+  'email',
+  'displayName',
+  'authProvider',
+  'createdAt',
+  'updatedAt',
+  'lastWriterDeviceId',
+  'cloudRevision',
+  'ledgerVersion',
+] as const;
+
+/**
+ * Builds a sanitized `users/{uid}` document payload that replaces any legacy
+ * unallowed keys (such as `transactionCount`, `accountCount`, or
+ * `latestTransactionAt`) while preserving valid allowlisted optional fields
+ * (`createdAt`, `ledgerVersion`). Mirrors Flutter's `buildSanitizedUserDocument()`.
+ */
+export function buildSanitizedUserDocument({
+  liveData,
+  email,
+  displayName,
+  updatedAt,
+  deviceId,
+  cloudRevision,
+  isValidTimestamp,
+}: {
+  liveData: Record<string, unknown> | undefined;
+  email: string | null;
+  displayName: string | null;
+  updatedAt: unknown;
+  deviceId: string;
+  cloudRevision: number;
+  isValidTimestamp?: (value: unknown) => boolean;
+}): Record<string, unknown> {
+  const nextDoc: Record<string, unknown> = {
+    email: email ?? null,
+    displayName: displayName ?? null,
+    authProvider: 'google',
+    updatedAt,
+    lastWriterDeviceId: deviceId,
+    cloudRevision,
+  };
+
+  if (liveData) {
+    const rawCreatedAt = liveData.createdAt;
+    const validCreatedAt = isValidTimestamp
+      ? isValidTimestamp(rawCreatedAt)
+      : rawCreatedAt != null &&
+        typeof rawCreatedAt === 'object' &&
+        typeof (rawCreatedAt as { toMillis?: unknown }).toMillis === 'function';
+    if (validCreatedAt) {
+      nextDoc.createdAt = rawCreatedAt;
+    }
+
+    const rawLedgerVersion = liveData.ledgerVersion;
+    if (
+      typeof rawLedgerVersion === 'number' &&
+      Number.isInteger(rawLedgerVersion) &&
+      rawLedgerVersion >= 1 &&
+      rawLedgerVersion <= 1000
+    ) {
+      nextDoc.ledgerVersion = rawLedgerVersion;
+    }
+  }
+
+  return nextDoc;
+}
+
+export function shouldRetryPendingSaveOnReconnect({
+  hasPendingLocalChanges,
+  phase,
+}: {
+  hasPendingLocalChanges: boolean;
+  phase: 'idle' | 'loading' | 'saving' | 'error' | 'conflict';
+}): boolean {
+  return hasPendingLocalChanges && phase !== 'conflict' && phase !== 'saving';
+}
+
+export function friendlyWebSyncError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const lower = message.toLowerCase();
+  if (lower.includes('permission-denied') || lower.includes('permission denied')) {
+    return 'Cloud sync permission was denied. Try signing out and signing back in.';
+  }
+  if (
+    lower.includes('unavailable') ||
+    lower.includes('offline') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('network')
+  ) {
+    return 'You appear to be offline. Your changes stay in this tab until you reconnect.';
+  }
+  if (lower.includes('deadline-exceeded') || lower.includes('timed out')) {
+    return 'Sync timed out. Check your connection and try Sync now.';
+  }
+  return message || 'Sync failed. Please try again.';
+}

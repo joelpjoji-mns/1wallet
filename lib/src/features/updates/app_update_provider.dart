@@ -180,6 +180,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.40',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.40',
+    versionCode: 40,
+    runtimeVersion: '1.0.40',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-06T11:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added live sync status, last synced timestamps, and manual Sync now controls on Home and Settings across Android and Web PWA',
+      ],
+      bugFixes: const [
+        'Fixed cross-client sync stalls where legacy user-document fields blocked atomic snapshot writes and cached reads hid newer cloud revisions',
+        'Preserved offline/pending edits across transient Web PWA upload failures with automatic reconnect retry and clear conflict resolution choices',
+        'Marked stale balances clearly when sync fails or conflicts occur, and aligned Web PWA card_payment and finished transaction filtering with Android',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.39',
     platform: 'android',
     channel: 'stable',

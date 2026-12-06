@@ -6,10 +6,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ALLOWED_USER_DOC_KEYS,
   assertFitsInOneCommit,
+  buildSanitizedUserDocument,
   CHUNK_SIZE,
   FIRESTORE_BATCH_WRITE_LIMIT,
   FIRESTORE_COMMIT_BYTE_LIMIT,
+  friendlyWebSyncError,
   hasWriteConflict,
   isVersionStable,
   MAX_CLOUD_REVISION,
@@ -18,6 +21,7 @@ import {
   readVersionConsistent,
   shouldAcceptCloudLoad,
   shouldAutoLoadOnRemoteChange,
+  shouldRetryPendingSaveOnReconnect,
   splitIntoChunks,
   timestampToMicros,
   WalletSyncRevisionOverflowError,
@@ -25,6 +29,9 @@ import {
   WalletSyncUnstableError,
   type VersionToken,
 } from './walletSyncGuards.ts';
+import { decodeSnapshot, encodeSnapshot } from './ledgerCodec.ts';
+import { accountBalanceMap, dailyCashflow } from './ledgerSelectors.ts';
+import { emptyLedgerSnapshot } from './ledgerTypes.ts';
 
 test('hasWriteConflict: no conflict when nothing has ever been written', () => {
   assert.equal(
@@ -617,4 +624,243 @@ test('shouldAutoLoadOnRemoteChange: unsynced local changes short-circuit before 
     }),
     false,
   );
+});
+
+test('buildSanitizedUserDocument: strips legacy count fields while preserving valid createdAt and ledgerVersion', () => {
+  const createdAt = { toMillis: () => 1_700_000_000_000 };
+  const updatedAt = { _sentinel: 'serverTimestamp' };
+
+  const sanitized = buildSanitizedUserDocument({
+    liveData: {
+      email: 'old@example.com',
+      createdAt,
+      ledgerVersion: 2,
+      transactionCount: 42,
+      accountCount: 5,
+      latestTransactionAt: '2026-12-01T00:00:00Z',
+    },
+    email: 'test-user@example.com',
+    displayName: 'Test User',
+    updatedAt,
+    deviceId: 'pwa-device-1',
+    cloudRevision: 9,
+  });
+
+  const allowedSet = new Set<string>(ALLOWED_USER_DOC_KEYS);
+  for (const key of Object.keys(sanitized)) {
+    assert.equal(allowedSet.has(key), true, `Unexpected key in sanitized user doc: ${key}`);
+  }
+  assert.equal('transactionCount' in sanitized, false);
+  assert.equal('accountCount' in sanitized, false);
+  assert.equal('latestTransactionAt' in sanitized, false);
+  assert.equal(sanitized.createdAt, createdAt);
+  assert.equal(sanitized.ledgerVersion, 2);
+  assert.equal(sanitized.cloudRevision, 9);
+  assert.equal(sanitized.lastWriterDeviceId, 'pwa-device-1');
+  assert.equal(sanitized.authProvider, 'google');
+});
+
+test('buildSanitizedUserDocument: drops malformed createdAt and out-of-range ledgerVersion', () => {
+  const sanitized = buildSanitizedUserDocument({
+    liveData: {
+      createdAt: 'not-a-timestamp',
+      ledgerVersion: 99999,
+    },
+    email: 'test-user@example.com',
+    displayName: null,
+    updatedAt: { _sentinel: 'serverTimestamp' },
+    deviceId: 'pwa-device-2',
+    cloudRevision: 1,
+  });
+
+  assert.equal('createdAt' in sanitized, false);
+  assert.equal('ledgerVersion' in sanitized, false);
+  assert.equal(sanitized.displayName, null);
+});
+
+test('shouldRetryPendingSaveOnReconnect: retries only when pending changes exist and phase is idle or error', () => {
+  assert.equal(
+    shouldRetryPendingSaveOnReconnect({ hasPendingLocalChanges: true, phase: 'error' }),
+    true,
+  );
+  assert.equal(
+    shouldRetryPendingSaveOnReconnect({ hasPendingLocalChanges: true, phase: 'idle' }),
+    true,
+  );
+  assert.equal(
+    shouldRetryPendingSaveOnReconnect({ hasPendingLocalChanges: true, phase: 'conflict' }),
+    false,
+  );
+  assert.equal(
+    shouldRetryPendingSaveOnReconnect({ hasPendingLocalChanges: true, phase: 'saving' }),
+    false,
+  );
+  assert.equal(
+    shouldRetryPendingSaveOnReconnect({ hasPendingLocalChanges: false, phase: 'error' }),
+    false,
+  );
+});
+
+test('friendlyWebSyncError: translates Firebase errors into plain-English user messages', () => {
+  assert.match(
+    friendlyWebSyncError(new Error('FirebaseError: Missing or insufficient permissions (permission-denied)')),
+    /permission was denied/i,
+  );
+  assert.match(
+    friendlyWebSyncError(new Error('Failed to get document because the client is offline.')),
+    /offline/i,
+  );
+  assert.match(
+    friendlyWebSyncError(new Error('deadline-exceeded while writing chunks')),
+    /timed out/i,
+  );
+});
+
+test('cross-client parity: Android multi-currency snapshot decodes accurately in PWA and preserves encryptedDetails on write-back', () => {
+  const androidJson = {
+    preferences: {
+      baseCurrency: 'INR',
+      displayCurrency: 'INR',
+      enabledCurrencies: ['INR', 'GBP'],
+      locale: 'en_IN',
+      startDayOfMonth: 1,
+    },
+    accounts: [
+      {
+        id: 'acc-inr-bank',
+        name: 'Sample Checking INR',
+        type: 'bank',
+        currency: 'INR',
+        openingBalance: { amountMinor: 500000, currency: 'INR' },
+        encryptedDetails: { accountNumber: 'enc:v1:sample-cipher-text' },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        sortOrder: 0,
+      },
+      {
+        id: 'acc-inr-card',
+        name: 'Sample Card INR',
+        type: 'credit_card',
+        currency: 'INR',
+        openingBalance: { amountMinor: -120000, currency: 'INR' },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        sortOrder: 1,
+      },
+      {
+        id: 'acc-gbp-bank',
+        name: 'Sample Checking GBP',
+        type: 'bank',
+        currency: 'GBP',
+        openingBalance: { amountMinor: 25000, currency: 'GBP' },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        sortOrder: 2,
+      },
+      {
+        id: 'acc-deleted-hist',
+        name: 'Closed Old Account',
+        type: 'cash',
+        currency: 'INR',
+        openingBalance: { amountMinor: 10000, currency: 'INR' },
+        includeInTotals: false,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: false,
+        isArchived: true,
+        isDeleted: true,
+        sortOrder: 3,
+      },
+    ],
+    categories: [],
+    transactions: [
+      {
+        id: 'tx-salary',
+        type: 'income',
+        status: 'posted',
+        source: 'manual',
+        accountId: 'acc-inr-bank',
+        amount: { amountMinor: 150000, currency: 'INR' },
+        baseAmount: { amountMinor: 150000, currency: 'INR' },
+        occurredAt: '2026-12-03T10:00:00.000Z',
+        attachments: [],
+      },
+      {
+        id: 'tx-card-bill',
+        type: 'card_payment',
+        status: 'posted',
+        source: 'manual',
+        accountId: 'acc-inr-bank',
+        counterAccountId: 'acc-inr-card',
+        amount: { amountMinor: 100000, currency: 'INR' },
+        baseAmount: { amountMinor: 100000, currency: 'INR' },
+        counterAmount: { amountMinor: 100000, currency: 'INR' },
+        occurredAt: '2026-12-04T12:00:00.000Z',
+        attachments: [],
+      },
+      {
+        id: 'tx-gbp-coffee',
+        type: 'expense',
+        status: 'posted',
+        source: 'manual',
+        accountId: 'acc-gbp-bank',
+        amount: { amountMinor: 450, currency: 'GBP' },
+        baseAmount: { amountMinor: 47250, currency: 'INR' },
+        occurredAt: '2026-12-05T09:00:00.000Z',
+        attachments: [],
+      },
+      {
+        id: 'tx-finished-recurring',
+        type: 'expense',
+        status: 'finished',
+        source: 'manual',
+        accountId: 'acc-inr-bank',
+        amount: { amountMinor: 99999, currency: 'INR' },
+        baseAmount: { amountMinor: 99999, currency: 'INR' },
+        occurredAt: '2026-12-05T11:00:00.000Z',
+        attachments: [],
+      },
+    ],
+    captureCandidates: [],
+    importBatches: [],
+    exchangeRates: [],
+  };
+
+  const snapshot = decodeSnapshot(androidJson);
+  const balances = accountBalanceMap(snapshot.accounts, snapshot.transactions);
+
+  // Opening 5000.00 + salary 1500.00 - card_payment 1000.00 (finished tx ignored) = 5500.00 INR
+  assert.equal(balances.get('acc-inr-bank')?.amountMinor, 550000);
+  // Card opening -1200.00 + card_payment 1000.00 = -200.00 INR
+  assert.equal(balances.get('acc-inr-card')?.amountMinor, -20000);
+  // GBP bank opening 250.00 - coffee 4.50 = 245.50 GBP
+  assert.equal(balances.get('acc-gbp-bank')?.amountMinor, 24550);
+
+  // Deleted account still exposes isDeleted for Flutter parity (`isDeleted || includeInTotals`).
+  const deletedAcc = snapshot.accounts.find((a) => a.id === 'acc-deleted-hist');
+  assert.equal(Boolean(deletedAcc?.isDeleted || deletedAcc?.includeInTotals), true);
+
+  // card_payment and finished status must NOT count toward expense cashflow.
+  const cashflow = dailyCashflow(snapshot.transactions);
+  assert.equal(cashflow.get('2026-12-03')?.incomeMinor, 150000);
+  assert.equal(cashflow.get('2026-12-04')?.incomeMinor ?? 0, 0);
+  assert.equal(cashflow.get('2026-12-04')?.expenseMinor ?? 0, 0);
+  assert.equal(cashflow.get('2026-12-05')?.expenseMinor, 450);
+
+  // PWA adds an edit and re-encodes: device-encrypted secrets survive untouched.
+  const baseEmpty = emptyLedgerSnapshot();
+  const nextSnapshot = { ...baseEmpty, ...snapshot };
+  const encoded = encodeSnapshot(nextSnapshot) as { accounts: Array<{ encryptedDetails?: unknown }> };
+  assert.deepEqual(encoded.accounts[0].encryptedDetails, {
+    accountNumber: 'enc:v1:sample-cipher-text',
+  });
 });

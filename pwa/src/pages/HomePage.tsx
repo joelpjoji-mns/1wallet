@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Receipt } from 'lucide-react';
+import { Receipt, RefreshCw } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
 import {
   accountBalance,
@@ -8,16 +8,34 @@ import {
   sortedTransactions,
 } from '../lib/ledgerSelectors';
 
+const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void', 'finished']);
+
+function formatLastSynced(iso: string | null): string {
+  if (!iso) return 'Never synced';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return 'Never synced';
+  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
 /** Real home dashboard: totals and recents are computed only from synced data. */
 export function HomePage() {
-  const { snapshot } = useWalletData();
+  const {
+    snapshot,
+    phase,
+    error,
+    lastSyncedAt,
+    isOnline,
+    isStale,
+    hasUnsyncedChanges,
+    refresh,
+  } = useWalletData();
   const { accounts, transactions, categories, preferences } = snapshot;
   const displayCurrency = preferences.displayCurrency || 'USD';
   const locale = preferences.locale || 'en-US';
 
   const balances = useMemo(() => accountBalanceMap(accounts, transactions), [accounts, transactions]);
 
-  const activeAccounts = accounts.filter((a) => !a.isArchived && a.includeInTotals);
+  const activeAccounts = accounts.filter((a) => a.isDeleted || a.includeInTotals);
 
   const totalsByCurrency = useMemo(() => {
     const totals = new Map<string, number>();
@@ -33,14 +51,17 @@ export function HomePage() {
     [transactions],
   );
 
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const monthStart = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  }, []);
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
 
   const topCategories = useMemo(() => {
     const spend = new Map<string, number>();
     for (const t of transactions) {
       if (t.type !== 'expense') continue;
+      if (INACTIVE_STATUSES.has(t.status) || t.isExcludedFromReports) continue;
       if (Date.parse(t.occurredAt) < monthStart) continue;
       if (!t.categoryId) continue;
       spend.set(t.categoryId, (spend.get(t.categoryId) ?? 0) + Math.abs(t.amount.amountMinor));
@@ -55,10 +76,19 @@ export function HomePage() {
   }, [transactions, monthStart, categoryById]);
 
   const maxCategorySpend = topCategories[0]?.amountMinor || 1;
+  const isWorking = phase === 'loading' || phase === 'saving';
+  const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
+  const syncLabel = isWorking
+    ? 'Syncing…'
+    : isFailed
+      ? 'Sync failed'
+      : hasUnsyncedChanges
+        ? 'Unsynced'
+        : 'Synced';
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '28px', fontWeight: 800 }}>Overview</h1>
           <p style={{ color: 'var(--text-muted)' }}>
@@ -67,23 +97,53 @@ export function HomePage() {
               : "Here's your real, synced financial summary."}
           </p>
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span className={`sync-badge ${isFailed ? 'sync-badge--error' : isWorking ? '' : 'sync-badge--ok'}`}>
+            {syncLabel} · Last synced {formatLastSynced(lastSyncedAt)}
+          </span>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={isWorking}
+            onClick={() => void refresh()}
+            style={{ padding: '8px 14px' }}
+          >
+            <RefreshCw size={15} className={isWorking ? 'spin' : undefined} />
+            {isWorking ? 'Syncing…' : 'Sync now'}
+          </button>
+        </div>
       </header>
+
+      {isFailed && (
+        <div className="hint-banner" style={{ marginBottom: 20 }}>
+          {!isOnline
+            ? 'You are offline. Shown totals may be stale until you reconnect and sync.'
+            : (error ?? 'Sync failed. Shown totals may be stale until sync succeeds.')}
+        </div>
+      )}
 
       <div className="dashboard-grid">
         <div
           className="glass-card"
           style={{ gridColumn: '1 / -1', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(30, 41, 59, 0.8))' }}
         >
-          <h3 style={{ color: 'var(--text-muted)', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}>
-            Total Balance
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ color: 'var(--text-muted)', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}>
+              Total Balance
+            </h3>
+            {isStale && (
+              <span className="sync-badge sync-badge--error">
+                Stale — {phase === 'conflict' ? 'sync conflict' : !isOnline ? 'offline' : 'sync failed'}
+              </span>
+            )}
+          </div>
           {totalsByCurrency.size === 0 ? (
             <div className="stat-value" style={{ fontSize: '20px' }}>
               No accounts yet
             </div>
           ) : (
             [...totalsByCurrency.entries()].map(([currency, amountMinor]) => (
-              <div className="stat-value" key={currency}>
+              <div className="stat-value" key={currency} style={isStale ? { opacity: 0.72 } : undefined}>
                 {formatMoney({ amountMinor, currency }, locale)}
               </div>
             ))
