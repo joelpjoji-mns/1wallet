@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.43] - 2026-12-06
+
+### Changed
+- Removed all sync status, pending, and stale sync banners above and inside the Home Balance tile (`HomeScreen` and `BalanceHomeWidget`), keeping sync controls cleanly in Settings and Data & Sync.
+- Unified account **Archive** and **Soft Delete** into a single **Archive / Unarchive** action (keeping historical records in History and Reports while excluding balances from Total Balance and Net Worth) plus a **Delete account** dialog with checkboxes to choose whether to delete associated transactions, planned payments, and linked loan records (`Settings > Deleted accounts` is now shown only if legacy soft-deleted accounts exist).
+- Reorganized `SettingsScreen` into logical sections (General & Appearance, Accounts & Workspace, Privacy & Security, Notifications, Data & Backups, Updates & Support) and added **Balance out opening balances** in both the Account Editor and Settings to convert non-zero opening balances into Uncategorized (Miscellaneous) balancing transactions one day before each account's earliest transaction without changing active balances.
+
+### Fixed
+- Excluded archived accounts (`isArchived`) from `countsInTotals` and `countsInNetWorth` while keeping `countsInReports` intact, and fixed `countsInReports` / `countsInTotals` / `countsInNetWorth` for deleted accounts.
+- Fixed History's monthly `Balance` (`_monthlyStatsProvider`) leaking `void` transactions into running balances and missing `Cash` multi-currency opening/source balances so it matches `totalBalance`.
+- Fixed `Filtered Total` (`_transactionsFlowProvider`), `flowForPeriod`, `SavingsRateHomeWidget` (`Net Saved`), and `CalendarScreen` net totals to consistently respect `account.countsInReports` / `countsInTotals`, skip `finished` and excluded records, and convert amounts using the active display currency rate.
+- Fixed cross-device `"two different versions"` sync conflicts caused by local UI preferences (privacy mode, archived toggle, glass settings, home widget filters) or background startup maintenance marking the wallet unsynced; only ledger/synced data changes now set `has_unsynced_changes`, and real-time remote updates arriving during a Web pull are queued instead of dropped.
+
 ## [1.0.42] - 2026-12-06
 
 ### Fixed

@@ -388,6 +388,28 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                       ),
                     ),
                   ),
+                if (account != null &&
+                    !account.isDeleted &&
+                    (account.type == 'cash'
+                        ? account.effectiveOpeningBalances.any(
+                            (b) => b.amountMinor != 0,
+                          )
+                        : account.openingBalance.amountMinor != 0)) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('balance-out-opening-balance'),
+                      onPressed: () => _confirmZeroOutOpeningBalance(account),
+                      icon: const Icon(Icons.balance_outlined, size: 18),
+                      label: const _OneLineLabel(
+                        'Balance out opening balance',
+                        short: 'Balance out',
+                      ),
+                      style: AppButtonStyles.compact(context),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
                 Row(
                   children: [
@@ -582,61 +604,42 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             SectionCard(
               title: 'Danger Zone',
               subtitle:
-                  'Archive to hide the account, delete it to move it to Deleted accounts where it can be restored, or delete it forever to permanently remove the account and all of its records.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                  'Archive to hide the account and leave it out of totals while keeping its history, or delete it permanently with options for its records.',
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: account.isArchived
-                            ? OutlinedButton.icon(
-                                onPressed: () => _reopenAccount(state, account),
-                                icon: const Icon(Icons.unarchive_outlined),
-                                label: const _OneLineLabel(
-                                  'Unarchive account',
-                                  short: 'Unarchive',
-                                ),
-                                style: _dangerZoneButtonStyle,
-                              )
-                            : OutlinedButton.icon(
-                                onPressed: () => _closeAccount(state, account),
-                                icon: const Icon(Icons.archive_outlined),
-                                label: const _OneLineLabel(
-                                  'Archive account',
-                                  short: 'Archive',
-                                ),
-                                style: _dangerZoneButtonStyle,
-                              ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              _confirmDeleteAccount(state, account),
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          label: const _OneLineLabel(
-                            'Delete account',
-                            short: 'Delete',
+                  Expanded(
+                    child: account.isArchived
+                        ? OutlinedButton.icon(
+                            onPressed: () => _reopenAccount(state, account),
+                            icon: const Icon(Icons.unarchive_outlined),
+                            label: const _OneLineLabel(
+                              'Unarchive account',
+                              short: 'Unarchive',
+                            ),
+                            style: _dangerZoneButtonStyle,
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => _closeAccount(state, account),
+                            icon: const Icon(Icons.archive_outlined),
+                            label: const _OneLineLabel(
+                              'Archive account',
+                              short: 'Archive',
+                            ),
+                            style: _dangerZoneButtonStyle,
                           ),
-                          style: _dangerZoneButtonStyle.merge(
-                            AppButtonStyles.destructiveOutlined(context),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
-                  const Gap(AppSpacing.sm),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        _confirmDeleteAccountPermanently(state, account),
-                    icon: const Icon(Icons.delete_forever_outlined),
-                    label: const _OneLineLabel(
-                      'Delete forever',
-                      short: 'Delete forever',
-                    ),
-                    style: _dangerZoneButtonStyle.merge(
-                      AppButtonStyles.destructiveOutlined(context),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _confirmDeleteAccount(state, account),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      label: const _OneLineLabel(
+                        'Delete account',
+                        short: 'Delete',
+                      ),
+                      style: _dangerZoneButtonStyle.merge(
+                        AppButtonStyles.destructiveOutlined(context),
+                      ),
                     ),
                   ),
                 ],
@@ -968,58 +971,163 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     }
   }
 
-  Future<void> _confirmDeleteAccount(LedgerState state, Account account) async {
-    // Only plans the user can see in Planned payments may block deletion;
-    // hidden templates (paid-off loan EMIs, plans on deleted accounts) are
-    // paused by deleteAccount instead.
-    final activePlans = visiblePlansLinkedToAccount(state, account.id);
-
-    if (activePlans.isNotEmpty) {
-      final planCount = activePlans.length;
-      final planNames = activePlans
-          .take(3)
-          .map((plan) => '• ${planDisplayName(state, plan)}')
-          .join('\n');
-      final more = planCount > 3 ? '\n• and ${planCount - 3} more' : '';
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Cannot delete account'),
-          content: Text(
-            '“${account.name}” is currently linked to $planCount planned payment${planCount == 1 ? '' : 's'}:\n$planNames$more\n\nPlease edit or delete those planned payments first before deleting this account.',
-          ),
-          actions: appDialogActions([
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                this.context.push('/recurring');
-              },
-              child: const Text('View plans'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
-            ),
-          ]),
+  Future<void> _confirmZeroOutOpeningBalance(Account account) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Balance out opening balance?'),
+        content: Text(
+          'This sets “${account.name}” opening balance to 0 and adds a '
+          'balancing transaction in Uncategorized (Miscellaneous) 1 day '
+          'before its earliest transaction. Your active balance stays unchanged.',
         ),
-      );
-      return;
-    }
-
-    final hasLinkedTransactions = _accountHasLinkedTransactions(state, account);
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: 'Delete account?',
-      message: hasLinkedTransactions
-          ? 'This will delete “${account.name}” from your active accounts. All previous transactions under this account will remain safely preserved in your history, and you can restore it from Settings › Deleted accounts.'
-          : 'This permanently removes “${account.name}” from your wallet.',
-      confirmLabel: 'Delete',
-      destructive: true,
+        actions: appDialogActions([
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-zero-out-opening-balance'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Balance out'),
+          ),
+        ]),
+      ),
     );
-    if (!confirmed) return;
+    if (confirmed != true || !mounted) return;
+    final changed = await ref
+        .read(ledgerProvider.notifier)
+        .zeroOutAccountOpeningBalance(account.id);
+    if (!mounted) return;
+    if (changed) {
+      setState(() {
+        _openingBalanceController.text = '0';
+        for (final draft in _cashOpenings) {
+          draft.controller.text = '0';
+        }
+      });
+    }
+  }
+
+  Widget _buildDeleteCheckboxRow({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required String label,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadii.sm),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: Row(
+          children: [
+            Checkbox(value: value, onChanged: (v) => onChanged(v ?? true)),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteAccount(LedgerState state, Account account) async {
+    final linkedTx = state.transactions.where(
+      (t) => t.accountId == account.id || t.counterAccountId == account.id,
+    );
+    final recordCount = linkedTx
+        .where((t) => t.status != 'scheduled' && t.status != 'paused')
+        .length;
+    final activePlans = visiblePlansLinkedToAccount(state, account.id);
+    final ruleCount =
+        state.preferences.futureGenerationRules
+            ?.where(
+              (r) =>
+                  r.accountId == account.id || r.counterAccountId == account.id,
+            )
+            .length ??
+        0;
+    final hasPlans = activePlans.isNotEmpty || ruleCount > 0;
+    final hasLoans =
+        account.type == 'loan' ||
+        linkedTx.any(
+          (t) => t.type == 'loan_repayment' || t.type == 'interest_out',
+        );
+
+    var deleteTransactions = true;
+    var deletePlannedPayments = true;
+    var deleteLoanData = true;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final scheme = Theme.of(context).colorScheme;
+          return AlertDialog(
+            title: Text('Delete “${account.name}”?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'This permanently deletes the account. Choose what linked data to delete with it:',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _buildDeleteCheckboxRow(
+                  value: deleteTransactions,
+                  onChanged: (v) =>
+                      setDialogState(() => deleteTransactions = v),
+                  label: recordCount == 1
+                      ? 'Delete transactions (1 record)'
+                      : 'Delete transactions ($recordCount records)',
+                ),
+                if (hasPlans)
+                  _buildDeleteCheckboxRow(
+                    value: deletePlannedPayments,
+                    onChanged: (v) =>
+                        setDialogState(() => deletePlannedPayments = v),
+                    label: 'Delete planned payments',
+                  ),
+                if (hasLoans)
+                  _buildDeleteCheckboxRow(
+                    value: deleteLoanData,
+                    onChanged: (v) => setDialogState(() => deleteLoanData = v),
+                    label: 'Delete linked loan records',
+                  ),
+              ],
+            ),
+            actions: appDialogActions([
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('confirm-delete-forever-account'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: scheme.error,
+                  foregroundColor: scheme.onError,
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Delete'),
+              ),
+            ]),
+          );
+        },
+      ),
+    );
+    if (confirmed != true) return;
 
     try {
-      await ref.read(ledgerProvider.notifier).deleteAccount(account.id);
+      await ref
+          .read(ledgerProvider.notifier)
+          .deleteAccountPermanently(
+            account.id,
+            deleteTransactions: deleteTransactions,
+            deletePlannedPayments: deletePlannedPayments,
+            deleteLoanData: deleteLoanData,
+          );
       if (!mounted) return;
       if (context.canPop()) {
         context.pop();
@@ -1029,61 +1137,6 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     } catch (error) {
       debugPrint('Delete account failed: $error');
     }
-  }
-
-  /// Hard delete: permanently removes the account and every record
-  /// that touches it, via [LedgerController.deleteAccountPermanently].
-  /// Unlike [_confirmDeleteAccount], which soft-deletes so the account
-  /// can be restored from Settings > Deleted accounts (and its history
-  /// keeps counting in totals), this cannot be undone and leaves
-  /// nothing behind to count.
-  Future<void> _confirmDeleteAccountPermanently(
-    LedgerState state,
-    Account account,
-  ) async {
-    final recordCount = state.transactions
-        .where(
-          (transaction) =>
-              transaction.accountId == account.id ||
-              transaction.counterAccountId == account.id,
-        )
-        .length;
-    final recordLabel = recordCount == 1 ? '1 record' : '$recordCount records';
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: 'Delete \u201c${account.name}\u201d permanently?',
-      message:
-          'This also deletes its $recordLabel, including transfers with other '
-          'accounts and planned payments. Balances of linked accounts change. '
-          'This cannot be undone.',
-      confirmLabel: 'Delete forever',
-      destructive: true,
-      icon: Icons.delete_forever_outlined,
-      confirmKey: const ValueKey('confirm-delete-forever-account'),
-    );
-    if (!confirmed) return;
-
-    try {
-      await ref
-          .read(ledgerProvider.notifier)
-          .deleteAccountPermanently(account.id);
-      if (!mounted) return;
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go('/');
-      }
-    } catch (error) {
-      debugPrint('Delete account permanently failed: $error');
-    }
-  }
-
-  bool _accountHasLinkedTransactions(LedgerState state, Account account) {
-    return state.transactions.any(
-      (transaction) =>
-          transaction.accountId == account.id ||
-          transaction.counterAccountId == account.id,
-    );
   }
 
   Future<void> _chooseAccountType(BuildContext context) async {

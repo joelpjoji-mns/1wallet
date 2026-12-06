@@ -247,6 +247,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   int _uploadFailureCount = 0;
   int _uploadCircuitOpenUntil = 0;
   bool _localClearInProgress = false;
+  bool _pendingRemotePull = false;
   int _syncEpoch = 0;
   Future<CloudWriteResult>? _uploadTask;
   Future<void>? _bootstrapTask;
@@ -548,6 +549,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (state.phase == CloudSyncPhase.restoring ||
         state.phase == CloudSyncPhase.checking ||
         state.phase == CloudSyncPhase.uploading) {
+      if (isReadOnlyClient) {
+        _pendingRemotePull = true;
+      }
       return;
     }
 
@@ -724,6 +728,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         await _restoreFromCloud(user.id, metadata);
       } else {
         await uploadSnapshot(reason: reason);
+      }
+      if (_pendingRemotePull &&
+          _isCurrent(user.id, epoch) &&
+          state.phase == CloudSyncPhase.idle) {
+        _pendingRemotePull = false;
+        unawaited(fullSync(reason: 'remote_change'));
       }
     } catch (e) {
       if (!_isCurrent(user.id, epoch)) return;
@@ -2000,6 +2010,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (state.phase == CloudSyncPhase.restoring ||
         state.phase == CloudSyncPhase.checking ||
         state.phase == CloudSyncPhase.uploading) {
+      if (isReadOnlyClient) {
+        _pendingRemotePull = true;
+      }
       return;
     }
     if (!snapshot.exists) return;

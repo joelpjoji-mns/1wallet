@@ -132,22 +132,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const SizedBox(height: AppSpacing.md),
                   ],
 
-                  // ── Privacy (prominent quick access) ──
-                  _PrivacyQuickCard(
-                    enabled: state.preferences.privacyModeEnabled,
-                    onChanged: (value) {
-                      ref
-                          .read(ledgerProvider.notifier)
-                          .updatePreferencesWith(
-                            (livePreferences) => livePreferences.copyWith(
-                              privacyModeEnabled: value,
-                            ),
-                          );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── Preferences ──
+                  // ── General & Appearance ──
                   SettingsPreferencesSection(
                     preferences: state.preferences,
                     themeState: themeState,
@@ -183,9 +168,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Glass appearance ──
                   AppGroupedSection(
-                    header: 'Glass appearance',
+                    header: 'Appearance',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.opacity_outlined),
@@ -210,9 +194,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Workspace & organization ──
+                  // ── Accounts & Workspace ──
                   AppGroupedSection(
-                    header: 'Workspace & organization',
+                    header: 'Accounts & workspace',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.category_outlined),
@@ -232,6 +216,129 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         showChevron: true,
                         onTap: () => context.push('/widgets'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile.toggle(
+                        title: const Text('Show excluded accounts'),
+                        subtitle: const Text(
+                          'Include accounts excluded from totals in the account list.',
+                        ),
+                        value: state.preferences.showExcludedAccounts,
+                        onChanged: (value) => ref
+                            .read(ledgerProvider.notifier)
+                            .updatePreferencesWith(
+                              (livePreferences) => livePreferences.copyWith(
+                                showExcludedAccounts: value,
+                              ),
+                            ),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile.toggle(
+                        title: const Text('Show archived accounts'),
+                        subtitle: const Text(
+                          'Include archived accounts in the account list.',
+                        ),
+                        value: state.preferences.showArchivedAccounts,
+                        onChanged: (value) => ref
+                            .read(ledgerProvider.notifier)
+                            .updatePreferencesWith(
+                              (livePreferences) => livePreferences.copyWith(
+                                showArchivedAccounts: value,
+                              ),
+                            ),
+                      ),
+                      const GlassDivider(),
+                      Builder(
+                        builder: (context) {
+                          final nonZeroCount = _accountsWithOpeningBalance(
+                            state,
+                          ).length;
+                          return AppGroupedTile(
+                            key: const ValueKey('settings-balance-out-opening'),
+                            leading: const Icon(Icons.balance_outlined),
+                            title: const Text('Balance out opening balances'),
+                            subtitle: Text(
+                              nonZeroCount == 0
+                                  ? 'All accounts already have 0 opening balance.'
+                                  : 'Move $nonZeroCount opening ${nonZeroCount == 1 ? 'balance' : 'balances'} into Uncategorized balancing transactions.',
+                            ),
+                            showChevron: nonZeroCount > 0,
+                            onTap: nonZeroCount > 0
+                                ? () => _confirmZeroOutAllOpeningBalances(state)
+                                : null,
+                          );
+                        },
+                      ),
+                      if (state.accounts.any((a) => a.isDeleted)) ...[
+                        const GlassDivider(),
+                        AppGroupedTile(
+                          leading: const Icon(
+                            Icons.restore_from_trash_outlined,
+                          ),
+                          title: const Text('Deleted accounts'),
+                          subtitle: Text(switch (state.accounts
+                              .where((a) => a.isDeleted)
+                              .length) {
+                            0 => 'Restore accounts and loans you deleted.',
+                            1 => '1 deleted account can be restored.',
+                            final n => '$n deleted accounts can be restored.',
+                          }),
+                          showChevron: true,
+                          onTap: () =>
+                              context.push('/settings/deleted-accounts'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
+                  // ── Privacy & Security ──
+                  _PrivacyQuickCard(
+                    enabled: state.preferences.privacyModeEnabled,
+                    onChanged: (value) {
+                      ref
+                          .read(ledgerProvider.notifier)
+                          .updatePreferencesWith(
+                            (livePreferences) => livePreferences.copyWith(
+                              privacyModeEnabled: value,
+                            ),
+                          );
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppGroupedSection(
+                    header: 'Security & permissions',
+                    children: [
+                      AppGroupedTile.toggle(
+                        title: const Text('Biometric lock'),
+                        subtitle: Text(
+                          appLock.message ??
+                              'Require biometrics or your device credential when opening the app.',
+                        ),
+                        value: appLock.enabled,
+                        onChanged: appLock.busy
+                            ? null
+                            : (value) async {
+                                if (value) {
+                                  await ref
+                                      .read(appLockProvider.notifier)
+                                      .enable();
+                                } else {
+                                  await ref
+                                      .read(appLockProvider.notifier)
+                                      .disable();
+                                }
+                              },
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        leading: const Icon(Icons.security_outlined),
+                        title: const Text('Device permissions'),
+                        subtitle: const Text(
+                          'Manage camera, photos, and notification access.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/device-permissions'),
                       ),
                     ],
                   ),
@@ -294,98 +401,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
+                  // ── Data & Backups ──
                   AppGroupedSection(
-                    header: 'Account visibility',
-                    children: [
-                      AppGroupedTile.toggle(
-                        title: const Text('Show excluded accounts'),
-                        subtitle: const Text(
-                          'Include accounts excluded from totals in the account list.',
-                        ),
-                        value: state.preferences.showExcludedAccounts,
-                        onChanged: (value) => ref
-                            .read(ledgerProvider.notifier)
-                            .updatePreferencesWith(
-                              (livePreferences) => livePreferences.copyWith(
-                                showExcludedAccounts: value,
-                              ),
-                            ),
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile.toggle(
-                        title: const Text('Show archived accounts'),
-                        subtitle: const Text(
-                          'Include archived accounts in the account list.',
-                        ),
-                        value: state.preferences.showArchivedAccounts,
-                        onChanged: (value) => ref
-                            .read(ledgerProvider.notifier)
-                            .updatePreferencesWith(
-                              (livePreferences) => livePreferences.copyWith(
-                                showArchivedAccounts: value,
-                              ),
-                            ),
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
-                        leading: const Icon(Icons.restore_from_trash_outlined),
-                        title: const Text('Deleted accounts'),
-                        subtitle: Text(switch (state.accounts
-                            .where((a) => a.isDeleted)
-                            .length) {
-                          0 => 'Restore accounts and loans you deleted.',
-                          1 => '1 deleted account can be restored.',
-                          final n => '$n deleted accounts can be restored.',
-                        }),
-                        showChevron: true,
-                        onTap: () => context.push('/settings/deleted-accounts'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── Security & Privacy ──
-                  AppGroupedSection(
-                    header: 'Security & privacy',
-                    children: [
-                      AppGroupedTile.toggle(
-                        title: const Text('Biometric lock'),
-                        subtitle: Text(
-                          appLock.message ??
-                              'Require biometrics or your device credential when opening the app.',
-                        ),
-                        value: appLock.enabled,
-                        onChanged: appLock.busy
-                            ? null
-                            : (value) async {
-                                if (value) {
-                                  await ref
-                                      .read(appLockProvider.notifier)
-                                      .enable();
-                                } else {
-                                  await ref
-                                      .read(appLockProvider.notifier)
-                                      .disable();
-                                }
-                              },
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
-                        leading: const Icon(Icons.security_outlined),
-                        title: const Text('Device permissions'),
-                        subtitle: const Text(
-                          'Manage camera, photos, and notification access.',
-                        ),
-                        showChevron: true,
-                        onTap: () => context.push('/device-permissions'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── Data & imports ──
-                  AppGroupedSection(
-                    header: 'Data & imports',
+                    header: 'Data & backups',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.receipt_long_outlined),
@@ -410,7 +428,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── App updates & version ──
+                  // ── Updates & Support ──
                   const _AppUpdatesSection(),
                   const SizedBox(height: AppSpacing.md),
 
@@ -500,6 +518,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  List<Account> _accountsWithOpeningBalance(LedgerState state) {
+    return state.accounts
+        .where(
+          (a) =>
+              !a.isDeleted &&
+              (a.type == 'cash'
+                  ? a.effectiveOpeningBalances.any((b) => b.amountMinor != 0)
+                  : a.openingBalance.amountMinor != 0),
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> _confirmZeroOutAllOpeningBalances(LedgerState state) async {
+    final targets = _accountsWithOpeningBalance(state);
+    if (targets.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Balance out opening balances?'),
+        content: Text(
+          'This sets the opening balance of ${targets.length} '
+          '${targets.length == 1 ? 'account' : 'accounts'} to 0 and adds a '
+          'balancing transaction in Uncategorized (Miscellaneous) 1 day '
+          'before each account\'s earliest transaction. Active balances stay unchanged.',
+        ),
+        actions: appDialogActions([
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-settings-balance-out-opening'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Balance out'),
+          ),
+        ]),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(ledgerProvider.notifier).zeroOutAllOpeningBalances();
   }
 
   Future<void> _chooseDiscoveryGuide() async {

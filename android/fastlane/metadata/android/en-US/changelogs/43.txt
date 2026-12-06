@@ -1,0 +1,5 @@
+- Unified Archive and Delete in the account editor with per-type checkboxes for deleting transactions, planned payments, and linked loan records
+- Reorganized Settings and added Balance out opening balances (in Account Editor and Settings) to convert opening balances into Uncategorized balancing transactions
+- Removed sync and stale badges above/on Home Balance
+- Fixed archived accounts & void records leaking into Net/Balance
+- Fixed cross-device sync conflicts from UI-only preference changes

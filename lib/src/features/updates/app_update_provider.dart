@@ -180,6 +180,32 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.43',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.43',
+    versionCode: 43,
+    runtimeVersion: '1.0.43',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-06T21:35:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Unified Archive and Delete in the account editor with per-type checkboxes for deleting transactions, planned payments, and linked loan records',
+        'Reorganized Settings and added Balance out opening balances (in Account Editor and Settings) to convert opening balances into Uncategorized balancing transactions',
+      ],
+      bugFixes: const [
+        'Removed sync and stale badges above/on Home Balance',
+        'Fixed archived accounts & void records leaking into Net/Balance',
+        'Fixed cross-device sync conflicts from UI-only preference changes',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.42',
     platform: 'android',
     channel: 'stable',

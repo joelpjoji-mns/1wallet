@@ -807,7 +807,8 @@ class LedgerController extends StateNotifier<LedgerState> {
         _checkSession();
       });
 
-  Future<void> markSyncSettingsChanged() => _runMutation(() => _commit(state));
+  Future<void> markSyncSettingsChanged() =>
+      _runMutation(() => _commit(state, markUnsynced: false));
 
   LedgerUserIdentity? get activeUser => _activeUser;
 
@@ -971,14 +972,16 @@ class LedgerController extends StateNotifier<LedgerState> {
       final fixed = fixStaleScheduledTransactions(current);
       if (!mounted || loadEpoch != _sessionEpoch) return;
       if (!identical(fixed, current)) {
-        await _commit(fixed);
+        await _commit(fixed, markUnsynced: false);
       }
       // TEMPORARY one-time repair; see uncategorized_repair.dart.
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || loadEpoch != _sessionEpoch) return;
       if (!(prefs.getBool(kUncategorizedRepairDoneKey) ?? false)) {
         final repaired = assignUncategorizedExpenses(state);
-        if (!identical(repaired, state)) await _commit(repaired);
+        if (!identical(repaired, state)) {
+          await _commit(repaired, markUnsynced: false);
+        }
         await prefs.setBool(kUncategorizedRepairDoneKey, true);
       }
     }
@@ -1695,6 +1698,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           ),
         ),
       ),
+      markUnsynced: false,
     );
   });
 
@@ -1713,6 +1717,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           homeWidgetFilters: defaults.homeWidgetFilters,
         ),
       ),
+      markUnsynced: false,
     );
   });
 
@@ -1736,6 +1741,34 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<void> updatePreferences(LedgerPreferences preferences) =>
       updatePreferencesWith((_) => preferences);
 
+  static bool _hasSyncablePreferencesChange(
+    LedgerPreferences before,
+    LedgerPreferences after,
+  ) {
+    return before.baseCurrency != after.baseCurrency ||
+        before.displayCurrency != after.displayCurrency ||
+        !foundation.listEquals(
+          before.enabledCurrencies,
+          after.enabledCurrencies,
+        ) ||
+        before.locale != after.locale ||
+        before.startDayOfMonth != after.startDayOfMonth ||
+        !foundation.listEquals(
+          before.futureGenerationRules,
+          after.futureGenerationRules,
+        ) ||
+        !foundation.mapEquals(
+          before.merchantCategoryRules,
+          after.merchantCategoryRules,
+        ) ||
+        !foundation.listEquals(before.automationRules, after.automationRules) ||
+        !foundation.listEquals(before.loanPriorityIds, after.loanPriorityIds) ||
+        before.loanPayoffDelayDays != after.loanPayoffDelayDays ||
+        before.forecastEmergencyCashMinor != after.forecastEmergencyCashMinor ||
+        before.forecastExtraAllocationPercent !=
+            after.forecastExtraAllocationPercent;
+  }
+
   Future<void> updatePreferencesWith(
     LedgerPreferences Function(LedgerPreferences) update,
   ) => _runMutation(() async {
@@ -1743,16 +1776,18 @@ class LedgerController extends StateNotifier<LedgerState> {
     final before = state.preferences;
     final preferences = update(before);
     final active = _activeUser;
-    final prefs = await SharedPreferences.getInstance();
-    _checkSession();
-    if (!await prefs.setBool('has_unsynced_changes', true) ||
-        !await prefs.setString(
-          'last_local_modified_at',
-          DateTime.now().toUtc().toIso8601String(),
-        )) {
-      throw StateError('Could not record the preference edit.');
+    if (_hasSyncablePreferencesChange(before, preferences)) {
+      final prefs = await SharedPreferences.getInstance();
+      _checkSession();
+      if (!await prefs.setBool('has_unsynced_changes', true) ||
+          !await prefs.setString(
+            'last_local_modified_at',
+            DateTime.now().toUtc().toIso8601String(),
+          )) {
+        throw StateError('Could not record the preference edit.');
+      }
+      _checkSession();
     }
-    _checkSession();
     state = state.copyWith(
       localRevision: state.localRevision + 1,
       userId:
@@ -2529,6 +2564,131 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _commit(state.copyWith(accounts: accounts));
       });
 
+  ({Account account, List<TransactionRecord> addedTransactions})?
+  _buildZeroOutOpeningBalance(LedgerState current, Account account) {
+    final openingEntries = account.type == 'cash'
+        ? account.effectiveOpeningBalances
+              .where((b) => b.amountMinor != 0)
+              .toList(growable: false)
+        : (account.openingBalance.amountMinor != 0
+              ? [account.openingBalance.copyWith(currency: account.currency)]
+              : const <Money>[]);
+    if (openingEntries.isEmpty) return null;
+
+    DateTime? earliest;
+    for (final tx in current.transactions) {
+      if (tx.accountId != account.id && tx.counterAccountId != account.id) {
+        continue;
+      }
+      if (earliest == null || tx.occurredAt.isBefore(earliest)) {
+        earliest = tx.occurredAt;
+      }
+    }
+    final targetOccurredAt = earliest != null
+        ? earliest.subtract(const Duration(days: 1))
+        : DateTime.now().subtract(const Duration(days: 1));
+
+    String? categoryId;
+    for (final preferred in const ['cat-uncategorized', 'cat-misc']) {
+      if (current.categories.any((c) => c.id == preferred)) {
+        categoryId = preferred;
+        break;
+      }
+    }
+
+    final displayCurrency = current.preferences.displayCurrency.toUpperCase();
+    final added = <TransactionRecord>[];
+    for (final entry in openingEntries) {
+      final isPositive = entry.amountMinor > 0;
+      final absMoney = entry.copyWith(amountMinor: entry.amountMinor.abs());
+      final baseMoney = convertMoneyForDisplay(
+        current,
+        absMoney,
+        displayCurrency,
+      );
+      added.add(
+        TransactionRecord(
+          id: _newId('tx'),
+          type: isPositive ? 'income' : 'expense',
+          status: 'cleared',
+          source: 'manual',
+          accountId: account.id,
+          amount: absMoney,
+          baseAmount: baseMoney,
+          categoryId: categoryId,
+          name: 'Opening balance adjustment',
+          notes: 'Balanced out from opening balance',
+          occurredAt: targetOccurredAt,
+        ),
+      );
+    }
+
+    final updatedAccount = account.copyWith(
+      openingBalance: Money(amountMinor: 0, currency: account.currency),
+      openingBalances: account.type == 'cash'
+          ? const <Money>[]
+          : account.openingBalances,
+    );
+    return (account: updatedAccount, addedTransactions: added);
+  }
+
+  /// Zeroes [accountId]'s opening balance (and any cash currency opening
+  /// balances) while adding balancing Uncategorized/Miscellaneous transactions
+  /// one day before the account's earliest transaction so the active balance
+  /// stays identical.
+  Future<bool> zeroOutAccountOpeningBalance(String accountId) async {
+    var changed = false;
+    await _runMutation(() async {
+      final account = accountById(state, accountId);
+      if (account == null || account.isDeleted) return;
+      final result = _buildZeroOutOpeningBalance(state, account);
+      if (result == null) return;
+      final accounts = [
+        for (final item in state.accounts)
+          item.id == accountId ? result.account : item,
+      ];
+      final transactions = [...state.transactions, ...result.addedTransactions];
+      await _commit(
+        state.copyWith(accounts: accounts, transactions: transactions),
+      );
+      changed = true;
+    });
+    return changed;
+  }
+
+  /// Zeroes all non-deleted accounts that still have a non-zero opening
+  /// balance by converting each into a balancing transaction one day before its
+  /// earliest transaction. Returns the number of accounts updated.
+  Future<int> zeroOutAllOpeningBalances() async {
+    var updatedCount = 0;
+    await _runMutation(() async {
+      final updatedAccounts = <Account>[];
+      final addedTransactions = <TransactionRecord>[];
+      for (final account in state.accounts) {
+        if (account.isDeleted) {
+          updatedAccounts.add(account);
+          continue;
+        }
+        final result = _buildZeroOutOpeningBalance(state, account);
+        if (result == null) {
+          updatedAccounts.add(account);
+          continue;
+        }
+        updatedAccounts.add(result.account);
+        addedTransactions.addAll(result.addedTransactions);
+        updatedCount += 1;
+      }
+      if (updatedCount == 0) return;
+      await _commit(
+        state.copyWith(
+          accounts: updatedAccounts,
+          transactions: [...state.transactions, ...addedTransactions],
+        ),
+      );
+    });
+    return updatedCount;
+  }
+
   /// Archives (hides, restorable) or unarchives an account. Archiving pauses
   /// its active planned payments, matching [upsertAccount].
   Future<void> setAccountArchived(String id, bool archived) =>
@@ -2656,33 +2816,64 @@ class LedgerController extends StateNotifier<LedgerState> {
     return removed;
   });
 
-  /// Hard delete, in one call: permanently removes [id] together with
-  /// every record that touches it, exactly like [purgeAccount], but
-  /// without requiring the account to already be soft-deleted.
-  /// Use only after explicit user confirmation (the account editor's
-  /// "Delete forever" action): unlike [deleteAccount], which soft-deletes
-  /// an account with history so it can be restored from Deleted accounts,
-  /// this leaves nothing behind — no account, no transactions, and no
-  /// planned-payment templates — so it no longer counts in totals,
-  /// reports or net worth. Returns how many records were removed.
-  Future<int> deleteAccountPermanently(String id) => _runMutation(() async {
+  /// Permanently removes [id] along with the linked data the user chose to
+  /// delete: transactions, planned-payment templates/schedules, and loan data.
+  /// Defaults delete everything so direct callers (and tests) wipe all traces.
+  Future<int> deleteAccountPermanently(
+    String id, {
+    bool deleteTransactions = true,
+    bool deletePlannedPayments = true,
+    bool deleteLoanData = true,
+  }) => _runMutation(() async {
     final account = accountById(state, id);
     if (account == null) return 0;
     bool touches(TransactionRecord t) =>
         t.accountId == id || t.counterAccountId == id;
-    final removed = state.transactions.where(touches).length;
+    bool isPlanned(TransactionRecord t) =>
+        t.status == 'scheduled' || t.status == 'paused';
+    bool isLoanTx(TransactionRecord t) =>
+        t.type == 'loan_repayment' || t.type == 'interest_out';
+
+    final remainingTransactions = <TransactionRecord>[];
+    var removed = 0;
+    for (final t in state.transactions) {
+      if (!touches(t)) {
+        remainingTransactions.add(t);
+        continue;
+      }
+      if (isPlanned(t)) {
+        if (deletePlannedPayments) {
+          removed++;
+        } else {
+          remainingTransactions.add(
+            t.status == 'scheduled' ? t.copyWith(status: 'paused') : t,
+          );
+        }
+      } else if (isLoanTx(t) && deleteLoanData) {
+        removed++;
+      } else if (deleteTransactions) {
+        removed++;
+      } else {
+        remainingTransactions.add(t);
+      }
+    }
+
     final prefs = state.preferences;
-    final remainingRules = prefs.futureGenerationRules
-        ?.where((r) => r.accountId != id && r.counterAccountId != id)
-        .toList();
+    final remainingRules = deletePlannedPayments
+        ? prefs.futureGenerationRules
+              ?.where((r) => r.accountId != id && r.counterAccountId != id)
+              .toList()
+        : prefs.futureGenerationRules;
+    final remainingLoanIds = deleteLoanData
+        ? prefs.loanPriorityIds.where((loanId) => loanId != id).toList()
+        : prefs.loanPriorityIds;
+
     await _commit(
       state.copyWith(
         accounts: state.accounts.where((a) => a.id != id).toList(),
-        transactions: state.transactions.where((t) => !touches(t)).toList(),
+        transactions: remainingTransactions,
         preferences: prefs.copyWith(
-          loanPriorityIds: prefs.loanPriorityIds
-              .where((loanId) => loanId != id)
-              .toList(),
+          loanPriorityIds: remainingLoanIds,
           futureGenerationRules: remainingRules,
         ),
       ),
@@ -4176,6 +4367,7 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<void> _commit(
     LedgerState next, {
     bool publishAfterSave = false,
+    bool markUnsynced = true,
   }) async {
     _assertEditableForCurrentSession();
     final active = _activeUser;
@@ -4238,7 +4430,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     // (Dart only switches tasks at `await`/microtask boundaries), any other
     // callback can only ever observe both together, never the flag stale
     // and `state` already updated.
-    if (!_isRestoring) {
+    if (!_isRestoring && markUnsynced) {
       final prefs = await SharedPreferences.getInstance();
       _checkSession();
       if (!await prefs.setBool('has_unsynced_changes', true)) {
@@ -4284,7 +4476,7 @@ class LedgerController extends StateNotifier<LedgerState> {
       _syncSpoolPolling();
     }
 
-    if (!_isRestoring) {
+    if (!_isRestoring && markUnsynced) {
       _autoBackupTimer?.cancel();
       if (!LedgerProvidersConfig.disableAutoBackup) {
         final backupUser = _activeUser;

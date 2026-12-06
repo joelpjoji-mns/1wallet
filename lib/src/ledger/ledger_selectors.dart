@@ -726,6 +726,10 @@ Money totalBalance(
         }
       }
     } else {
+      final account = accountById(state, transaction.accountId);
+      if (account != null && !account.countsInReports) {
+        continue;
+      }
       if (incomeTypes.contains(transaction.type)) {
         final converted = convertMoneyForDisplay(
           state,

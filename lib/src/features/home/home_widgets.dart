@@ -11,7 +11,6 @@ import 'home_screen.dart';
 import 'home_widgets_new.dart';
 import 'home_widgets_insights.dart';
 
-import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
@@ -214,8 +213,6 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
     final currencyBreakdown = ref.watch(
       homeCurrencyBreakdownProvider(selectedAccountId),
     );
-    final syncState = ref.watch(cloudSyncControllerProvider);
-    final isStale = syncState.isStale;
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -374,29 +371,6 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
             ],
           ),
           const SizedBox(height: AppSpacing.xxxs * 0.75),
-          if (isStale)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxxs,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.errorContainer.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                ),
-                child: Text(
-                  syncState.hasConflict
-                      ? 'Stale · Sync conflict'
-                      : 'Stale · Sync failed',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.error,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
           TweenAnimationBuilder<double>(
             duration: const Duration(milliseconds: 600),
             curve: Curves.easeOutCubic,

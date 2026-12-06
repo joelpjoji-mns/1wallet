@@ -4,7 +4,7 @@
   
   <br/>
   
-  <img src="https://raw.githubusercontent.com/joelpjoji-mns/1Wallet/main/assets/icon/icon.png" width="150" height="150" alt="1Wallet Logo" style="border-radius: 25%; box-shadow: 0 4px 15px rgba(0,0,0,0.6); border: 4px solid #315DA8;">
+  <img src="https://raw.githubusercontent.com/joelpjoji-mns/1wallet/main/assets/brand/icon.png" width="150" height="150" alt="1Wallet Logo" style="border-radius: 25%; box-shadow: 0 4px 15px rgba(0,0,0,0.6); border: 4px solid #315DA8;">
   
   <h1>💸 1Wallet 💸</h1>
   

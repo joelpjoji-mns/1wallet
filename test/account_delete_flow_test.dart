@@ -273,10 +273,9 @@ void main() {
     });
 
     testWidgets(
-      'blocks deletion if account is linked to active planned recurring payments',
+      'Delete account dialog offers checkboxes for transactions and planned payments and keeps transactions when unchecked',
       (tester) async {
         final base = sampleLedgerState();
-        // Add a scheduled/planned payment linked to acc-bank
         final plan = TransactionRecord(
           id: 'plan-test-1',
           type: 'expense',
@@ -287,7 +286,6 @@ void main() {
           baseAmount: const Money(amountMinor: 50000, currency: 'INR'),
           occurredAt: DateTime.now().add(const Duration(days: 3)),
         );
-
         final stateWithPlan = base.copyWith(
           transactions: [...base.transactions, plan],
         );
@@ -314,174 +312,74 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tap Delete account button
         final deleteBtn = find.widgetWithText(OutlinedButton, 'Delete account');
         await tester.ensureVisible(deleteBtn);
         await tester.pumpAndSettle();
         await tester.tap(deleteBtn);
         await tester.pumpAndSettle();
 
-        // Expect blocking dialog
-        expect(find.text('Cannot delete account'), findsOneWidget);
-        expect(find.textContaining('planned payment'), findsOneWidget);
+        expect(find.textContaining('Delete transactions'), findsOneWidget);
+        expect(find.text('Delete planned payments'), findsOneWidget);
 
-        // Dismiss dialog
-        await tester.tap(find.text('OK'));
+        // Uncheck "Delete transactions" so past transactions are preserved.
+        await tester.tap(find.textContaining('Delete transactions'));
         await tester.pumpAndSettle();
 
-        // Account must still exist
-        final account = container
-            .read(ledgerProvider)
-            .accounts
-            .firstWhere((a) => a.id == 'acc-bank');
-        expect(account.isDeleted, isFalse);
-      },
-    );
-
-    testWidgets(
-      'allows deleting account with transactions, marking isDeleted=true while preserving past records',
-      (tester) async {
-        final base = sampleLedgerState();
-        // Remove any scheduled payments on acc-bank so it only has historical transactions
-        final cleared = base.copyWith(
-          transactions: base.transactions
-              .where((t) => t.status != 'scheduled' && t.status != 'paused')
-              .toList(),
+        await tester.tap(
+          find.byKey(const ValueKey('confirm-delete-forever-account')),
         );
-
-        final prefs = await SharedPreferences.getInstance();
-        final container = ProviderContainer(
-          overrides: authenticatedSampleOverrides(
-            ledger: cleared,
-            prefs: prefs,
-          ),
-        );
-        addTearDown(container.dispose);
-        await container
-            .read(ledgerProvider.notifier)
-            .restoreLedgerState(cleared);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: AccountEditorScreen(accountId: 'acc-bank'),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final deleteBtn = find.widgetWithText(OutlinedButton, 'Delete account');
-        await tester.ensureVisible(deleteBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(deleteBtn);
-        await tester.pumpAndSettle();
-
-        // Expect deletion confirmation dialog mentioning preserved transactions
-        expect(find.text('Delete account?'), findsOneWidget);
-        expect(
-          find.textContaining(
-            'All previous transactions under this account will remain safely preserved',
-          ),
-          findsOneWidget,
-        );
-
-        // Confirm deletion
-        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
         await tester.pumpAndSettle();
 
         final finalLedger = container.read(ledgerProvider);
-        final deletedAcc = finalLedger.accounts.firstWhere(
-          (a) => a.id == 'acc-bank',
+        expect(accountById(finalLedger, 'acc-bank'), isNull);
+        expect(
+          finalLedger.transactions.where(
+            (t) =>
+                t.accountId == 'acc-bank' &&
+                t.status != 'scheduled' &&
+                t.status != 'paused',
+          ),
+          isNotEmpty,
         );
-        expect(deletedAcc.isDeleted, isTrue);
-
-        // Historical transactions belonging to this account are intact
-        final transactions = finalLedger.transactions.where(
-          (t) => t.accountId == 'acc-bank',
+        expect(
+          finalLedger.transactions.any((t) => t.id == 'plan-test-1'),
+          isFalse,
         );
-        expect(transactions, isNotEmpty);
       },
     );
 
-    testWidgets(
-      'hidden EMI templates of archived loans do not block deleting the source account',
-      (tester) async {
+    test(
+      'archived accounts are excluded from totalBalance and netWorth while keeping history in reports',
+      () {
         final base = sampleLedgerState();
-        final cleared = base.copyWith(
+        final withArchivedLoan = base.copyWith(
           accounts: [
             ...base.accounts,
             const Account(
-              id: 'acc-old-loan',
-              name: 'Old car loan',
+              id: 'acc-arch-loan',
+              name: 'Archived Overpaid Loan',
               type: 'loan',
               currency: 'INR',
-              openingBalance: Money(amountMinor: -100000, currency: 'INR'),
+              openingBalance: Money(amountMinor: 415548, currency: 'INR'),
               isArchived: true,
-            ),
-          ],
-          transactions: [
-            ...base.transactions.where(
-              (t) => t.status != 'scheduled' && t.status != 'paused',
-            ),
-            TransactionRecord(
-              id: 'emi-old-loan',
-              type: 'loan_repayment',
-              status: 'paused',
-              source: 'recurring',
-              accountId: 'acc-bank',
-              counterAccountId: 'acc-old-loan',
-              amount: const Money(amountMinor: 5000, currency: 'INR'),
-              baseAmount: const Money(amountMinor: 5000, currency: 'INR'),
-              occurredAt: DateTime.now().add(const Duration(days: 3)),
+              includeInTotals: true,
+              includeInReports: true,
+              includeInNetWorth: true,
             ),
           ],
         );
-
-        final prefs = await SharedPreferences.getInstance();
-        final container = ProviderContainer(
-          overrides: authenticatedSampleOverrides(
-            ledger: cleared,
-            prefs: prefs,
-          ),
-        );
-        addTearDown(container.dispose);
-        await container
-            .read(ledgerProvider.notifier)
-            .restoreLedgerState(cleared);
         expect(
-          visiblePlansLinkedToAccount(
-            container.read(ledgerProvider),
-            'acc-bank',
-          ),
-          isEmpty,
+          totalBalance(withArchivedLoan).amountMinor,
+          totalBalance(base).amountMinor,
         );
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: AccountEditorScreen(accountId: 'acc-bank'),
-            ),
-          ),
+        expect(
+          netWorth(withArchivedLoan).total.amountMinor,
+          netWorth(base).total.amountMinor,
         );
-        await tester.pumpAndSettle();
-
-        final deleteBtn = find.widgetWithText(OutlinedButton, 'Delete account');
-        await tester.ensureVisible(deleteBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(deleteBtn);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Cannot delete account'), findsNothing);
-        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-        await tester.pumpAndSettle();
-
-        final bank = container
-            .read(ledgerProvider)
-            .accounts
-            .firstWhere((a) => a.id == 'acc-bank');
-        expect(bank.isDeleted, isTrue);
+        expect(
+          accountById(withArchivedLoan, 'acc-arch-loan')!.countsInReports,
+          isTrue,
+        );
       },
     );
   });
@@ -684,7 +582,7 @@ void main() {
     );
 
     testWidgets(
-      'AccountEditorScreen Delete forever purges the account and its transactions',
+      'AccountEditorScreen Delete removes the account and its transactions by default',
       (tester) async {
         final base = sampleLedgerState();
         final prefs = await SharedPreferences.getInstance();
@@ -704,13 +602,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final deleteForeverBtn = find.text('Delete forever');
-        await tester.ensureVisible(deleteForeverBtn);
+        final deleteBtn = find.widgetWithText(OutlinedButton, 'Delete account');
+        await tester.ensureVisible(deleteBtn);
         await tester.pumpAndSettle();
-        await tester.tap(deleteForeverBtn);
+        await tester.tap(deleteBtn);
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('permanently?'), findsOneWidget);
+        expect(find.textContaining('Delete transactions'), findsOneWidget);
         await tester.tap(
           find.byKey(const ValueKey('confirm-delete-forever-account')),
         );
@@ -724,6 +622,75 @@ void main() {
                 t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
           ),
           isEmpty,
+        );
+      },
+    );
+
+    test(
+      'zeroOutAccountOpeningBalance zeroes opening balance and adds balancing Uncategorized tx 1 day before earliest tx',
+      () async {
+        final base = sampleLedgerState();
+        final earliestDate = DateTime(2023, 12, 30, 10, 0);
+        final seeded = base.copyWith(
+          accounts: [
+            const Account(
+              id: 'acc-bank',
+              name: 'HDFC Main',
+              type: 'bank',
+              currency: 'INR',
+              openingBalance: Money(amountMinor: 50000, currency: 'INR'),
+            ),
+          ],
+          transactions: [
+            TransactionRecord(
+              id: 'tx-first',
+              type: 'expense',
+              status: 'cleared',
+              source: 'manual',
+              accountId: 'acc-bank',
+              amount: const Money(amountMinor: 12000, currency: 'INR'),
+              baseAmount: const Money(amountMinor: 12000, currency: 'INR'),
+              occurredAt: earliestDate,
+            ),
+          ],
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(ledger: seeded, prefs: prefs),
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(ledgerProvider.notifier)
+            .restoreLedgerState(seeded);
+        final beforeBalance = accountBalanceMap(
+          container.read(ledgerProvider),
+        )['acc-bank']!.amountMinor;
+        expect(beforeBalance, 38000);
+
+        final changed = await container
+            .read(ledgerProvider.notifier)
+            .zeroOutAccountOpeningBalance('acc-bank');
+        expect(changed, isTrue);
+
+        final afterState = container.read(ledgerProvider);
+        final updatedAcc = accountById(afterState, 'acc-bank')!;
+        expect(updatedAcc.openingBalance.amountMinor, 0);
+        expect(
+          accountBalanceMap(afterState)['acc-bank']!.amountMinor,
+          beforeBalance,
+        );
+
+        final balancingTx = afterState.transactions.firstWhere(
+          (t) => t.id != 'tx-first',
+        );
+        expect(balancingTx.type, 'income');
+        expect(balancingTx.amount.amountMinor, 50000);
+        expect(balancingTx.categoryId, 'cat-uncategorized');
+        expect(
+          balancingTx.occurredAt,
+          earliestDate.subtract(const Duration(days: 1)),
         );
       },
     );

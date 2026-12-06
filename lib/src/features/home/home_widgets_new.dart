@@ -11,6 +11,7 @@ import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import 'home_components.dart';
 import 'home_history_link.dart';
+import 'home_screen.dart';
 import 'home_widget_card.dart';
 import 'home_widget_models.dart';
 
@@ -155,34 +156,16 @@ class SavingsRateHomeWidget extends ConsumerWidget {
       state.preferences.homeWidgetFilters,
       'savingsRate',
     );
-    final range = homeWidgetDateRange(period);
     final displayCurrency = state.preferences.displayCurrency.toUpperCase();
-
-    int totalIncomeMinor = 0;
-    int totalExpenseMinor = 0;
-
-    for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
-      if (t.occurredAt.isBefore(range.start) ||
-          !t.occurredAt.isBefore(range.end)) {
-        continue;
-      }
-
-      final converted = convertMoneyForDisplay(
-        state,
-        t.amount,
-        displayCurrency,
-      );
-      if (incomeTypes.contains(t.type)) {
-        totalIncomeMinor += converted.amountMinor;
-      } else if (expenseTypes.contains(t.type)) {
-        totalExpenseMinor += converted.amountMinor;
-      }
-    }
+    final selectedAccountId = ref.watch(homeSelectedAccountProvider);
+    final flow = flowForPeriod(
+      state,
+      period,
+      accountId: selectedAccountId,
+      targetCurrency: displayCurrency,
+    );
+    final totalIncomeMinor = flow.income.amountMinor;
+    final totalExpenseMinor = flow.expense.amountMinor;
 
     final netSavedMinor = totalIncomeMinor - totalExpenseMinor;
     final savingsRate = totalIncomeMinor > 0

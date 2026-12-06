@@ -13,11 +13,13 @@ import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/home/home_screen.dart';
-import 'package:one_wallet_flutter/src/features/home/home_widgets.dart';
+import 'package:one_wallet_flutter/src/features/home/home_widgets_new.dart';
 import 'package:one_wallet_flutter/src/features/main/main_shell.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_components.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
 import 'package:one_wallet_flutter/src/features/sync/sync_screen.dart';
+import 'package:one_wallet_flutter/src/features/transactions/transactions_screen.dart';
+import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 import 'package:one_wallet_flutter/src/widgets/bottom_island_nav.dart';
@@ -105,7 +107,7 @@ void main() {
   });
 
   testWidgets(
-    'HomeScreen shows Sync failed + plain-language reason + Sync now button and triggers manual_home sync',
+    'HomeScreen and BalanceHomeWidget hide sync and stale banners above/on Balance',
     (tester) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1;
@@ -122,79 +124,23 @@ void main() {
           lastPushedAt: '2026-12-06T09:00:00.000Z',
         ),
       );
-      final syncController = _RecordingCloudSyncController(syncState);
 
       await tester.pumpWidget(
         _wrapWithProviders(
           prefs: prefs,
           syncState: syncState,
-          syncController: syncController,
+          syncController: _RecordingCloudSyncController(syncState),
           child: HomeScreen(onMenuPressed: () {}, onTabSelected: (_) {}),
         ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Sync failed'), findsOneWidget);
-      expect(find.textContaining('appear to be offline'), findsOneWidget);
-      expect(find.text('Sync now'), findsOneWidget);
-
-      await tester.tap(find.text('Sync now'));
-      await tester.pump();
-
-      expect(syncController.fullSyncReasons, ['manual_home']);
-    },
-  );
-
-  testWidgets(
-    'BalanceHomeWidget displays explicit Stale badge on error and conflict',
-    (tester) async {
-      final prefs = await SharedPreferences.getInstance();
-      final errorSync = _RecordingCloudSyncController(
-        const CloudSyncState(
-          phase: CloudSyncPhase.error,
-          error: 'Network timeout',
-        ),
-      );
-
-      await tester.pumpWidget(
-        _wrapWithProviders(
-          prefs: prefs,
-          syncState: errorSync.state,
-          syncController: errorSync,
-          child: SingleChildScrollView(
-            child: BalanceHomeWidget(
-              state: sampleLedgerState(),
-              onTabSelected: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Stale · Sync failed'), findsOneWidget);
-
-      final conflictSync = _RecordingCloudSyncController(
-        const CloudSyncState(
-          phase: CloudSyncPhase.error,
-          error: 'Wallet changed during overwrite. Cloud is ahead.',
-        ),
-      );
-
-      await tester.pumpWidget(
-        _wrapWithProviders(
-          prefs: prefs,
-          syncState: conflictSync.state,
-          syncController: conflictSync,
-          child: SingleChildScrollView(
-            child: BalanceHomeWidget(
-              state: sampleLedgerState(),
-              onTabSelected: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Stale · Sync conflict'), findsOneWidget);
+      expect(find.text('Sync failed'), findsNothing);
+      expect(find.text('Changes pending'), findsNothing);
+      expect(find.text('Synced'), findsNothing);
+      expect(find.text('Stale · Sync failed'), findsNothing);
+      expect(find.text('Stale · Sync conflict'), findsNothing);
     },
   );
 
@@ -511,6 +457,294 @@ void main() {
 
       expect(find.byType(BottomIslandNavBar), findsOneWidget);
       expect(find.byTooltip('Add record'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TransactionsScreen monthly Balance ignores void transactions and matches totalBalance',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      final prefs = await SharedPreferences.getInstance();
+      final base = sampleLedgerState();
+      final testState = base.copyWith(
+        preferences: base.preferences.copyWith(displayCurrency: 'INR'),
+        accounts: [
+          const Account(
+            id: 'acc-main',
+            name: 'Main Bank',
+            type: 'bank',
+            currency: 'INR',
+            openingBalance: Money(amountMinor: 100000, currency: 'INR'),
+          ),
+        ],
+        transactions: [
+          TransactionRecord(
+            id: 'tx-cleared',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-main',
+            amount: const Money(amountMinor: 25000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 25000, currency: 'INR'),
+            occurredAt: DateTime(2026, 5, 10),
+            name: 'Groceries',
+          ),
+          TransactionRecord(
+            id: 'tx-void',
+            type: 'expense',
+            status: 'void',
+            source: 'manual',
+            accountId: 'acc-main',
+            amount: const Money(amountMinor: 40000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 40000, currency: 'INR'),
+            occurredAt: DateTime(2026, 5, 12),
+            name: 'Voided Order',
+          ),
+        ],
+      );
+      final expectedBalance = formatMoney(
+        totalBalance(testState),
+        testState.preferences.locale,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            ...authenticatedSampleOverrides(prefs: prefs, ledger: testState),
+            themeControllerProvider.overrideWith(
+              (_) => _StaticThemeController(),
+            ),
+            authControllerProvider.overrideWith(
+              (_) => _RecordingAuthController(
+                const AuthState(
+                  phase: AuthPhase.signedIn,
+                  googleSignInAvailable: true,
+                  user: AuthUser(
+                    id: 'sample-uid',
+                    email: 'sample-user@example.test',
+                    displayName: 'Sample User',
+                    provider: 'google.com',
+                  ),
+                ),
+              ),
+            ),
+            cloudSyncControllerProvider.overrideWith(
+              (_) => _RecordingCloudSyncController(
+                const CloudSyncState(phase: CloudSyncPhase.idle),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: AdaptiveLiquidGlassLayer(
+              settings: const LiquidGlassSettings(),
+              child: Scaffold(body: TransactionsScreen(onMenuPressed: () {})),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Balance $expectedBalance'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SavingsRateHomeWidget ignores void, finished, excluded transactions, and accounts with includeInReports false',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final inCurrentMonth = DateTime(now.year, now.month, 2, 10);
+      final base = sampleLedgerState();
+      final testState = base.copyWith(
+        preferences: base.preferences.copyWith(
+          displayCurrency: 'INR',
+          homeWidgetFilters: const {'savingsRate': 'this_month'},
+        ),
+        accounts: [
+          const Account(
+            id: 'acc-included',
+            name: 'Included Bank',
+            type: 'bank',
+            currency: 'INR',
+            openingBalance: Money(amountMinor: 0, currency: 'INR'),
+            includeInReports: true,
+          ),
+          const Account(
+            id: 'acc-excluded',
+            name: 'Excluded Account',
+            type: 'bank',
+            currency: 'INR',
+            openingBalance: Money(amountMinor: 0, currency: 'INR'),
+            includeInReports: false,
+          ),
+        ],
+        transactions: [
+          TransactionRecord(
+            id: 'tx-inc',
+            type: 'income',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-included',
+            amount: const Money(amountMinor: 100000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 100000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+          ),
+          TransactionRecord(
+            id: 'tx-exp',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-included',
+            amount: const Money(amountMinor: 25000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 25000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+          ),
+          TransactionRecord(
+            id: 'tx-void',
+            type: 'expense',
+            status: 'void',
+            source: 'manual',
+            accountId: 'acc-included',
+            amount: const Money(amountMinor: 50000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 50000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+          ),
+          TransactionRecord(
+            id: 'tx-finished',
+            type: 'expense',
+            status: 'finished',
+            source: 'manual',
+            accountId: 'acc-included',
+            amount: const Money(amountMinor: 50000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 50000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+          ),
+          TransactionRecord(
+            id: 'tx-excluded-flag',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-included',
+            amount: const Money(amountMinor: 50000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 50000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+            isExcludedFromReports: true,
+          ),
+          TransactionRecord(
+            id: 'tx-excluded-account',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-excluded',
+            amount: const Money(amountMinor: 50000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 50000, currency: 'INR'),
+            occurredAt: inCurrentMonth,
+          ),
+        ],
+      );
+
+      final expectedFlow = flowForPeriod(
+        testState,
+        'this_month',
+        targetCurrency: 'INR',
+      );
+      expect(expectedFlow.income.amountMinor, 100000);
+      expect(expectedFlow.expense.amountMinor, 25000);
+      final expectedNetSaved = formatMoney(
+        const Money(amountMinor: 75000, currency: 'INR'),
+        testState.preferences.locale,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            ...authenticatedSampleOverrides(prefs: prefs, ledger: testState),
+            themeControllerProvider.overrideWith(
+              (_) => _StaticThemeController(),
+            ),
+            authControllerProvider.overrideWith(
+              (_) => _RecordingAuthController(
+                const AuthState(
+                  phase: AuthPhase.signedIn,
+                  googleSignInAvailable: true,
+                  user: AuthUser(
+                    id: 'sample-uid',
+                    email: 'sample-user@example.test',
+                    displayName: 'Sample User',
+                    provider: 'google.com',
+                  ),
+                ),
+              ),
+            ),
+            cloudSyncControllerProvider.overrideWith(
+              (_) => _RecordingCloudSyncController(
+                const CloudSyncState(phase: CloudSyncPhase.idle),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: AdaptiveLiquidGlassLayer(
+              settings: const LiquidGlassSettings(),
+              child: Scaffold(
+                body: SavingsRateHomeWidget(
+                  state: testState,
+                  onTabSelected: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('75% of income saved · this_month'), findsOneWidget);
+      expect(find.text(expectedNetSaved), findsOneWidget);
+    },
+  );
+
+  test(
+    'LedgerController only marks has_unsynced_changes for ledger/synced changes, not local UI preferences',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final base = sampleLedgerState();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(prefs: prefs, ledger: base),
+      );
+      addTearDown(container.dispose);
+
+      await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+      await prefs.remove('has_unsynced_changes');
+
+      await container
+          .read(ledgerProvider.notifier)
+          .updatePreferencesWith(
+            (p) => p.copyWith(
+              privacyModeEnabled: !p.privacyModeEnabled,
+              showArchivedAccounts: !p.showArchivedAccounts,
+            ),
+          );
+      await container
+          .read(ledgerProvider.notifier)
+          .setHomeWidgetPreferences(
+            filters: const {'savingsRate': 'this_month'},
+          );
+
+      expect(prefs.getBool('has_unsynced_changes') ?? false, isFalse);
+
+      await container.read(ledgerProvider.notifier).setDisplayCurrency('USD');
+      expect(prefs.getBool('has_unsynced_changes'), isTrue);
     },
   );
 }

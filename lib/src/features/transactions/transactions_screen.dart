@@ -198,35 +198,40 @@ final _transactionsFlowProvider = Provider.autoDispose
       for (final transaction in transactions) {
         if (transaction.status == 'scheduled' ||
             transaction.status == 'paused' ||
-            transaction.status == 'void') {
+            transaction.status == 'void' ||
+            transaction.status == 'finished') {
           continue;
         }
         if (transaction.isExcludedFromReports) continue;
+        if (filter.accountFilter == null) {
+          final account = accountById(state, transaction.accountId);
+          if (account != null && !account.countsInReports) {
+            continue;
+          }
+        }
         if (incomeTypes.contains(transaction.type)) {
-          income += transaction.baseAmount.amountMinor;
+          income += convertMoneyForDisplay(
+            state,
+            transaction.amount,
+            state.preferences.displayCurrency,
+          ).amountMinor;
         }
         if (expenseTypes.contains(transaction.type)) {
-          expense += transaction.baseAmount.amountMinor;
+          expense += convertMoneyForDisplay(
+            state,
+            transaction.amount,
+            state.preferences.displayCurrency,
+          ).amountMinor;
         }
       }
-      final baseIncome = Money(
-        amountMinor: income,
-        currency: state.preferences.baseCurrency,
-      );
-      final baseExpense = Money(
-        amountMinor: expense,
-        currency: state.preferences.baseCurrency,
-      );
       return (
-        income: convertMoneyForDisplay(
-          state,
-          baseIncome,
-          state.preferences.displayCurrency,
+        income: Money(
+          amountMinor: income,
+          currency: state.preferences.displayCurrency,
         ),
-        expense: convertMoneyForDisplay(
-          state,
-          baseExpense,
-          state.preferences.displayCurrency,
+        expense: Money(
+          amountMinor: expense,
+          currency: state.preferences.displayCurrency,
         ),
       );
     });
@@ -252,15 +257,20 @@ final _monthlyStatsProvider = Provider.autoDispose
       var running = state.accounts
           .where((a) => includedAccounts.contains(a.id))
           .fold<int>(0, (sum, a) {
-            final converted = convertMoneyForDisplay(
-              state,
-              a.openingBalance,
-              params.displayCurrency,
-            );
-            if (converted.currency != params.displayCurrency) {
-              return sum;
+            final openings = a.type == 'cash'
+                ? a.effectiveOpeningBalances
+                : [a.openingBalance];
+            for (final opening in openings) {
+              final converted = convertMoneyForDisplay(
+                state,
+                opening,
+                params.displayCurrency,
+              );
+              if (converted.currency == params.displayCurrency) {
+                sum += converted.amountMinor;
+              }
             }
-            return sum + converted.amountMinor;
+            return sum;
           });
 
       final monthlyBalances = <String, int>{};
@@ -272,6 +282,12 @@ final _monthlyStatsProvider = Provider.autoDispose
       ).reversed;
 
       for (final t in fullLedger) {
+        if (t.status == 'scheduled' ||
+            t.status == 'paused' ||
+            t.status == 'void' ||
+            t.status == 'finished') {
+          continue;
+        }
         final monthStr = monthFormat
             .format(t.occurredAt.toLocal())
             .toUpperCase();
@@ -282,9 +298,20 @@ final _monthlyStatsProvider = Provider.autoDispose
 
         var delta = 0;
         if (sourceIncluded) {
+          final sourceAccount = accountById(state, t.accountId);
+          final sourceMoney =
+              sourceAccount != null && sourceAccount.type == 'cash'
+              ? cashSourceTransactionMoney(
+                  t,
+                  heldCurrencies: cashHeldCurrenciesForAccount(
+                    state,
+                    sourceAccount,
+                  ),
+                )
+              : t.amount;
           final sourceConverted = convertMoneyForDisplay(
             state,
-            Money(amountMinor: sourceDelta(t), currency: t.amount.currency),
+            Money(amountMinor: sourceDelta(t), currency: sourceMoney.currency),
             params.displayCurrency,
           );
           if (sourceConverted.currency == params.displayCurrency) {
@@ -292,11 +319,16 @@ final _monthlyStatsProvider = Provider.autoDispose
           }
         }
         if (counterIncluded) {
+          final counterAccount = accountById(state, t.counterAccountId);
+          final counterMoney =
+              counterAccount != null && counterAccount.type == 'cash'
+              ? cashDestinationTransferMoney(t, counterAccount)
+              : (t.counterAmount ?? t.amount);
           final counterConverted = convertMoneyForDisplay(
             state,
             Money(
               amountMinor: counterDelta(t),
-              currency: (t.counterAmount ?? t.amount).currency,
+              currency: counterMoney.currency,
             ),
             params.displayCurrency,
           );
@@ -307,11 +339,6 @@ final _monthlyStatsProvider = Provider.autoDispose
         running += delta;
         monthlyBalances[monthStr] = running;
 
-        if (t.status == 'scheduled' ||
-            t.status == 'paused' ||
-            t.status == 'void') {
-          continue;
-        }
         if (t.isExcludedFromReports) continue;
         if (!sourceIncluded && !counterIncluded) continue;
 
