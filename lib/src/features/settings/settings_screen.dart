@@ -1479,6 +1479,8 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
                     (syncState.error != null ||
                         syncState.disabledReason != null)
                 ? '${syncState.error ?? syncState.disabledReason!}\nLast synced: $lastSyncedLabel'
+                : syncState.isReadOnly
+                ? 'Read-only on Web · Last synced: $lastSyncedLabel'
                 : 'Last synced: $lastSyncedLabel',
           ),
           trailing: FilledButton.tonalIcon(
@@ -1495,10 +1497,16 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
         const GlassDivider(),
         AppGroupedTile(
           leading: const Icon(Icons.tune_rounded),
-          title: const Text('Sync details & conflict resolution'),
+          title: Text(
+            syncState.isReadOnly
+                ? 'Sync & cloud verification'
+                : 'Sync details & conflict resolution',
+          ),
           subtitle: Text(
             syncState.hasConflict
                 ? 'Conflict needs your choice'
+                : syncState.isReadOnly
+                ? 'Live verification and cloud restore status'
                 : 'Interval, live verification, and backup status',
             style: syncState.hasConflict
                 ? textTheme.bodySmall?.copyWith(color: scheme.error)

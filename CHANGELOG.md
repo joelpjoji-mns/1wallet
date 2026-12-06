@@ -7,13 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.0.41] - 2026-12-06
 
 ### Changed
+- Removed the top Home screen `"Synced"` status bar when synced cleanly (and during routine background checks), keeping the Home banner visible only for `"Sync failed"` errors, conflicts, or pending uploads while `"Sync now"` remains available in Settings and Data & Sync.
+- Made Google-signed-in Web sessions strictly pull-only / read-only (`isReadOnlyWebProvider`, `CloudSyncState.isReadOnly`, `LedgerController` mutation guard, and hidden add FAB / exchange-rate refresh writes), preventing stale browser caches from triggering two-version cloud sync conflicts against Android while keeping offline local-only Web mode editable.
 - Switched Firebase Hosting (`wallet-1a5af.web.app`) from the separate React PWA to the unified Flutter Web build (`build/web` via `scripts/build-web.ps1` and `firebase.json`), so Web serves the exact same Flutter UI as Android.
 - Updated web authentication (`AuthRepository`) to use `FirebaseAuth.instance.signInWithPopup` / `reauthenticateWithPopup`, disabled QA email/password shortcuts on `kIsWeb`, added `kIsWeb` safety guards in notifications, app lock, receipt OCR, and hardware-encrypted account details, and added a self-unregistering cleanup service worker (`web/sw.js`) for returning browsers.
 
 ### Fixed
+- Kept the floating `BottomIslandNavBar` visible in `MainShell`'s wide/desktop layout (`>= 800px`) alongside the sidebar so desktop Web and PWA windows preserve the same bottom island navigation as Android.
+- Added `https://*.googleusercontent.com` to Firebase Hosting's `connect-src` CSP (`firebase.json`) so Google profile avatars load cleanly under Flutter CanvasKit XHR image fetches without CSP errors.
 - Guarded `BottomIslandNavBar` and `MainShell` against reading `PageController.page` while `positions.length != 1` (and keyed `_mainBody` for breakpoint reparenting), eliminating transient `Bad state: Too many elements` errors on mobile Web and breakpoint resizes.
 
 ## [1.0.40] - 2026-12-06

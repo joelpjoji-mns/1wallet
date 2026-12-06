@@ -126,6 +126,7 @@ class _MainShellState extends ConsumerState<MainShell>
     );
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (ref.read(isReadOnlyWebProvider)) return;
       ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
     });
     // The redirect that follows an offline → Google upgrade replaces the page
@@ -146,7 +147,9 @@ class _MainShellState extends ConsumerState<MainShell>
     _lightBackgroundPeriodicTimer = Timer.periodic(
       const Duration(minutes: 15),
       (_) {
-        ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
+        if (!ref.read(isReadOnlyWebProvider)) {
+          ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
+        }
         ref.read(ledgerProvider.notifier).processSpooledSms();
         ref.read(ledgerProvider.notifier).processSpooledNotifications();
       },
@@ -243,7 +246,9 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
+      if (!ref.read(isReadOnlyWebProvider)) {
+        ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
+      }
       ref.read(ledgerProvider.notifier).processSpooledSms();
       ref.read(ledgerProvider.notifier).processSpooledNotifications();
       final owner = ref.read(authControllerProvider).ownerId;
@@ -398,9 +403,11 @@ class _MainShellState extends ConsumerState<MainShell>
           ];
 
           final homeReordering = ref.watch(homeWidgetReorderModeProvider);
+          final isReadOnlyWeb = ref.watch(isReadOnlyWebProvider);
           final islandGlassFinish = ref.watch(islandBarGlassFinishProvider);
           final fabGlassFinish = ref.watch(fabGlassFinishProvider);
-          final showAction = selectedIndex != 0 || !homeReordering;
+          final showAction =
+              !isReadOnlyWeb && (selectedIndex != 0 || !homeReordering);
           final actionButton = selectedIndex == 3
               ? IslandFloatingActionButton(
                   key: ValueKey(
@@ -453,6 +460,22 @@ class _MainShellState extends ConsumerState<MainShell>
             child: actionButton,
           );
 
+          Widget buildBottomIslandNav({
+            required Widget? barAction,
+            required bool dockAction,
+          }) => BottomIslandNavBar(
+            key: ValueKey(
+              'island_nav_${theme.brightness}_${themeState.preference}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${islandGlassFinish.name}_${islandGlassFinish.blurSigmaLogical}',
+            ),
+            items: tabs,
+            selectedIndex: selectedIndex,
+            onSelected: _selectTab,
+            action: barAction,
+            compactAction: dockAction,
+            pageController: _pageController,
+            finish: islandGlassFinish,
+          );
+
           Widget mobileBody = Stack(
             children: [
               cachedMainBody!,
@@ -462,17 +485,9 @@ class _MainShellState extends ConsumerState<MainShell>
                 bottom: AppSpacing.xxs,
                 child: KeyedSubtree(
                   key: _discoveryNavigationKey,
-                  child: BottomIslandNavBar(
-                    key: ValueKey(
-                      'island_nav_${theme.brightness}_${themeState.preference}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${islandGlassFinish.name}_${islandGlassFinish.blurSigmaLogical}',
-                    ),
-                    items: tabs,
-                    selectedIndex: selectedIndex,
-                    onSelected: _selectTab,
-                    action: showAction ? action : null,
-                    compactAction: selectedIndex == 2,
-                    pageController: _pageController,
-                    finish: islandGlassFinish,
+                  child: buildBottomIslandNav(
+                    barAction: showAction ? action : null,
+                    dockAction: selectedIndex == 2,
                   ),
                 ),
               ),
@@ -493,16 +508,34 @@ class _MainShellState extends ConsumerState<MainShell>
                   ),
                 ),
                 Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: cachedMainBody),
-                      if (showAction)
-                        Positioned(
-                          right: AppSpacing.xl,
-                          bottom: AppSpacing.xl,
-                          child: action,
-                        ),
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, paneConstraints) {
+                      final wideDesktopFab =
+                          paneConstraints.maxWidth >=
+                          AppSizes.islandMaxWidth + 200;
+                      return Stack(
+                        children: [
+                          Positioned.fill(child: cachedMainBody),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: AppSpacing.xxs,
+                            child: buildBottomIslandNav(
+                              barAction: null,
+                              dockAction: false,
+                            ),
+                          ),
+                          if (showAction)
+                            Positioned(
+                              right: AppSpacing.xl,
+                              bottom: wideDesktopFab
+                                  ? AppSpacing.xl
+                                  : AppSizes.bottomBar + AppSpacing.md,
+                              child: action,
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],
@@ -516,12 +549,11 @@ class _MainShellState extends ConsumerState<MainShell>
           final discovery = owner == null
               ? null
               : ref.watch(discoveryControllerProvider(owner));
-          final snackBarBottomInset = isDesktop
-              ? AppSpacing.md
-              : (AppSizes.bottomBarClearance + 64 + AppSpacing.md).clamp(
-                  0.0,
-                  MediaQuery.sizeOf(context).height * 0.35,
-                );
+          final snackBarBottomInset =
+              (AppSizes.bottomBarClearance + 64 + AppSpacing.md).clamp(
+                0.0,
+                MediaQuery.sizeOf(context).height * 0.35,
+              );
           return SnackBarTheme(
             data: theme.snackBarTheme.copyWith(
               insetPadding: EdgeInsets.fromLTRB(

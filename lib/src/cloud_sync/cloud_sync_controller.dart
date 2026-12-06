@@ -29,6 +29,16 @@ final cloudSyncControllerProvider =
       return CloudSyncController(ref);
     });
 
+/// True when the active session is an authenticated read-only Web viewer.
+/// Offline-only browser wallets (`isLocalOnly`) remain locally editable.
+final isReadOnlyWebProvider = Provider<bool>((ref) {
+  final isReadOnlyPlatform =
+      CloudSyncController.readOnlyModeOverrideForTesting ?? kIsWeb;
+  if (!isReadOnlyPlatform) return false;
+  final auth = ref.watch(authControllerProvider);
+  return !auth.isLocalOnly && auth.isAuthenticated;
+});
+
 enum CloudSyncPhase { disabled, idle, checking, restoring, uploading, error }
 
 @immutable
@@ -57,6 +67,7 @@ class CloudSyncState {
     this.cloudVerificationStatus,
     this.lastVerifiedAt,
     this.accountDeletionPending = false,
+    this.isReadOnly = false,
   });
 
   final CloudSyncPhase phase;
@@ -82,11 +93,14 @@ class CloudSyncState {
   final String? cloudVerificationStatus;
   final DateTime? lastVerifiedAt;
   final bool accountDeletionPending;
+  final bool isReadOnly;
 
   bool get isChecking => phase == CloudSyncPhase.checking;
   bool get isRestoring => phase == CloudSyncPhase.restoring;
   bool get hasConflict =>
-      phase == CloudSyncPhase.error && isCloudSyncConflictError(error);
+      !isReadOnly &&
+      phase == CloudSyncPhase.error &&
+      isCloudSyncConflictError(error);
   bool get isStale =>
       phase == CloudSyncPhase.error ||
       hasConflict ||
@@ -120,6 +134,7 @@ class CloudSyncState {
     Object? cloudVerificationStatus = _unset,
     Object? lastVerifiedAt = _unset,
     bool? accountDeletionPending,
+    bool? isReadOnly,
   }) {
     return CloudSyncState(
       phase: phase ?? this.phase,
@@ -179,6 +194,7 @@ class CloudSyncState {
           : lastVerifiedAt as DateTime?,
       accountDeletionPending:
           accountDeletionPending ?? this.accountDeletionPending,
+      isReadOnly: isReadOnly ?? this.isReadOnly,
     );
   }
 }
@@ -209,9 +225,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     _init();
   }
 
+  /// Test hook for exercising read-only Web pull behavior in VM unit tests.
+  @visibleForTesting
+  static bool? readOnlyModeOverrideForTesting;
+
+  static const readOnlyWebUploadMessage =
+      'Web app is read-only. Make edits in the Android app and tap Sync now.';
+
   final Ref _ref;
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
   LedgerController get _ledger => _ref.read(ledgerProvider.notifier);
+
+  bool get isReadOnlyClient => readOnlyModeOverrideForTesting ?? kIsWeb;
 
   static const GetOptions _serverGetOptions = GetOptions(source: Source.server);
 
@@ -373,6 +398,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     });
 
     _ref.listen(ledgerProvider, (previous, next) {
+      if (isReadOnlyClient) return;
       final user = _ref.read(authControllerProvider).user;
       if (user == null) return;
       if (_localClearInProgress) return;
@@ -442,6 +468,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     _userDocSubscription = null;
     _cancelTimers();
     state = CloudSyncState(
+      isReadOnly: isReadOnlyClient,
       disabledReason: _isOfflineMode
           ? offlineModeSyncDisabledReason
           : 'Sign in with Google to enable sync.',
@@ -474,6 +501,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }
 
   Future<void> updateSyncInterval(int? hours) async {
+    if (isReadOnlyClient) return;
     final user = _ref.read(authControllerProvider).user;
     if (user == null) {
       state = state.copyWith(
@@ -530,6 +558,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
+    if (isReadOnlyClient) {
+      await prefs.remove('has_unsynced_changes');
+      await prefs.remove('last_local_modified_at');
+      if (!_isCurrent(user.id, epoch)) return;
+      if (state.pendingUpload || !state.isReadOnly) {
+        state = state.copyWith(pendingUpload: false, isReadOnly: true);
+      }
+      if (fromResume || fromScreen) {
+        unawaited(fullSync(reason: fromResume ? 'resume' : 'screen'));
+      }
+      return;
+    }
     final hasUnsynced = prefs.getBool('has_unsynced_changes') ?? false;
     final isPending = hasUnsynced || state.pendingUpload;
 
@@ -600,6 +640,56 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final localLatestTx = getLatestTransactionDate(localLedger);
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(user.id, epoch);
+      if (isReadOnlyClient) {
+        await prefs.remove('has_unsynced_changes');
+        await prefs.remove('last_local_modified_at');
+        _ensureCurrent(user.id, epoch);
+        state = state.copyWith(
+          isReadOnly: true,
+          pendingUpload: false,
+          cloudTransactionCount: cloudState.transactionCount,
+          cloudAccountCount: cloudState.accountCount,
+          cloudLatestTransactionAt: cloudState.latestTransactionAt,
+        );
+        if (!userDoc.exists) {
+          state = state.copyWith(
+            phase: CloudSyncPhase.idle,
+            error: null,
+            pendingUpload: false,
+          );
+          return;
+        }
+        final forcePull =
+            reason.startsWith('manual') ||
+            reason == 'sync_screen' ||
+            reason == 'screen' ||
+            reason == 'resume' ||
+            reason == 'remote_change';
+        final shouldPull =
+            forcePull ||
+            shouldPullCloudSnapshot(
+              hasLocalUserData: _walletHasUserData(localLedger),
+              hasUnsyncedLocalChanges: false,
+              cloudUpdatedAt: cloudUpdatedAt,
+              localModifiedAt: null,
+              cloudRevision: cloudRevision,
+              lastKnownCloudRevision: metadata.lastCloudRevision,
+              cloudLastWriterDeviceId: lastWriterDeviceId,
+              localDeviceId: metadata.deviceId,
+              localLatestTransactionAt: localLatestTx,
+              cloudLatestTransactionAt: cloudState.latestTransactionAt,
+            );
+        if (shouldPull) {
+          await _restoreFromCloud(user.id, metadata);
+        } else {
+          state = state.copyWith(
+            phase: CloudSyncPhase.idle,
+            error: null,
+            pendingUpload: false,
+          );
+        }
+        return;
+      }
       final hasUnsyncedChanges = prefs.getBool('has_unsynced_changes') ?? false;
       final localModifiedAtStr = prefs.getString('last_local_modified_at');
       final localModifiedAt = localModifiedAtStr != null
@@ -652,6 +742,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   /// baseline again inside its Firestore transaction so a write racing this
   /// read is still reported as a conflict instead of being overwritten.
   Future<CloudWriteResult> overwriteCloudWithLocal() async {
+    if (isReadOnlyClient) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: readOnlyWebUploadMessage,
+      );
+    }
     final user = _ref.read(authControllerProvider).user;
     if (user == null || state.phase == CloudSyncPhase.disabled) {
       return const CloudWriteResult(CloudWriteOutcome.unavailable);
@@ -732,7 +828,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         expectedLocalRevision: expectedRevision,
       );
       if (!_isCurrent(user.id, epoch)) return;
-      if (state.phase == CloudSyncPhase.error) {
+      if (state.phase == CloudSyncPhase.error && !isReadOnlyClient) {
         // A failed cloud read must never turn a local-only wallet into an
         // apparent clean state; otherwise a later background upload might
         // replace the cloud wallet without another explicit choice.
@@ -748,7 +844,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
       state = state.copyWith(
         phase: CloudSyncPhase.error,
-        pendingUpload: true,
+        pendingUpload: !isReadOnlyClient,
         error: 'Could not replace the local wallet: $error',
       );
     }
@@ -893,6 +989,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         error: null,
         bootstrappedUserId: null,
         bootstrapComplete: false,
+        isReadOnly: isReadOnlyClient,
+        pendingUpload: isReadOnlyClient ? false : state.pendingUpload,
       );
 
       await _userDocSubscription?.cancel();
@@ -1011,6 +1109,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       state = state.copyWith(hasCloudWallet: walletDataExists);
 
+      if (isReadOnlyClient) {
+        final prefs = await SharedPreferences.getInstance();
+        _ensureCurrent(userId, epoch);
+        await prefs.remove('has_unsynced_changes');
+        await prefs.remove('last_local_modified_at');
+        _ensureCurrent(userId, epoch);
+        state = state.copyWith(isReadOnly: true, pendingUpload: false);
+      }
+
       if (walletDataExists) {
         final cloudState = _cloudWriteStateFromDocData(userDoc.data());
         final lastWriterDeviceId = cloudState.lastWriterDeviceId;
@@ -1022,9 +1129,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         final localLatestTx = getLatestTransactionDate(localLedger);
         final prefs = await SharedPreferences.getInstance();
         _ensureCurrent(userId, epoch);
-        final hasUnsyncedChanges =
-            prefs.getBool('has_unsynced_changes') ?? false;
-        final localModifiedAtStr = prefs.getString('last_local_modified_at');
+        final hasUnsyncedChanges = isReadOnlyClient
+            ? false
+            : (prefs.getBool('has_unsynced_changes') ?? false);
+        final localModifiedAtStr = isReadOnlyClient
+            ? null
+            : prefs.getString('last_local_modified_at');
         final localModifiedAt = localModifiedAtStr != null
             ? DateTime.tryParse(localModifiedAtStr)
             : null;
@@ -1039,18 +1149,20 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           'CloudSync _bootstrap: userDoc.exists=${userDoc.exists}, lastWriterDeviceId=$lastWriterDeviceId, metadata.deviceId=${metadata.deviceId}, hasUserData=$hasUserData, hasUnsyncedChanges=$hasUnsyncedChanges, localModifiedAt=$localModifiedAt, cloudUpdatedAt=$cloudUpdatedAt, localLatestTx=$localLatestTx, cloudLatestTx=${cloudState.latestTransactionAt}',
         );
 
-        final bool shouldPull = shouldPullCloudSnapshot(
-          hasLocalUserData: hasUserData,
-          hasUnsyncedLocalChanges: hasUnsyncedChanges,
-          cloudUpdatedAt: cloudUpdatedAt,
-          localModifiedAt: localModifiedAt,
-          cloudRevision: cloudRevision,
-          lastKnownCloudRevision: metadata.lastCloudRevision,
-          cloudLastWriterDeviceId: lastWriterDeviceId,
-          localDeviceId: metadata.deviceId,
-          localLatestTransactionAt: localLatestTx,
-          cloudLatestTransactionAt: cloudState.latestTransactionAt,
-        );
+        final bool shouldPull = isReadOnlyClient
+            ? true
+            : shouldPullCloudSnapshot(
+                hasLocalUserData: hasUserData,
+                hasUnsyncedLocalChanges: hasUnsyncedChanges,
+                cloudUpdatedAt: cloudUpdatedAt,
+                localModifiedAt: localModifiedAt,
+                cloudRevision: cloudRevision,
+                lastKnownCloudRevision: metadata.lastCloudRevision,
+                cloudLastWriterDeviceId: lastWriterDeviceId,
+                localDeviceId: metadata.deviceId,
+                localLatestTransactionAt: localLatestTx,
+                cloudLatestTransactionAt: cloudState.latestTransactionAt,
+              );
 
         if (shouldPull) {
           // We have cloud data (chunked, via `userDoc`/`wallet_backups`, or
@@ -1061,7 +1173,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           _ensureCurrent(userId, epoch);
         }
 
-        if (!shouldPull && hasUnsyncedChanges) {
+        if (!isReadOnlyClient && !shouldPull && hasUnsyncedChanges) {
           state = state.copyWith(
             phase: CloudSyncPhase.idle,
             pendingUpload: true,
@@ -1072,13 +1184,17 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         // backup nor the legacy per-document collections) — a genuinely
         // fresh account.
         final localNow = _ref.read(ledgerProvider);
-        if (_walletHasUserData(localNow) &&
+        if (!isReadOnlyClient &&
+            _walletHasUserData(localNow) &&
             (localNow.userId == userId || localNow.userId == 'local-user')) {
           // No cloud data, but we have local data. Push local to cloud.
           await uploadSnapshot(reason: 'seed');
           _ensureCurrent(userId, epoch);
         } else {
-          state = state.copyWith(phase: CloudSyncPhase.idle);
+          state = state.copyWith(
+            phase: CloudSyncPhase.idle,
+            pendingUpload: false,
+          );
         }
       }
 
@@ -1128,6 +1244,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }
 
   void _scheduleUpload({bool immediate = false}) {
+    if (isReadOnlyClient) {
+      state = state.copyWith(pendingUpload: false, isReadOnly: true);
+      return;
+    }
     state = state.copyWith(pendingUpload: true);
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -1174,6 +1294,17 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }
 
   Future<CloudWriteResult> uploadSnapshot({required String reason}) {
+    if (isReadOnlyClient) {
+      if (state.pendingUpload) {
+        state = state.copyWith(pendingUpload: false, isReadOnly: true);
+      }
+      return Future.value(
+        const CloudWriteResult(
+          CloudWriteOutcome.unavailable,
+          message: readOnlyWebUploadMessage,
+        ),
+      );
+    }
     if (state.accountDeletionPending) {
       return Future.value(
         const CloudWriteResult(
@@ -1186,6 +1317,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (!cloudWritesAllowed(
       localOnlyMode: auth.isLocalOnly,
       signedInUserId: auth.user?.id,
+      readOnlyClient: isReadOnlyClient,
     )) {
       return Future.value(
         CloudWriteResult(
@@ -1694,7 +1826,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(userId, epoch);
-      final hasUnsyncedChanges = prefs.getBool('has_unsynced_changes') ?? false;
+      if (isReadOnlyClient) {
+        await prefs.remove('has_unsynced_changes');
+        await prefs.remove('last_local_modified_at');
+        _ensureCurrent(userId, epoch);
+      }
+      final hasUnsyncedChanges = isReadOnlyClient
+          ? false
+          : (prefs.getBool('has_unsynced_changes') ?? false);
 
       // `readCloudSyncVersionConsistent` above already positively verified
       // `ledger` accurately reflects this specific cloud revision — it is
@@ -1755,18 +1894,21 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         progress: 1.0,
         error: null,
         hasCloudWallet: true,
-        pendingUpload: !clean,
+        pendingUpload: isReadOnlyClient ? false : !clean,
+        isReadOnly: isReadOnlyClient,
         cloudTransactionCount: ledger.transactions.length,
         cloudAccountCount: ledger.accounts.length,
         cloudLatestTransactionAt: incomingLatest,
       );
-      unawaited(checkAndTriggerSync());
+      if (!isReadOnlyClient) {
+        unawaited(checkAndTriggerSync());
 
-      if (restoreData['_healedFromLegacyOrBackup'] == true) {
-        debugPrint(
-          'CloudSync: healing cloud with recovered legacy/backup data',
-        );
-        await uploadSnapshot(reason: 'heal_cloud_from_recovery');
+        if (restoreData['_healedFromLegacyOrBackup'] == true) {
+          debugPrint(
+            'CloudSync: healing cloud with recovered legacy/backup data',
+          );
+          await uploadSnapshot(reason: 'heal_cloud_from_recovery');
+        }
       }
     } on CloudSyncUnstableException catch (e) {
       if (!_isCurrent(userId, epoch)) return;
@@ -1880,8 +2022,17 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (!_isCurrent(user.id, epoch)) return;
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
-    final hasUnsyncedChanges = prefs.getBool('has_unsynced_changes') ?? false;
-    final localModifiedAtStr = prefs.getString('last_local_modified_at');
+    if (isReadOnlyClient) {
+      await prefs.remove('has_unsynced_changes');
+      await prefs.remove('last_local_modified_at');
+      if (!_isCurrent(user.id, epoch)) return;
+    }
+    final hasUnsyncedChanges = isReadOnlyClient
+        ? false
+        : (prefs.getBool('has_unsynced_changes') ?? false);
+    final localModifiedAtStr = isReadOnlyClient
+        ? null
+        : prefs.getString('last_local_modified_at');
     final localModifiedAt = localModifiedAtStr != null
         ? DateTime.tryParse(localModifiedAtStr)
         : null;
