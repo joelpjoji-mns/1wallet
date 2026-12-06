@@ -2626,6 +2626,10 @@ class LedgerController extends StateNotifier<LedgerState> {
   /// Permanently removes a soft-deleted account together with every record
   /// that touches it: its transactions, transfers to or from it (which also
   /// changes the other account's balance) and its planned payments.
+  /// Planned payments are removed in both places they live: the generated
+  /// scheduled transactions in [state.transactions] and the
+  /// [FutureGenerationRule] templates in preferences, so a purged account
+  /// cannot regenerate planned payments afterwards.
   /// Returns how many records were removed.
   Future<int> purgeAccount(String id) => _runMutation(() async {
     final account = accountById(state, id);
@@ -2634,17 +2638,51 @@ class LedgerController extends StateNotifier<LedgerState> {
         t.accountId == id || t.counterAccountId == id;
     final removed = state.transactions.where(touches).length;
     final prefs = state.preferences;
+    final remainingRules = prefs.futureGenerationRules
+        ?.where((r) => r.accountId != id && r.counterAccountId != id)
+        .toList();
     await _commit(
       state.copyWith(
         accounts: state.accounts.where((a) => a.id != id).toList(),
         transactions: state.transactions.where((t) => !touches(t)).toList(),
-        preferences: prefs.loanPriorityIds.contains(id)
-            ? prefs.copyWith(
-                loanPriorityIds: prefs.loanPriorityIds
-                    .where((loanId) => loanId != id)
-                    .toList(),
-              )
-            : null,
+        preferences: prefs.copyWith(
+          loanPriorityIds:
+              prefs.loanPriorityIds.where((loanId) => loanId != id).toList(),
+          futureGenerationRules: remainingRules,
+        ),
+      ),
+    );
+    return removed;
+  });
+
+  /// Hard delete, in one call: permanently removes [id] together with
+  /// every record that touches it, exactly like [purgeAccount], but
+  /// without requiring the account to already be soft-deleted.
+  /// Use only after explicit user confirmation (the account editor's
+  /// "Delete forever" action): unlike [deleteAccount], which soft-deletes
+  /// an account with history so it can be restored from Deleted accounts,
+  /// this leaves nothing behind — no account, no transactions, and no
+  /// planned-payment templates — so it no longer counts in totals,
+  /// reports or net worth. Returns how many records were removed.
+  Future<int> deleteAccountPermanently(String id) => _runMutation(() async {
+    final account = accountById(state, id);
+    if (account == null) return 0;
+    bool touches(TransactionRecord t) =>
+        t.accountId == id || t.counterAccountId == id;
+    final removed = state.transactions.where(touches).length;
+    final prefs = state.preferences;
+    final remainingRules = prefs.futureGenerationRules
+        ?.where((r) => r.accountId != id && r.counterAccountId != id)
+        .toList();
+    await _commit(
+      state.copyWith(
+        accounts: state.accounts.where((a) => a.id != id).toList(),
+        transactions: state.transactions.where((t) => !touches(t)).toList(),
+        preferences: prefs.copyWith(
+          loanPriorityIds:
+              prefs.loanPriorityIds.where((loanId) => loanId != id).toList(),
+          futureGenerationRules: remainingRules,
+        ),
       ),
     );
     return removed;
