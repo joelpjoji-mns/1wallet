@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../auth/auth_user.dart';
+import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_models.dart';
 import '../../design/tokens.dart';
 import '../../theme/theme_controller.dart';
@@ -14,6 +15,7 @@ class SettingsProfileSection extends StatelessWidget {
     required this.user,
     required this.onSignOut,
     this.offline = false,
+    this.syncState,
     this.onUpgrade,
     this.onEditName,
     super.key,
@@ -25,6 +27,7 @@ class SettingsProfileSection extends StatelessWidget {
   /// Offline mode: shows the device-only badge and offers the Google upgrade
   /// instead of "Sign out" (which would strand the device-only wallet).
   final bool offline;
+  final CloudSyncState? syncState;
   final VoidCallback? onUpgrade;
   final VoidCallback? onEditName;
 
@@ -86,17 +89,32 @@ class SettingsProfileSection extends StatelessWidget {
                 ),
               ],
             );
+            final isSyncWorking =
+                syncState?.phase == CloudSyncPhase.checking ||
+                syncState?.phase == CloudSyncPhase.restoring ||
+                syncState?.phase == CloudSyncPhase.uploading;
+            final isSyncFailed = syncState?.phase == CloudSyncPhase.error;
             final status = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   offline
                       ? Icons.phonelink_lock_outlined
+                      : isSyncFailed
+                      ? Icons.cloud_off_outlined
+                      : isSyncWorking
+                      ? Icons.cloud_sync_outlined
                       : user?.isGoogleProvider == true
                       ? Icons.cloud_done_outlined
                       : Icons.cloud_outlined,
                   size: 14,
-                  color: !offline && user?.isGoogleProvider == true
+                  color: offline
+                      ? theme.colorScheme.primary
+                      : isSyncFailed
+                      ? theme.colorScheme.error
+                      : isSyncWorking
+                      ? theme.colorScheme.primary
+                      : user?.isGoogleProvider == true
                       ? theme.colorScheme.positive
                       : theme.colorScheme.primary,
                 ),
@@ -104,11 +122,18 @@ class SettingsProfileSection extends StatelessWidget {
                 Text(
                   offline
                       ? 'Offline'
+                      : isSyncFailed
+                      ? 'Sync failed'
+                      : isSyncWorking
+                      ? 'Syncing…'
                       : user?.isGoogleProvider == true
-                      ? 'Google Sync'
+                      ? (syncState?.pendingUpload == true
+                            ? 'Pending sync'
+                            : 'Synced')
                       : 'Local',
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.bold,
+                    color: isSyncFailed ? theme.colorScheme.error : null,
                   ),
                 ),
               ],

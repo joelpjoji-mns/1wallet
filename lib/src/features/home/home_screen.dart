@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../auth/auth_controller.dart';
+import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
@@ -135,6 +137,7 @@ class HomeScreen extends ConsumerWidget {
       child: Column(
         children: [
           const SizedBox(height: AppSpacing.xxs),
+          const _HomeSyncStatusStrip(),
           Expanded(
             child: _HomeDashboardList(
               widgetOrder: widgetOrder,
@@ -145,6 +148,142 @@ class HomeScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HomeSyncStatusStrip extends ConsumerWidget {
+  const _HomeSyncStatusStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authControllerProvider);
+    if (auth.isLocalOnly || !auth.isAuthenticated) {
+      return const SizedBox.shrink();
+    }
+    final sync = ref.watch(cloudSyncControllerProvider);
+    if (sync.phase == CloudSyncPhase.disabled && sync.disabledReason == null) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final isWorking =
+        sync.phase == CloudSyncPhase.checking ||
+        sync.phase == CloudSyncPhase.restoring ||
+        sync.phase == CloudSyncPhase.uploading;
+    final isFailed =
+        sync.phase == CloudSyncPhase.error ||
+        sync.phase == CloudSyncPhase.disabled;
+    final lastSynced = sync.lastSyncedAt;
+    final lastSyncedText = lastSynced == null
+        ? 'Never synced'
+        : DateFormat.MMMd().add_jm().format(lastSynced);
+    final statusLabel = isWorking
+        ? 'Syncing…'
+        : isFailed
+        ? 'Sync failed'
+        : sync.pendingUpload
+        ? 'Changes pending'
+        : 'Synced';
+
+    final statusColor = isFailed
+        ? scheme.error
+        : isWorking
+        ? scheme.primary
+        : sync.pendingUpload
+        ? scheme.tertiary
+        : scheme.positive;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.xs,
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: AppSurfaces.panel(
+          context,
+          color: isFailed
+              ? scheme.errorContainer.withValues(alpha: 0.28)
+              : scheme.surface,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (isWorking)
+                  const AppInlineSpinner(size: 14)
+                else
+                  Icon(
+                    isFailed
+                        ? Icons.cloud_off_outlined
+                        : Icons.cloud_done_outlined,
+                    size: 16,
+                    color: statusColor,
+                  ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelLarge?.copyWith(
+                          color: statusColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Last synced: $lastSyncedText',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                if (sync.hasConflict)
+                  FilledButton.tonal(
+                    onPressed: () => context.push('/sync'),
+                    style: AppButtonStyles.compact(context),
+                    child: const Text('Resolve'),
+                  )
+                else
+                  FilledButton.tonalIcon(
+                    onPressed: isWorking
+                        ? null
+                        : () => ref
+                              .read(cloudSyncControllerProvider.notifier)
+                              .fullSync(reason: 'manual_home'),
+                    style: AppButtonStyles.compact(context),
+                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    label: Text(isWorking ? 'Syncing…' : 'Sync now'),
+                  ),
+              ],
+            ),
+            if (isFailed && (sync.error != null || sync.disabledReason != null))
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                child: Text(
+                  sync.error ?? sync.disabledReason!,
+                  style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

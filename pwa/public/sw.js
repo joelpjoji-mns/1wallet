@@ -7,7 +7,7 @@
 // firestore.googleapis.com, accounts.google.com, etc.), which are skipped
 // below via the same-origin check before anything is cached.
 
-const CACHE_NAME = 'onewallet-shell-v1';
+const CACHE_NAME = 'onewallet-shell-v2';
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -48,7 +48,24 @@ self.addEventListener('fetch', (event) => {
   // case hosting ever proxies it under this origin.
   if (url.pathname.startsWith('/__/auth')) return;
 
-  // Stale-while-revalidate for the static app shell only.
+  // Network-first for HTML / navigation so newly deployed app bundles are
+  // always picked up immediately, falling back to cache only when offline.
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html'))),
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static hashed shell assets only.
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request)

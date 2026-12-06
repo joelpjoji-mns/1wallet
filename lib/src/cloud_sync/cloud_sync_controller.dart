@@ -85,6 +85,16 @@ class CloudSyncState {
 
   bool get isChecking => phase == CloudSyncPhase.checking;
   bool get isRestoring => phase == CloudSyncPhase.restoring;
+  bool get hasConflict =>
+      phase == CloudSyncPhase.error && isCloudSyncConflictError(error);
+  bool get isStale =>
+      phase == CloudSyncPhase.error ||
+      hasConflict ||
+      (pendingUpload && error != null);
+  DateTime? get lastSyncedAt => latestSyncTimestamp(
+    lastPushedAt: metadata?.lastPushedAt,
+    lastPulledAt: metadata?.lastPulledAt,
+  );
 
   CloudSyncState copyWith({
     CloudSyncPhase? phase,
@@ -203,7 +213,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
   LedgerController get _ledger => _ref.read(ledgerProvider.notifier);
 
+  static const GetOptions _serverGetOptions = GetOptions(source: Source.server);
+
   Timer? _uploadTimer;
+  Timer? _retryTimer;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
   _userDocSubscription;
   int _uploadFailureCount = 0;
@@ -362,10 +375,16 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     _ref.listen(ledgerProvider, (previous, next) {
       final user = _ref.read(authControllerProvider).user;
       if (user == null) return;
-      if (state.bootstrappedUserId != user.id) return;
       if (_localClearInProgress) return;
       if (state.phase == CloudSyncPhase.restoring ||
           state.phase == CloudSyncPhase.checking) {
+        return;
+      }
+      if (state.bootstrappedUserId != user.id) {
+        state = state.copyWith(pendingUpload: true);
+        if (_bootstrapTask == null) {
+          unawaited(_bootstrap(user.id));
+        }
         return;
       }
 
@@ -450,6 +469,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   void _cancelTimers() {
     _uploadTimer?.cancel();
     _uploadTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
   }
 
   Future<void> updateSyncInterval(int? hours) async {
@@ -502,6 +523,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       return;
     }
 
+    if (state.bootstrappedUserId != user.id || !state.bootstrapComplete) {
+      unawaited(_bootstrap(user.id));
+      return;
+    }
+
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
     final hasUnsynced = prefs.getBool('has_unsynced_changes') ?? false;
@@ -511,7 +537,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       state = state.copyWith(pendingUpload: isPending);
     }
 
-    if (!isPending) return;
+    if (!isPending) {
+      if (fromResume || fromScreen) {
+        unawaited(fullSync(reason: fromResume ? 'resume' : 'screen'));
+      }
+      return;
+    }
+
+    if (fromResume || fromScreen) {
+      _uploadCircuitOpenUntil = 0;
+      _scheduleUpload(immediate: true);
+      return;
+    }
 
     final interval = state.metadata?.syncIntervalHours;
     if (interval == null || interval <= 0) {
@@ -550,7 +587,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final userDoc = await _firestore
           .doc('users/${user.id}')
-          .get()
+          .get(_serverGetOptions)
           .timeout(cloudSyncReadTimeout);
       _ensureCurrent(user.id, epoch);
 
@@ -602,7 +639,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!_isCurrent(user.id, epoch)) return;
       state = state.copyWith(
         phase: CloudSyncPhase.error,
-        error: 'Full sync failed: $e',
+        error: friendlyCloudSyncError(e),
+        errorDetails: '$e',
       );
     }
   }
@@ -908,9 +946,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final docs = await Future.wait([
         _firestore
             .doc('users/$userId/metadata/preferences')
-            .get()
+            .get(_serverGetOptions)
             .timeout(cloudSyncReadTimeout),
-        _firestore.doc('users/$userId').get().timeout(cloudSyncReadTimeout),
+        _firestore
+            .doc('users/$userId')
+            .get(_serverGetOptions)
+            .timeout(cloudSyncReadTimeout),
       ]);
       _ensureCurrent(userId, epoch);
       final prefsDoc = docs[0];
@@ -940,9 +981,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           (observedCloud.cloudRevision == null ||
               observedCloud.cloudRevision == 0)) {
         final presence = await Future.wait([
-          _firestore.collection('users/$userId/wallet_backups').limit(1).get(),
-          _firestore.collection('users/$userId/accounts').limit(1).get(),
-          _firestore.collection('users/$userId/transactions').limit(1).get(),
+          _firestore
+              .collection('users/$userId/wallet_backups')
+              .limit(1)
+              .get(_serverGetOptions),
+          _firestore
+              .collection('users/$userId/accounts')
+              .limit(1)
+              .get(_serverGetOptions),
+          _firestore
+              .collection('users/$userId/transactions')
+              .limit(1)
+              .get(_serverGetOptions),
         ]).timeout(cloudSyncReadTimeout);
         _ensureCurrent(userId, epoch);
         walletDataExists = presence.any((snapshot) => snapshot.docs.isNotEmpty);
@@ -1059,26 +1109,67 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!_isCurrent(userId, epoch)) return;
       state = state.copyWith(
         phase: CloudSyncPhase.error,
-        error: 'Cloud restore timed out: $e',
+        error: friendlyCloudSyncError(e),
+        errorDetails: '$e',
         bootstrappedUserId: null,
       );
+      _scheduleBootstrapRetry(userId, epoch);
     } catch (e) {
       if (!_isCurrent(userId, epoch)) return;
       debugPrint('Cloud sync bootstrap error: $e');
       state = state.copyWith(
         phase: CloudSyncPhase.error,
-        error: 'Could not prepare sync: $e',
+        error: friendlyCloudSyncError(e),
+        errorDetails: '$e',
         bootstrappedUserId: null,
       );
+      _scheduleBootstrapRetry(userId, epoch);
     }
   }
 
-  void _scheduleUpload() {
+  void _scheduleUpload({bool immediate = false}) {
     state = state.copyWith(pendingUpload: true);
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _uploadTimer?.cancel();
-    _uploadTimer = Timer(const Duration(milliseconds: uploadDebounceMs), () {
-      _uploadTimer = null;
-      uploadSnapshot(reason: 'auto');
+    _uploadTimer = Timer(
+      immediate
+          ? Duration.zero
+          : const Duration(milliseconds: uploadDebounceMs),
+      () {
+        _uploadTimer = null;
+        uploadSnapshot(reason: immediate ? 'resume' : 'auto');
+      },
+    );
+  }
+
+  void _scheduleBootstrapRetry(
+    String userId,
+    int epoch, [
+    Duration delay = const Duration(seconds: 15),
+  ]) {
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      if (!_isCurrent(userId, epoch)) return;
+      if (state.phase == CloudSyncPhase.disabled) return;
+      if (state.bootstrappedUserId == userId && state.bootstrapComplete) return;
+      unawaited(_bootstrap(userId));
+    });
+  }
+
+  void _scheduleUploadRetry(
+    String userId,
+    int epoch, [
+    Duration delay = const Duration(seconds: 15),
+  ]) {
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      if (!_isCurrent(userId, epoch)) return;
+      if (state.phase == CloudSyncPhase.disabled) return;
+      if (!state.pendingUpload) return;
+      unawaited(uploadSnapshot(reason: 'retry'));
     });
   }
 
@@ -1175,8 +1266,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         state = state.copyWith(pendingUpload: true);
         return const CloudWriteResult(CloudWriteOutcome.deferred);
       }
-      if (DateTime.now().millisecondsSinceEpoch < _uploadCircuitOpenUntil) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (nowMs < _uploadCircuitOpenUntil) {
         state = state.copyWith(pendingUpload: true);
+        _scheduleUploadRetry(
+          user.id,
+          epoch,
+          Duration(milliseconds: _uploadCircuitOpenUntil - nowMs + 250),
+        );
         return const CloudWriteResult(CloudWriteOutcome.deferred);
       }
     }
@@ -1244,7 +1341,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       // front and pass exact doc refs into the transaction to delete.
       final existingChunksSnapshot = await _firestore
           .collection('users/${user.id}/wallet_backups')
-          .get();
+          .get(_serverGetOptions);
       _ensureCurrent(user.id, epoch);
       final existingChunkIndices = <int>[];
       for (final doc in existingChunksSnapshot.docs) {
@@ -1315,15 +1412,17 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             }
 
             final revision = nextCloudRevision(liveState.cloudRevision);
+            final userDocPayload = buildSanitizedUserDocument(
+              liveData: liveSnap.data(),
+              email: user.email,
+              displayName: user.displayName,
+              updatedAt: writeTimestamp,
+              deviceId: metadata.deviceId,
+              cloudRevision: revision,
+              isValidTimestamp: (value) => value is Timestamp,
+            );
 
-            transaction.set(userRef, {
-              'email': user.email,
-              'displayName': user.displayName,
-              'authProvider': 'google',
-              'updatedAt': writeTimestamp,
-              'lastWriterDeviceId': metadata.deviceId,
-              'cloudRevision': revision,
-            }, SetOptions(merge: true));
+            transaction.set(userRef, userDocPayload);
 
             for (var i = 0; i < chunks.length; i++) {
               transaction.set(
@@ -1450,8 +1549,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       state = state.copyWith(
         pendingUpload: true,
         phase: CloudSyncPhase.error,
-        error: 'Cloud upload timed out: $e',
+        error: friendlyCloudSyncError(e),
+        errorDetails: '$e',
       );
+      _scheduleUploadRetry(user.id, epoch);
     } catch (e) {
       if (!_isCurrent(user.id, epoch)) {
         return const CloudWriteResult(CloudWriteOutcome.deferred);
@@ -1465,8 +1566,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       state = state.copyWith(
         pendingUpload: true,
         phase: CloudSyncPhase.error,
-        error: 'Could not sync your wallet to Firebase collections: $e',
+        error: friendlyCloudSyncError(e),
+        errorDetails: '$e',
       );
+      _scheduleUploadRetry(user.id, epoch);
     }
     return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
   }
@@ -1489,7 +1592,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final userDoc = await _firestore
           .doc('users/$userId')
-          .get()
+          .get(_serverGetOptions)
           .timeout(cloudSyncReadTimeout);
       _ensureCurrent(userId, epoch);
       final cloudState = _cloudWriteStateFromDocData(userDoc.data());
@@ -1571,11 +1674,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         readVersionToken: () async {
           final snap = await _firestore
               .doc('users/$userId')
-              .get()
+              .get(_serverGetOptions)
               .timeout(cloudSyncReadTimeout);
           return _cloudWriteStateFromDocData(snap.data());
         },
-        fetchPayload: () => _fetchCloudRestoreData(userId),
+        fetchPayload: () =>
+            _fetchCloudRestoreData(userId, options: _serverGetOptions),
       );
       _ensureCurrent(userId, epoch);
       final cloudUpdatedAt = verifiedVersion.updatedAt;
@@ -1682,7 +1786,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   /// 1. Modern chunked backup (wallet_backups/chunk_N).
   /// 2. Legacy uncompressed collections (users/$userId/accounts, etc.) if chunked is empty.
   /// 3. Local auto-backup file (1wallet_auto_backup.onewallet) if both cloud tiers are empty.
-  Future<Map<String, dynamic>> _fetchCloudRestoreData(String userId) {
+  Future<Map<String, dynamic>> _fetchCloudRestoreData(
+    String userId, {
+    GetOptions? options,
+  }) {
     final epoch = _syncEpoch;
     return _fetchCloudRestoreDataFrom(
       _firestore,
@@ -1692,6 +1799,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       onProgress: (message, progress) {
         state = state.copyWith(progressMessage: message, progress: progress);
       },
+      options: options,
     );
   }
 
@@ -1899,6 +2007,13 @@ LedgerState _parseCloudRestoreData(Map<String, dynamic> data) {
 @visibleForTesting
 LedgerState parseCloudRestoreDataForTesting(Map<String, dynamic> data) =>
     _parseCloudRestoreData(data);
+
+/// Test-only public alias for [_encodeCloudSnapshotData].
+@visibleForTesting
+Map<String, dynamic> encodeCloudSnapshotDataForTesting(
+  LedgerState ledger, {
+  Map<String, dynamic>? syncSettings,
+}) => _encodeCloudSnapshotData((ledger, syncSettings));
 
 Map<String, dynamic> _encodeCloudSnapshotData(
   (LedgerState, Map<String, dynamic>?) input,

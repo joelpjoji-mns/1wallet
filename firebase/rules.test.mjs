@@ -14,6 +14,7 @@
 import assert from 'node:assert/strict';
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   initializeTestEnvironment,
   assertSucceeds,
@@ -494,4 +495,133 @@ test('appUpdates release docs are publicly gettable but not listable or writable
   await assertSucceeds(anon.doc('appUpdates/android/releases/r1').get());
   await assertFails(anon.collection('appUpdates/android/releases').get());
   await assertFails(anon.doc('appUpdates/android/releases/r1').set(validRelease));
+});
+
+test('sanitized full-doc write heals legacy unallowed user fields while merge write is rejected', async () => {
+  const createdAt = new Date('2026-01-15T10:00:00.000Z');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${OWNER_UID}`).set({
+      email: 'fictional-owner@example.test',
+      displayName: 'Fictional Owner',
+      authProvider: 'google',
+      createdAt,
+      updatedAt: new Date('2026-06-01T10:00:00.000Z'),
+      cloudRevision: 3,
+      ledgerVersion: 1,
+      transactionCount: 120,
+      accountCount: 4,
+      latestTransactionAt: '2026-06-01T09:00:00.000Z',
+    });
+  });
+
+  const db = ownerDb();
+  const userRef = db.doc(`users/${OWNER_UID}`);
+
+  // Merge leaves legacy unallowed keys in request.resource.data and is rejected by rules.
+  await assertFails(
+    userRef.set(
+      {
+        updatedAt: new Date(),
+        lastWriterDeviceId: 'android-dev-1',
+        cloudRevision: 4,
+      },
+      { merge: true },
+    ),
+  );
+
+  // Full sanitized replacement removes legacy keys and preserves createdAt & ledgerVersion.
+  const snap = await userRef.get();
+  const live = snap.data();
+  await assertSucceeds(
+    userRef.set({
+      email: 'fictional-owner@example.test',
+      displayName: 'Fictional Owner',
+      authProvider: 'google',
+      createdAt: live.createdAt,
+      ledgerVersion: live.ledgerVersion,
+      updatedAt: new Date(),
+      lastWriterDeviceId: 'android-dev-1',
+      cloudRevision: 4,
+    }),
+  );
+
+  const healed = (await userRef.get()).data();
+  assert.equal(healed.cloudRevision, 4);
+  assert.equal(healed.ledgerVersion, 1);
+  assert.equal('transactionCount' in healed, false);
+  assert.equal('accountCount' in healed, false);
+  assert.equal('latestTransactionAt' in healed, false);
+  assert.equal(healed.createdAt.toMillis(), createdAt.getTime());
+});
+
+test('cross-client GZip round-trip and concurrent stale-writer protection', async () => {
+  const androidDb = ownerDb();
+  const webDb = ownerDb();
+  const userRef = (db) => db.doc(`users/${OWNER_UID}`);
+  const chunkRef = (db) => db.doc(`users/${OWNER_UID}/wallet_backups/chunk_0`);
+
+  const writeSnapshot = async (db, deviceId, expectedRevision, ledger) => {
+    const gzBytes = Bytes.fromUint8Array(gzipSync(Buffer.from(JSON.stringify(ledger), 'utf8')));
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef(db));
+      const live = snap.exists ? snap.data() : undefined;
+      const liveRev = typeof live?.cloudRevision === 'number' ? live.cloudRevision : null;
+      if (liveRev !== expectedRevision) {
+        throw new Error(`WalletSyncConflictError: expected ${expectedRevision}, got ${liveRev}`);
+      }
+      const nextRev = (liveRev ?? 0) + 1;
+      tx.set(userRef(db), {
+        email: 'fictional-owner@example.test',
+        displayName: 'Fictional Owner',
+        authProvider: 'google',
+        updatedAt: new Date(),
+        lastWriterDeviceId: deviceId,
+        cloudRevision: nextRev,
+      });
+      tx.set(chunkRef(db), {
+        index: 0,
+        data: gzBytes,
+        updatedAt: new Date(),
+      });
+      return nextRev;
+    });
+  };
+
+  // Step 1: Android writes rev 1 with INR + GBP accounts.
+  const rev1Ledger = {
+    accounts: [
+      { id: 'acc-inr', name: 'Bank INR', currency: 'INR', openingBalance: { amountMinor: 250000, currency: 'INR' } },
+      { id: 'acc-gbp', name: 'Bank GBP', currency: 'GBP', openingBalance: { amountMinor: 66211, currency: 'GBP' } },
+    ],
+    transactions: [],
+  };
+  const rev1 = await writeSnapshot(androidDb, 'android-device', null, rev1Ledger);
+  assert.equal(rev1, 1);
+
+  // Step 2: Web reads rev 1 and sees exact INR + GBP opening balances.
+  const webMeta1 = (await userRef(webDb).get()).data();
+  const webChunk1 = (await chunkRef(webDb).get()).data();
+  const decodedRev1 = JSON.parse(gunzipSync(webChunk1.data.toUint8Array()).toString('utf8'));
+  assert.equal(webMeta1.cloudRevision, 1);
+  assert.equal(decodedRev1.accounts[0].openingBalance.amountMinor, 250000);
+  assert.equal(decodedRev1.accounts[1].openingBalance.amountMinor, 66211);
+
+  // Step 3: Web writes rev 2 with a new GBP transaction; stale Android baseline (rev 1) must reject.
+  const rev2Ledger = {
+    ...decodedRev1,
+    transactions: [{ id: 'tx-web-1', accountId: 'acc-gbp', amount: { amountMinor: 1200, currency: 'GBP' } }],
+  };
+  const rev2 = await writeSnapshot(webDb, 'pwa-device', 1, rev2Ledger);
+  assert.equal(rev2, 2);
+
+  await assert.rejects(
+    () => writeSnapshot(androidDb, 'android-device', 1, rev1Ledger),
+    /WalletSyncConflictError/,
+  );
+
+  // Step 4: Android reloads rev 2 and sees the web transaction intact.
+  const androidChunk2 = (await chunkRef(androidDb).get()).data();
+  const decodedRev2 = JSON.parse(gunzipSync(androidChunk2.data.toUint8Array()).toString('utf8'));
+  assert.equal(decodedRev2.transactions.length, 1);
+  assert.equal(decodedRev2.transactions[0].id, 'tx-web-1');
 });

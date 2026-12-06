@@ -1,0 +1,3 @@
+- Fixed cross-client cloud sync between Android and the Web PWA (removed legacy merge-write blocks and stale cache reads)
+- Added live sync status, last synced time, Sync now actions on Home and Settings, plain-word errors, and Stale badges
+- Preserved offline/pending edits across upload failures with automatic retry on resume/reconnect

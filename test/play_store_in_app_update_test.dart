@@ -125,7 +125,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Scroll down to reveal App updates & version section
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+        await tester.scrollUntilVisible(
+          find.text("What's new"),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
 
         // Find the App updates & version section

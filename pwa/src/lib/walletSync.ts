@@ -11,8 +11,8 @@ import {
   collection,
   doc,
   getCountFromServer,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   orderBy,
   query,
   runTransaction,
@@ -25,6 +25,7 @@ import { decodeSnapshot, encodeSnapshot } from './ledgerCodec.ts';
 import type { LedgerSnapshot } from './ledgerTypes';
 import {
   assertFitsInOneCommit,
+  buildSanitizedUserDocument,
   hasWriteConflict,
   nextCloudRevision,
   readVersionConsistent,
@@ -115,7 +116,7 @@ export function cloudMetaFromUserDoc(data: DocumentData | undefined, chunkCount:
 
 /** Cheap "version check" read of just the fields that change on every atomic snapshot write. */
 async function readVersionToken(uid: string): Promise<VersionToken> {
-  const snap = await getDoc(doc(db, 'users', uid));
+  const snap = await getDocFromServer(doc(db, 'users', uid));
   const meta = cloudMetaFromUserDoc(snap.exists() ? snap.data() : undefined, 0);
   return {
     cloudRevision: meta.cloudRevision,
@@ -156,12 +157,12 @@ function legacyPreferencesDoc(uid: string) {
 async function downloadLegacySnapshot(uid: string): Promise<LedgerSnapshot> {
   const [accountsSnap, categoriesSnap, transactionsSnap, captureSnap, importsSnap, prefsSnap] =
     await Promise.all([
-      getDocs(legacyAccountsCollection(uid)),
-      getDocs(legacyCategoriesCollection(uid)),
-      getDocs(legacyTransactionsCollection(uid)),
-      getDocs(legacyCaptureCandidatesCollection(uid)),
-      getDocs(legacyImportBatchesCollection(uid)),
-      getDoc(legacyPreferencesDoc(uid)),
+      getDocsFromServer(legacyAccountsCollection(uid)),
+      getDocsFromServer(legacyCategoriesCollection(uid)),
+      getDocsFromServer(legacyTransactionsCollection(uid)),
+      getDocsFromServer(legacyCaptureCandidatesCollection(uid)),
+      getDocsFromServer(legacyImportBatchesCollection(uid)),
+      getDocFromServer(legacyPreferencesDoc(uid)),
     ]);
 
   // Same restoreData shape Dart builds for this path (`preferences`,
@@ -222,7 +223,7 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
   const { payload, version } = await readVersionConsistent(
     () => readVersionToken(uid),
     async () => {
-      const snap = await getDocs(query(backupsCollection(uid), orderBy('index')));
+      const snap = await getDocsFromServer(query(backupsCollection(uid), orderBy('index')));
       if (snap.empty) {
         return { snapshot: await downloadLegacySnapshot(uid), chunkCount: 0 };
       }
@@ -363,18 +364,16 @@ export async function claimAndWriteSnapshot(
     // error instead of an opaque rules-permission-denied rejection from the
     // commit itself.
     const nextRevision = nextCloudRevision(cloudMeta.cloudRevision);
-    transaction.set(
-      userRef,
-      {
-        email: profile.email,
-        displayName: profile.displayName,
-        authProvider: 'google',
-        updatedAt: writeTimestamp,
-        lastWriterDeviceId: deviceId,
-        cloudRevision: nextRevision,
-      },
-      { merge: true },
-    );
+    const sanitizedUserDoc = buildSanitizedUserDocument({
+      liveData: userSnap.exists() ? userSnap.data() : undefined,
+      email: profile.email,
+      displayName: profile.displayName,
+      updatedAt: writeTimestamp,
+      deviceId,
+      cloudRevision: nextRevision,
+      isValidTimestamp: (value) => value instanceof Timestamp,
+    });
+    transaction.set(userRef, sanitizedUserDoc);
 
     chunks.forEach((chunk, i) => {
       transaction.set(chunkRef(uid, i), {

@@ -16,13 +16,19 @@ import {
   claimAndWriteSnapshot,
   cloudMetaFromUserDoc,
   downloadSnapshot,
+  readCloudMeta,
   WalletSyncConflictError,
   WalletSyncRevisionOverflowError,
   WalletSyncTooLargeError,
   WalletSyncUnstableError,
   type CloudMeta,
 } from '../lib/walletSync';
-import { shouldAcceptCloudLoad, shouldAutoLoadOnRemoteChange } from '../lib/walletSyncGuards';
+import {
+  friendlyWebSyncError,
+  shouldAcceptCloudLoad,
+  shouldAutoLoadOnRemoteChange,
+  shouldRetryPendingSaveOnReconnect,
+} from '../lib/walletSyncGuards';
 import { PendingSaveGuard } from '../lib/pendingSaveGuard';
 import {
   emptyLedgerSnapshot,
@@ -34,24 +40,33 @@ import {
 
 type SyncPhase = 'idle' | 'loading' | 'saving' | 'error' | 'conflict';
 
+export interface ConflictCloudCopy {
+  snapshot: LedgerSnapshot;
+  meta: CloudMeta;
+}
+
 interface WalletDataContextValue {
   snapshot: LedgerSnapshot;
   phase: SyncPhase;
   error: string | null;
+  lastSyncedAt: string | null;
+  isOnline: boolean;
+  isStale: boolean;
+  hasUnsyncedChanges: boolean;
+  conflictCloud: ConflictCloudCopy | null;
   refresh: () => Promise<void>;
   /**
-   * The only safe, explicit way out of the `conflict` phase: irrevocably
-   * discards the currently-held unsynced local edit — which exists only in
-   * this tab's in-memory `snapshot` state, never written to durable
+   * Resolves a conflict by adopting the reloaded cloud baseline and retrying
+   * the user's unsaved local edit via an atomic transaction.
+   */
+  keepLocalAndOverwriteCloud: () => Promise<void>;
+  /**
+   * The only safe, explicit way out of the `conflict` phase if discarding:
+   * irrevocably discards the currently-held unsynced local edit — which exists
+   * only in this tab's in-memory `snapshot` state, never written to durable
    * storage, so it's already one reload/tab-close away from being lost
    * unannounced — and loads the verified current cloud snapshot, exactly
-   * like a normal load. Never merges or silently reapplies the discarded
-   * edit. The caller (`Workspace.tsx`'s `ConflictBanner`) requires its own
-   * explicit user confirmation (a native `window.confirm()` prompt) before
-   * calling this, since a single accidental click destroying a financial
-   * edit with no way back is too easy a mistake otherwise — see the doc
-   * comment on `persist()`'s `WalletSyncConflictError` handler for why
-   * nothing *automatic* is safe here either.
+   * like a normal load.
    */
   discardConflictAndReload: () => Promise<void>;
   addAccount: (account: Account) => Promise<void>;
@@ -86,6 +101,12 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<LedgerSnapshot>(emptyLedgerSnapshot());
   const [phase, setPhase] = useState<SyncPhase>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
+  const [conflictCloud, setConflictCloud] = useState<ConflictCloudCopy | null>(null);
 
   // Full baseline of what we last observed in the cloud (updatedAt,
   // cloudRevision, lastWriterDeviceId, and — crucially — the exact
@@ -95,9 +116,18 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   // in `walletSync.ts` for why that matters.
   const lastKnownMetaRef = useRef<CloudMeta>(EMPTY_CLOUD_META);
   const snapshotRef = useRef(snapshot);
+  const phaseRef = useRef<SyncPhase>(phase);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistRef = useRef<
+    (uid: string, next: LedgerSnapshot, profile: PendingSavePayload['profile']) => Promise<void>
+  >(async () => {});
   const savingSelfRef = useRef(false);
   const deletionPendingRef = useRef(false);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   // Binds every debounced save to the uid that was active when it was
   // scheduled, so switching users (sign-out / sign-in as someone else)
@@ -163,24 +193,24 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         setError(
           'Cloud sync conflict: local changes have not been uploaded yet. Local data kept; upload will retry automatically.',
         );
+        setHasUnsyncedChanges(true);
         setPhase('idle');
         return;
       }
       commitSnapshot(incoming);
       lastKnownMetaRef.current = downloaded.meta;
+      setConflictCloud(null);
+      setHasUnsyncedChanges(false);
+      setLastSyncedAt(new Date().toISOString());
       setPhase('idle');
     } catch (e) {
       if (loadGenerationRef.current !== generation || activeUidRef.current !== uid) return;
       if (e instanceof WalletSyncUnstableError) {
-        // The account is being written to faster than we can read it
-        // consistently (see `downloadSnapshot`'s doc comment) — surface
-        // distinctly rather than silently applying a possibly-inconsistent
-        // read.
         setError(e.message);
         setPhase('error');
         return;
       }
-      setError(e instanceof Error ? e.message : 'Failed to load wallet data.');
+      setError(friendlyWebSyncError(e));
       setPhase('error');
     }
   }, [commitSnapshot]);
@@ -232,41 +262,19 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     saveGuardRef.current.setActiveUid(user?.uid ?? null);
 
-    // Update the ref synchronously (not just via `setSnapshot`, which only
-    // takes effect on the next render) so `load()` — even if it somehow ran
-    // before this render committed — can never observe the previous user's
-    // snapshot.
-    //
-    // oxlint flags this as `react(set-state-in-effect)` ("derive the value
-    // during render... use an effect only when synchronizing with an
-    // external system"). Deliberately not restructured into React's
-    // "adjust state during render" alternative pattern here: this effect
-    // also performs several other side effects tightly coupled to the exact
-    // same uid transition (bumping `loadGenerationRef`, clearing
-    // `saveTimerRef`'s pending timer, `saveGuardRef.current.setActiveUid()`,
-    // and starting the actual network `load()` below) that are genuine,
-    // real side effects on external systems (a timer, a class-based guard
-    // object, a Firestore fetch) — not pure state derivation — so they
-    // correctly belong in an effect. Splitting just the `setSnapshot`/
-    // `setError` calls out into a separate render-time branch (comparing a
-    // tracked "last uid this render reflects" state) while leaving the rest
-    // here would fragment one atomic, well-tested reset across two
-    // different mechanisms for no behavioral benefit, since — per the
-    // comment above — this whole reset is already unreachable in practice
-    // (a `key={user?.uid}`-remounted instance's `useState` initializers
-    // already start at these exact reset values) and exists purely as an
-    // inert defense-in-depth backstop. Confirmed via `git log`/prior review
-    // that this warning predates the current PWA sync-hardening work; left
-    // as a reviewed, accepted exception rather than risking new bugs in a
-    // heavily regression-tested reset path (`uidSwitchGuard.test.ts`,
-    // `uidSwitchRender.test.ts`, `pendingSaveRaceGuard.test.ts`) for a
-    // cosmetic lint fix with no user-visible effect.
     // oxlint-disable-next-line react/set-state-in-effect
     commitSnapshot(emptyLedgerSnapshot());
     lastKnownMetaRef.current = EMPTY_CLOUD_META;
     setError(null);
+    setLastSyncedAt(null);
+    setHasUnsyncedChanges(false);
+    setConflictCloud(null);
 
     if (!user) {
       setPhase('idle');
@@ -279,6 +287,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   useEffect(
     () => () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       saveGuardRef.current.clear();
     },
     [],
@@ -310,24 +319,30 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     }, (failure) => {
       if (activeUidRef.current === uid) setError(`Could not check account deletion: ${failure.message}`);
     }) : () => {};
-    const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
-      if (activeUidRef.current !== uid) return; // stale listener from a previous user
-      if (!snap.exists()) return;
-      const data = snap.data();
-      // Reuses the exact same field parsing (`cloudMetaFromUserDoc`) the
-      // atomic write's own conflict check uses. No `lastWriterDeviceId`
-      // exemption either — a change from *any* writer (including this
-      // device's other tabs) since our last known baseline means we're
-      // stale and should refresh, *unless* we have our own unsynced edit to
-      // protect first (see `shouldAutoLoadOnRemoteChange`'s doc comment).
-      const cloud = cloudMetaFromUserDoc(data, lastKnownMetaRef.current.chunkCount);
-      const hasUnsyncedLocalChanges = saveGuardRef.current.hasPending() || savingSelfRef.current;
-      if (
-        shouldAutoLoadOnRemoteChange({ cloud, baseline: lastKnownMetaRef.current, hasUnsyncedLocalChanges })
-      ) {
-        startLoad(uid);
-      }
-    });
+    const unsub = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (activeUidRef.current !== uid) return; // stale listener from a previous user
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const cloud = cloudMetaFromUserDoc(data, lastKnownMetaRef.current.chunkCount);
+        const hasUnsyncedLocalChanges = saveGuardRef.current.hasPending() || savingSelfRef.current;
+        if (
+          shouldAutoLoadOnRemoteChange({
+            cloud,
+            baseline: lastKnownMetaRef.current,
+            hasUnsyncedLocalChanges,
+          })
+        ) {
+          startLoad(uid);
+        }
+      },
+      (failure) => {
+        if (activeUidRef.current !== uid) return;
+        setError(friendlyWebSyncError(failure));
+        setPhase('error');
+      },
+    );
     return () => { deletionUnsub(); unsub(); };
   }, [user, startLoad]);
 
@@ -337,123 +352,140 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         setError('Account deletion is in progress. Wallet writes are disabled.');
         return;
       }
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       setPhase('saving');
       setError(null);
       try {
         savingSelfRef.current = true;
-        // The conflict baseline MUST be the cloud state this client's
-        // in-memory `snapshot` (i.e. `next`, before this call's edits) is
-        // actually known to be consistent with — captured at the last
-        // successful `load()`/`persist()` — not a value re-read fresh right
-        // before this write attempt.
-        //
-        // An earlier version of this line did exactly that ("read as fresh
-        // as possible to minimize spurious conflicts"), which introduced a
-        // false-negative: if another writer commits *between* this client's
-        // last load and this fresh pre-write read, the fresh read already
-        // reflects that other writer's revision, so `expectedMeta` ends up
-        // "matching" the live state the transaction re-reads at commit —
-        // even though this client's in-memory ledger was never built from
-        // that revision and knows nothing about the changes in it. The
-        // conflict check then reports "no conflict" and this client's
-        // (older-in-substance) ledger silently overwrites the other
-        // writer's commit. Flutter's `CloudSyncController.uploadSnapshot()`
-        // hit the identical bug with its own fresh-baseline read and fixed
-        // it by using `CloudSyncMetadata.lastCloudRevision` — the state
-        // persisted at the last successful push/pull — instead; this
-        // mirrors that fix. The transaction's own live re-read at commit
-        // time remains the authoritative safety net either way, but only
-        // catches races that happen *after* this baseline is captured, so
-        // the baseline itself must already be correct.
         const expectedMeta = lastKnownMetaRef.current;
-        // `claimAndWriteSnapshot` atomically re-verifies `expectedMeta`
-        // against the cloud state and writes the user-doc metadata *and*
-        // every chunk set/delete together in one Firestore transaction —
-        // closing the window a separate meta-transaction + chunk-batch pair
-        // would leave open. It throws `WalletSyncConflictError` (nothing
-        // written) if another writer moved the cloud state since
-        // `expectedMeta` was observed, or `WalletSyncTooLargeError` (nothing
-        // written) if this wallet is too large to write as one atomic
-        // commit. The Flutter client implements the matching
-        // baseline-from-last-sync/compare-cloudRevision/write-atomically
-        // protocol (see `lib/src/cloud_sync/cloud_sync_write_guard.dart` and
-        // `CloudSyncMetadata`), so this is a formally shared cross-client
-        // protocol, not just a same-origin safeguard — see
-        // `firebase/README.md` for the full contract.
-        //
-        // `claimAndWriteSnapshot` now returns the exact `CloudMeta` its
-        // transaction committed (built from the `Timestamp.now()` it wrote,
-        // not a value re-read from the server afterward) — adopted directly
-        // as the new baseline. A prior version issued a separate
-        // `readCloudMeta(uid)` call right after the commit to fetch that
-        // baseline; if another writer's commit landed in the gap between
-        // this transaction committing and that follow-up read, the
-        // follow-up read would return *that other writer's*
-        // revision/timestamp, and this client would wrongly adopt it as "my
-        // own last-known-good baseline" — poisoning the very next write's
-        // conflict check into a false "no conflict".
         const meta = await claimAndWriteSnapshot(uid, next, profile, expectedMeta);
         if (activeUidRef.current === uid) {
           lastKnownMetaRef.current = meta;
+          setConflictCloud(null);
+          setHasUnsyncedChanges(saveGuardRef.current.hasPending());
+          setLastSyncedAt(new Date().toISOString());
           setPhase('idle');
         }
       } catch (e) {
         if (activeUidRef.current !== uid) return; // user switched away mid-save; nothing to report
         if (e instanceof WalletSyncConflictError) {
-          // Deliberately do NOT auto-reload here: an earlier version called
-          // `startLoad(uid)` immediately, which — once the download
-          // resolved — would find no pending save left to protect it (this
-          // failed attempt's payload was already dequeued by `scheduleSave`'s
-          // `take()` before `persist()` ran) and so `shouldAcceptCloudLoad`
-          // would happily apply the fresh cloud snapshot, silently
-          // overwriting `next` — the very edit the error message claimed
-          // the user should "reapply". Instead, re-queue `next` as pending
-          // so it keeps protecting itself: any realtime update
-          // (`shouldAutoLoadOnRemoteChange`) or manual `refresh()`
-          // (`shouldAcceptCloudLoad`) will now correctly refuse to discard
-          // it, exactly like a normal not-yet-sent debounced edit would.
-          // `next` is re-queued verbatim — no merge/patch/reconciliation
-          // with the (unknown, not re-read here) live cloud state is ever
-          // attempted. This handler has no information about what actually
-          // changed remotely, so any kind of automatic merge of financial
-          // data (account balances, transaction lists, amounts) would be
-          // guesswork with real money on the line; retaining the user's
-          // exact edit untouched and requiring an explicit reload +
-          // re-apply is the only safe option. `next` is left visible in
-          // `snapshot` untouched. Resolving the conflict (reloading the
-          // real current cloud state and letting the user decide whether
-          // to reapply their edit) is deferred to an explicit future
-          // action rather than done automatically. See
-          // `pendingSaveRaceGuard.test.ts` for the regression.
           saveGuardRef.current.schedule(uid, { snapshot: next, profile });
+          setHasUnsyncedChanges(true);
           setPhase('conflict');
           setError(
             'Your wallet changed on another device or tab. Your edit was not saved — it remains visible only in this browser tab (in memory, not saved to this device) and will be lost if you reload or close this tab before resolving. Choose "Discard unsaved edit and load cloud" to load the latest data (this discards your edit), then reapply it if still needed.',
           );
+          // Reload the latest cloud copy read-only so the user can compare and
+          // choose whether to keep their local edit or load the cloud copy.
+          void downloadSnapshot(uid)
+            .then((downloaded) => {
+              if (activeUidRef.current === uid && phaseRef.current === 'conflict') {
+                setConflictCloud({ snapshot: downloaded.snapshot, meta: downloaded.meta });
+              }
+            })
+            .catch(() => {
+              // Keep conflict banner usable even if preview fetch fails offline.
+            });
           return;
         }
-        if (e instanceof WalletSyncTooLargeError) {
+        // Always re-queue failed edits so offline/network failures never drop
+        // user changes or let a subsequent onSnapshot silently overwrite them.
+        saveGuardRef.current.schedule(uid, { snapshot: next, profile });
+        setHasUnsyncedChanges(true);
+        if (e instanceof WalletSyncTooLargeError || e instanceof WalletSyncRevisionOverflowError) {
           setPhase('error');
           setError(e.message);
           return;
         }
-        if (e instanceof WalletSyncRevisionOverflowError) {
-          // Distinct, explicit failure surfaced by `nextCloudRevision()`
-          // before any write is attempted — see its doc comment in
-          // `walletSyncGuards.ts` — rather than letting an opaque
-          // Firestore rules-permission-denied rejection reach the user.
-          setPhase('error');
-          setError(e.message);
-          return;
-        }
-        setError(e instanceof Error ? e.message : 'Failed to sync your wallet.');
+        setError(friendlyWebSyncError(e));
         setPhase('error');
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (activeUidRef.current !== uid || savingSelfRef.current) return;
+            if (phaseRef.current === 'conflict') return;
+            const pending = saveGuardRef.current.take();
+            if (!pending) return;
+            void persistRef.current(pending.uid, pending.payload.snapshot, pending.payload.profile);
+          }, 15_000);
+        }
       } finally {
         savingSelfRef.current = false;
       }
     },
     [],
   );
+
+  useEffect(() => {
+    persistRef.current = persist;
+  }, [persist]);
+
+  // Sync on network reconnect and tab focus/visibility return.
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (!user || activeUidRef.current !== user.uid) return;
+      if (savingSelfRef.current) return;
+      if (
+        shouldRetryPendingSaveOnReconnect({
+          hasPendingLocalChanges: saveGuardRef.current.hasPending(),
+          phase: phaseRef.current,
+        })
+      ) {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        const pending = saveGuardRef.current.take();
+        if (pending) {
+          void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
+        }
+      } else if (!saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
+        startLoad(user.uid);
+      }
+    };
+
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    const handleVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!user || activeUidRef.current !== user.uid) return;
+      if (savingSelfRef.current || phaseRef.current === 'loading') return;
+      if (
+        shouldRetryPendingSaveOnReconnect({
+          hasPendingLocalChanges: saveGuardRef.current.hasPending(),
+          phase: phaseRef.current,
+        })
+      ) {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        const pending = saveGuardRef.current.take();
+        if (pending) {
+          void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
+        }
+      } else if (!saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
+        startLoad(user.uid);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleVisible);
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleVisible);
+      document.removeEventListener('visibilitychange', handleVisible);
+    };
+  }, [user, persist, startLoad]);
 
   const scheduleSave = useCallback(
     (next: LedgerSnapshot) => {
@@ -464,6 +496,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         throw new Error(message);
       }
       commitSnapshot(next);
+      setHasUnsyncedChanges(true);
       saveGuardRef.current.schedule(user.uid, {
         snapshot: next,
         profile: { email: user.email, displayName: user.displayName },
@@ -560,39 +593,86 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
-    if (user) startLoad(user.uid);
-  }, [user, startLoad]);
+    if (!user || activeUidRef.current !== user.uid) return;
+    if (savingSelfRef.current) return;
+    if (saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = saveGuardRef.current.take();
+      if (pending) {
+        await persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
+      }
+      return;
+    }
+    if (phaseRef.current !== 'conflict') {
+      startLoad(user.uid);
+    }
+  }, [user, persist, startLoad]);
+
+  const keepLocalAndOverwriteCloud = useCallback(async () => {
+    if (!user || activeUidRef.current !== user.uid) return;
+    if (savingSelfRef.current) return;
+    const uid = user.uid;
+    try {
+      setPhase('saving');
+      setError(null);
+      const latestMeta = conflictCloud?.meta ?? (await readCloudMeta(uid));
+      if (activeUidRef.current !== uid) return;
+      lastKnownMetaRef.current = latestMeta;
+      setConflictCloud(null);
+      const pending = saveGuardRef.current.take();
+      const targetSnapshot = pending?.payload.snapshot ?? snapshotRef.current;
+      const targetProfile = pending?.payload.profile ?? {
+        email: user.email,
+        displayName: user.displayName,
+      };
+      await persist(uid, targetSnapshot, targetProfile);
+    } catch (e) {
+      if (activeUidRef.current !== uid) return;
+      setError(friendlyWebSyncError(e));
+      setPhase('error');
+    }
+  }, [user, conflictCloud, persist]);
 
   const discardConflictAndReload = useCallback(async () => {
     if (!user) return;
     const uid = user.uid;
     if (activeUidRef.current !== uid) return; // stale action from a previous user's UI
-    // Explicit, user-confirmed discard: irrevocably drop the conflicted
-    // local edit — `saveGuardRef.current.clear()` removes it without ever
-    // reading/merging its content — and pull the verified current cloud
-    // snapshot fresh via the normal `load()` path. This is the only exit
-    // from the `conflict` phase: nothing else (a realtime update, a plain
-    // `refresh()`) can discard this edit on its own, by design — see
-    // `shouldAcceptCloudLoad`'s and `persist()`'s `WalletSyncConflictError`
-    // handler's doc comments. Clearing any stray timer too, though none
-    // should exist here (the conflict handler never re-arms the debounce
-    // timer, only `saveGuardRef`) — matches the same defensive pattern used
-    // on a uid switch.
     saveGuardRef.current.clear();
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setConflictCloud(null);
+    setHasUnsyncedChanges(false);
     setError(null);
     startLoad(uid);
   }, [user, startLoad]);
+
+  const isStale =
+    phase === 'error' ||
+    phase === 'conflict' ||
+    !isOnline ||
+    (hasUnsyncedChanges && phase !== 'saving');
 
   const value = useMemo<WalletDataContextValue>(
     () => ({
       snapshot,
       phase,
       error,
+      lastSyncedAt,
+      isOnline,
+      isStale,
+      hasUnsyncedChanges,
+      conflictCloud,
       refresh,
+      keepLocalAndOverwriteCloud,
       discardConflictAndReload,
       addAccount,
       updateAccount,
@@ -607,7 +687,13 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       snapshot,
       phase,
       error,
+      lastSyncedAt,
+      isOnline,
+      isStale,
+      hasUnsyncedChanges,
+      conflictCloud,
       refresh,
+      keepLocalAndOverwriteCloud,
       discardConflictAndReload,
       addAccount,
       updateAccount,

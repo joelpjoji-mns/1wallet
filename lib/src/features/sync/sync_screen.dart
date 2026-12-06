@@ -148,6 +148,13 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 ),
                 InfoRow(
                   icon: Icons.schedule_outlined,
+                  label: 'Last synced',
+                  value: sync.lastSyncedAt != null
+                      ? DateFormat.yMMMd().add_jm().format(sync.lastSyncedAt!)
+                      : 'Never',
+                ),
+                InfoRow(
+                  icon: Icons.cloud_upload_outlined,
                   label: 'Last upload',
                   value: _dateValue(sync.metadata?.lastPushedAt),
                 ),
@@ -699,17 +706,13 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   String _phaseLabel(CloudSyncState sync) {
     switch (sync.phase) {
       case CloudSyncPhase.checking:
-        return 'Checking cloud wallet';
       case CloudSyncPhase.restoring:
-        return 'Restoring from cloud';
       case CloudSyncPhase.uploading:
-        return 'Uploading to cloud';
+        return 'Syncing…';
       case CloudSyncPhase.error:
-        return 'Needs attention';
+        return 'Sync failed';
       default:
-        return sync.pendingUpload
-            ? 'Changes waiting to upload'
-            : 'Synced with cloud';
+        return sync.pendingUpload ? 'Changes waiting to upload' : 'Synced';
     }
   }
 

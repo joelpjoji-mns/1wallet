@@ -19,17 +19,18 @@ export const EXPENSE_TYPES = new Set([
   'interest_out',
   'lent',
   'investment_buy',
-  'card_payment',
   'loan_repayment',
 ]);
 
 export const TRANSFER_TYPES = new Set(['transfer']);
 
-const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void']);
+export const CARD_PAYMENT_TYPE = 'card_payment';
+
+const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void', 'finished']);
 
 export function sourceDelta(t: TransactionRecord): number {
   if (INCOME_TYPES.has(t.type)) return t.amount.amountMinor;
-  if (EXPENSE_TYPES.has(t.type) || TRANSFER_TYPES.has(t.type)) {
+  if (EXPENSE_TYPES.has(t.type) || TRANSFER_TYPES.has(t.type) || t.type === CARD_PAYMENT_TYPE) {
     return -Math.abs(t.amount.amountMinor);
   }
   if (t.type === 'adjustment') return t.amount.amountMinor;
@@ -37,7 +38,7 @@ export function sourceDelta(t: TransactionRecord): number {
 }
 
 export function counterDelta(t: TransactionRecord): number {
-  if (TRANSFER_TYPES.has(t.type)) {
+  if (TRANSFER_TYPES.has(t.type) || t.type === CARD_PAYMENT_TYPE || t.type === 'loan_repayment') {
     const counterAmt = t.counterAmount ?? t.amount;
     if (counterAmt.amountMinor === 0 && t.amount.amountMinor !== 0) {
       if (t.counterAmount?.currency.toUpperCase() === t.amount.currency.toUpperCase()) {
@@ -45,9 +46,6 @@ export function counterDelta(t: TransactionRecord): number {
       }
     }
     return Math.abs(counterAmt.amountMinor);
-  }
-  if (t.type === 'card_payment' || t.type === 'loan_repayment') {
-    return Math.abs(t.amount.amountMinor);
   }
   return 0;
 }
@@ -123,7 +121,7 @@ export function sortedTransactions(
   { includeScheduled = true }: { includeScheduled?: boolean } = {},
 ): TransactionRecord[] {
   const items = transactions.filter(
-    (t) => includeScheduled || (t.status !== 'scheduled' && t.status !== 'paused'),
+    (t) => includeScheduled || (t.status !== 'scheduled' && t.status !== 'paused' && t.status !== 'finished'),
   );
   return [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
 }
