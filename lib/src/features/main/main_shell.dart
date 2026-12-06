@@ -50,6 +50,7 @@ class _MainShellState extends ConsumerState<MainShell>
   final _discoveryNavigationKey = GlobalKey();
   final _discoveryActionKey = GlobalKey();
   final _discoveryProfileKey = GlobalKey();
+  final _mainBodyKey = GlobalKey();
   final _guideTargets = <String, GlobalKey>{};
   late final PageController _pageController;
   late final ValueNotifier<int> _selectedIndex;
@@ -102,22 +103,25 @@ class _MainShellState extends ConsumerState<MainShell>
         child: AccountsScreen(onMenuPressed: _openDrawer),
       ),
     ];
-    _mainBody = NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        _noteGlassChange();
-        return false;
-      },
-      child: PageView(
-        controller: _pageController,
-        physics: const PageScrollPhysics(),
-        dragStartBehavior: DragStartBehavior.start,
-        onPageChanged: (index) {
-          if (_selectedIndex.value != index) {
-            _selectedIndex.value = index;
-          }
+    _mainBody = KeyedSubtree(
+      key: _mainBodyKey,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
           _noteGlassChange();
+          return false;
         },
-        children: _screens,
+        child: PageView(
+          controller: _pageController,
+          physics: const PageScrollPhysics(),
+          dragStartBehavior: DragStartBehavior.start,
+          onPageChanged: (index) {
+            if (_selectedIndex.value != index) {
+              _selectedIndex.value = index;
+            }
+            _noteGlassChange();
+          },
+          children: _screens,
+        ),
       ),
     );
     WidgetsBinding.instance.addObserver(this);
@@ -293,7 +297,7 @@ class _MainShellState extends ConsumerState<MainShell>
     if (_selectedIndex.value != index) {
       _selectedIndex.value = index;
     }
-    if (!_pageController.hasClients) return;
+    if (_pageController.positions.length != 1) return;
     final currentPage = _pageController.page?.round();
     if (currentPage == index) return;
     _pageController.animateToPage(

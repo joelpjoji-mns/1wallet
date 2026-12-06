@@ -608,7 +608,7 @@ class AuthRepository {
     if (Firebase.apps.isEmpty) {
       return AuthAvailability.unavailable(FirebaseEnv.configurationSummary());
     }
-    if (!FirebaseEnv.googleSignInConfigured) {
+    if (!kIsWeb && !FirebaseEnv.googleSignInConfigured) {
       return const AuthAvailability.unavailable(
         'Google sign-in is missing a client ID in `.env`.',
       );
@@ -632,6 +632,23 @@ class AuthRepository {
       .map(AuthUser.fromFirebaseUser);
 
   Future<AuthUser?> signInWithGoogle() async {
+    if (kIsWeb) {
+      final provider = firebase_auth.GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile');
+      try {
+        final result = await firebase_auth.FirebaseAuth.instance
+            .signInWithPopup(provider);
+        return AuthUser.fromFirebaseUser(result.user);
+      } on firebase_auth.FirebaseAuthException catch (e) {
+        if (e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled-popup-request') {
+          return null;
+        }
+        rethrow;
+      }
+    }
+
     final googleSignIn = GoogleSignIn(
       scopes: const ['email', 'profile'],
       clientId: FirebaseEnv.googleClientIdForPlatform,
@@ -685,18 +702,20 @@ class AuthRepository {
   }
 
   Future<void> signOut() async {
-    try {
-      final googleSignIn = GoogleSignIn(
-        scopes: const ['email', 'profile'],
-        clientId: FirebaseEnv.googleClientIdForPlatform,
-        serverClientId: kIsWeb ? null : FirebaseEnv.googleWebClientId,
-      );
-      await googleSignIn.signOut().timeout(
-        const Duration(seconds: 4),
-        onTimeout: () => null,
-      );
-    } catch (e) {
-      debugPrint('GoogleSignIn.signOut() ignored error: $e');
+    if (!kIsWeb) {
+      try {
+        final googleSignIn = GoogleSignIn(
+          scopes: const ['email', 'profile'],
+          clientId: FirebaseEnv.googleClientIdForPlatform,
+          serverClientId: FirebaseEnv.googleWebClientId,
+        );
+        await googleSignIn.signOut().timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => null,
+        );
+      } catch (e) {
+        debugPrint('GoogleSignIn.signOut() ignored error: $e');
+      }
     }
 
     try {
@@ -713,6 +732,21 @@ class AuthRepository {
   Future<bool> _reauthenticate(firebase_auth.User user) async {
     final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
     if (isGoogle) {
+      if (kIsWeb) {
+        final provider = firebase_auth.GoogleAuthProvider()
+          ..addScope('email')
+          ..addScope('profile');
+        try {
+          await user.reauthenticateWithPopup(provider);
+          return true;
+        } on firebase_auth.FirebaseAuthException catch (e) {
+          if (e.code == 'popup-closed-by-user' ||
+              e.code == 'cancelled-popup-request') {
+            return false;
+          }
+          rethrow;
+        }
+      }
       final googleSignIn = GoogleSignIn(
         scopes: const ['email', 'profile'],
         clientId: FirebaseEnv.googleClientIdForPlatform,
@@ -775,6 +809,10 @@ String _friendlyError(Object error) {
       'invalid-email' => 'Enter a valid email address.',
       'operation-not-allowed' =>
         'Email/password sign-in is disabled in Firebase for this project.',
+      'popup-blocked' =>
+        'Pop-up was blocked by your browser. Allow pop-ups for this site and try again.',
+      'popup-closed-by-user' ||
+      'cancelled-popup-request' => 'Google sign-in was cancelled.',
       'network-request-failed' =>
         'Network unavailable while contacting Firebase. Check your connection.',
       _ => error.message ?? 'Firebase sign-in failed (${error.code}).',

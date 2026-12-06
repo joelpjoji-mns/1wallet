@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
@@ -19,11 +20,16 @@ class LocalAppAuthenticator implements AppAuthenticator {
   final LocalAuthentication _auth;
 
   @override
-  Future<bool> isDeviceSupported() => _auth.isDeviceSupported();
+  Future<bool> isDeviceSupported() async {
+    if (kIsWeb) return false;
+    return _auth.isDeviceSupported();
+  }
 
   @override
-  Future<bool> authenticate() =>
-      _auth.authenticate(localizedReason: 'Unlock 1Wallet');
+  Future<bool> authenticate() async {
+    if (kIsWeb) return false;
+    return _auth.authenticate(localizedReason: 'Unlock 1Wallet');
+  }
 }
 
 final appAuthenticatorProvider = Provider<AppAuthenticator>(
