@@ -23,6 +23,7 @@ import '../common/full_screen_picker.dart';
 import '../common/route_scaffold.dart';
 import '../onboarding/guided_editor_overlay.dart';
 import '../onboarding/feature_discovery_guide.dart';
+import 'account_delete_dialog.dart';
 
 class AccountEditorScreen extends ConsumerStatefulWidget {
   const AccountEditorScreen({super.key, this.accountId, this.initialType});
@@ -239,6 +240,14 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                 semanticsLabel: 'Manage secure details',
               ),
             ),
+            if (currentType == 'loan' || currentType == 'overdraft') ...[
+              const Gap(AppSpacing.sm),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/loans/${account.id}'),
+                icon: const Icon(Icons.account_balance_outlined),
+                label: const Text('Loan schedule & payoff'),
+              ),
+            ],
           ],
 
           const Gap(AppSpacing.lg),
@@ -1009,126 +1018,15 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     }
   }
 
-  Widget _buildDeleteCheckboxRow({
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    required String label,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadii.sm),
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-        child: Row(
-          children: [
-            Checkbox(value: value, onChanged: (v) => onChanged(v ?? true)),
-            const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _confirmDeleteAccount(LedgerState state, Account account) async {
-    final linkedTx = state.transactions.where(
-      (t) => t.accountId == account.id || t.counterAccountId == account.id,
-    );
-    final recordCount = linkedTx
-        .where((t) => t.status != 'scheduled' && t.status != 'paused')
-        .length;
-    final activePlans = visiblePlansLinkedToAccount(state, account.id);
-    final ruleCount =
-        state.preferences.futureGenerationRules
-            ?.where(
-              (r) =>
-                  r.accountId == account.id || r.counterAccountId == account.id,
-            )
-            .length ??
-        0;
-    final hasPlans = activePlans.isNotEmpty || ruleCount > 0;
-    final hasLoans =
-        account.type == 'loan' ||
-        linkedTx.any(
-          (t) => t.type == 'loan_repayment' || t.type == 'interest_out',
-        );
-
-    var deleteTransactions = true;
-    var deletePlannedPayments = true;
-    var deleteLoanData = true;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final scheme = Theme.of(context).colorScheme;
-          return AlertDialog(
-            title: Text('Delete “${account.name}”?'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'This permanently deletes the account. Choose what linked data to delete with it:',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _buildDeleteCheckboxRow(
-                  value: deleteTransactions,
-                  onChanged: (v) =>
-                      setDialogState(() => deleteTransactions = v),
-                  label: recordCount == 1
-                      ? 'Delete transactions (1 record)'
-                      : 'Delete transactions ($recordCount records)',
-                ),
-                if (hasPlans)
-                  _buildDeleteCheckboxRow(
-                    value: deletePlannedPayments,
-                    onChanged: (v) =>
-                        setDialogState(() => deletePlannedPayments = v),
-                    label: 'Delete planned payments',
-                  ),
-                if (hasLoans)
-                  _buildDeleteCheckboxRow(
-                    value: deleteLoanData,
-                    onChanged: (v) => setDialogState(() => deleteLoanData = v),
-                    label: 'Delete linked loan records',
-                  ),
-              ],
-            ),
-            actions: appDialogActions([
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                key: const ValueKey('confirm-delete-forever-account'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: scheme.error,
-                  foregroundColor: scheme.onError,
-                ),
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Delete'),
-              ),
-            ]),
-          );
-        },
-      ),
-    );
-    if (confirmed != true) return;
-
     try {
-      await ref
-          .read(ledgerProvider.notifier)
-          .deleteAccountPermanently(
-            account.id,
-            deleteTransactions: deleteTransactions,
-            deletePlannedPayments: deletePlannedPayments,
-            deleteLoanData: deleteLoanData,
-          );
-      if (!mounted) return;
+      final deleted = await confirmAndDeleteAccountPermanently(
+        context: context,
+        ref: ref,
+        state: state,
+        account: account,
+      );
+      if (!deleted || !mounted) return;
       if (context.canPop()) {
         context.pop();
       } else {

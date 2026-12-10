@@ -66,6 +66,9 @@ jobs:
           FIREBASE_APP_ID=${{ secrets.FIREBASE_APP_ID }}
           GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_ANDROID_CLIENT_ID=${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+          FUNCTIONS_BASE_URL=${{ secrets.FUNCTIONS_BASE_URL }}
+          MCP_BASE_URL=${{ secrets.MCP_BASE_URL }}
+          ACCOUNT_DELETION_BASE_URL=${{ secrets.ACCOUNT_DELETION_BASE_URL }}
           EOF
 
           # Restore google-services.json if provided in secrets

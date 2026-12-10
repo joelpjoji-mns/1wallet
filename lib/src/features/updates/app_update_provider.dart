@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.44',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.44',
+    versionCode: 44,
+    runtimeVersion: '1.0.44',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-10T23:50:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added Settings > MCP server with per-user expiring read/write tokens and Firebase MCP/API endpoints for AI assistants',
+      ],
+      bugFixes: const [
+        'Loans now appear on Home by default with permanent Delete loan cleanup across loans, EMI plans, and linked accounts',
+        'Fixed cross-currency EMI conversion, closed-loan paused EMI handling, and overdraft Manage navigation',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.43',
     platform: 'android',
     channel: 'stable',

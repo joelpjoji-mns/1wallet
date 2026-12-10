@@ -1174,7 +1174,11 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
         : _formatAmountInput(draftMoney.amountMinor.abs(), _currency!);
 
     _nameController.text = record?.name ?? '';
-    _accountId = record?.accountId ?? state.accounts.firstOrNull?.id;
+    _accountId =
+        record?.accountId ??
+        state.accounts
+            .firstWhereOrNull((a) => !a.isDeleted && !a.isArchived)
+            ?.id;
     _counterAccountId = record?.counterAccountId;
     _categoryId = record?.categoryId ?? _firstCategoryId(state);
     _nextDate =
@@ -1286,7 +1290,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
         for (final account in sortAccounts(
           state.accounts.where(
             (account) =>
-                !account.isArchived && (!counter || account.id != _accountId),
+                !account.isDeleted &&
+                !account.isArchived &&
+                (!counter || account.id != _accountId),
           ),
         ))
           PickerOption(

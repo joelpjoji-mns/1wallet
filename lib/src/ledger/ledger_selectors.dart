@@ -1589,8 +1589,27 @@ AccountLoanDetails effectiveLoanDetails(LedgerState state, Account loan) {
   );
 }
 
-TransactionRecord? existingLoanEmi(LedgerState state, String? loanId) {
+TransactionRecord? existingLoanEmi(
+  LedgerState state,
+  String? loanId, {
+  bool includeHidden = false,
+}) {
   if (loanId == null) return null;
+  if (includeHidden) {
+    TransactionRecord? earliest;
+    for (final transaction in state.transactions) {
+      if (transaction.type == 'loan_repayment' &&
+          transaction.counterAccountId == loanId &&
+          (transaction.status == 'scheduled' ||
+              transaction.status == 'paused')) {
+        if (earliest == null ||
+            transaction.occurredAt.isBefore(earliest.occurredAt)) {
+          earliest = transaction;
+        }
+      }
+    }
+    return earliest;
+  }
   TransactionRecord? earliest;
   for (final transaction in scheduledTransactions(state)) {
     if (transaction.type == 'loan_repayment' &&

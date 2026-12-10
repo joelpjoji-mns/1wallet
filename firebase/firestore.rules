@@ -12,6 +12,13 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // MCP bearer tokens (hashed server-side) are managed exclusively by trusted
+    // Cloud Functions backends after verifying Firebase ID tokens and checking
+    // accountDeletionJobs/{uid}; clients must never read or write them directly.
+    match /mcpTokens/{tokenId} {
+      allow get, list, create, update, delete: if false;
+    }
+
     function isStringOrNull(value) {
       return value == null || value is string;
     }

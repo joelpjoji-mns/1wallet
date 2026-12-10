@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/deletion-job.test.mjs",
+    "test": "npm run build && node --test test/deletion-job.test.mjs test/mcp.test.mjs",
     "test:emulator": "npm run build && node --test test/emulator.test.mjs"
   },
   "dependencies": {

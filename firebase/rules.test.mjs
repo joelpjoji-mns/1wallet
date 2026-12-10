@@ -625,3 +625,31 @@ test('cross-client GZip round-trip and concurrent stale-writer protection', asyn
   assert.equal(decodedRev2.transactions.length, 1);
   assert.equal(decodedRev2.transactions[0].id, 'tx-web-1');
 });
+
+test('clients cannot read, list, create, update, or delete mcpTokens directly', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc('mcpTokens/tok-1').set({
+      uid: OWNER_UID,
+      name: 'Claude Desktop',
+      scope: 'read',
+      tokenHash: 'a'.repeat(64),
+    });
+  });
+
+  const anon = anonDb();
+  const owner = ownerDb();
+  const other = otherDb();
+
+  await assertFails(anon.doc('mcpTokens/tok-1').get());
+  await assertFails(owner.doc('mcpTokens/tok-1').get());
+  await assertFails(other.doc('mcpTokens/tok-1').get());
+  await assertFails(owner.collection('mcpTokens').get());
+  await assertFails(
+    owner.collection('mcpTokens').where('uid', '==', OWNER_UID).get(),
+  );
+  await assertFails(
+    owner.doc('mcpTokens/tok-2').set({ uid: OWNER_UID, name: 'Spoof', scope: 'write' }),
+  );
+  await assertFails(owner.doc('mcpTokens/tok-1').update({ scope: 'write' }));
+  await assertFails(owner.doc('mcpTokens/tok-1').delete());
+});

@@ -18,6 +18,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
 import '../../utils/currency_utils.dart';
+import '../accounts/account_delete_dialog.dart';
 import '../common/full_screen_picker.dart';
 import '../transactions/transaction_row.dart';
 import '../../utils/number_formatter.dart';
@@ -51,10 +52,19 @@ class LoansScreen extends ConsumerWidget {
         .where((account) => isPastLoan(state, account))
         .toList();
     final listedLoans = mode == 'past' ? pastLoans : activeLoans;
-    final selectedLoan = accountById(state, accountId);
+    final rawSelected = accountById(state, accountId);
+    final selectedLoan =
+        rawSelected != null &&
+            !rawSelected.isDeleted &&
+            (rawSelected.type == 'loan' || rawSelected.type == 'overdraft')
+        ? rawSelected
+        : null;
     final displayCurrency = state.preferences.displayCurrency;
     final emi = scheduledTransactions(state)
-        .where((record) => record.type == 'loan_repayment')
+        .where(
+          (record) =>
+              record.type == 'loan_repayment' && record.status == 'scheduled',
+        )
         .fold<int>(0, (sum, record) {
           final converted = convertMoneyForDisplay(
             state,
@@ -255,8 +265,13 @@ class _LoanFormState extends ConsumerState<LoanForm> {
   final Set<int> _daysOfWeek = {};
   final Set<int> _daysOfMonth = {};
   var _hideInterestInLedger = true;
+  var _includeInTotals = false;
+  var _includeInReports = true;
+  var _includeInNetWorth = true;
+  var _showOnHome = true;
   DateTime _nextEmiDate = DateTime.now().add(const Duration(days: 30));
   bool _isSaving = false;
+  String? _formError;
 
   @override
   void initState() {
@@ -354,6 +369,18 @@ class _LoanFormState extends ConsumerState<LoanForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_formError != null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: EmptyState(
+                icon: Icons.error_outline_rounded,
+                title: 'Cannot save loan',
+                body: _formError!,
+                tone: MetricTone.danger,
+              ),
+            ),
+            const Gap(AppSpacing.md),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: SectionCard(
@@ -589,7 +616,9 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         ? Icons.account_balance_wallet_outlined
                         : accountIcon(sourceAccount),
                     title: 'Pay from',
-                    subtitle: sourceAccount?.name ?? 'Choose source account',
+                    subtitle:
+                        sourceAccount?.name ??
+                        'Choose or create paying account',
                     iconColor: sourceAccount == null
                         ? null
                         : accountDisplayColor(sourceAccount),
@@ -624,9 +653,101 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             ),
           ),
           const Gap(AppSpacing.lg),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: SectionCard(
+              title: 'Account visibility',
+              subtitle:
+                  'Loans are stored as accounts so you can track balances and delete them anytime.',
+              child: Column(
+                children: [
+                  AppSwitchListTile(
+                    value: !_showOnHome,
+                    onChanged: (hidden) =>
+                        setState(() => _showOnHome = !hidden),
+                    title: const Text('Hide from All accounts'),
+                    subtitle: const Text(
+                      'Keep this loan off the All accounts home tile.',
+                    ),
+                  ),
+                  AppSwitchListTile(
+                    value: _includeInTotals,
+                    onChanged: (value) =>
+                        setState(() => _includeInTotals = value),
+                    title: const Text('Include in totals'),
+                  ),
+                  AppSwitchListTile(
+                    value: _includeInReports,
+                    onChanged: (value) =>
+                        setState(() => _includeInReports = value),
+                    title: const Text('Include in reports'),
+                  ),
+                  AppSwitchListTile(
+                    value: _includeInNetWorth,
+                    onChanged: (value) =>
+                        setState(() => _includeInNetWorth = value),
+                    title: const Text('Include in net worth'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (loan != null) ...[
+            const Gap(AppSpacing.lg),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: SectionCard(
+                title: 'Account & deletion',
+                subtitle:
+                    'Manage full account settings or permanently delete this loan and its linked records.',
+                child: AppActionGroup(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/account/${loan.id}'),
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Account settings'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('loan-form-delete-forever'),
+                      onPressed: () => _deleteLoanFromForm(state, loan),
+                      icon: const Icon(Icons.delete_forever_outlined),
+                      label: const Text('Delete loan'),
+                      style: AppButtonStyles.destructiveOutlined(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const Gap(AppSpacing.lg),
         ],
       ),
     );
+  }
+
+  String? _usableSourceAccountId(
+    LedgerState state,
+    String? candidateId, {
+    String? excludeLoanId,
+  }) {
+    if (candidateId != null) {
+      final candidate = accountById(state, candidateId);
+      if (candidate != null &&
+          !candidate.isDeleted &&
+          !candidate.isArchived &&
+          candidate.id != excludeLoanId) {
+        return candidate.id;
+      }
+    }
+    return state.accounts
+        .firstWhereOrNull(
+          (account) =>
+              !account.isDeleted &&
+              !account.isArchived &&
+              !isLiabilityAccount(account) &&
+              account.id != excludeLoanId,
+        )
+        ?.id;
   }
 
   void _syncLoanDraft(LedgerState state, Account? loan) {
@@ -650,29 +771,38 @@ class _LoanFormState extends ConsumerState<LoanForm> {
     _currentBalanceController.text = balance == null
         ? ''
         : _formatAmountInput(balance.amountMinor.abs(), _currency);
-    final existingEmi = existingLoanEmi(state, loan?.id);
+    final existingEmi = existingLoanEmi(state, loan?.id, includeHidden: true);
     final repaymentAmount = details?.repaymentAmount;
-    _emiController.text = repaymentAmount == null && existingEmi == null
+    final emiMoney = existingEmi == null
+        ? repaymentAmount
+        : (existingEmi.counterAmount != null &&
+                  existingEmi.counterAmount!.currency.toUpperCase() ==
+                      _currency.toUpperCase()
+              ? existingEmi.counterAmount!
+              : (existingEmi.originalAmount != null &&
+                        existingEmi.originalAmount!.currency.toUpperCase() ==
+                            _currency.toUpperCase()
+                    ? existingEmi.originalAmount!
+                    : existingEmi.amount));
+    _emiController.text = emiMoney == null
         ? ''
-        : _formatAmountInput(
-            (existingEmi?.amount ?? repaymentAmount!).amountMinor.abs(),
-            _currency,
-          );
+        : _formatAmountInput(emiMoney.amountMinor.abs(), _currency);
     _rateController.text = _formatOptionalDecimal(details?.interestRatePercent);
     _tenureController.text = (details?.repaymentCount ?? '').toString();
-    _sourceAccountId =
-        details?.repaymentSourceAccountId ??
-        existingEmi?.accountId ??
-        state.accounts
-            .firstWhereOrNull(
-              (account) => !account.isArchived && !isLiabilityAccount(account),
-            )
-            ?.id;
+    _sourceAccountId = _usableSourceAccountId(
+      state,
+      details?.repaymentSourceAccountId ?? existingEmi?.accountId,
+      excludeLoanId: loan?.id,
+    );
     _nextEmiDate =
         details?.repaymentStartsOn ??
         existingEmi?.occurredAt ??
         DateTime.now().add(const Duration(days: 30));
     _hideInterestInLedger = details?.hideInterestInLedger ?? true;
+    _includeInTotals = loan?.includeInTotals ?? false;
+    _includeInReports = loan?.includeInReports ?? true;
+    _includeInNetWorth = loan?.includeInNetWorth ?? true;
+    _showOnHome = loan?.showOnHome ?? true;
     _frequency =
         existingEmi?.recurrenceFrequency ??
         details?.recurrenceFrequency ??
@@ -719,15 +849,23 @@ class _LoanFormState extends ConsumerState<LoanForm> {
   }
 
   Future<void> _showSourceAccountPicker(LedgerState state) async {
+    const createAccountValue = '__create_account__';
+    final eligible = state.accounts
+        .where(
+          (account) =>
+              !account.isDeleted &&
+              !account.isArchived &&
+              !isLiabilityAccount(account) &&
+              account.id != widget.accountId,
+        )
+        .toList();
     final next = await showFullScreenPicker<String>(
       context: context,
       title: 'EMI source account',
       searchHint: 'Search accounts',
       selectedValue: _sourceAccountId,
       options: [
-        for (final account in state.accounts.where(
-          (account) => !account.isArchived && !isLiabilityAccount(account),
-        ))
+        for (final account in eligible)
           PickerOption(
             value: account.id,
             title: account.name,
@@ -736,10 +874,54 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             icon: accountIcon(account),
             iconColor: accountDisplayColor(account),
           ),
+        const PickerOption(
+          value: createAccountValue,
+          title: 'Create paying account',
+          subtitle: 'Add a bank, cash, or wallet account',
+          icon: Icons.add_circle_outline_rounded,
+        ),
       ],
     );
     if (next == null || !mounted) return;
-    setState(() => _sourceAccountId = next);
+    if (next == createAccountValue) {
+      final beforeIds = {for (final a in state.accounts) a.id};
+      await context.push('/account/new');
+      if (!mounted) return;
+      final latestState = ref.read(ledgerProvider);
+      final created = latestState.accounts.firstWhereOrNull(
+        (a) =>
+            !beforeIds.contains(a.id) &&
+            !a.isDeleted &&
+            !a.isArchived &&
+            !isLiabilityAccount(a),
+      );
+      setState(() {
+        _sourceAccountId =
+            created?.id ??
+            _usableSourceAccountId(
+              latestState,
+              _sourceAccountId,
+              excludeLoanId: widget.accountId,
+            );
+        _formError = null;
+      });
+      return;
+    }
+    setState(() {
+      _sourceAccountId = next;
+      _formError = null;
+    });
+  }
+
+  Future<void> _deleteLoanFromForm(LedgerState state, Account loan) async {
+    final deleted = await confirmAndDeleteAccountPermanently(
+      context: context,
+      ref: ref,
+      state: state,
+      account: loan,
+    );
+    if (!deleted || !mounted) return;
+    context.go('/loans');
   }
 
   Future<void> _showCurrencyPicker(LedgerState state) async {
@@ -785,22 +967,42 @@ class _LoanFormState extends ConsumerState<LoanForm> {
     final rate = _optionalDouble(_rateController.text);
     final tenure = _optionalInt(_tenureController.text);
     if (name.isEmpty) {
+      setState(() => _formError = 'Enter a loan name.');
       return;
     }
     if (principalMinor <= 0) {
+      setState(
+        () => _formError = 'Enter an original principal greater than 0.',
+      );
       return;
     }
     if (rate != null && rate < 0) {
+      setState(() => _formError = 'Interest rate cannot be negative.');
       return;
     }
     if (tenure != null && tenure <= 0) {
+      setState(() => _formError = 'Tenure must be greater than 0.');
       return;
     }
-    final sourceAccount = accountById(state, _sourceAccountId);
+    final resolvedSourceId = _usableSourceAccountId(
+      state,
+      _sourceAccountId,
+      excludeLoanId: existingLoan?.id,
+    );
+    final sourceAccount = resolvedSourceId == null
+        ? null
+        : accountById(state, resolvedSourceId);
     if (emiMinor > 0 && sourceAccount == null) {
+      setState(
+        () => _formError =
+            'Select or create a paying account for the scheduled EMI.',
+      );
       return;
     }
-    setState(() => _isSaving = true);
+    setState(() {
+      _formError = null;
+      _isSaving = true;
+    });
     try {
       final loanDetails = AccountLoanDetails(
         loanKind: _loanKind,
@@ -811,7 +1013,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
         interestRatePercent: rate,
         repaymentCount: tenure,
         repaymentStartsOn: _nextEmiDate,
-        repaymentSourceAccountId: _sourceAccountId,
+        repaymentSourceAccountId: sourceAccount?.id,
         recurrenceFrequency: _frequency,
         recurrenceInterval: _interval,
         recurrenceDaysOfWeek: _daysOfWeek.isEmpty
@@ -843,15 +1045,42 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             institution: _lenderController.text,
             groupName: _nonLoanGroupName(existingLoan?.groupName),
             loanDetails: loanDetails,
-            includeInTotals: existingLoan?.includeInTotals ?? false,
-            includeInReports: existingLoan?.includeInReports ?? true,
-            includeInNetWorth: existingLoan?.includeInNetWorth ?? true,
-            showOnHome: existingLoan?.showOnHome ?? false,
+            includeInTotals: _includeInTotals,
+            includeInReports: _includeInReports,
+            includeInNetWorth: _includeInNetWorth,
+            showOnHome: _showOnHome,
             isArchived: existingLoan?.isArchived ?? false,
           );
+      final latestState = ref.read(ledgerProvider);
+      final existingEmi = existingLoanEmi(
+        latestState,
+        loan.id,
+        includeHidden: true,
+      );
       if (emiMinor > 0 && sourceAccount != null) {
-        final latestState = ref.read(ledgerProvider);
-        final existingEmi = existingLoanEmi(latestState, loan.id);
+        final sameCurrency =
+            sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
+        var sourceAmountMinor = emiMinor;
+        int? counterAmountMinor;
+        if (!sameCurrency) {
+          counterAmountMinor = emiMinor;
+          final converted = convertMoneyForDisplay(
+            latestState,
+            Money(amountMinor: emiMinor, currency: _currency),
+            sourceAccount.currency,
+          );
+          if (converted.currency.toUpperCase() ==
+              sourceAccount.currency.toUpperCase()) {
+            sourceAmountMinor = converted.amountMinor;
+          } else if (existingEmi != null &&
+              existingEmi.accountId == sourceAccount.id &&
+              existingEmi.amount.currency.toUpperCase() ==
+                  sourceAccount.currency.toUpperCase()) {
+            sourceAmountMinor = existingEmi.amount.amountMinor;
+          } else {
+            sourceAmountMinor = 0;
+          }
+        }
         await ref
             .read(ledgerProvider.notifier)
             .upsertTransaction(
@@ -859,9 +1088,12 @@ class _LoanFormState extends ConsumerState<LoanForm> {
               type: 'loan_repayment',
               accountId: sourceAccount.id,
               counterAccountId: loan.id,
-              amountMinor: emiMinor,
-              clearOriginalAmount: true,
-              status: 'scheduled',
+              amountMinor: sourceAmountMinor,
+              counterAmountMinor: counterAmountMinor,
+              originalAmountMinor: emiMinor,
+              originalCurrency: _currency,
+              clearOriginalAmount: sameCurrency,
+              status: loan.isArchived ? 'paused' : 'scheduled',
               source: 'recurring',
               categoryId: _firstCategoryId(latestState, preferred: 'emi'),
               paymentMethod: 'Auto debit',
@@ -877,14 +1109,10 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                   ? null
                   : (List<int>.from(_daysOfMonth)..sort()),
             );
-      } else {
-        final latestState = ref.read(ledgerProvider);
-        final existingEmi = existingLoanEmi(latestState, loan.id);
-        if (existingEmi != null) {
-          await ref
-              .read(ledgerProvider.notifier)
-              .deleteTransaction(existingEmi.id);
-        }
+      } else if (existingEmi != null) {
+        await ref
+            .read(ledgerProvider.notifier)
+            .deleteTransaction(existingEmi.id);
       }
       if (!mounted) return;
       if (context.canPop()) {
@@ -933,7 +1161,11 @@ class LoanDetailView extends ConsumerWidget {
                   ? loan.institution!.trim()
                   : 'Outstanding',
               meta:
-                  '${isPastLoan(state, loan) ? 'PAID OFF' : 'ACTIVE'} · ${accountTypeLabel(loan.type).toUpperCase()} ACCOUNT',
+                  '${loan.isArchived && balance.amountMinor < 0
+                      ? 'CLOSED'
+                      : isPastLoan(state, loan)
+                      ? 'PAID OFF'
+                      : 'ACTIVE'} · ${accountTypeLabel(loan.type).toUpperCase()} ACCOUNT',
               amount: PrivacyText(
                 formatMoney(
                   balance.copyWith(amountMinor: balance.amountMinor.abs()),
@@ -1048,7 +1280,7 @@ class LoanDetailView extends ConsumerWidget {
               valueMaxLines: null,
               icon: Icons.event_repeat_rounded,
               compact: true,
-              tone: projection.monthlyEmi <= 0
+              tone: projection.monthlyEmi <= 0 || nextEmi?.status == 'paused'
                   ? MetricTone.warning
                   : MetricTone.danger,
               onTap: nextEmi == null
@@ -1084,7 +1316,7 @@ class LoanDetailView extends ConsumerWidget {
 
         // Action Buttons
         if (!isPastLoan(state, loan)) ...[
-          if (nextEmi != null) ...[
+          if (nextEmi != null && nextEmi.status == 'scheduled') ...[
             FilledButton.icon(
               onPressed: () => context.push('/add?plannedId=${nextEmi.id}'),
               icon: const Icon(Icons.check_circle_rounded),
@@ -1158,6 +1390,18 @@ class LoanDetailView extends ConsumerWidget {
               ),
               label: Text(loan.isArchived ? 'Reopen loan' : 'Close loan'),
             ),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/account/${loan.id}'),
+              icon: const Icon(Icons.settings_outlined),
+              label: const Text('Account settings'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('loan-detail-delete-forever'),
+              onPressed: () => _confirmDeleteLoan(context, ref, state, loan),
+              icon: const Icon(Icons.delete_forever_outlined),
+              label: const Text('Delete loan'),
+              style: AppButtonStyles.destructiveOutlined(context),
+            ),
           ],
         ),
         const Gap(AppSpacing.xxl),
@@ -1220,6 +1464,26 @@ class LoanDetailView extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _confirmDeleteLoan(
+    BuildContext context,
+    WidgetRef ref,
+    LedgerState state,
+    Account loan,
+  ) async {
+    final deleted = await confirmAndDeleteAccountPermanently(
+      context: context,
+      ref: ref,
+      state: state,
+      account: loan,
+    );
+    if (!deleted || !context.mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/loans');
+    }
   }
 
   Future<void> _confirmArchiveLoan(
@@ -3358,11 +3622,18 @@ String _nextEmiLabel(
   if (scheduledEmi == null) {
     return 'Not scheduled';
   }
-  final amount = scheduledEmi.amount;
+  final amount = scheduledEmi.originalAmount ?? scheduledEmi.amount;
+  final formattedAmount = maskMoneyIfPrivate(
+    state,
+    formatMoney(amount, state.preferences.locale),
+  );
+  if (scheduledEmi.status == 'paused') {
+    return 'Paused · $formattedAmount';
+  }
   final date = scheduledEmi.occurredAt;
   final parts = [
     formatLedgerDate(date, state.preferences.locale),
-    maskMoneyIfPrivate(state, formatMoney(amount, state.preferences.locale)),
+    formattedAmount,
   ];
   return parts.join(' · ');
 }

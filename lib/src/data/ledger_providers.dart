@@ -2783,6 +2783,23 @@ class LedgerController extends StateNotifier<LedgerState> {
     await _commit(state.copyWith(accounts: accounts));
   });
 
+  List<Account> _accountsAfterPermanentRemoval(
+    List<Account> accounts,
+    String deletedId,
+  ) {
+    return [
+      for (final a in accounts)
+        if (a.id != deletedId)
+          a.loanDetails?.repaymentSourceAccountId == deletedId
+              ? a.copyWith(
+                  loanDetails: a.loanDetails!.copyWith(
+                    clearRepaymentSourceAccountId: true,
+                  ),
+                )
+              : a,
+    ];
+  }
+
   /// Permanently removes a soft-deleted account together with every record
   /// that touches it: its transactions, transfers to or from it (which also
   /// changes the other account's balance) and its planned payments.
@@ -2803,7 +2820,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         .toList();
     await _commit(
       state.copyWith(
-        accounts: state.accounts.where((a) => a.id != id).toList(),
+        accounts: _accountsAfterPermanentRemoval(state.accounts, id),
         transactions: state.transactions.where((t) => !touches(t)).toList(),
         preferences: prefs.copyWith(
           loanPriorityIds: prefs.loanPriorityIds
@@ -2830,7 +2847,10 @@ class LedgerController extends StateNotifier<LedgerState> {
     bool touches(TransactionRecord t) =>
         t.accountId == id || t.counterAccountId == id;
     bool isPlanned(TransactionRecord t) =>
-        t.status == 'scheduled' || t.status == 'paused';
+        t.status == 'scheduled' ||
+        t.status == 'paused' ||
+        (t.status == 'finished' &&
+            (t.source == 'recurring' || t.type == 'loan_repayment'));
     bool isLoanTx(TransactionRecord t) =>
         t.type == 'loan_repayment' || t.type == 'interest_out';
 
@@ -2849,12 +2869,12 @@ class LedgerController extends StateNotifier<LedgerState> {
             t.status == 'scheduled' ? t.copyWith(status: 'paused') : t,
           );
         }
-      } else if (isLoanTx(t) && deleteLoanData) {
-        removed++;
-      } else if (deleteTransactions) {
-        removed++;
-      } else {
+      } else if (!deleteTransactions) {
         remainingTransactions.add(t);
+      } else if (isLoanTx(t) && !deleteLoanData) {
+        remainingTransactions.add(t);
+      } else {
+        removed++;
       }
     }
 
@@ -2864,13 +2884,13 @@ class LedgerController extends StateNotifier<LedgerState> {
               ?.where((r) => r.accountId != id && r.counterAccountId != id)
               .toList()
         : prefs.futureGenerationRules;
-    final remainingLoanIds = deleteLoanData
-        ? prefs.loanPriorityIds.where((loanId) => loanId != id).toList()
-        : prefs.loanPriorityIds;
+    final remainingLoanIds = prefs.loanPriorityIds
+        .where((loanId) => loanId != id)
+        .toList();
 
     await _commit(
       state.copyWith(
-        accounts: state.accounts.where((a) => a.id != id).toList(),
+        accounts: _accountsAfterPermanentRemoval(state.accounts, id),
         transactions: remainingTransactions,
         preferences: prefs.copyWith(
           loanPriorityIds: remainingLoanIds,

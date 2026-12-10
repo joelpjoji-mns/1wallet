@@ -22,6 +22,7 @@ import '../features/workflows/workflows_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
 import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
+import '../features/settings/mcp_settings_screen.dart';
 import '../features/settings/theme_mode_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -305,6 +306,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings/deleted-accounts',
         builder: (context, state) =>
             const AppGlassPage(child: DeletedAccountsScreen()),
+      ),
+      GoRoute(
+        path: '/settings/mcp',
+        builder: (context, state) =>
+            const AppGlassPage(child: McpSettingsScreen()),
       ),
       GoRoute(
         path: '/workflows',

@@ -1,0 +1,3 @@
+- Added Settings > MCP server with per-user expiring read/write tokens and Firebase MCP/API endpoints for AI assistants
+- Loans now appear on Home by default with permanent Delete loan cleanup across loans, EMI plans, and linked accounts
+- Fixed cross-currency EMI conversion, closed-loan paused EMI handling, and overdraft Manage navigation

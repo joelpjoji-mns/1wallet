@@ -987,6 +987,7 @@ class AccountLoanDetails {
     DateTime? recurrenceEndDate,
     int? recurrenceLimit,
     bool? hideInterestInLedger,
+    bool clearRepaymentSourceAccountId = false,
   }) {
     return AccountLoanDetails(
       loanKind: loanKind ?? this.loanKind,
@@ -995,8 +996,9 @@ class AccountLoanDetails {
       interestRatePercent: interestRatePercent ?? this.interestRatePercent,
       repaymentCount: repaymentCount ?? this.repaymentCount,
       repaymentStartsOn: repaymentStartsOn ?? this.repaymentStartsOn,
-      repaymentSourceAccountId:
-          repaymentSourceAccountId ?? this.repaymentSourceAccountId,
+      repaymentSourceAccountId: clearRepaymentSourceAccountId
+          ? null
+          : (repaymentSourceAccountId ?? this.repaymentSourceAccountId),
       recurrenceFrequency: recurrenceFrequency ?? this.recurrenceFrequency,
       recurrenceInterval: recurrenceInterval ?? this.recurrenceInterval,
       recurrenceDaysOfWeek: recurrenceDaysOfWeek ?? this.recurrenceDaysOfWeek,

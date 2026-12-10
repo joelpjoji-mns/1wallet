@@ -517,7 +517,8 @@ class AccountGridHomeWidget extends ConsumerWidget {
       onAction: () {
         if (selectedAccountId != null) {
           final account = accountById(state, selectedAccountId);
-          if (account != null && account.type == 'loan') {
+          if (account != null &&
+              (account.type == 'loan' || account.type == 'overdraft')) {
             context.push('/loans/$selectedAccountId');
           } else {
             context.push('/account/$selectedAccountId');

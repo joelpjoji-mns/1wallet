@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.44] - 2026-12-10
+
+### Added
+- Added **MCP server** management in **Settings → AI & integrations** (`/settings/mcp`) allowing signed-in users to create per-user **Read-only** or **Read & write** API tokens with working expiration (`1 hour`–`1 year`, `Never`, or custom date/time), instant revocation, cleanup, and copyable MCP JSON setup snippets.
+- Implemented Firebase Cloud Functions endpoints (`mcpTokens` and `mcp`) supporting Streamable HTTP MCP JSON-RPC 2.0 and companion `/v1/*` REST routes over Cloud Sync GZip snapshots with SHA-256 token hashing, enforced expiry, scope checks, account deletion fencing, and Firestore rules locking down `/mcpTokens`.
+
+### Fixed
+- New loans created in **Loans** now default to `showOnHome: true` with Account visibility toggles so they appear on Home and Accounts automatically.
+- Added permanent **Delete loan** flows in both `LoanDetailView` and `LoanForm` (with `confirmAndDeleteAccountPermanently` cleanup across loan accounts, `'finished'`/scheduled/paused EMI plans, dangling `repaymentSourceAccountId`, and `loanPriorityIds`), fixed cross-currency EMI conversion, prevented closed-loan paused EMI duplication, and fixed **Manage** navigation for `overdraft` accounts.
+
 ## [1.0.43] - 2026-12-06
 
 ### Changed

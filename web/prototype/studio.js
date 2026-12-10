@@ -69,6 +69,7 @@ export const screens = [
   ['Privacy & data', 'Backup & restore', '/data-backup', 'Export or restore disposable sample data'],
   ['Privacy & data', 'Device permissions', '/device-permissions', 'Platform-specific permission settings'],
   ['Privacy & data', 'Deleted accounts', '/settings/deleted-accounts', 'Restore accounts and loans deleted with history'],
+  ['Privacy & data', 'MCP server', '/settings/mcp', 'Per-user expiring API tokens for AI MCP clients'],
 ];
 
 const flows = {

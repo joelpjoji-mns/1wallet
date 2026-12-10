@@ -21,6 +21,7 @@ import '../onboarding/discovery_feature_guides.dart';
 import '../onboarding/feature_discovery_guide.dart';
 import '../onboarding/contextual_discovery_hint.dart';
 import 'account_deletion_controller.dart';
+import 'mcp_settings_screen.dart';
 import 'offline_mode_section.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
@@ -131,6 +132,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const OfflineModeCard(),
                     const SizedBox(height: AppSpacing.md),
                   ],
+
+                  // ── AI & MCP ──
+                  AppGroupedSection(
+                    header: 'AI & integrations',
+                    children: [
+                      AppGroupedTile(
+                        key: const Key('settings-mcp-server-tile'),
+                        leading: const Icon(Icons.smart_toy_outlined),
+                        title: const Text('MCP server'),
+                        subtitle: Text(
+                          auth.isLocalOnly || auth.user == null
+                              ? 'Sign in with Google to generate API tokens for AI clients.'
+                              : 'Manage expiring read & write tokens for AI assistants.',
+                        ),
+                        showChevron: true,
+                        onTap: () {
+                          if (GoRouter.maybeOf(context) != null) {
+                            context.push('/settings/mcp');
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const McpSettingsScreen(),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
 
                   // ── General & Appearance ──
                   SettingsPreferencesSection(

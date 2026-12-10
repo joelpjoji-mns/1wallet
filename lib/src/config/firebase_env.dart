@@ -83,6 +83,28 @@ abstract final class FirebaseEnv {
   static String? get accountDeletionBaseUrl =>
       _value('ACCOUNT_DELETION_BASE_URL');
 
+  static String? get mcpBaseUrl =>
+      _value('MCP_BASE_URL') ??
+      _value('FUNCTIONS_BASE_URL') ??
+      accountDeletionBaseUrl ??
+      _emulatorFunctionsBaseUrl;
+
+  static String? get mcpServerUrl {
+    final explicit = _value('MCP_SERVER_URL');
+    if (_hasValue(explicit)) return explicit;
+    final base = mcpBaseUrl;
+    if (!_hasValue(base)) return null;
+    return '${base!.replaceFirst(RegExp(r'/+$'), '')}/mcp';
+  }
+
+  static String? get _emulatorFunctionsBaseUrl {
+    if (!kDebugMode || !useFirebaseEmulator) return null;
+    final projectId = _value('FIREBASE_PROJECT_ID');
+    if (!_hasValue(projectId)) return null;
+    final region = _value('FUNCTIONS_REGION') ?? 'us-central1';
+    return 'http://$firebaseEmulatorHost:$firebaseFunctionsEmulatorPort/$projectId/$region';
+  }
+
   static String get firebaseEmulatorHost {
     return _value('FIREBASE_EMULATOR_HOST') ?? '10.0.2.2';
   }
@@ -94,6 +116,11 @@ abstract final class FirebaseEnv {
   static int get firebaseFirestoreEmulatorPort {
     return int.tryParse(_value('FIREBASE_FIRESTORE_EMULATOR_PORT') ?? '') ??
         8080;
+  }
+
+  static int get firebaseFunctionsEmulatorPort {
+    return int.tryParse(_value('FIREBASE_FUNCTIONS_EMULATOR_PORT') ?? '') ??
+        5001;
   }
 
   static String configurationSummary() {
