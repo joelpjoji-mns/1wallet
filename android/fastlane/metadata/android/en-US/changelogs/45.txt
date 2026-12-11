@@ -1,0 +1,2 @@
+- Connected live Spark-compatible Vercel MCP & API backend for Settings > MCP server across Android and Web
+- Updated Web Hosting CSP and release config to connect directly to the live MCP endpoint

@@ -1,3 +1,2 @@
-- Added Settings > MCP server with per-user expiring read/write tokens and Firebase MCP/API endpoints for AI assistants
-- Loans now appear on Home by default with permanent Delete loan cleanup across loans, EMI plans, and linked accounts
-- Fixed cross-currency EMI conversion, closed-loan paused EMI handling, and overdraft Manage navigation
+- Connected live Spark-compatible Vercel MCP & API backend for Settings > MCP server across Android and Web
+- Updated Web Hosting CSP and release config to connect directly to the live MCP endpoint

@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.45',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.45',
+    versionCode: 45,
+    runtimeVersion: '1.0.45',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-11T12:45:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Connected live Spark-compatible Vercel MCP & API backend for Settings > MCP server across Android and Web',
+      ],
+      bugFixes: const [
+        'Updated Web Hosting CSP and release config to connect directly to the live MCP endpoint',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.44',
     platform: 'android',
     channel: 'stable',

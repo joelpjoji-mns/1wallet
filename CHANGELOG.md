@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.45] - 2026-12-11
+
+### Added
+- Connected the live **1Wallet MCP & Token API** backend (`mcp-host/` on Vercel) so **Settings → AI & integrations → MCP server** works end-to-end on Android and Firebase Hosting Web without requiring Firebase Blaze billing.
+
+### Fixed
+- Added `https://*.vercel.app` to Firebase Hosting CSP `connect-src`, pinned `mcp-host` to Node 22 LTS + `firebase-admin@^13.8.0`, and wired `MCP_BASE_URL` into release builds.
+
 ## [1.0.44] - 2026-12-10
 
 ### Added
