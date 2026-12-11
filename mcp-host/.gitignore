@@ -4,3 +4,6 @@ lib/
 .env
 .env*.local
 service-account.json
+
+.vercel
+.env*
