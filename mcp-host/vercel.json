@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/mcp/:subpath*", "destination": "/api/mcp?__path=:subpath*" },
+    { "source": "/mcpTokens", "destination": "/api/mcpTokens" },
+    { "source": "/mcpTokens/:subpath*", "destination": "/api/mcpTokens?__path=:subpath*" },
+    { "source": "/health", "destination": "/api/health" }
+  ]
+}

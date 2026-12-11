@@ -1,0 +1,23 @@
+{
+  "name": "onewallet-mcp-host",
+  "private": true,
+  "version": "1.0.44",
+  "type": "module",
+  "main": "lib/cli.js",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/host.test.mjs",
+    "start:http": "npm run build && node lib/cli.js http",
+    "start:stdio": "npm run build && node lib/cli.js stdio"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}
