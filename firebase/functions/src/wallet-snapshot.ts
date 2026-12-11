@@ -108,12 +108,18 @@ export interface TransactionRecord extends Extra {
 
 export interface ExchangeRateRecord extends Extra {
   id?: string;
+  base?: string;
+  quote?: string;
   baseCurrency?: string;
   quoteCurrency?: string;
   fromCurrency?: string;
   toCurrency?: string;
   rate?: number;
+  asOfDate?: string;
+  updatedAt?: string | null;
   asOf?: string;
+  provider?: string | null;
+  source?: string | null;
 }
 
 export interface LedgerPreferences extends Extra {
@@ -717,20 +723,49 @@ export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown
 // Analytical & balance selectors (matches lib/src/ledger/ledger_selectors.dart)
 // ---------------------------------------------------------------------------
 
-const INCOME_TYPES = new Set(["income", "refund", "reimbursement", "cash_topup"]);
-const DEBIT_SOURCE_TYPES = new Set([
-  "expense",
-  "transfer",
-  "loan_repayment",
-  "card_payment",
-  "cash_withdrawal",
+export const INCOME_TYPES = new Set([
+  "income",
+  "refund",
+  "interest_in",
+  "cashback",
+  "borrowed",
+  "investment_sell",
 ]);
-const TRANSFER_TYPES = new Set(["transfer", "cash_topup", "cash_withdrawal"]);
+export const EXPENSE_TYPES = new Set([
+  "expense",
+  "fee",
+  "interest_out",
+  "lent",
+  "investment_buy",
+  "loan_repayment",
+]);
+export const TRANSFER_TYPES = new Set(["transfer"]);
+export const CARD_PAYMENT_TYPE = "card_payment";
 const INACTIVE_TX_STATUSES = new Set(["scheduled", "paused", "void", "finished"]);
+
+export function debitsSourceAccount(type: string): boolean {
+  return (
+    EXPENSE_TYPES.has(type) ||
+    TRANSFER_TYPES.has(type) ||
+    type === CARD_PAYMENT_TYPE
+  );
+}
+
+export function isHiddenInterest(
+  snapshot: LedgerSnapshot,
+  tx: TransactionRecord,
+): boolean {
+  if (tx.type !== "interest_in" && tx.type !== "interest_out") return false;
+  const account = snapshot.accounts.find((a) => a.id === tx.accountId);
+  if (account && account.type === "loan") {
+    return account.loanDetails?.hideInterestInLedger ?? true;
+  }
+  return false;
+}
 
 export function sourceDelta(tx: TransactionRecord): number {
   if (INCOME_TYPES.has(tx.type)) return tx.amount.amountMinor;
-  if (DEBIT_SOURCE_TYPES.has(tx.type)) return -Math.abs(tx.amount.amountMinor);
+  if (debitsSourceAccount(tx.type)) return -Math.abs(tx.amount.amountMinor);
   if (tx.type === "adjustment") return tx.amount.amountMinor;
   return 0;
 }
@@ -738,7 +773,7 @@ export function sourceDelta(tx: TransactionRecord): number {
 export function counterDelta(tx: TransactionRecord): number {
   if (
     TRANSFER_TYPES.has(tx.type) ||
-    tx.type === "card_payment" ||
+    tx.type === CARD_PAYMENT_TYPE ||
     tx.type === "loan_repayment"
   ) {
     const counterAmt = tx.counterAmount ?? tx.amount;
@@ -755,27 +790,156 @@ export function counterDelta(tx: TransactionRecord): number {
   return 0;
 }
 
+function exchangeRateTimestampMs(rate: ExchangeRateRecord): number {
+  const raw = rate.updatedAt ?? rate.asOfDate ?? rate.asOf;
+  if (typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function exchangeRateBaseCurrency(rate: ExchangeRateRecord): string {
+  return String(rate.base ?? rate.baseCurrency ?? rate.fromCurrency ?? "").toUpperCase();
+}
+
+function exchangeRateQuoteCurrency(rate: ExchangeRateRecord): string {
+  return String(rate.quote ?? rate.quoteCurrency ?? rate.toCurrency ?? "").toUpperCase();
+}
+
+export function latestExchangeRate(
+  snapshot: LedgerSnapshot,
+  base: string,
+  quote: string,
+): ExchangeRateRecord | null {
+  const wantedBase = base.toUpperCase();
+  const wantedQuote = quote.toUpperCase();
+  const matches = snapshot.exchangeRates.filter((r) => {
+    const rb = exchangeRateBaseCurrency(r);
+    const rq = exchangeRateQuoteCurrency(r);
+    return (
+      rb === wantedBase &&
+      rq === wantedQuote &&
+      typeof r.rate === "number" &&
+      Number.isFinite(r.rate) &&
+      r.rate > 0
+    );
+  });
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => exchangeRateTimestampMs(b) - exchangeRateTimestampMs(a));
+  return matches[0];
+}
+
+function rateFromMoneyPair(
+  left: Money,
+  right: Money,
+  from: string,
+  to: string,
+): number | null {
+  const leftCurrency = left.currency.toUpperCase();
+  const rightCurrency = right.currency.toUpperCase();
+  if (left.amountMinor === 0 || right.amountMinor === 0) return null;
+  const leftValue = Math.abs(left.amountMinor) / 10 ** minorUnitsForCurrency(leftCurrency);
+  const rightValue =
+    Math.abs(right.amountMinor) / 10 ** minorUnitsForCurrency(rightCurrency);
+  if (leftValue <= 0 || rightValue <= 0) return null;
+  if (leftCurrency === from && rightCurrency === to) {
+    return rightValue / leftValue;
+  }
+  if (leftCurrency === to && rightCurrency === from) {
+    return leftValue / rightValue;
+  }
+  return null;
+}
+
+function inferredRateBetween(
+  snapshot: LedgerSnapshot,
+  from: string,
+  to: string,
+): number | null {
+  const activePosted = snapshot.transactions
+    .filter((tx) => !INACTIVE_TX_STATUSES.has(tx.status))
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+  for (const tx of activePosted) {
+    const rate =
+      rateFromMoneyPair(tx.amount, tx.baseAmount, from, to) ??
+      (tx.originalAmount
+        ? rateFromMoneyPair(tx.originalAmount, tx.amount, from, to)
+        : null) ??
+      (tx.originalAmount
+        ? rateFromMoneyPair(tx.originalAmount, tx.baseAmount, from, to)
+        : null) ??
+      (tx.counterAmount
+        ? rateFromMoneyPair(tx.amount, tx.counterAmount, from, to)
+        : null);
+    if (rate != null && rate > 0 && Number.isFinite(rate)) {
+      return rate;
+    }
+  }
+  return null;
+}
+
+function directOrInverseRate(
+  snapshot: LedgerSnapshot,
+  source: string,
+  target: string,
+): number | null {
+  const direct = latestExchangeRate(snapshot, source, target);
+  const inverse = latestExchangeRate(snapshot, target, source);
+  if (
+    direct != null &&
+    inverse != null &&
+    typeof direct.rate === "number" &&
+    typeof inverse.rate === "number" &&
+    inverse.rate > 0
+  ) {
+    const directMs = exchangeRateTimestampMs(direct);
+    const inverseMs = exchangeRateTimestampMs(inverse);
+    const useInverse =
+      inverseMs > directMs ||
+      (directMs <= inverseMs && inverse.provider == null && direct.provider != null);
+    return useInverse ? 1 / inverse.rate : direct.rate;
+  }
+  if (direct != null && typeof direct.rate === "number" && direct.rate > 0) {
+    return direct.rate;
+  }
+  if (inverse != null && typeof inverse.rate === "number" && inverse.rate > 0) {
+    return 1 / inverse.rate;
+  }
+  return null;
+}
+
 export function rateBetween(
   snapshot: LedgerSnapshot,
   fromCurrency: string,
   toCurrency: string,
+  visited: Set<string> = new Set(),
 ): number | null {
-  const from = fromCurrency.toUpperCase();
-  const to = toCurrency.toUpperCase();
-  if (from === to) return 1;
+  const source = fromCurrency.toUpperCase();
+  const target = toCurrency.toUpperCase();
+  if (source === target) return 1;
 
-  const sorted = [...snapshot.exchangeRates].sort((a, b) =>
-    String(b.asOf ?? "").localeCompare(String(a.asOf ?? "")),
-  );
-  for (const r of sorted) {
-    const rf = String(r.baseCurrency ?? r.fromCurrency ?? "").toUpperCase();
-    const rt = String(r.quoteCurrency ?? r.toCurrency ?? "").toUpperCase();
-    const rate = typeof r.rate === "number" ? r.rate : NaN;
-    if (!Number.isFinite(rate) || rate <= 0) continue;
-    if (rf === from && rt === to) return rate;
-    if (rf === to && rt === from) return 1 / rate;
+  const visitKey = `${source}|${target}`;
+  if (visited.has(visitKey)) return null;
+  const nextVisited = new Set(visited);
+  nextVisited.add(visitKey);
+
+  const direct = directOrInverseRate(snapshot, source, target);
+  if (direct != null && direct > 0 && Number.isFinite(direct)) {
+    return direct;
   }
-  return null;
+
+  const base = snapshot.preferences.baseCurrency.toUpperCase();
+  if (source !== base && target !== base) {
+    const r1 = rateBetween(snapshot, source, base, nextVisited);
+    const r2 = rateBetween(snapshot, base, target, nextVisited);
+    if (r1 != null && r2 != null && r1 > 0 && r2 > 0) {
+      return r1 * r2;
+    }
+  }
+
+  return inferredRateBetween(snapshot, source, target);
 }
 
 export function convertMoneyMinor(
@@ -783,53 +947,104 @@ export function convertMoneyMinor(
   money: Money,
   targetCurrency: string,
 ): Money {
-  const from = money.currency.toUpperCase();
-  const to = targetCurrency.toUpperCase();
-  if (from === to) return { amountMinor: money.amountMinor, currency: to };
-  const rate = rateBetween(snapshot, from, to);
-  if (rate == null) {
-    // Fallback preserve numeric scale adjusted for currency decimals when rate unavailable.
-    const fromDiv = 10 ** minorUnitsForCurrency(from);
-    const toDiv = 10 ** minorUnitsForCurrency(to);
-    return {
-      amountMinor: Math.round((money.amountMinor / fromDiv) * toDiv),
-      currency: to,
-    };
+  const source = money.currency.toUpperCase();
+  const target = targetCurrency.toUpperCase();
+  if (source === target) return { amountMinor: money.amountMinor, currency: target };
+  const rate = rateBetween(snapshot, source, target);
+  if (rate == null || rate <= 0 || !Number.isFinite(rate)) {
+    return { amountMinor: money.amountMinor, currency: source };
   }
-  const fromDiv = 10 ** minorUnitsForCurrency(from);
-  const toDiv = 10 ** minorUnitsForCurrency(to);
+  const sourceValue = money.amountMinor / 10 ** minorUnitsForCurrency(source);
+  const convertedMinor = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
   return {
-    amountMinor: Math.round((money.amountMinor / fromDiv) * rate * toDiv),
-    currency: to,
+    amountMinor: convertedMinor,
+    currency: target,
   };
+}
+
+function cashSourceTransactionMoney(
+  tx: TransactionRecord,
+  heldCurrencies: Set<string>,
+): Money {
+  const originalCurrency = tx.originalAmount?.currency.toUpperCase();
+  const amountCurrency = tx.amount.currency.toUpperCase();
+  const hasDistinctOriginal =
+    originalCurrency != null && originalCurrency !== amountCurrency;
+  if (!hasDistinctOriginal || !tx.originalAmount) {
+    return tx.amount;
+  }
+  if (heldCurrencies.has(originalCurrency) || tx.amount.amountMinor === 0) {
+    return tx.originalAmount;
+  }
+  return tx.amount;
+}
+
+function cashHeldCurrenciesForAccount(
+  snapshot: LedgerSnapshot,
+  account: Account,
+): Set<string> {
+  const held = new Set<string>([account.currency.toUpperCase()]);
+  const seeds =
+    account.openingBalances && account.openingBalances.length > 0
+      ? account.openingBalances
+      : account.openingBalance.amountMinor !== 0
+        ? [account.openingBalance]
+        : [];
+  for (const seed of seeds) {
+    held.add((seed.currency || account.currency).toUpperCase());
+  }
+  for (const tx of snapshot.transactions) {
+    if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
+    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+      const dst = tx.counterAmount ?? tx.amount;
+      held.add(dst.currency.toUpperCase());
+    }
+  }
+  return held;
 }
 
 export function cashCurrencyBalancesForAccount(
   snapshot: LedgerSnapshot,
   account: Account,
 ): Money[] {
+  if (account.type !== "cash") return [];
+  const heldCurrencies = cashHeldCurrenciesForAccount(snapshot, account);
   const totals = new Map<string, number>();
+  const addMoney = (money: Money | null | undefined, direction: number) => {
+    if (!money || money.amountMinor === 0) return;
+    const code = money.currency.toUpperCase();
+    totals.set(code, (totals.get(code) ?? 0) + money.amountMinor * direction);
+  };
+
   const baseCurrency = account.currency.toUpperCase();
   const seeds =
     account.openingBalances && account.openingBalances.length > 0
       ? account.openingBalances
-      : [account.openingBalance];
+      : account.openingBalance.amountMinor !== 0
+        ? [account.openingBalance]
+        : [];
   for (const seed of seeds) {
     const code = (seed.currency || baseCurrency).toUpperCase();
-    totals.set(code, (totals.get(code) ?? 0) + seed.amountMinor);
+    if (!totals.has(code)) totals.set(code, 0);
+    addMoney(seed, 1);
   }
   if (!totals.has(baseCurrency)) totals.set(baseCurrency, 0);
 
   for (const tx of snapshot.transactions) {
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.accountId === account.id) {
-      const code = tx.amount.currency.toUpperCase();
-      totals.set(code, (totals.get(code) ?? 0) + sourceDelta(tx));
+      let direction = 0;
+      if (INCOME_TYPES.has(tx.type) || tx.type === "adjustment") {
+        direction = 1;
+      } else if (debitsSourceAccount(tx.type)) {
+        direction = -1;
+      }
+      if (direction !== 0) {
+        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), direction);
+      }
     }
-    if (tx.counterAccountId === account.id) {
-      const counterMoney = tx.counterAmount ?? tx.amount;
-      const code = counterMoney.currency.toUpperCase();
-      totals.set(code, (totals.get(code) ?? 0) + counterDelta(tx));
+    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+      addMoney(tx.counterAmount ?? tx.amount, 1);
     }
   }
 
@@ -954,7 +1169,7 @@ export function computeNetWorth(snapshot: LedgerSnapshot): {
   let assets = 0;
   let liabilities = 0;
   for (const acc of snapshot.accounts) {
-    if (acc.isDeleted || !acc.includeInNetWorth) continue;
+    if (acc.isArchived || acc.isDeleted || !acc.includeInNetWorth) continue;
     const raw = balances.get(acc.id) ?? acc.openingBalance;
     const converted = convertMoneyMinor(snapshot, raw, displayCurrency).amountMinor;
     if (converted < 0) liabilities += converted;

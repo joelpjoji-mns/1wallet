@@ -2,6 +2,8 @@ import { McpHttpError, type McpTokenScope, type StoredMcpTokenRecord } from "./m
 import {
   type CloudMeta,
   type LedgerSnapshot,
+  EXPENSE_TYPES,
+  INCOME_TYPES,
   WalletSyncConflictError,
   WalletValidationError,
   accountBalanceMap,
@@ -16,6 +18,7 @@ import {
   convertMoneyMinor,
   existingLoanEmi,
   formatMoney,
+  isHiddenInterest,
   isPastLoan,
   loanRepaidMinor,
   sanitizeAccountView,
@@ -405,6 +408,7 @@ export function buildWalletSummary(
   const balances = accountBalanceMap(snapshot);
   const nw = computeNetWorth(snapshot);
   const displayCurrency = snapshot.preferences.displayCurrency;
+  const accountsById = new Map(snapshot.accounts.map((a) => [a.id, a]));
   let incomeMinor = 0;
   let expenseMinor = 0;
   for (const tx of snapshot.transactions) {
@@ -413,17 +417,22 @@ export function buildWalletSummary(
       tx.status === "paused" ||
       tx.status === "void" ||
       tx.status === "finished" ||
-      tx.isExcludedFromReports
+      tx.isExcludedFromReports ||
+      isHiddenInterest(snapshot, tx)
     ) {
+      continue;
+    }
+    const account = accountsById.get(tx.accountId);
+    if (account && (account.isDeleted || !account.includeInReports)) {
       continue;
     }
     const ts = Date.parse(tx.occurredAt);
     if (!Number.isFinite(ts) || ts < cutoffMs) continue;
-    const converted = convertMoneyMinor(snapshot, tx.baseAmount, displayCurrency)
+    const converted = convertMoneyMinor(snapshot, tx.amount, displayCurrency)
       .amountMinor;
-    if (["income", "refund", "reimbursement"].includes(tx.type)) {
+    if (INCOME_TYPES.has(tx.type)) {
       incomeMinor += converted;
-    } else if (tx.type === "expense") {
+    } else if (EXPENSE_TYPES.has(tx.type)) {
       expenseMinor += Math.abs(converted);
     }
   }

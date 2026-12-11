@@ -1,0 +1,3 @@
+- Matched MCP server exchange-rate lookups and multi-hop FX conversion to the in-app ledger engine
+- Fixed MCP server account balances ignoring fee, interest_out, lent, investment_buy, interest_in, cashback, borrowed, and investment_sell transactions
+- Fixed MCP multi-currency Cash conversion and excluded archived accounts from MCP net worth to match Android balances exactly

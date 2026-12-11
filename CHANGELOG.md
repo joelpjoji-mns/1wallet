@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.46] - 2026-12-11
+
+### Fixed
+- **MCP Server balance calculation parity (`wallet-snapshot.ts`, `mcp-server.ts`)**: Ported Dart's exact `incomeTypes`, `expenseTypes`, `transferTypes`, `cardPaymentType`, and `debitsSourceAccount` from [ledger_selectors.dart](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/ledger/ledger_selectors.dart) so `fee`, `interest_out`, `lent`, `investment_buy`, `interest_in`, `cashback`, `borrowed`, and `investment_sell` transactions are accounted for accurately across bank accounts, credit cards, and loans.
+- **MCP Server FX lookup & Net Worth parity**: Updated `ExchangeRateRecord` and `rateBetween()` to read snapshot `{base, quote, rate, asOfDate, updatedAt, provider}` records (fixing multi-currency Cash balances and net worth conversion) with Dart's base-currency multi-hop and inferred-rate fallbacks, and excluded `isArchived` accounts from `computeNetWorth()` so `get_wallet_summary` reconciles with `list_accounts`.
+
 ## [1.0.45] - 2026-12-11
 
 ### Added

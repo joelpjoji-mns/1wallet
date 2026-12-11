@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.46',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.46',
+    versionCode: 46,
+    runtimeVersion: '1.0.46',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-11T15:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Matched MCP server exchange-rate lookups and multi-hop FX conversion to the in-app ledger engine',
+      ],
+      bugFixes: const [
+        'Fixed MCP server account balances ignoring fee, interest_out, lent, investment_buy, interest_in, cashback, borrowed, and investment_sell transactions',
+        'Fixed MCP multi-currency Cash conversion and excluded archived accounts from MCP net worth to match Android balances exactly',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.45',
     platform: 'android',
     channel: 'stable',
