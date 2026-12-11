@@ -5,7 +5,7 @@
   "type": "module",
   "main": "lib/cli.js",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "scripts": {
     "build": "tsc",
@@ -14,7 +14,7 @@
     "start:stdio": "npm run build && node lib/cli.js stdio"
   },
   "dependencies": {
-    "firebase-admin": "^14.5.0"
+    "firebase-admin": "^13.10.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
