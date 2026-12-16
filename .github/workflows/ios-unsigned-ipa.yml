@@ -1,0 +1,85 @@
+name: iOS Unsigned IPA Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Flutter dependencies
+        run: flutter pub get
+
+      - name: Setup Environment
+        run: |
+          cat << 'EOF' > config.env
+          FIREBASE_API_KEY=${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN=${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID=${{ secrets.FIREBASE_PROJECT_ID || 'wallet-1a5af' }}
+          FIREBASE_STORAGE_BUCKET=${{ secrets.FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID=${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID=${{ secrets.FIREBASE_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_ANDROID_CLIENT_ID=${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+          FUNCTIONS_BASE_URL=${{ secrets.FUNCTIONS_BASE_URL }}
+          MCP_BASE_URL=${{ secrets.MCP_BASE_URL }}
+          ACCOUNT_DELETION_BASE_URL=${{ secrets.ACCOUNT_DELETION_BASE_URL }}
+          EOF
+          cp config.env .env
+
+      - name: Prepare iOS Podfile & Deployment Target
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --config-only || true
+          if [ -f ios/Podfile ]; then
+            python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text()
+          text = re.sub(r"^#?\s*platform\s*:ios,\s*['\"][^'\"]+['\"]", "platform :ios, '15.5'", text, flags=re.M)
+          if "platform :ios" not in text:
+              text = "platform :ios, '15.5'\n" + text
+          podfile.write_text(text)
+          PY
+            (cd ios && pod install --repo-update)
+          fi
+
+      - name: Build Unsigned iOS App
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Unsigned IPA
+        run: |
+          set -euo pipefail
+          rm -rf build/ipa-stage build/1wallet-unsigned.ipa
+          mkdir -p build/ipa-stage/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa-stage/Payload/
+          (cd build/ipa-stage && zip -r -y ../1wallet-unsigned.ipa Payload)
+          ls -lh build/1wallet-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1wallet-unsigned-ipa
+          path: build/1wallet-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
