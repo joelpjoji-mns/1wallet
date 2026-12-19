@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.48] - 2026-12-19
+
+### Fixed
+- **Android LaunchTheme edge-to-edge XML**: Set `android:windowDrawsSystemBarBackgrounds` to `true` across `values`/`values-night`/`values-v31`/`values-night-v31` `styles.xml` and replaced deprecated `shortEdges` with `always` in `values-v31` and `values-night-v31` for Android 15+ compatibility.
+
 ## [1.0.47] - 2026-12-19
 
 ### Fixed

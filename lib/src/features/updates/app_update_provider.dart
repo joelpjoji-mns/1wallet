@@ -180,6 +180,27 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.48',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.48',
+    versionCode: 48,
+    runtimeVersion: '1.0.48',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-19T17:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Updated Android LaunchTheme styles for edge-to-edge display and API 31+ cutout handling (windowDrawsSystemBarBackgrounds=true and windowLayoutInDisplayCutoutMode=always)',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.47',
     platform: 'android',
     channel: 'stable',

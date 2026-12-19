@@ -1,0 +1,1 @@
+- Updated Android LaunchTheme styles for edge-to-edge display and API 31+ cutout handling (windowDrawsSystemBarBackgrounds=true and windowLayoutInDisplayCutoutMode=always)

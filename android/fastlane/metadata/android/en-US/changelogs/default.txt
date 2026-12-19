@@ -1,2 +1,1 @@
-- Enabled Android edge-to-edge display across MainActivity, Flutter SystemChrome, and widget configuration screens
-- Resolved PWA React render purity lint warnings and updated stale Flutter unit and widget tests
+- Updated Android LaunchTheme styles for edge-to-edge display and API 31+ cutout handling (windowDrawsSystemBarBackgrounds=true and windowLayoutInDisplayCutoutMode=always)
