@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.47] - 2026-12-19
+
+### Fixed
+- **Android edge-to-edge display**: Enabled `enableEdgeToEdge()` in `MainActivity.kt`, `WindowCompat.enableEdgeToEdge(window)` in `WalletWidgetConfigActivity.kt`, `SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)` in `lib/main.dart`, and removed deprecated `statusBarColor`/`navigationBarColor` attributes from widget themes.
+- **PWA lint & Flutter test suite parity**: Resolved `oxlint` React render purity warnings in `pwa/src/pages/HomePage.tsx` and `pwa/src/pages/PlannerPage.tsx`, and updated 5 stale Flutter tests so the full suite passes.
+
 ## [1.0.46] - 2026-12-11
 
 ### Fixed

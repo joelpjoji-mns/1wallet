@@ -171,6 +171,7 @@ void main() {
     final state = _ledger(
       accounts: [
         _account(id: 'bank', openingMinor: 10000),
+        _account(id: 'eur-included', currency: 'EUR', openingMinor: 5000),
         _account(
           id: 'gbp-excluded',
           currency: 'GBP',
@@ -188,13 +189,13 @@ void main() {
 
     final breakdown = balanceBreakdownByCurrency(state);
 
-    // Archived accounts still count by their include flags.
+    // Archived and excluded accounts do not count in totals or FX exposure.
     expect(
       {for (final money in breakdown) money.currency: money.amountMinor},
-      {'INR': 10000, 'USD': 9900},
+      {'INR': 10000, 'EUR': 5000},
     );
     expect(foreignCurrencyExposure(state).map((money) => money.currency), [
-      'USD',
+      'EUR',
     ]);
   });
 

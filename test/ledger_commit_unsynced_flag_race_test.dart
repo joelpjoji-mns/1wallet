@@ -70,7 +70,11 @@ void main() {
     final prefsBefore = await SharedPreferences.getInstance();
     expect(prefsBefore.getBool('has_unsynced_changes'), isNot(isTrue));
 
+    // UI-only layout updates intentionally do not mark the ledger unsynced.
     await controller.setHomeWidgetPreferences(order: const ['accountGrid']);
+    expect(observedFlagWhenSaveStarted, isNot(isTrue));
+
+    await controller.setLocale('en_GB');
 
     expect(
       observedFlagWhenSaveStarted,

@@ -89,6 +89,8 @@ void main() {
 
       // Tapping anywhere in the merged region toggles the underlying
       // preference, same as tapping the Switch itself would.
+      await tester.ensureVisible(cardFinder);
+      await tester.pumpAndSettle();
       await tester.tap(cardFinder);
       await tester.pumpAndSettle();
 

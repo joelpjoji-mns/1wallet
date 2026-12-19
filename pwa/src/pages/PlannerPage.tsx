@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useWalletData } from '../context/WalletDataContext';
 import { formatMoney, upcomingTransactions } from '../lib/ledgerSelectors';
 
@@ -20,9 +20,10 @@ export function PlannerPage() {
   const categoryById = new Map(categories.map((c) => [c.id, c] as const));
   const accountById = new Map(accounts.map((a) => [a.id, a] as const));
 
+  const [nowIso] = useState(() => new Date().toISOString());
   const upcoming = useMemo(
-    () => upcomingTransactions(transactions, new Date().toISOString(), 30),
-    [transactions],
+    () => upcomingTransactions(transactions, nowIso, 30),
+    [transactions, nowIso],
   );
 
   const loanAccounts = accounts.filter((a) => a.type === 'loan' && !a.isArchived && a.loanDetails);

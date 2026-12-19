@@ -69,8 +69,12 @@ void main() {
     await ledger.updatePreferences(
       ledger.state.preferences.copyWith(privacyModeEnabled: true),
     );
+    expect(observed, isNull);
+    await ledger.updatePreferences(
+      ledger.state.preferences.copyWith(locale: 'en_GB'),
+    );
     expect(observed, isTrue);
-    expect(ledger.changeVersion, 1);
+    expect(ledger.changeVersion, 2);
     expect(await ledger.acknowledgeUploadedVersion(0), isFalse);
     expect(prefs.getBool('has_unsynced_changes'), isTrue);
   });

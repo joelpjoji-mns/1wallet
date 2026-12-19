@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.activity.enableEdgeToEdge
 import androidx.core.app.NotificationManagerCompat
 import android.provider.Settings
 import android.graphics.drawable.Drawable
@@ -51,6 +52,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setHighRefreshRate()
         initialRoute = extractRoute(intent)

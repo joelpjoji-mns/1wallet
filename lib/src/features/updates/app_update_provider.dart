@@ -180,6 +180,28 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.47',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.47',
+    versionCode: 47,
+    runtimeVersion: '1.0.47',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-19T16:45:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Enabled Android edge-to-edge display across MainActivity, Flutter SystemChrome, and widget configuration screens',
+        'Resolved PWA React render purity lint warnings and updated stale Flutter unit and widget tests',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.46',
     platform: 'android',
     channel: 'stable',

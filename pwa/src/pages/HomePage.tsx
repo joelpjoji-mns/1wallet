@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Receipt, RefreshCw } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
 import {
@@ -51,10 +51,10 @@ export function HomePage() {
     [transactions],
   );
 
-  const monthStart = useMemo(() => {
+  const [monthStart] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  }, []);
+  });
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
 
   const topCategories = useMemo(() => {

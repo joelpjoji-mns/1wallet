@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.os.Build
 import android.view.WindowInsets
+import androidx.core.view.WindowCompat
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -28,6 +29,7 @@ class WalletWidgetConfigActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)

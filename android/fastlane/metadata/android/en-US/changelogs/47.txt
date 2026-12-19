@@ -1,0 +1,2 @@
+- Enabled Android edge-to-edge display across MainActivity, Flutter SystemChrome, and widget configuration screens
+- Resolved PWA React render purity lint warnings and updated stale Flutter unit and widget tests

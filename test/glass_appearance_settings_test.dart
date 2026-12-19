@@ -346,7 +346,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Section and tile should exist
-        expect(find.text('Glass appearance'), findsOneWidget);
+        expect(find.text('Appearance'), findsOneWidget);
         expect(find.text('Glass effect'), findsOneWidget);
         expect(find.textContaining('Regular'), findsOneWidget);
 
