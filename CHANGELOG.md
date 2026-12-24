@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.51] - 2026-12-24
+
+### Changed
+- **Multi-track Google Play release pipeline**: 4-stage `play-store-publish.yml` workflow with dynamic run titles, preflight release notes generation, verification suite, signed AAB build with SHA-256 checksum, and atomic upload to `production`, `beta` (open testing), `alpha` (closed testing), and `internal` (internal testing).
+- **README badges**: Added **Download it on Google Play** badge, fixed the Play Store workflow status badge, and removed the missing License badge.
+
+---
+
 ## [1.0.50] - 2026-12-24
 
 ### Added

@@ -180,6 +180,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.51',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.51',
+    versionCode: 51,
+    runtimeVersion: '1.0.51',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T12:55:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Multi-track Google Play release pipeline deploying simultaneously to Production, Beta (Open testing), Alpha (Closed testing), and Internal testing',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated README with Google Play download badge and live workflow status badge',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.50',
     platform: 'android',
     channel: 'stable',
