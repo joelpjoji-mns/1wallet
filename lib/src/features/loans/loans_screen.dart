@@ -1683,7 +1683,7 @@ class _LoanCompactCard extends StatelessWidget {
               ),
               if (!stackAmount) ...[
                 const SizedBox(width: AppSpacing.md),
-                amountInfo,
+                Flexible(child: amountInfo),
               ],
             ],
           ),

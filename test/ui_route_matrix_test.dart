@@ -626,7 +626,7 @@ void main() {
         await _auditOverlay(tester, 'onboarding account @ ${variant.name}');
         expect(find.text('Skip for now'), findsNothing);
 
-        final nameField = find.byType(TextField).first;
+        final nameField = find.byType(EditableText).first;
         await tester.enterText(nameField, 'Cash');
         await _settle(tester);
         await tapAtBottom('Save account');

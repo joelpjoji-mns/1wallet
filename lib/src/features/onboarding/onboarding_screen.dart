@@ -1092,7 +1092,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 );
               },
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Add another account'),
+              label: const Text('Add account'),
             ),
           ),
         ],

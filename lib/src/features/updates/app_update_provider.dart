@@ -180,6 +180,32 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.52',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.52',
+    versionCode: 52,
+    runtimeVersion: '1.0.52',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T13:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Fixed crash when opening Feature Guides & Workflows (/guides)',
+        'Fixed duplicate key regression affecting Settings, MCP, and offline sign-out tiles',
+        'Fixed 14px horizontal overflow on loan cards at narrow phone widths',
+        'Removed leftover Resume your guide row from Settings',
+      ],
+      notes: const [
+        'Refreshed README architecture diagrams and upgraded all GitHub Actions workflows to Node 24-compatible majors',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.51',
     platform: 'android',
     channel: 'stable',

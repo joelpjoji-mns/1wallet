@@ -4001,7 +4001,15 @@ class AppGroupedSection extends StatelessWidget {
                 lightIntensity: 0.04,
                 fresnelStrength: 0.04,
               ),
-        children: children,
+        children: [
+          // Work around liquid_glass_widgets 1.33.0 duplicating child LocalKeys
+          // onto InheritedGlassSectionRow.
+          for (final child in children)
+            if (child is! GlassDivider && child.key is LocalKey)
+              KeyedSubtree(child: child)
+            else
+              child,
+        ],
       );
 
       if (borderWidth > 0) {

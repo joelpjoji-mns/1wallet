@@ -1,7 +1,7 @@
 {
   "name": "onewallet-mcp-host",
   "private": true,
-  "version": "1.0.50",
+  "version": "1.0.52",
   "type": "module",
   "main": "lib/cli.js",
   "engines": {

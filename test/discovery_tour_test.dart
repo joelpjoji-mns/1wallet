@@ -11,14 +11,12 @@ import 'package:one_wallet_flutter/src/auth/app_mode.dart';
 import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/auth/auth_user.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
-import 'package:one_wallet_flutter/src/features/calendar/calendar_screen.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/discovery_controller.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/discovery_cloud_store.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/discovery_overlay.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/onboarding_screen.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/discovery_coach_mark.dart';
 import 'package:one_wallet_flutter/src/features/onboarding/feature_discovery_guide.dart';
-import 'package:one_wallet_flutter/src/features/transactions/add_record_screen.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
@@ -807,96 +805,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('real record navigation resumes without another popup', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final prefs = await SharedPreferences.getInstance();
-    const user = AuthUser(id: 'tour-user', email: 'tour@example.test');
-    final container = ProviderContainer(
-      overrides: [
-        ...authenticatedSampleOverrides(prefs: prefs),
-        authRepositoryProvider.overrideWithValue(
-          FakeAuthRepository(currentUser: user),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    await container
-        .read(discoveryControllerProvider(user.id).notifier)
-        .prepareWelcome();
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const OneWalletApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Your wallet is ready'), findsOneWidget);
-    await tester.tap(find.text('Show me'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    expect(find.text('Make your first record'), findsOneWidget);
-    await tester.tap(find.byType(IslandFloatingActionButton));
-    await tester.pumpAndSettle();
-    expect(find.byType(AddRecordScreen), findsOneWidget);
-    expect(find.text('Try a real record'), findsOneWidget);
-    await tester.tap(find.text('Try it yourself'));
-    await tester.pumpAndSettle();
-    expect(container.read(discoveryControllerProvider(user.id)).step, 2);
-    expect(
-      container.read(discoveryControllerProvider(user.id)).status,
-      DiscoveryStatus.paused,
-    );
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('Continue your tour?'), findsNothing);
-    expect(find.text('Find any record'), findsOneWidget);
-    for (final (tab, nextTitle) in [
-      ('History', 'Pick a day'),
-      ('Calendar', 'Your accounts'),
-      ('Accounts', 'Make it yours'),
-    ]) {
-      await tester.tap(find.text('Show $tab'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text(nextTitle), findsWidgets);
-    }
-    await tester.tap(find.text('Show Home'));
-    await tester.pumpAndSettle();
-    expect(container.read(discoveryControllerProvider(user.id)).step, 5);
-    expect(
-      container.read(discoveryControllerProvider(user.id)).status,
-      DiscoveryStatus.active,
-    );
-    await tester.ensureVisible(find.text('Finish basics'));
-    await tester.tap(find.text('Finish basics'));
-    await tester.pumpAndSettle();
-    expect(find.text('The essentials, covered'), findsOneWidget);
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(
-      container.read(discoveryControllerProvider(user.id)).status,
-      DiscoveryStatus.finished,
-    );
-    await container
-        .read(discoveryControllerProvider(user.id).notifier)
-        .replay(startStep: 1, endStep: 1);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(IslandFloatingActionButton));
-    await tester.pumpAndSettle();
-    expect(find.text('Try a real record'), findsOneWidget);
-    await tester.tap(find.text('Try it yourself'));
-    await tester.pumpAndSettle();
-    expect(find.text('Try a real record'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets(
-    'new offline wallet completes account setup before offering a small tour',
+    'new offline wallet completes mandatory account setup with no startup tour popup',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         AppModeStore.storageKey: 'offline',
@@ -929,6 +839,7 @@ void main() {
       expect(container.read(ledgerProvider).accounts, isEmpty);
       await tester.tap(find.widgetWithText(FilledButton, 'Continue').first);
       await tester.pumpAndSettle();
+      expect(find.text('Skip for now'), findsNothing);
       final fields = find.byType(AppGlassTextField);
       await tester.enterText(fields.at(0), 'My wallet');
       await tester.enterText(fields.at(1), '100');
@@ -942,19 +853,20 @@ void main() {
       await tester.tap(find.text('Finish Setup'));
       await tester.pumpAndSettle();
       expect(container.read(ledgerProvider).accounts.single.name, 'My wallet');
-      expect(find.text('Your wallet is ready'), findsOneWidget);
+      expect(find.text('Your wallet is ready'), findsNothing);
+      expect(find.text('Replay the tour'), findsNothing);
       expect(container.read(ledgerProvider).transactions, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
   testWidgets(
-    'settings confirms and restarts the tour without changing wallet',
+    'settings exposes inline feature guides without replay or resume tour controls',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final prefs = await SharedPreferences.getInstance();
-      const user = AuthUser(id: 'replay-user', email: 'replay@example.test');
+      const user = AuthUser(id: 'guides-user', email: 'guides@example.test');
       final container = ProviderContainer(
         overrides: [
           ...authenticatedSampleOverrides(prefs: prefs),
@@ -964,13 +876,6 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      final guide = container.read(
-        discoveryControllerProvider(user.id).notifier,
-      );
-      await guide.prepareWelcome();
-      await guide.start();
-      await guide.advance();
-      await guide.finish();
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -978,215 +883,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final accountsBefore = container
-          .read(ledgerProvider)
-          .accounts
-          .map((account) => account.id)
-          .toList();
-      final recordsBefore = container
-          .read(ledgerProvider)
-          .transactions
-          .map((record) => record.id)
-          .toList();
+      expect(find.text('Your wallet is ready'), findsNothing);
       final router = container.read(appRouterProvider);
       router.push('/settings');
       await tester.pumpAndSettle();
-      expect(find.text('Make 1Wallet yours'), findsNothing);
-      await guide.dismissHint('review-inbox');
+      expect(find.text('Replay the tour'), findsNothing);
+      expect(find.text('Resume your guide'), findsNothing);
       final guides = find.text('Feature guides & workflows');
       await tester.ensureVisible(guides);
       await tester.pumpAndSettle();
       await tester.tap(guides);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.text('Review, account matching & alerts'),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Review, account matching & alerts'));
-      await tester.pumpAndSettle();
-      expect(find.text('Message to account'), findsOneWidget);
-      await tester.tap(find.byTooltip('Close guide'));
-      await tester.pumpAndSettle();
-      expect(find.text('Message to account'), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(guides);
-      await tester.pumpAndSettle();
-      await tester.tap(guides);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Calendar').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Restart'));
-      await tester.pumpAndSettle();
-      expect(container.read(discoveryControllerProvider(user.id)).step, 3);
-      await tester.tap(find.text('Show Calendar'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Finish basics'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(
-        container.read(discoveryControllerProvider(user.id)).introFinished,
-        isTrue,
-      );
-      router.push('/settings');
-      await tester.pumpAndSettle();
-      expect(find.text('Make 1Wallet yours'), findsNothing);
-      final replay = find.text('Replay the tour');
-      await tester.ensureVisible(replay);
-      await tester.pumpAndSettle();
-      await tester.tap(replay);
-      await tester.pumpAndSettle();
-      expect(find.text('Restart the tour?'), findsOneWidget);
-      await tester.tap(find.text('Restart'));
-      await tester.pumpAndSettle();
-      expect(container.read(discoveryControllerProvider(user.id)).step, 0);
-      expect(
-        container.read(discoveryControllerProvider(user.id)).status,
-        DiscoveryStatus.active,
-      );
-      expect(find.text('Your money, at a glance'), findsOneWidget);
-      expect(
-        container.read(ledgerProvider).accounts.map((a) => a.id),
-        accountsBefore,
-      );
-      expect(
-        container.read(ledgerProvider).transactions.map((r) => r.id),
-        recordsBefore,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets(
-    'tour welcome is non-optional and does not offer a dismiss action',
-    (tester) async {
-      final prefs = await SharedPreferences.getInstance();
-      const user = AuthUser(
-        id: 'non-optional-user',
-        email: 'mandatory@test.com',
-      );
-      final container = ProviderContainer(
-        overrides: [
-          ...authenticatedSampleOverrides(prefs: prefs),
-          authRepositoryProvider.overrideWithValue(
-            FakeAuthRepository(currentUser: user),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container
-          .read(discoveryControllerProvider(user.id).notifier)
-          .prepareWelcome();
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const OneWalletApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Your wallet is ready'), findsOneWidget);
-      expect(find.text('Not now'), findsNothing);
-      expect(find.text('Interactive 1Wallet Story'), findsOneWidget);
-      await tester.tap(find.text('Show me'));
-      await tester.pumpAndSettle();
-      expect(
-        container.read(discoveryControllerProvider(user.id)).status,
-        DiscoveryStatus.active,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets(
-    'tour displays compact sample cards and interactive calendar forecast',
-    (tester) async {
-      final prefs = await SharedPreferences.getInstance();
-      const user = AuthUser(id: 'samples-user', email: 'samples@test.com');
-      final container = ProviderContainer(
-        overrides: [
-          ...authenticatedSampleOverrides(prefs: prefs),
-          authRepositoryProvider.overrideWithValue(
-            FakeAuthRepository(currentUser: user),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container
-          .read(discoveryControllerProvider(user.id).notifier)
-          .prepareWelcome();
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const OneWalletApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Show me'));
-      await tester.pumpAndSettle();
-
-      // Step 0: Consolidated Wealth sample
-      expect(find.text('Consolidated Wealth'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 1: Offline-First Logging sample
-      expect(find.text('Offline-First Logging'), findsOneWidget);
-      await tester.tap(find.text('Try later'));
-      await tester.pumpAndSettle();
-
-      // Step 2: Instant Search & Filters sample
-      expect(find.text('Instant Search & Filters'), findsOneWidget);
-      await tester.tap(find.text('Show History'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 3: Calendar Net & Forecast sample
-      expect(find.text('Projected Net & Forecast'), findsOneWidget);
-      await tester.tap(find.text('Show Calendar'));
-      await tester.pumpAndSettle();
-
-      final nextMonthBtn = find.byKey(
-        const ValueKey('discovery-tour-next-month'),
-      );
-      expect(nextMonthBtn, findsOneWidget);
-
-      final initialMonth = container.read(calendarVisibleMonthProvider);
-      await tester.ensureVisible(nextMonthBtn);
-      await tester.tap(nextMonthBtn);
-      await tester.pumpAndSettle();
-      final nextMonth = container.read(calendarVisibleMonthProvider);
-      expect(nextMonth, isNotNull);
-      if (initialMonth != null) {
-        expect(nextMonth!.isAfter(initialMonth), isTrue);
-      }
-
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 4: Suffix Alert Matching sample
-      expect(find.text('Suffix Alert Matching'), findsOneWidget);
-      await tester.tap(find.text('Show Accounts'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 5: Vault & Privacy sample
-      expect(find.text('Vault & Privacy'), findsOneWidget);
-      await tester.tap(find.text('Show Home'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Finish basics'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('The essentials, covered'), findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(
-        container.read(discoveryControllerProvider(user.id)).status,
-        DiscoveryStatus.finished,
-      );
-
+      expect(find.text('Feature guides & workflows'), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.52] - 2026-12-24
+
+### Fixed
+- **Feature Guides crash fix**: Replaced nested `ListView` inside `RouteScaffold` with `scrollView:` in both `FeatureGuidesScreen` and `FeatureGuideDetailScreen` to eliminate unbounded viewport crashes when opening **Settings → Feature guides & workflows**.
+- **Duplicate key regression (`liquid_glass_widgets 1.33.0`)**: Worked around `GlassGroupedSection` duplicating child `LocalKey`s onto `InheritedGlassSectionRow` inside `AppGroupedSection`, restoring reliable Settings, MCP, and offline sign-out interactions.
+- **Narrow-phone loan card overflow**: Wrapped right-side loan amount metadata in `Flexible` so cards fit cleanly at 360px widths without horizontal `RenderFlex` overflow.
+- **Removed leftover `Resume your guide` tile**: Cleaned up the remaining tour-resume control and unused imports from `SettingsScreen`.
+
+### Changed
+- **Documentation & CI modernization**: Overhauled `README.md` with official Google Play badge, updated workflows, layered Mermaid system architecture, and core directory structure; upgraded GitHub Actions across all 6 workflows to Node 24-compatible major versions.
+
+---
+
 ## [1.0.51] - 2026-12-24
 
 ### Changed

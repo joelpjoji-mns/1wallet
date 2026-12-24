@@ -38,7 +38,7 @@ class FeatureGuidesScreen extends StatelessWidget {
 
     return RouteScaffold(
       title: 'Feature guides & workflows',
-      child: ListView(
+      scrollView: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
           AppSpacing.sm,
@@ -192,7 +192,7 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen> {
 
     return RouteScaffold(
       title: guide.title,
-      child: ListView(
+      scrollView: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
           AppSpacing.sm,

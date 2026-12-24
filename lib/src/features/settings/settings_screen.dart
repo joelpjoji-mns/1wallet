@@ -17,7 +17,6 @@ import '../common/full_screen_picker.dart';
 import '../common/route_scaffold.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../onboarding/discovery_controller.dart';
-import '../onboarding/discovery_feature_guides.dart';
 import '../onboarding/contextual_discovery_hint.dart';
 import 'account_deletion_controller.dart';
 import 'mcp_settings_screen.dart';
@@ -74,9 +73,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final syncState = ref.watch(cloudSyncControllerProvider);
     final themeState = ref.watch(themeControllerProvider);
     final appLock = ref.watch(appLockProvider);
-    final discovery = auth.ownerId == null
-        ? null
-        : ref.watch(discoveryControllerProvider(auth.ownerId!));
 
     return RouteScaffold(
       discoveryFeature: 'personalization',
@@ -90,14 +86,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (discovery?.status == DiscoveryStatus.paused ||
-                      discovery?.requestedHint != null)
-                    AppGroupedTile(
-                      leading: const Icon(Icons.play_arrow_rounded),
-                      title: const Text('Resume your guide'),
-                      subtitle: const Text('Continue when you are ready.'),
-                      onTap: _resumeDiscovery,
-                    ),
                   const ContextualDiscoveryHint(
                     feature: 'settings',
                     title: 'Make 1Wallet yours',
@@ -567,28 +555,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(ledgerProvider.notifier).zeroOutAllOpeningBalances();
-  }
-
-  Future<void> _resumeDiscovery() async {
-    final owner = ref.read(authControllerProvider).ownerId;
-    if (owner == null) return;
-    try {
-      final progress = ref.read(discoveryControllerProvider(owner));
-      final controller = ref.read(discoveryControllerProvider(owner).notifier);
-      final guide = discoveryFeatureGuide(progress.requestedHint ?? '');
-      if (guide != null) {
-        await controller.resumeFeatureGuide();
-        if (!mounted || ref.read(authControllerProvider).ownerId != owner) {
-          return;
-        }
-        context.go('/guides/${guide.id}');
-      } else {
-        context.go('/guides');
-      }
-    } catch (error, stack) {
-      debugPrint('Could not resume guide: $error');
-      debugPrintStack(stackTrace: stack);
-    }
   }
 
   Future<void> _showDeleteAccountDialog() async {
