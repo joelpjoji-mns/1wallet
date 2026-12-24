@@ -16,6 +16,9 @@
   "dependencies": {
     "firebase-admin": "^14.7.0"
   },
+  "overrides": {
+    "jwks-rsa": "3.2.2"
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "typescript": "^7.1.2"

@@ -1,0 +1,65 @@
+name: Full BDD & System Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-bdd-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mcp-and-js-bdd:
+    name: "1 · MCP Host, Functions & PWA BDD Suite"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Test MCP Host (including Vercel runtime BDD guards)
+        working-directory: mcp-host
+        run: npm ci && npm test
+
+      - name: Test Firebase Functions (MCP & Deletion Protocol)
+        working-directory: firebase/functions
+        run: npm ci && npm test
+
+      - name: Test Web Companion PWA (Sync, Parity & UI Guards)
+        working-directory: pwa
+        run: npm ci && npm test
+
+  flutter-bdd:
+    name: "2 · Flutter Full Analyze & BDD / Regression Suite"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Create placeholder config.env for asset check
+        run: touch config.env
+
+      - name: Static Analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Full Flutter Test Suite
+        run: flutter test

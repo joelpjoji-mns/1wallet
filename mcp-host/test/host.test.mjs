@@ -399,3 +399,77 @@ test("balance math matches Dart ledger_selectors for fee, interest, cashback, ar
   assert.equal(summary.netWorth.totalMinor, nw.total.amountMinor);
   assert.ok(summary.recentFlow.expenseMinor > 100000); // includes fee + interest_out + lent + investment_buy + l4
 });
+
+test("BDD: Given Vercel runtime constraints, package.json engines.node requires >=24 to avoid ERR_REQUIRE_ESM", () => {
+  const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
+  const engine = String(pkg?.engines?.node ?? "").trim();
+  assert.ok(
+    engine.length > 0,
+    "mcp-host/package.json must declare engines.node >=24 so Vercel does not downgrade below Node 24",
+  );
+  const match = engine.match(/(\d+)/);
+  assert.ok(match, `engines.node '${engine}' must specify a major Node version`);
+  const major = Number(match[1]);
+  assert.ok(
+    major >= 24,
+    `engines.node '${engine}' is below Node 24 — firebase-admin@14 + jwks-rsa/jose will crash on Vercel with ERR_REQUIRE_ESM`,
+  );
+  assert.ok(
+    !/^22(\.|$|x)/i.test(engine),
+    `engines.node '${engine}' pins Vercel to Node 22.x which triggers ERR_REQUIRE_ESM`,
+  );
+});
+
+test("BDD: Given Vercel bytecode loader lacks require(esm), jwks-rsa must resolve to a CJS-safe jose (<6)", () => {
+  const lock = JSON.parse(readFileSync(resolve("package-lock.json"), "utf8"));
+  const joseEntries = Object.entries(lock?.packages ?? {}).filter(
+    ([key]) => key === "node_modules/jose" || key.endsWith("/node_modules/jose"),
+  );
+  assert.ok(joseEntries.length > 0, "jose must exist in package-lock.json");
+  for (const [pkgPath, meta] of joseEntries) {
+    const version = String(meta?.version ?? "");
+    const joseMajor = Number(version.split(".")[0]);
+    assert.ok(
+      Number.isFinite(joseMajor) && joseMajor < 6,
+      `${pkgPath}@${version} is pure ESM and crashes Vercel /opt/rust/bytecode.js with ERR_REQUIRE_ESM when required by jwks-rsa`,
+    );
+  }
+});
+
+test("BDD: Given compiled Vercel API entrypoints, every handler module imports cleanly without ERR_REQUIRE_ESM", async () => {
+  const healthMod = await import("../lib/api/health.js");
+  const mcpMod = await import("../lib/api/mcp.js");
+  const tokensMod = await import("../lib/api/mcpTokens.js");
+  assert.equal(typeof healthMod.default, "function");
+  assert.equal(typeof mcpMod.default, "function");
+  assert.equal(typeof tokensMod.default, "function");
+});
+
+test("BDD: Given an unauthenticated ping to /mcpTokens, server returns 401 instead of crashing with 500", async () => {
+  const prev = process.env.FIRESTORE_EMULATOR_HOST;
+  process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
+  try {
+    const req = Readable.from([]);
+    req.method = "GET";
+    req.url = "/mcpTokens";
+    req.headers = {};
+    const headers = {};
+    let body = "";
+    const res = {
+      statusCode: 0,
+      setHeader(k, v) {
+        headers[k.toLowerCase()] = v;
+      },
+      end(chunk = "") {
+        body += chunk;
+      },
+    };
+    await handleMcpTokensHttp(req, res);
+    assert.equal(res.statusCode, 401);
+    const json = JSON.parse(body);
+    assert.equal(json.error, "authentication_required");
+  } finally {
+    if (prev === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
+    else process.env.FIRESTORE_EMULATOR_HOST = prev;
+  }
+});
