@@ -52,10 +52,10 @@ jobs:
       track_label: ${{ steps.target_tracks.outputs.track_label }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -103,7 +103,7 @@ jobs:
         run: node scripts/generate-play-store-release-notes.mjs
 
       - name: Upload Release Notes Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: play-store-whatsnew
           path: distribution/whatsnew
@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -167,10 +167,10 @@ jobs:
       size_mb: ${{ steps.checksum.outputs.size_mb }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -238,14 +238,14 @@ jobs:
           echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
 
       - name: Archive Signed AAB
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-release-aab
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
       - name: Archive ProGuard/R8 Mapping
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-release-mapping
           path: build/app/outputs/mapping/release/mapping.txt
@@ -257,20 +257,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download Signed AAB
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-release-aab
           path: build/app/outputs/bundle/release
 
       - name: Download R8 Mapping
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: app-release-mapping
           path: build/app/outputs/mapping/release
 
       - name: Download Release Notes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: play-store-whatsnew
           path: distribution/whatsnew
