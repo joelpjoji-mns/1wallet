@@ -108,6 +108,8 @@ flutter test test/bdd_suite_test.dart
    - Tests must assert exact integer amounts (`Money.amountMinor`). Never perform assertions with floating point numbers (`double`).
 4. **Offline Isolation Invariant**:
    - Any test marked offline must verify `cloudWritesAllowed(...) == false` and assert zero calls to Firestore.
+5. **Repo-Wide Regression Test Invariant (Mandatory on Every Bug Fix)**:
+   - Every bug report or defect fix MUST add a regression or BDD test that reproduces the exact issue and, whenever the bug pattern can repeat (e.g. `GlassAppBar` surface defaults, nested `ListView` in `RouteScaffold`, duplicate keys in `GlassGroupedSection`, read-only token scope guards, lockfile/runtime constraints), asserts the invariant across **all matching usages in the app/repo**, not just the single file where it was noticed.
 
 ---
 

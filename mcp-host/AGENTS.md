@@ -37,7 +37,8 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
 - **Bearer tokens**: 256-bit random secrets stored as SHA-256 hashes, verified in constant time.
 - **Rate limiting**: Per-token sliding window (`120 req/min`, HTTP `429` + `Retry-After: 60`) in `src/handlers.ts`.
 - **On-device secrets**: `encryptedDetails` are always redacted and preserved untouched by MCP reads/writes.
-- **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense`, `income`, and `adjustment` and forbidden for transfers/card payments; `counterAmountMinor` is only allowed on transfers; unknown fields are rejected.
+- **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense` and `income`, optional for `adjustment`, and forbidden for `transfer` / `card_payment`; `counterAmountMinor` is only allowed on transfers; unknown fields are rejected.
+- **Regression test invariant**: Every MCP or Vercel bug fix must add a BDD test in `mcp-host/test/host.test.mjs` and/or `firebase/functions/test/mcp.test.mjs` covering the entire bug class (e.g., all write tools reject read-only tokens; lockfile `jose` entries stay `<6`).
 - **Env vars on Vercel**: `FIREBASE_SERVICE_ACCOUNT_JSON` and `APP_ORIGINS` (scoped to Production). Never print or commit secret values.
 
 ---
