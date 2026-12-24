@@ -4,14 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: 'Google Play Track to deploy to'
+        description: 'Google Play Track to deploy to (production deploys to all tracks)'
         required: true
-        default: 'alpha'
+        default: 'production'
         type: choice
         options:
-          - internal
-          - alpha
           - production
+          - beta (open testing)
+          - alpha (closed testing)
+          - internal (internal testing)
       status:
         description: 'Release status (completed or draft)'
         required: true
@@ -110,6 +111,30 @@ jobs:
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
+      - name: Resolve Google Play target tracks
+        id: target_tracks
+        env:
+          SELECTED_TRACK: ${{ github.event.inputs.track || 'production' }}
+        run: |
+          case "$SELECTED_TRACK" in
+            "production")
+              echo "tracks=production,beta,alpha,internal" >> "$GITHUB_OUTPUT"
+              ;;
+            "beta (open testing)"|"beta")
+              echo "tracks=beta" >> "$GITHUB_OUTPUT"
+              ;;
+            "alpha (closed testing)"|"alpha")
+              echo "tracks=alpha" >> "$GITHUB_OUTPUT"
+              ;;
+            "internal (internal testing)"|"internal")
+              echo "tracks=internal" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported track selection: $SELECTED_TRACK" >&2
+              exit 1
+              ;;
+          esac
+
       - name: Upload to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
@@ -117,6 +142,6 @@ jobs:
           packageName: com.joelpjoji.one.wallet
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           mappingFile: build/app/outputs/mapping/release/mapping.txt
-          tracks: ${{ github.event.inputs.track || 'alpha' }}
+          tracks: ${{ steps.target_tracks.outputs.tracks }}
           status: ${{ github.event.inputs.status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
