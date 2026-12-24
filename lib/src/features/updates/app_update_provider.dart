@@ -180,6 +180,37 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.50',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.50',
+    versionCode: 50,
+    runtimeVersion: '1.0.50',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T11:25:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Dedicated inline Feature Guides & Workflows (/guides) with auto-playing sample walkthroughs and Open in app links',
+        'Automatic always-merge Cloud Sync across phone, web, and MCP plus a manual Merge both copies button in Sync Details',
+        'Per-token sliding-window rate limiting on the MCP endpoint (120 req/min)',
+      ],
+      bugFixes: const [
+        'Enforced mandatory categoryId and strict field validation across all MCP write tools, plus FX rate calculation on cross-currency transfers',
+        'Required at least one account during onboarding and removed startup/replay tour pop-ups',
+        'Removed the legacy Import Statement screen in favor of MCP workflows',
+        'Hardened Firestore rules (HTTPS-only update URLs), restricted SmsReceiver to BROADCAST_SMS, and cleaned legacy crypto logging',
+      ],
+      notes: const [
+        'Upgraded 47 Flutter packages and all four JS workspaces (firebase-admin 14.7.0, firebase 13.5.1, typescript 7.1.2, vite 8.4.6) with 0 vulnerabilities',
+        'Renamed Sync details & conflict resolution option in Settings to Sync details, and updated feedback label to admin',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.49',
     platform: 'android',
     channel: 'stable',

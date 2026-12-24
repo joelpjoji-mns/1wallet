@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.50] - 2026-12-24
+
+### Added
+- **Dedicated inline Feature Guides & Workflows (`/guides` and `/guides/:guideId`)**: Interactive step-by-step walkthrough pages with Play/Pause auto-play, progress bar, isolated sample UI preview cards, and direct **Open in app** links.
+- **Automatic always-merge Cloud Sync**: Concurrent edits between phone, web, and MCP now automatically merge via `mergeLedgerStates` (union by ID) instead of getting stuck on conflict prompts, plus a **Merge both copies** fallback button in Sync Details.
+- **MCP per-token rate limiting**: Added a sliding-window limiter (`120 req/min`, HTTP `429` with `Retry-After: 60`) on `/mcp`.
+
+### Changed
+- **Mandatory first account during onboarding**: Removed **Skip for now** and disabled **Looks good** until at least one account is added.
+- **Removed startup & replay tours**: Eliminated welcome pop-ups, `DiscoveryOverlay`, and **Replay the tour** while preserving Feature Guides & Workflows.
+- **Removed Import Statement feature**: Dropped `/import-statement` and its UI links in favor of MCP-driven statement imports.
+- **Strict MCP schema & validation**: `categoryId` is mandatory for `expense`, `income`, and `adjustment` (forbidden for transfers/card payments); cross-currency transfers compute/return `fxRate` and `counterFormattedAmount`; unknown fields are rejected; enriched descriptions across `create_transaction`, `update_transaction`, and `list_categories`.
+- **Settings UI cleanup**: Renamed **Sync details & conflict resolution** to **Sync details**, and updated feedback/diagnostics labels from **Joel** to **admin** / **Admin**.
+- **System-wide dependency upgrades**: Upgraded 47 Flutter packages plus `firebase-admin@14.7.0`, `firebase-functions@7.4.1`, `firebase@13.5.1`, `vite@8.4.6`, and `typescript@7.1.2` across `mcp-host`, `firebase/functions`, `pwa`, and `firebase` — reaching **0 vulnerabilities** across all four JS workspaces.
+
+### Security
+- Tightened Firestore `appUpdates` URL rules to require `https://` and removed stale `'statement-import'` from discovery allowlist.
+- Added `android:permission="android.permission.BROADCAST_SMS"` to Android `SmsReceiver`.
+- Changed legacy decryption failure logging in `SecureKeyStore` to log error `runtimeType`.
+
+---
+
 ## [1.0.49] - 2026-12-24
 
 ### Added
