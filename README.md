@@ -13,10 +13,16 @@
     <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Made%20with-Flutter-1f425f.svg?style=for-the-badge&logo=flutter&color=02569B" alt="Flutter"></a>
     <a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Powered%20by-Firebase-ffca28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase"></a>
     <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart"></a>
-    <br/>
+  </p>
+
+  <hr/>
+
+  <p align="center">
     <!-- Download Badge -->
     <a href="https://play.google.com/store/apps/details?id=com.joelpjoji.one.wallet"><img src="https://img.shields.io/badge/Download%20it%20on-Google%20Play-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Download it on Google Play"></a>
-    <br/>
+  </p>
+
+  <p>
     <!-- Action Badges -->
     <a href="https://github.com/joelpjoji-mns/1wallet/actions/workflows/play-store-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/joelpjoji-mns/1wallet/play-store-publish.yml?style=for-the-badge&label=Play%20Store&logo=github-actions&color=success" alt="Play Store Release Status"></a>
     <a href="https://github.com/joelpjoji-mns/1wallet"><img src="https://img.shields.io/github/repo-size/joelpjoji-mns/1wallet?style=for-the-badge&color=blueviolet" alt="Repo Size"></a>
