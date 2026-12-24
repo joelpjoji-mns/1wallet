@@ -18,14 +18,13 @@
     <a href="https://play.google.com/store/apps/details?id=com.joelpjoji.one.wallet"><img src="https://img.shields.io/badge/Download%20it%20on-Google%20Play-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Download it on Google Play"></a>
     <br/>
     <!-- Action Badges -->
-    <a href="https://github.com/joelpjoji-mns/1wallet/actions"><img src="https://img.shields.io/github/actions/workflow/status/joelpjoji-mns/1wallet/android-release.yml?style=for-the-badge&label=Release&logo=github-actions&color=success" alt="Build Status"></a>
+    <a href="https://github.com/joelpjoji-mns/1wallet/actions/workflows/play-store-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/joelpjoji-mns/1wallet/play-store-publish.yml?style=for-the-badge&label=Play%20Store&logo=github-actions&color=success" alt="Play Store Release Status"></a>
     <a href="https://github.com/joelpjoji-mns/1wallet"><img src="https://img.shields.io/github/repo-size/joelpjoji-mns/1wallet?style=for-the-badge&color=blueviolet" alt="Repo Size"></a>
     <br/>
     <!-- Social Badges -->
     <a href="https://github.com/joelpjoji-mns/1wallet"><img src="https://img.shields.io/github/stars/joelpjoji-mns/1wallet?style=for-the-badge&color=gold&logo=github" alt="Stars"></a>
     <a href="https://github.com/joelpjoji-mns/1wallet"><img src="https://img.shields.io/github/forks/joelpjoji-mns/1wallet?style=for-the-badge&color=lightgray&logo=github" alt="Forks"></a>
     <a href="https://github.com/joelpjoji-mns/1wallet/issues"><img src="https://img.shields.io/github/issues/joelpjoji-mns/1wallet?style=for-the-badge&color=red&logo=github" alt="Issues"></a>
-    <a href="https://github.com/joelpjoji-mns/1wallet/blob/main/LICENSE"><img src="https://img.shields.io/github/license/joelpjoji-mns/1wallet?style=for-the-badge&color=blue&logo=github" alt="License"></a>
   </p>
   
   <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png" width="100%" alt="rainbow divider">
