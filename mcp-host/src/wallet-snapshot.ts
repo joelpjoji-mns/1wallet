@@ -1266,6 +1266,8 @@ export function sanitizeTransactionView(
     notes: tx.notes ?? null,
     locationLabel: tx.locationLabel ?? null,
     tags: tx.tags,
+    externalRef: tx.externalRef ?? null,
+    originalTransactionId: tx.originalTransactionId ?? null,
     recurrenceFrequency: tx.recurrenceFrequency ?? null,
     recurrenceInterval: tx.recurrenceInterval,
     isExcludedFromReports: tx.isExcludedFromReports,
@@ -1546,7 +1548,8 @@ function assertCategoryForType(
   txType: string,
 ): string | null {
   const isTransferLike = TRANSFER_TYPES.has(txType) || txType === CARD_PAYMENT_TYPE;
-  const requiresCategory = !isTransferLike && txType !== "loan_repayment";
+  const requiresCategory =
+    !isTransferLike && txType !== "loan_repayment" && txType !== "adjustment";
 
   if (categoryIdInput === undefined || categoryIdInput === null) {
     if (requiresCategory) {
@@ -1643,11 +1646,48 @@ function resolveCounterAmountMinor(
   return converted;
 }
 
+function normalizeIdempotencyKey(
+  input: Record<string, unknown>,
+): string | null {
+  const raw =
+    input.idempotencyKey !== undefined ? input.idempotencyKey : input.externalRef;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") {
+    throw new WalletValidationError(
+      "invalid_idempotency_key",
+      "idempotencyKey / externalRef must be a non-empty string (max 128 chars).",
+    );
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 128) {
+    throw new WalletValidationError(
+      "invalid_idempotency_key",
+      "idempotencyKey / externalRef must be at most 128 characters.",
+    );
+  }
+  return trimmed;
+}
+
 export function applyCreateTransaction(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,
   now: Date = new Date(),
-): { nextSnapshot: LedgerSnapshot; created: TransactionRecord } {
+): { nextSnapshot: LedgerSnapshot; created: TransactionRecord; duplicate: boolean } {
+  const idempotencyKey = normalizeIdempotencyKey(input);
+  if (idempotencyKey) {
+    const existing = snapshot.transactions.find(
+      (tx) => tx.externalRef === idempotencyKey,
+    );
+    if (existing) {
+      return {
+        nextSnapshot: snapshot,
+        created: existing,
+        duplicate: true,
+      };
+    }
+  }
+
   const type = typeof input.type === "string" ? input.type.trim() : "";
   if (!ALLOWED_CREATE_TX_TYPES.has(type)) {
     throw new WalletValidationError(
@@ -1784,13 +1824,14 @@ export function applyCreateTransaction(
     isTaxDeductible: Boolean(input.isTaxDeductible),
     isExcludedFromReports: Boolean(input.isExcludedFromReports),
     sourceConfidence: null,
-    externalRef: null,
+    externalRef: idempotencyKey,
     originalTransactionId: null,
     postMode: null,
   };
 
   return {
     created,
+    duplicate: false,
     nextSnapshot: {
       ...snapshot,
       transactions: [...snapshot.transactions, created],
@@ -2517,4 +2558,274 @@ export function applyUpdateAccount(
   const accounts = [...snapshot.accounts];
   accounts[index] = updated;
   return { updated, nextSnapshot: { ...snapshot, accounts } };
+}
+
+function advanceRecurrenceIsoDate(
+  iso: string,
+  frequency: string | null | undefined,
+  interval: number,
+): string {
+  const base = new Date(iso);
+  if (!Number.isFinite(base.getTime())) {
+    return new Date().toISOString();
+  }
+  const step = Math.max(1, Math.trunc(interval || 1));
+  const next = new Date(base.getTime());
+  switch (frequency) {
+    case "daily":
+      next.setUTCDate(next.getUTCDate() + step);
+      break;
+    case "weekly":
+      next.setUTCDate(next.getUTCDate() + 7 * step);
+      break;
+    case "yearly":
+      next.setUTCFullYear(next.getUTCFullYear() + step);
+      break;
+    case "monthly":
+    default: {
+      const targetDay = next.getUTCDate();
+      next.setUTCDate(1);
+      next.setUTCMonth(next.getUTCMonth() + step);
+      const lastDay = new Date(
+        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      next.setUTCDate(Math.min(targetDay, lastDay));
+      break;
+    }
+  }
+  return next.toISOString();
+}
+
+export function applyRecordPlannedPaymentOccurrence(
+  snapshot: LedgerSnapshot,
+  input: Record<string, unknown>,
+  now: Date = new Date(),
+): {
+  nextSnapshot: LedgerSnapshot;
+  occurrence: TransactionRecord;
+  plan: TransactionRecord;
+  duplicate: boolean;
+} {
+  const planId = assertNonEmptyId(input.planId, "planId");
+  const planIndex = snapshot.transactions.findIndex((tx) => tx.id === planId);
+  if (planIndex === -1) {
+    throw new WalletValidationError(
+      "plan_not_found",
+      `Planned payment "${planId}" not found.`,
+    );
+  }
+  const plan = snapshot.transactions[planIndex];
+  if (plan.status !== "scheduled" && plan.status !== "paused") {
+    throw new WalletValidationError(
+      "not_a_planned_payment",
+      `Transaction "${planId}" has status "${plan.status}" and is not an active planned payment.`,
+    );
+  }
+
+  const occurredAt = assertIsoDate(
+    input.occurredAt,
+    plan.occurredAt || now.toISOString(),
+    "occurredAt",
+  );
+  const cycleDay = occurredAt.slice(0, 10);
+  const idempotencyKey =
+    normalizeIdempotencyKey(input) ?? `plan:${plan.id}:${cycleDay}`;
+
+  const existing = snapshot.transactions.find(
+    (tx) => tx.externalRef === idempotencyKey,
+  );
+  if (existing) {
+    return {
+      nextSnapshot: snapshot,
+      occurrence: existing,
+      plan,
+      duplicate: true,
+    };
+  }
+
+  const amountMinor =
+    input.amountMinor !== undefined && input.amountMinor !== null
+      ? assertPositiveInt(input.amountMinor, "amountMinor")
+      : plan.amount.amountMinor;
+  const amount: Money = { amountMinor, currency: plan.amount.currency };
+  const counterAmount: Money | null = plan.counterAmount
+    ? {
+        amountMinor:
+          input.counterAmountMinor !== undefined && input.counterAmountMinor !== null
+            ? assertPositiveInt(input.counterAmountMinor, "counterAmountMinor")
+            : plan.counterAmount.amountMinor,
+        currency: plan.counterAmount.currency,
+      }
+    : null;
+
+  const occurrence: TransactionRecord = {
+    id: `tx_plan_${randomUUID()}`,
+    type: plan.type,
+    status: "cleared",
+    source: "mcp",
+    accountId: plan.accountId,
+    counterAccountId: plan.counterAccountId ?? null,
+    amount,
+    baseAmount: convertMoneyMinor(
+      snapshot,
+      amount,
+      snapshot.preferences.baseCurrency,
+    ),
+    counterAmount,
+    originalAmount: null,
+    fxRate: computeFxRate(amount, counterAmount),
+    originalFxRate: null,
+    categoryId: plan.categoryId ?? null,
+    occurredAt,
+    locationLabel: plan.locationLabel ?? null,
+    paymentMethod: plan.paymentMethod ?? null,
+    name:
+      input.name !== undefined
+        ? assertOptionalString(input.name, "name", MAX_NAME_LENGTH)
+        : plan.name ?? null,
+    notes:
+      input.notes !== undefined
+        ? assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH)
+        : plan.notes ?? null,
+    importBatchId: null,
+    recurrenceFrequency: null,
+    recurrenceInterval: 1,
+    recurrenceDaysOfWeek: null,
+    recurrenceDaysOfMonth: null,
+    recurrenceEndDate: null,
+    recurrenceLimit: null,
+    attachments: [],
+    tags: [...plan.tags],
+    isReimbursable: plan.isReimbursable,
+    isTaxDeductible: plan.isTaxDeductible,
+    isExcludedFromReports: plan.isExcludedFromReports,
+    sourceConfidence: null,
+    externalRef: idempotencyKey,
+    originalTransactionId: plan.id,
+    postMode: null,
+  };
+
+  const advanceSchedule = input.advanceSchedule !== false;
+  let updatedPlan = plan;
+  if (advanceSchedule) {
+    const nextDue = advanceRecurrenceIsoDate(
+      plan.occurredAt,
+      plan.recurrenceFrequency,
+      plan.recurrenceInterval,
+    );
+    const pastEndDate =
+      plan.recurrenceEndDate != null &&
+      Date.parse(nextDue) > Date.parse(plan.recurrenceEndDate);
+    const priorOccurrences =
+      snapshot.transactions.filter((tx) => tx.originalTransactionId === plan.id)
+        .length + 1;
+    const hitLimit =
+      plan.recurrenceLimit != null && priorOccurrences >= plan.recurrenceLimit;
+
+    updatedPlan = {
+      ...plan,
+      occurredAt: pastEndDate || hitLimit ? plan.occurredAt : nextDue,
+      status: pastEndDate || hitLimit ? "finished" : plan.status,
+    };
+  }
+
+  const nextTransactions = [...snapshot.transactions];
+  nextTransactions[planIndex] = updatedPlan;
+  nextTransactions.push(occurrence);
+
+  return {
+    nextSnapshot: { ...snapshot, transactions: nextTransactions },
+    occurrence,
+    plan: updatedPlan,
+    duplicate: false,
+  };
+}
+
+export interface BulkCreateItemResult {
+  index: number;
+  status: "created" | "duplicate" | "error";
+  transaction?: TransactionRecord;
+  error?: string;
+  message?: string;
+}
+
+export function applyCreateTransactionsBulk(
+  snapshot: LedgerSnapshot,
+  input: Record<string, unknown>,
+  now: Date = new Date(),
+): {
+  nextSnapshot: LedgerSnapshot;
+  results: BulkCreateItemResult[];
+  createdCount: number;
+  duplicateCount: number;
+  errorCount: number;
+} {
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new WalletValidationError(
+      "invalid_items",
+      "items must be a non-empty array of transaction objects (1 to 100 items).",
+    );
+  }
+  if (input.items.length > 100) {
+    throw new WalletValidationError(
+      "too_many_items",
+      "create_transactions accepts at most 100 items per batch.",
+    );
+  }
+  const atomic = Boolean(input.atomic);
+  let working = snapshot;
+  const results: BulkCreateItemResult[] = [];
+  let createdCount = 0;
+  let duplicateCount = 0;
+  let errorCount = 0;
+
+  for (let i = 0; i < input.items.length; i++) {
+    const rawItem = input.items[i];
+    if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+      const err = new WalletValidationError(
+        "invalid_item",
+        `items[${i}] must be a transaction object.`,
+      );
+      if (atomic) throw err;
+      errorCount++;
+      results.push({ index: i, status: "error", error: err.code, message: err.message });
+      continue;
+    }
+    try {
+      const { nextSnapshot, created, duplicate } = applyCreateTransaction(
+        working,
+        rawItem as Record<string, unknown>,
+        now,
+      );
+      working = nextSnapshot;
+      if (duplicate) {
+        duplicateCount++;
+        results.push({ index: i, status: "duplicate", transaction: created });
+      } else {
+        createdCount++;
+        results.push({ index: i, status: "created", transaction: created });
+      }
+    } catch (error) {
+      if (atomic) throw error;
+      if (error instanceof WalletValidationError) {
+        errorCount++;
+        results.push({
+          index: i,
+          status: "error",
+          error: error.code,
+          message: error.message,
+        });
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  return {
+    nextSnapshot: working,
+    results,
+    createdCount,
+    duplicateCount,
+    errorCount,
+  };
 }

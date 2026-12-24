@@ -984,3 +984,244 @@ test("Strict MCP validation covers income/expense/transfer, category kind, archi
   assert.equal(afterSnap.transactions.some((t) => t.id === "tx-exp-1"), false);
   assert.equal(afterSnap.transactions.some((t) => t.id === "tx-exp-2"), false);
 });
+
+test("BDD: idempotency, bulk create, planned occurrences, exists check, match_account, capture candidates, and read-only scope guard", async () => {
+  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
+  const baseSnap = decodeSnapshot({
+    preferences: { baseCurrency: "INR", displayCurrency: "INR" },
+    accounts: [
+      {
+        id: "acc-hdfc",
+        name: "HDFC Savings",
+        type: "bank",
+        currency: "INR",
+        openingBalance: { amountMinor: 500000, currency: "INR" },
+        accountLast4: "4321",
+        encryptedDetails: { accountNumber: "SECRET-CIPHERTEXT" },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 0,
+      },
+      {
+        id: "acc-card",
+        name: "ICICI Coral",
+        type: "credit_card",
+        currency: "INR",
+        openingBalance: { amountMinor: 0, currency: "INR" },
+        cardLast4: "8899",
+        encryptedDetails: { cardNumber: "SECRET-CARD-CIPHERTEXT" },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 1,
+      },
+    ],
+    categories: [
+      { id: "cat-food", name: "Food", kind: "expense", isArchived: false, sortOrder: 0 },
+      { id: "cat-rent", name: "Rent", kind: "expense", isArchived: false, sortOrder: 1 },
+    ],
+    transactions: [
+      {
+        id: "plan-rent",
+        type: "expense",
+        status: "scheduled",
+        accountId: "acc-hdfc",
+        categoryId: "cat-rent",
+        amount: { amountMinor: 1500000, currency: "INR" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+        name: "Monthly Rent",
+      },
+    ],
+    captureCandidates: [
+      {
+        id: "cap-1",
+        status: "pending",
+        source: "sms",
+        merchant: "Swiggy",
+        amountMinor: 45000,
+        currency: "INR",
+        accountHint: "4321",
+        rawText: "Spent Rs 450 at Swiggy on XX4321",
+      },
+      {
+        id: "cap-2",
+        status: "approved",
+        source: "sms",
+        merchant: "Old Alert",
+        amountMinor: 1000,
+      },
+    ],
+  });
+
+  const gateway = createMemoryGateway(baseSnap);
+  const readAuth = {
+    token: {
+      id: "tok-read",
+      uid: "u1",
+      name: "Read Only",
+      tokenHash: "0".repeat(64),
+      tokenPrefix: "1w_mcp_read...",
+      scope: "read",
+      createdAtMs: Date.now(),
+      expiresAtMs: null,
+      revokedAtMs: null,
+      lastUsedAtMs: null,
+      usageCount: 0,
+    },
+  };
+  const writeAuth = {
+    token: { ...readAuth.token, id: "tok-write", scope: "write" },
+  };
+  const callAs = async (authCtx, name, args) => {
+    const res = await handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      gateway,
+      authCtx,
+    );
+    return res.result;
+  };
+
+  // 1. Read-only token must be rejected on EVERY write tool
+  const writeTools = MCP_TOOLS.filter((t) => t.scope === "write");
+  assert.ok(writeTools.length >= 8);
+  for (const t of writeTools) {
+    const blocked = await callAs(readAuth, t.name, {});
+    assert.equal(blocked.isError, true, `Read-only token must not run ${t.name}`);
+    assert.equal(blocked.structuredContent.error, "insufficient_scope");
+  }
+
+  // 2. Idempotency key prevents duplicate creation on create_transaction
+  const first = await callAs(writeAuth, "create_transaction", {
+    type: "expense",
+    accountId: "acc-hdfc",
+    categoryId: "cat-food",
+    amountMinor: 50000,
+    occurredAt: "2026-12-24T10:00:00.000Z",
+    idempotencyKey: "sms-evt-2026-12-24-001",
+    name: "Dinner",
+  });
+  assert.equal(first.isError, undefined);
+  assert.equal(first.structuredContent.duplicate, false);
+  const firstId = first.structuredContent.transaction.id;
+
+  const second = await callAs(writeAuth, "create_transaction", {
+    type: "expense",
+    accountId: "acc-hdfc",
+    categoryId: "cat-food",
+    amountMinor: 50000,
+    occurredAt: "2026-12-24T10:00:00.000Z",
+    idempotencyKey: "sms-evt-2026-12-24-001",
+    name: "Dinner",
+  });
+  assert.equal(second.isError, undefined);
+  assert.equal(second.structuredContent.duplicate, true);
+  assert.equal(second.structuredContent.transaction.id, firstId);
+
+  // 3. Adjustment may stay category-less
+  const adj = await callAs(writeAuth, "create_transaction", {
+    type: "adjustment",
+    accountId: "acc-hdfc",
+    amountMinor: -2500,
+    name: "Rounding fix",
+  });
+  assert.equal(adj.isError, undefined);
+  assert.equal(adj.structuredContent.transaction.categoryId, null);
+
+  // 4. check_transaction_exists finds matching record within date window
+  const existsYes = await callAs(readAuth, "check_transaction_exists", {
+    accountId: "acc-hdfc",
+    amountMinor: 50000,
+    occurredAt: "2026-12-24T12:00:00.000Z",
+    windowHours: 6,
+  });
+  assert.equal(existsYes.structuredContent.exists, true);
+  assert.equal(existsYes.structuredContent.count, 1);
+
+  const existsNo = await callAs(readAuth, "check_transaction_exists", {
+    accountId: "acc-hdfc",
+    amountMinor: 50000,
+    occurredAt: "2026-12-10T12:00:00.000Z",
+    windowHours: 6,
+  });
+  assert.equal(existsNo.structuredContent.exists, false);
+
+  // 5. record_planned_payment_occurrence creates linked tx, advances schedule, and deduplicates
+  const occ1 = await callAs(writeAuth, "record_planned_payment_occurrence", {
+    planId: "plan-rent",
+  });
+  assert.equal(occ1.isError, undefined);
+  assert.equal(occ1.structuredContent.duplicate, false);
+  assert.equal(occ1.structuredContent.occurrence.originalTransactionId, "plan-rent");
+  assert.equal(occ1.structuredContent.occurrence.status, "cleared");
+  assert.equal(
+    occ1.structuredContent.plan.occurredAt.slice(0, 10),
+    "2027-01-01",
+  );
+
+  const occDup = await callAs(writeAuth, "record_planned_payment_occurrence", {
+    planId: "plan-rent",
+    occurredAt: "2026-12-01T00:00:00.000Z",
+  });
+  assert.equal(occDup.structuredContent.duplicate, true);
+  assert.equal(
+    occDup.structuredContent.occurrence.id,
+    occ1.structuredContent.occurrence.id,
+  );
+
+  // 6. Bulk create_transactions handles created, duplicate (intra-batch), and invalid items
+  const bulk = await callAs(writeAuth, "create_transactions", {
+    items: [
+      {
+        type: "expense",
+        accountId: "acc-hdfc",
+        categoryId: "cat-food",
+        amountMinor: 12000,
+        idempotencyKey: "bulk-1",
+      },
+      {
+        type: "expense",
+        accountId: "acc-hdfc",
+        categoryId: "cat-food",
+        amountMinor: 12000,
+        idempotencyKey: "bulk-1",
+      },
+      {
+        type: "expense",
+        accountId: "acc-hdfc",
+        amountMinor: 9000,
+        // missing categoryId -> error
+      },
+    ],
+  });
+  assert.equal(bulk.structuredContent.createdCount, 1);
+  assert.equal(bulk.structuredContent.duplicateCount, 1);
+  assert.equal(bulk.structuredContent.errorCount, 1);
+
+  // 7. match_account matches by last4 without exposing encryptedDetails
+  const matched = await callAs(readAuth, "match_account", {
+    last4: "XX8899",
+    institution: "ICICI",
+  });
+  assert.equal(matched.structuredContent.matched, true);
+  assert.equal(matched.structuredContent.matches[0].id, "acc-card");
+  assert.equal(matched.structuredContent.matches[0].matchField, "cardLast4");
+  assert.equal(matched.structuredContent.matches[0].encryptedDetails, undefined);
+  assert.equal(
+    JSON.stringify(matched.structuredContent).includes("SECRET-CARD-CIPHERTEXT"),
+    false,
+  );
+
+  // 8. list_capture_candidates returns open pending notifications by default
+  const pendingCaps = await callAs(readAuth, "list_capture_candidates", {});
+  assert.equal(pendingCaps.structuredContent.count, 1);
+  assert.equal(pendingCaps.structuredContent.captureCandidates[0].id, "cap-1");
+});

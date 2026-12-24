@@ -10,9 +10,11 @@ import {
   applyCreateAccount,
   applyCreatePlannedPayment,
   applyCreateTransaction,
+  applyCreateTransactionsBulk,
   applyDeleteTransaction,
   applyMergeTransactions,
   applyRecordLoanRepayment,
+  applyRecordPlannedPaymentOccurrence,
   applyUpdateAccount,
   applyUpdateTransaction,
   computeNetWorth,
@@ -192,7 +194,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "create_transaction",
     description:
-      "[Write] Create a cleared or pending transaction (expense, income, transfer, adjustment, card_payment). Requires a Read & Write token. Workflow: call list_accounts to get valid active accountIds, list_categories to get a matching active categoryId, and optionally list_exchange_rates before cross-currency transfers. All monetary values MUST be integer minor units (e.g. 1250 = $12.50 in USD, 1000 = £10.00 in GBP). categoryId is MANDATORY for expense, income, and adjustment (must match kind: expense vs income) and FORBIDDEN for transfer and card_payment. counterAccountId is MANDATORY for transfer and card_payment (credit_card destination only). For cross-currency transfers (e.g. 10 GBP -> INR account), counterAmountMinor is optional: when omitted, it is auto-computed from stored FX rates and returned along with fxRate and counterFormattedAmount (or fails with missing_fx_rate if no rate exists). Unknown fields are rejected.",
+      "[Write] Create a cleared or pending transaction (expense, income, transfer, adjustment, card_payment). Requires a Read & Write token. Workflow: call list_accounts (or match_account for last 4 digits) to get valid active accountIds, list_categories to get a matching active categoryId, and optionally check_transaction_exists or pass idempotencyKey/externalRef to prevent duplicates. All monetary values MUST be integer minor units (e.g. 1250 = $12.50 in USD, 1000 = £10.00 in GBP). categoryId is MANDATORY for expense and income (must match kind), OPTIONAL for adjustment, and FORBIDDEN for transfer and card_payment. counterAccountId is MANDATORY for transfer and card_payment (credit_card destination only). If idempotencyKey/externalRef matches an existing transaction, returns the existing record with duplicate=true and writes no new record. Unknown fields are rejected.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -200,7 +202,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         type: {
           type: "string",
           enum: ["expense", "income", "transfer", "adjustment", "card_payment"],
-          description: "Transaction type. expense/income/adjustment require categoryId; transfer/card_payment require counterAccountId and forbid categoryId.",
+          description: "Transaction type. expense/income require categoryId; adjustment allows optional categoryId; transfer/card_payment require counterAccountId and forbid categoryId.",
         },
         status: {
           type: "string",
@@ -229,11 +231,19 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         categoryId: {
           type: "string",
-          description: "MANDATORY for expense, income, and adjustment. Must be an active, non-archived category ID from list_categories matching the transaction kind (expense vs income). Forbidden for transfer and card_payment.",
+          description: "MANDATORY for expense and income. Optional for adjustment. Must be an active, non-archived category ID from list_categories matching the transaction kind (expense vs income). Forbidden for transfer and card_payment.",
         },
         occurredAt: {
           type: "string",
           description: "Optional ISO-8601 date/time string (e.g. '2026-12-24T12:00:00Z'). Defaults to current server time.",
+        },
+        idempotencyKey: {
+          type: "string",
+          description: "Optional idempotency key (max 128 chars, stored as externalRef). Calling create_transaction again with the same key returns the existing transaction with duplicate=true and creates no duplicate.",
+        },
+        externalRef: {
+          type: "string",
+          description: "Alias for idempotencyKey (max 128 chars) for SMS/email/bank event deduplication.",
         },
         name: { type: "string", description: "Optional short title/merchant (max 120 chars)." },
         notes: { type: "string", description: "Optional free-text notes (max 1000 chars)." },
@@ -246,7 +256,109 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       required: ["type", "accountId", "amountMinor"],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "create_transactions",
+    description:
+      "[Write] Bulk-create up to 100 transactions in a single write with per-item idempotencyKey/externalRef deduplication (ideal for statement backfills and SMS/email sweep runs). Requires a Read & Write token. By default skips invalid items and reports per-item status ('created', 'duplicate', or 'error'); pass atomic=true to fail the whole batch on the first error.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          description: "Array of create_transaction payloads (1 to 100 items). Each item may include idempotencyKey/externalRef.",
+          items: { type: "object" },
+        },
+        atomic: {
+          type: "boolean",
+          description: "If true, reject the entire batch on the first validation error (default false).",
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "check_transaction_exists",
+    description:
+      "Check whether a transaction already exists for an accountId and exact integer amountMinor within a date window (either occurredAt ± windowHours or explicit startDate/endDate). Matches both source accountId and transfer counterAccountId legs.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: { type: "string", description: "Account ID to check (matches source or counterAccountId)." },
+        amountMinor: { type: "integer", description: "Positive integer minor units to match against transaction magnitude." },
+        occurredAt: { type: "string", description: "Center ISO-8601 timestamp for window matching (used with windowHours)." },
+        windowHours: { type: "integer", minimum: 1, maximum: 720, description: "Symmetric window around occurredAt in hours (default 24)." },
+        startDate: { type: "string", description: "Explicit inclusive start ISO-8601 date/time." },
+        endDate: { type: "string", description: "Explicit inclusive end ISO-8601 date/time." },
+        type: { type: "string", description: "Optional transaction type filter." },
+      },
+      required: ["accountId", "amountMinor"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "match_account",
+    description:
+      "Match an account by its last 4 digits/suffix (e.g. from an SMS or bank email alert) without ever decrypting or exposing sensitive encryptedDetails. Checks non-encrypted accountLast4, cardLast4, name, and institution fields.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        last4: { type: "string", description: "2 to 8 character account/card suffix (e.g. '4321' or 'XX4321')." },
+        type: { type: "string", description: "Optional account type filter (bank, credit_card, loan, etc.)." },
+        institution: { type: "string", description: "Optional institution substring hint (e.g. 'HDFC', 'ICICI')." },
+        includeArchived: { type: "boolean", description: "Include archived accounts (default false)." },
+      },
+      required: ["last4"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "list_capture_candidates",
+    description:
+      "List open captured SMS / notification review items synced in the wallet snapshot so AI clients can inspect pending alerts and match them against accounts and transactions.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Filter by candidate status (default 'pending'; use 'all' to return all statuses)." },
+        limit: { type: "integer", minimum: 1, maximum: 200, description: "Max items to return (default 50, max 200)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "record_planned_payment_occurrence",
+    description:
+      "[Write] Mark a recurring planned payment as paid for a cycle by creating a cleared transaction linked via originalTransactionId and advancing the plan's next due date (or finishing it if past recurrenceEndDate/recurrenceLimit). Deduplicated via idempotencyKey/externalRef (defaults to plan:<planId>:<YYYY-MM-DD>). Requires a Read & Write token.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        planId: { type: "string", description: "Required. ID of an existing scheduled or paused planned payment from list_planned_payments." },
+        occurredAt: { type: "string", description: "Optional ISO-8601 date/time for this paid occurrence (defaults to plan's current due date)." },
+        amountMinor: { type: "integer", description: "Optional override integer minor units if this cycle differed from the scheduled amount." },
+        counterAmountMinor: { type: "integer", description: "Optional override destination minor units for transfer/card_payment plans." },
+        idempotencyKey: { type: "string", description: "Optional idempotency key (defaults to plan:<planId>:<YYYY-MM-DD>)." },
+        externalRef: { type: "string", description: "Alias for idempotencyKey." },
+        name: { type: ["string", "null"], description: "Optional title override." },
+        notes: { type: ["string", "null"], description: "Optional notes override." },
+        advanceSchedule: { type: "boolean", description: "Advance the plan's next due date by 1 cycle (default true)." },
+      },
+      required: ["planId"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
     name: "update_transaction",
@@ -799,6 +911,195 @@ export function buildCategoriesList(
   return { hasCloudBackup: true, count: categories.length, categories };
 }
 
+export function buildTransactionExistsCheck(
+  read: WalletReadResult,
+  args: Record<string, unknown>,
+) {
+  if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
+  const snapshot = read.snapshot;
+  const accountId = typeof args.accountId === "string" ? args.accountId.trim() : "";
+  const amountMinor =
+    typeof args.amountMinor === "number" && Number.isSafeInteger(args.amountMinor)
+      ? Math.abs(args.amountMinor)
+      : NaN;
+  if (!accountId) {
+    throw new WalletValidationError("invalid_account", "accountId is required.");
+  }
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+    throw new WalletValidationError(
+      "invalid_amount",
+      "amountMinor must be a positive safe integer.",
+    );
+  }
+  const typeFilter = typeof args.type === "string" ? args.type.trim() : null;
+  let startMs = typeof args.startDate === "string" ? Date.parse(args.startDate) : NaN;
+  let endMs = typeof args.endDate === "string" ? Date.parse(args.endDate) : NaN;
+  if (!Number.isFinite(startMs) && !Number.isFinite(endMs) && typeof args.occurredAt === "string") {
+    const center = Date.parse(args.occurredAt);
+    if (Number.isFinite(center)) {
+      const hours =
+        typeof args.windowHours === "number"
+          ? Math.min(720, Math.max(1, Math.trunc(args.windowHours)))
+          : 24;
+      startMs = center - hours * 3_600_000;
+      endMs = center + hours * 3_600_000;
+    }
+  }
+
+  const matches = snapshot.transactions
+    .filter((tx) => {
+      if (tx.status === "scheduled" || tx.status === "paused" || tx.status === "void") {
+        return false;
+      }
+      if (typeFilter && tx.type !== typeFilter) return false;
+      const onSource = tx.accountId === accountId;
+      const onCounter = tx.counterAccountId === accountId;
+      if (!onSource && !onCounter) return false;
+      const sourceMatch = onSource && Math.abs(tx.amount.amountMinor) === amountMinor;
+      const counterMatch =
+        onCounter &&
+        tx.counterAmount != null &&
+        Math.abs(tx.counterAmount.amountMinor) === amountMinor;
+      if (!sourceMatch && !counterMatch) return false;
+      const ts = Date.parse(tx.occurredAt);
+      if (Number.isFinite(startMs) && ts < startMs) return false;
+      if (Number.isFinite(endMs) && ts > endMs) return false;
+      return true;
+    })
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .map((tx) => sanitizeTransactionView(snapshot, tx));
+
+  return {
+    hasCloudBackup: true,
+    exists: matches.length > 0,
+    count: matches.length,
+    matches,
+  };
+}
+
+export function buildMatchAccount(
+  read: WalletReadResult,
+  args: Record<string, unknown>,
+) {
+  if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
+  const snapshot = read.snapshot;
+  const rawLast4 = typeof args.last4 === "string" ? args.last4.trim() : "";
+  const digits = rawLast4.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+  const suffix = digits.length > 4 ? digits.slice(-4) : digits;
+  if (suffix.length < 2 || suffix.length > 8) {
+    throw new WalletValidationError(
+      "invalid_last4",
+      "last4 must contain 2 to 8 alphanumeric characters/digits.",
+    );
+  }
+  const typeFilter = typeof args.type === "string" ? args.type.trim() : null;
+  const instHint =
+    typeof args.institution === "string" && args.institution.trim()
+      ? args.institution.trim().toLowerCase()
+      : null;
+  const includeArchived = Boolean(args.includeArchived);
+
+  const matches: Array<Record<string, unknown>> = [];
+  for (const acc of snapshot.accounts) {
+    if (acc.isDeleted) continue;
+    if (!includeArchived && acc.isArchived) continue;
+    if (typeFilter && acc.type !== typeFilter) continue;
+
+    const cardLast4 = (acc.cardLast4 ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+    const accountLast4 = (acc.accountLast4 ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+    const nameUpper = acc.name.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+    const instLower = (acc.institution ?? "").toLowerCase();
+
+    let matchField: string | null = null;
+    let confidence = 0;
+    if (cardLast4 && (cardLast4 === suffix || cardLast4.endsWith(suffix))) {
+      matchField = "cardLast4";
+      confidence = 1.0;
+    } else if (accountLast4 && (accountLast4 === suffix || accountLast4.endsWith(suffix))) {
+      matchField = "accountLast4";
+      confidence = 1.0;
+    } else if (nameUpper.includes(suffix)) {
+      matchField = "name";
+      confidence = 0.7;
+    }
+    if (!matchField) continue;
+    if (instHint && instLower.includes(instHint)) {
+      confidence = Math.min(1.0, confidence + 0.1);
+    }
+
+    matches.push({
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      currency: acc.currency,
+      institution: acc.institution ?? null,
+      cardLast4: acc.cardLast4 ?? null,
+      accountLast4: acc.accountLast4 ?? null,
+      isArchived: acc.isArchived,
+      matchField,
+      confidence,
+    });
+  }
+
+  matches.sort((a, b) => Number(b.confidence) - Number(a.confidence));
+  return {
+    hasCloudBackup: true,
+    query: suffix,
+    matched: matches.length > 0,
+    count: matches.length,
+    matches,
+  };
+}
+
+export function buildCaptureCandidatesList(
+  read: WalletReadResult,
+  args: Record<string, unknown> = {},
+) {
+  if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
+  const statusFilter =
+    typeof args.status === "string" && args.status.trim()
+      ? args.status.trim().toLowerCase()
+      : "pending";
+  const limit = Math.min(
+    200,
+    Math.max(1, typeof args.limit === "number" ? Math.trunc(args.limit) : 50),
+  );
+
+  const candidates = read.snapshot.captureCandidates
+    .filter((c) => {
+      if (statusFilter === "all") return true;
+      const st = String(c.status ?? "pending").toLowerCase();
+      return st === statusFilter;
+    })
+    .slice(0, limit)
+    .map((c) => ({
+      id: c.id ?? null,
+      status: c.status ?? "pending",
+      source: c.source ?? null,
+      title: c.title ?? c.merchant ?? c.sender ?? null,
+      merchant: c.merchant ?? null,
+      amountMinor: typeof c.amountMinor === "number" ? c.amountMinor : null,
+      currency: c.currency ?? null,
+      type: c.type ?? null,
+      accountId: c.accountId ?? null,
+      accountHint: c.accountHint ?? c.last4 ?? null,
+      occurredAt: c.occurredAt ?? c.receivedAt ?? null,
+      rawPreview:
+        typeof c.rawText === "string"
+          ? c.rawText.slice(0, 240)
+          : typeof c.body === "string"
+            ? c.body.slice(0, 240)
+            : null,
+    }));
+
+  return {
+    hasCloudBackup: true,
+    statusFilter,
+    count: candidates.length,
+    captureCandidates: candidates,
+  };
+}
+
 export async function executeToolCall(
   gateway: WalletGateway,
   auth: AuthenticatedTokenContext,
@@ -873,6 +1174,12 @@ export async function executeToolCall(
             return buildLoansList(read, args);
           case "list_categories":
             return buildCategoriesList(read, args);
+          case "check_transaction_exists":
+            return buildTransactionExistsCheck(read, args);
+          case "match_account":
+            return buildMatchAccount(read, args);
+          case "list_capture_candidates":
+            return buildCaptureCandidatesList(read, args);
           case "list_exchange_rates":
             if (!read.hasCloudBackup || !read.snapshot) {
               return noBackupPayload(read.meta);
@@ -895,12 +1202,50 @@ export async function executeToolCall(
       (snapshot) => {
       switch (toolName) {
         case "create_transaction": {
-          const { nextSnapshot, created } = applyCreateTransaction(snapshot, args);
+          const { nextSnapshot, created, duplicate } = applyCreateTransaction(
+            snapshot,
+            args,
+          );
           return {
             nextSnapshot,
             result: {
               ok: true,
+              duplicate,
               transaction: sanitizeTransactionView(nextSnapshot, created),
+            },
+          };
+        }
+        case "create_transactions": {
+          const { nextSnapshot, results, createdCount, duplicateCount, errorCount } =
+            applyCreateTransactionsBulk(snapshot, args);
+          return {
+            nextSnapshot,
+            result: {
+              ok: true,
+              createdCount,
+              duplicateCount,
+              errorCount,
+              results: results.map((item) => ({
+                index: item.index,
+                status: item.status,
+                ...(item.transaction
+                  ? { transaction: sanitizeTransactionView(nextSnapshot, item.transaction) }
+                  : {}),
+                ...(item.error ? { error: item.error, message: item.message } : {}),
+              })),
+            },
+          };
+        }
+        case "record_planned_payment_occurrence": {
+          const { nextSnapshot, occurrence, plan, duplicate } =
+            applyRecordPlannedPaymentOccurrence(snapshot, args);
+          return {
+            nextSnapshot,
+            result: {
+              ok: true,
+              duplicate,
+              occurrence: sanitizeTransactionView(nextSnapshot, occurrence),
+              plan: sanitizeTransactionView(nextSnapshot, plan),
             },
           };
         }
@@ -1282,6 +1627,44 @@ export async function handleRestApiRequest(
       limit: req.query.limit ? Number(req.query.limit) : undefined,
       offset: req.query.offset ? Number(req.query.offset) : undefined,
     });
+  }
+  if (method === "GET" && cleanPath === "/v1/transactions/exists") {
+    return runTool("check_transaction_exists", {
+      accountId: typeof req.query.accountId === "string" ? req.query.accountId : undefined,
+      amountMinor: req.query.amountMinor ? Number(req.query.amountMinor) : undefined,
+      occurredAt: typeof req.query.occurredAt === "string" ? req.query.occurredAt : undefined,
+      windowHours: req.query.windowHours ? Number(req.query.windowHours) : undefined,
+      startDate: typeof req.query.startDate === "string" ? req.query.startDate : undefined,
+      endDate: typeof req.query.endDate === "string" ? req.query.endDate : undefined,
+      type: typeof req.query.type === "string" ? req.query.type : undefined,
+    });
+  }
+  if (method === "POST" && cleanPath === "/v1/transactions/bulk") {
+    return runTool("create_transactions", isPlainObjectRecord(req.body), 200);
+  }
+  if (method === "GET" && cleanPath === "/v1/accounts/match") {
+    return runTool("match_account", {
+      last4: typeof req.query.last4 === "string" ? req.query.last4 : undefined,
+      type: typeof req.query.type === "string" ? req.query.type : undefined,
+      institution:
+        typeof req.query.institution === "string" ? req.query.institution : undefined,
+      includeArchived: req.query.includeArchived === "true",
+    });
+  }
+  if (method === "GET" && cleanPath === "/v1/capture-candidates") {
+    return runTool("list_capture_candidates", {
+      status: typeof req.query.status === "string" ? req.query.status : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+    });
+  }
+  const planRecordMatch = /^\/v1\/plans\/([^/]+)\/record$/.exec(cleanPath);
+  if (planRecordMatch && method === "POST") {
+    const planId = decodeURIComponent(planRecordMatch[1]);
+    return runTool(
+      "record_planned_payment_occurrence",
+      { ...isPlainObjectRecord(req.body), planId },
+      201,
+    );
   }
   if (method === "POST" && cleanPath === "/v1/transactions") {
     return runTool("create_transaction", isPlainObjectRecord(req.body), 201);

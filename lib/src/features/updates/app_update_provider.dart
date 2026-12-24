@@ -180,6 +180,33 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.54',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.54',
+    versionCode: 54,
+    runtimeVersion: '1.0.54',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T16:15:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added MCP idempotencyKey/externalRef deduplication on create_transaction',
+        'Added MCP bulk create_transactions, check_transaction_exists, and record_planned_payment_occurrence tools',
+        'Added MCP match_account (last-4 suffix match without exposing encryptedDetails) and list_capture_candidates',
+      ],
+      bugFixes: const [
+        'Verified strict read-only token rejection across every MCP write tool',
+      ],
+      notes: const [
+        'expense and income require an active matching categoryId; transfer, card_payment, and adjustment may stay category-less',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.53',
     platform: 'android',
     channel: 'stable',

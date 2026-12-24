@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.54] - 2026-12-24
+
+### Added
+- **MCP `idempotencyKey` / `externalRef` on `create_transaction`**: Reusing a key returns the existing record with `duplicate: true` and creates no duplicate.
+- **MCP `create_transactions` bulk tool**: Batch-create up to 100 transactions in one write with per-item idempotency keys, intra-batch deduping, and optional `atomic` mode (`POST /v1/transactions/bulk`).
+- **MCP `check_transaction_exists` tool**: Check `accountId` + `amountMinor` within a date window (`GET /v1/transactions/exists`).
+- **MCP `record_planned_payment_occurrence` tool**: Record a cleared occurrence linked via `originalTransactionId`, auto-dedupe per cycle (`plan:<id>:<YYYY-MM-DD>`), and advance/finish the recurring plan (`POST /v1/plans/:id/record`).
+- **MCP `match_account` tool**: Match accounts by last 4 digits (`cardLast4` / `accountLast4` / `name`) without ever decrypting or exposing `encryptedDetails` (`GET /v1/accounts/match`).
+- **MCP `list_capture_candidates` tool**: Read pending open SMS/notification review queue items synced in the wallet snapshot (`GET /v1/capture-candidates`).
+
+### Changed
+- **MCP category validation**: `expense` and `income` strictly require an active matching `categoryId`; `adjustment` may remain category-less (validated if provided); `transfer` and `card_payment` forbid `categoryId`.
+- **Read-only token enforcement BDD test**: Verified every write tool rejects read-only tokens with `insufficient_scope`.
+
+---
+
 ## [1.0.53] - 2026-12-24
 
 ### Fixed
