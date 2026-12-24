@@ -14,6 +14,9 @@
     <a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Powered%20by-Firebase-ffca28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase"></a>
     <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart"></a>
     <br/>
+    <!-- Download Badge -->
+    <a href="https://play.google.com/store/apps/details?id=com.joelpjoji.one.wallet"><img src="https://img.shields.io/badge/Download%20it%20on-Google%20Play-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Download it on Google Play"></a>
+    <br/>
     <!-- Action Badges -->
     <a href="https://github.com/joelpjoji-mns/1wallet/actions"><img src="https://img.shields.io/github/actions/workflow/status/joelpjoji-mns/1wallet/android-release.yml?style=for-the-badge&label=Release&logo=github-actions&color=success" alt="Build Status"></a>
     <a href="https://github.com/joelpjoji-mns/1wallet"><img src="https://img.shields.io/github/repo-size/joelpjoji-mns/1wallet?style=for-the-badge&color=blueviolet" alt="Repo Size"></a>
