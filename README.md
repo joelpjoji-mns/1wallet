@@ -87,123 +87,193 @@ Don't just track one account. Track your checking, savings, credit cards, and ca
 
 ## 🗺️ Application Workflows & Screen Flows
 
-How do users move through 1Wallet? Elegantly and intuitively.
+How users, devices, and AI assistants move through **1Wallet** — designed for offline-first speed, zero data loss, and deterministic ledger integrity.
 
-### In-App Navigation Flow
+### In-App Navigation & Onboarding Flow
 
-Fresh offline and signed-in wallets complete profile, currency and account
-setup first. At least one account is required; an existing local or restored
-wallet is never replaced. Home then offers a small optional, anchored guide.
-Coach marks use measured targets, light dimming and animated arrows; the real
-interface stays interactive. Returning from a guided editor continues the
-current session without another resume popup.
+Fresh wallets (both **Offline-Only** and **Google Sign-In**) complete profile, base currency, and **at least one account** before entering the workspace — account creation is mandatory so every transaction has a valid ledger home. There are **no automatic startup tours, coach-mark overlays, or replay popups**; the interface opens straight into your dashboard.
 
-**Home basics → Plans → Loans → Forecast → Account credentials → Review &
-matching → Capture permissions → Calendar day sheet → Imports → Widgets →
-Settings.** Deeper workflows are optional and can be explored together or
-individually from **Settings → Feedback & Support → Feature guides / Explore
-all workflows**. Samples on the actual feature screens are labelled **not
-saved**; they use isolated values, and the matching sample uses the real parser
-and matcher with fictional accounts. Real Save and Approve controls always
-retain their real effects. Continuing from an editor explicitly leaves its
-unsaved draft.
-
-Existing wallets receive no automatic welcome, first-visit or resume popups.
-After a restart, use **Resume your guide** in Settings. **Replay the tour**
-confirms resetting introductory progress only, never wallet data. Permissions
-remain optional; the tour never grants access or stores sample credentials.
-
-Progress and dismissed hints are stored locally per account (or the
-device-only offline wallet) and sync to an owner-only Firestore document for
-signed-in users once the updated rules are deployed. Concurrent devices merge
-completed steps and hints and resume at the furthest introductory step.
-Individual replays and deeper workflow positions remain local. They do not
-reopen automatically after restart. If cloud access is unavailable, progress
-remains local and sync retries on app resume.
-
-Android emulator end-to-end validation is currently limited by a host emulator
-graphics crash. The guided setup, navigation, samples, persistence and responsive
-coach marks are covered by Flutter widget tests; device end-to-end verification
-and production Firestore rule deployment remain separate release checks.
+To explore capabilities on demand, open **Settings → Feature guides & workflows** (`/guides`). Each guide opens on a dedicated inline walkthrough page (`/guides/:guideId`) with **Play / Pause** auto-advance and isolated sample previews labelled as samples — real wallet data is never modified.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Splash
-    Splash --> Login : Unauthenticated
-    Splash --> HomeDashboard : Authenticated
+    [*] --> Startup
+    Startup --> AppLockGate : Lock Enabled
+    AppLockGate --> AuthChoice : Unlocked
+    Startup --> AuthChoice : No Lock
+
+    state AuthChoice {
+        [*] --> OfflineMode
+        [*] --> GoogleSignIn
+    }
+
+    AuthChoice --> Onboarding : Fresh Wallet
+    AuthChoice --> HomeDashboard : Existing / Restored Wallet
+
+    state Onboarding {
+        [*] --> ProfileCurrency
+        ProfileCurrency --> CreateFirstAccount : Mandatory (≥1 Account)
+    }
+
+    Onboarding --> HomeDashboard
 
     state HomeDashboard {
         [*] --> Overview
-        Overview --> RecentTransactions
         Overview --> QuickAddTransaction
+        Overview --> RecentActivity
     }
 
     HomeDashboard --> TransactionsList
-    HomeDashboard --> BudgetPlanner
+    HomeDashboard --> CalendarAndPlans
+    HomeDashboard --> LoansAndForecast
     HomeDashboard --> ReportsAnalytics
     HomeDashboard --> Settings
 
-    TransactionsList --> FilterSearch
-    TransactionsList --> TransactionDetails
-    
-    BudgetPlanner --> CreateBudget
-    ReportsAnalytics --> CustomDateRange
-    
-    Settings --> CloudSyncStatus
-    Settings --> AppearanceTheme
-    Settings --> SecurityBiometrics
+    Settings --> FeatureGuides : /guides & /guides/:id
+    Settings --> SyncDetails : Always-Merge Sync
+    Settings --> CaptureHub : SMS & Notification Rules
+    Settings --> SecurityAndBackups : Biometrics & AES-256
+    Settings --> MCPTokens : AI Assistant Access
 ```
 
-### Transaction Creation Flow
+### Transaction Creation & Ingestion Flow
+
+Every transaction — whether entered manually, scanned from a receipt, captured from Android alerts, or created by an AI assistant via **MCP** — goes through the same strict validation (`amountMinor` integers, mandatory active `categoryId` for non-transfers, and FX calculation for cross-currency transfers).
 
 ```mermaid
-graph TD
-    A[User Opens App] -->|Taps '+'| B(Add Transaction)
-    B --> C{Input Method}
-    C -->|Manual| D[Enter Amount & Details]
-    C -->|Receipt| E[Camera ML OCR Scan]
-    D --> F[Select Category & Account]
-    E --> F
-    F --> G[Save to Local Cache]
-    G --> H((Update UI via Riverpod))
-    G -->|Background Task| I[Sync to Firestore]
+flowchart TD
+    A["Input Source"] --> B["Manual Entry"]
+    A --> C["Receipt OCR (ML Kit)"]
+    A --> D["Android SMS / Notification Capture"]
+    A --> E["AI Assistant via MCP Server"]
+
+    B --> V{"Strict Validation"}
+    C --> V
+    D --> R["Review & Match Queue"] --> V
+    E --> V
+
+    V -->|"Expense / Income / Adjustment"| V1["Require Valid Active categoryId"]
+    V -->|"Transfer"| V2["Require counterAccountId + FX Rate"]
+
+    V1 --> L["Immutable LedgerState (amountMinor int)"]
+    V2 --> L
+
+    L --> UI["Instant UI Update (Riverpod)"]
+    L --> Disk["Encrypted Local Persistence"]
+    L --> Sync["Background Cloud Sync (Always-Merge)"]
+
+    classDef source fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:1.5px;
+    classDef check fill:#3b2f1e,stroke:#fbbf24,color:#fef3c7,stroke-width:1.5px;
+    classDef core fill:#163832,stroke:#34d399,color:#ecfdf5,stroke-width:1.5px;
+    class B,C,D,E source;
+    class V,V1,V2 check;
+    class L,UI,Disk,Sync core;
 ```
 
-### The Budget Lifecycle Flow
+### Budget & Planned Payments Lifecycle
+
+Budgets, recurring commitments, and loans operate in integer minor units aligned with your wallet's base currency.
 
 ```mermaid
-graph LR
-    A[Define Budget Goal] --> B{Monthly Income}
-    B --> C[Allocate to Categories]
-    C --> D[Track Daily Spending]
-    D --> E{Threshold Hit?}
-    E -->|No| D
-    E -->|Yes: 80%| F[Warning Notification]
-    E -->|Yes: 100%| G[Critical Alert]
-    G --> H[Analyze Month-End Report]
-    H --> A
+flowchart LR
+    A["Define Category Budget"] --> B["Allocate Monthly Cap"]
+    B --> C["Log Expenses & Planned Payments"]
+    C --> D{"Threshold Check"}
+    D -->|"< 80%"| C
+    D -->|"80% Reached"| E["Warning Alert"]
+    D -->|"100% Reached"| F["Critical Alert"]
+    E --> G["Analytics & Cashflow Forecast"]
+    F --> G
+    G --> H["Adjust / Rollover Next Cycle"]
+    H --> B
+
+    classDef step fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:1.5px;
+    classDef warn fill:#422006,stroke:#f59e0b,color:#fef3c7,stroke-width:1.5px;
+    classDef alert fill:#450a0a,stroke:#ef4444,color:#fee2e2,stroke-width:1.5px;
+    classDef done fill:#052e16,stroke:#22c55e,color:#dcfce7,stroke-width:1.5px;
+    class A,B,C,G,H step;
+    class E warn;
+    class F alert;
+    class D done;
 ```
 
-### Authentication & Initialization
+### Authentication, Lock Gate & Initialization
 
 ```mermaid
 sequenceDiagram
-    participant User
-    participant App
-    participant Riverpod
-    participant Firebase
-    
+    autonumber
+    actor User
+    participant Gate as AppLockGate
+    participant App as Flutter App / Riverpod
+    participant Local as Encrypted Local Store
+    participant Cloud as Firebase Auth & Firestore
+
     User->>App: Launch 1Wallet
-    App->>Firebase: Check Auth State
-    alt Is Authenticated
-        Firebase-->>App: User Token
-        App->>Riverpod: Load Local Cache
-        App->>Firebase: Init Firestore Sync Listener
-        Riverpod-->>User: Show Dashboard (Instant)
-        Firebase-->>Riverpod: Update with latest cloud data
-    else Needs Login
-        Firebase-->>App: Null
-        App-->>User: Show Biometric/OAuth Login
+    App->>Gate: Check Biometric / PIN Lock
+    alt Lock Enabled
+        Gate-->>User: Prompt Biometric / PIN
+        User->>Gate: Authenticate
+    end
+    Gate->>Local: Hydrate Cached LedgerState (Instant UI)
+    Local-->>User: Show Dashboard / Onboarding
+    alt Signed in with Google
+        App->>Cloud: Validate Auth Token
+        Cloud-->>App: Authenticated Session
+        App->>Cloud: Check Remote Snapshot Revision
+        opt Remote & Local Differ
+            App->>App: Auto-Merge Both Copies (No Data Loss)
+            App->>Cloud: Commit Merged Snapshot
+        end
+    else Offline-Only Mode
+        App-->>User: Operate 100% Locally
+    end
+```
+
+### Always-Merge Cloud Sync Flow
+
+Changes made across Mobile, Web PWA, and MCP assistants automatically merge by record ID so additions are never overwritten.
+
+```mermaid
+flowchart LR
+    Local["Local Wallet (Phone / Desktop)"] --> Sync{"CloudSyncController"}
+    Web["Web Companion PWA"] --> FS[("Firestore GZip Chunks")]
+    MCP["MCP Server (AI Clients)"] --> FS
+    FS <--> Sync
+
+    Sync -->|"Revision Match"| OK["Up to Date"]
+    Sync -->|"Local + Cloud Diverged"| Merge["Auto-Merge by ID (mergeLedgerStates)"]
+    Merge --> SaveLocal["Persist Locally"]
+    Merge --> PushCloud["Upload Merged Snapshot"]
+
+    classDef client fill:#1e3a5f,stroke:#38bdf8,color:#f0f9ff,stroke-width:1.5px;
+    classDef engine fill:#312e81,stroke:#818cf8,color:#eef2ff,stroke-width:1.5px;
+    classDef ok fill:#064e3b,stroke:#34d399,color:#ecfdf5,stroke-width:1.5px;
+    class Local,Web,MCP client;
+    class Sync,Merge engine;
+    class FS,OK,SaveLocal,PushCloud ok;
+```
+
+### AI Assistant & MCP Server Flow
+
+1Wallet exposes a token-authenticated, rate-limited (`120 req/min`) **Model Context Protocol (MCP)** server so external AI assistants can query your full category hierarchy, accounts, and ledger, and create or update records with full parity to app validation rules. Sensitive on-device `encryptedDetails` are always redacted and never writable via MCP.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor AI as External AI Client
+    participant MCP as MCP Host / Functions
+    participant Auth as SHA-256 Token Guard & Rate Limiter
+    participant FS as Firestore (users/{uid})
+
+    AI->>MCP: Tool Call + Bearer Token
+    MCP->>Auth: Constant-Time Verify & 120 req/min Check
+    alt Unauthorized or Rate Limited
+        Auth-->>AI: 401 / 429 Error
+    else Allowed
+        MCP->>FS: Read GZip Wallet Snapshot
+        MCP->>MCP: Validate Schema, Category ID & Cross-Currency FX
+        MCP->>FS: Write Updated Snapshot (Preserves encryptedDetails)
+        MCP-->>AI: Structured Result
     end
 ```
 
@@ -213,10 +283,11 @@ sequenceDiagram
 
 We take your financial data seriously. Extremely seriously.
 
-- 🛡️ **Biometric Authentication**: Uses `local_auth` to require FaceID or Fingerprint scan before opening the app.
-- 🔑 **End-to-End Encryption**: Leverages the `encrypt` package for AES-256 encryption on sensitive local data.
-- ☁️ **Firestore Security Rules**: Strict read/write rules ensuring only authenticated clients can access their own document scope.
-- 📱 **No Unnecessary Permissions**: We only ask for what we need. (Camera for receipts, notifications for reminders).
+- 🛡️ **Biometric & PIN Gate**: `AppLockGate` wraps the entire navigation tree via `local_auth` so no data renders before unlock.
+- 🔑 **AES-256-GCM Local Encryption**: Sensitive account details (`encryptedDetails`) and local backups are encrypted with AES-256-GCM / PBKDF2 and never exposed to MCP clients.
+- ☁️ **Hardened Firestore Security Rules**: Owner-scoped read/write rules, HTTPS-only update URL validation, and emulator-verified automated rules tests (`firebase/rules.test.mjs`).
+- 🤖 **MCP Token Security**: 256-bit random tokens with constant-time hash verification and per-token sliding-window rate limiting (`120 req/min`).
+- 📱 **Minimal Android Permissions**: `SmsReceiver` is restricted to `android.permission.BROADCAST_SMS`; permissions remain strictly opt-in.
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="aqua divider">
 
@@ -224,62 +295,102 @@ We take your financial data seriously. Extremely seriously.
 
 We stand on the shoulders of open-source giants.
 
-| Package | Purpose | Package | Purpose |
-|---------|---------|---------|---------|
-| `flutter_riverpod` | State Management 🧠 | `fl_chart` | Data Visualization 📊 |
-| `firebase_auth` | Authentication 🔐 | `google_mlkit_text_recognition` | Receipt OCR 🧾 |
-| `cloud_firestore` | Cloud Sync Database ☁️ | `go_router` | App Navigation 🧭 |
-| `dio` | Network Requests 🌐 | `dynamic_color` | Material 3 Theming 🎨 |
-| `flutter_local_notifications` | Reminder Engine 🔔 | `local_auth` | Biometric Security 🧬 |
+| Layer | Technologies | Purpose |
+|-------|-------------|---------|
+| **Mobile & Desktop** | `flutter_riverpod`, `go_router`, `fl_chart`, `dynamic_color` | State, declarative routing, charts, Material 3 UI |
+| **Ingestion & ML** | `google_mlkit_text_recognition`, Android SMS/Notification capture | On-device receipt OCR & automated transaction parsing |
+| **Security & Storage** | `local_auth`, `flutter_secure_storage`, `encrypt`, `shared_preferences` | Biometric lock, AES-256-GCM encryption, offline persistence |
+| **Cloud & Backend** | `firebase_auth`, `cloud_firestore`, Firebase Functions | Auth, GZip chunked sync, serverless backend |
+| **Web Companion** | React 19, TypeScript, Vite, Tailwind CSS (`pwa/`) | Installable cross-platform web client |
+| **AI Integration** | Node/TypeScript MCP Server (`mcp-host/`) | Token-guarded AI ledger access & validation |
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="aqua divider">
 
 ## 🏗️ System Architecture
 
-1Wallet strictly follows a modern, scalable Flutter architecture.
-
 ```mermaid
-mindmap
-  root((1Wallet))
-    UI Layer
-      Material 3 Design
-      Dynamic Color
-      GoRouter Navigation
-    State Management
-      Riverpod Providers
-      Reactive Caching
-      Immutable State Models
-    Data Layer
-      CloudSyncController
-      Local SharedPrefs/DB
-      Repositories
-    Backend Services
-      Firebase Auth
-      Cloud Firestore
-      Google ML Kit OCR
+flowchart TB
+    subgraph Clients["📱 Client Applications"]
+        Flutter["Flutter App (Android / iOS / Desktop)"]
+        PWA["React + Vite Companion PWA (pwa/)"]
+        AIClients["AI Assistants (via MCP)"]
+    end
+
+    subgraph AppCore["🧠 Flutter Core Architecture"]
+        direction LR
+        Router["GoRouter & AppLockGate"]
+        UI["Feature Modules + Design Tokens"]
+        State["Riverpod + Immutable LedgerState"]
+        Ingestion["OCR · SMS · Notifications"]
+    end
+
+    subgraph SyncLayer["🔄 Offline-First Data & Security"]
+        direction LR
+        Crypto["AES-256-GCM KeyStore"]
+        LocalStore["Local Encrypted Cache"]
+        SyncEngine["CloudSyncController (Always-Merge)"]
+    end
+
+    subgraph Backend["☁️ Firebase & MCP Backend"]
+        direction LR
+        Auth["Firebase Auth"]
+        Firestore[("Cloud Firestore\nGZip Snapshot Chunks")]
+        MCPHost["MCP Server & Functions\n(120 req/min Rate Limit)"]
+        Rules["Firestore Security Rules"]
+    end
+
+    Flutter --> Router --> UI --> State
+    Ingestion --> State
+    State <--> LocalStore
+    LocalStore <--> Crypto
+    State <--> SyncEngine
+    SyncEngine <--> Auth
+    SyncEngine <--> Firestore
+    PWA <--> Auth
+    PWA <--> Firestore
+    AIClients <--> MCPHost <--> Firestore
+    Rules -.-> Firestore
+
+    classDef client fill:#0f172a,stroke:#38bdf8,color:#f8fafc,stroke-width:1.5px;
+    classDef core fill:#172554,stroke:#60a5fa,color:#eff6ff,stroke-width:1.5px;
+    classDef sync fill:#1e1b4b,stroke:#a78bfa,color:#f5f3ff,stroke-width:1.5px;
+    classDef backend fill:#064e3b,stroke:#34d399,color:#ecfdf5,stroke-width:1.5px;
+    class Flutter,PWA,AIClients client;
+    class Router,UI,State,Ingestion core;
+    class Crypto,LocalStore,SyncEngine sync;
+    class Auth,Firestore,MCPHost,Rules backend;
 ```
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="aqua divider">
 
-## 📁 Project Directory Structure
+## 📁 Project Directory Structure (Core)
 
 ```text
 1wallet/
-├── android/            # Native Android host configuration
-├── ios/                # Native iOS host configuration
 ├── lib/
-│   ├── main.dart       # App entry point
+│   ├── main.dart              # App entry point
 │   └── src/
-│       ├── cloud_sync/ # Firebase Firestore synchronization logic
-│       ├── features/   # Feature-first modular architecture (24+ modules)
-│       ├── models/     # Freezed data models & JSON serialization
-│       ├── routing/    # GoRouter configuration & guards
-│       ├── theme/      # Dynamic Material 3 Theme engines
-│       └── utils/      # Helpers, formatting, and extensions
-├── pwa/                # Active web client (React + Vite PWA) — see below
-├── firebase/           # Firestore security rules + emulator rules tests
-├── firebase.json       # Firebase Hosting/emulator config (serves pwa/dist)
-└── pubspec.yaml        # Dependencies & Asset declarations
+│       ├── app/               # Bootstrap, root widget, prototype sample data
+│       ├── auth/              # Authentication controller & session state
+│       ├── capture/           # SMS & notification parsing pipeline
+│       ├── cloud_sync/        # Always-merge sync engine & write guards
+│       ├── data/              # Ledger models, codecs, Riverpod providers
+│       ├── design/            # Design tokens, typography, glass styling
+│       ├── features/          # Feature modules (home, accounts, budgets, guides, etc.)
+│       ├── ledger/            # Derived selectors, balances, net worth math
+│       ├── offline_mode/      # Offline-only mode & Google upgrade flow
+│       ├── routing/           # GoRouter declarative routes & guards
+│       ├── security/          # Biometric / PIN AppLockGate
+│       ├── theme/             # Material 3, AMOLED & Light theme engines
+│       ├── utils/             # AES-256 key store, currency math, formatting
+│       └── widgets/           # Reusable UI components & dialogs
+├── pwa/                       # Active web companion PWA (React + Vite + TS)
+├── mcp-host/                  # Hosted Model Context Protocol (MCP) server
+├── firebase/                  # Firestore rules, emulator tests & Cloud Functions
+├── android/ & ios/            # Native platform runners & signing configs
+├── web/prototype/             # Screen Studio for multi-width visual testing
+├── scripts/                   # Release notes, build & prototype scripts
+└── test/                      # Unit, widget, BDD & UI guard test suite
 ```
 
 ### 🌐 Web client: the PWA at `pwa/`
