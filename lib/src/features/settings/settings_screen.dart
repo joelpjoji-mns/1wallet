@@ -437,16 +437,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     header: 'Data & backups',
                     children: [
                       AppGroupedTile(
-                        leading: const Icon(Icons.receipt_long_outlined),
-                        title: const Text('Import statements'),
-                        subtitle: const Text(
-                          'Import transactions from CSV or PDF bank statements.',
-                        ),
-                        showChevron: true,
-                        onTap: () => context.push('/import-statement'),
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
                         leading: const Icon(Icons.backup_outlined),
                         title: const Text('Data backup'),
                         subtitle: const Text(

@@ -1259,6 +1259,8 @@ export function sanitizeTransactionView(
     formattedAmount: formatMoney(tx.amount),
     counterAmountMinor: tx.counterAmount?.amountMinor ?? null,
     counterCurrency: tx.counterAmount?.currency ?? null,
+    counterFormattedAmount: tx.counterAmount ? formatMoney(tx.counterAmount) : null,
+    fxRate: tx.fxRate ?? computeFxRate(tx.amount, tx.counterAmount ?? null),
     occurredAt: tx.occurredAt,
     name: tx.name ?? null,
     notes: tx.notes ?? null,
@@ -1523,25 +1525,55 @@ function assertActiveAccount(
   return account;
 }
 
+function computeFxRate(
+  source: Money,
+  destination: Money | null | undefined,
+): number | null {
+  if (!destination) return null;
+  const srcCode = source.currency.toUpperCase();
+  const dstCode = destination.currency.toUpperCase();
+  if (srcCode === dstCode) return null;
+  if (source.amountMinor === 0 || destination.amountMinor === 0) return null;
+  const srcVal = Math.abs(source.amountMinor) / 10 ** minorUnitsForCurrency(srcCode);
+  const dstVal = Math.abs(destination.amountMinor) / 10 ** minorUnitsForCurrency(dstCode);
+  if (srcVal <= 0 || dstVal <= 0) return null;
+  return Math.round((dstVal / srcVal) * 1e8) / 1e8;
+}
+
 function assertCategoryForType(
   snapshot: LedgerSnapshot,
   categoryIdInput: unknown,
   txType: string,
 ): string | null {
+  const isTransferLike = TRANSFER_TYPES.has(txType) || txType === CARD_PAYMENT_TYPE;
+  const requiresCategory = !isTransferLike && txType !== "loan_repayment";
+
   if (categoryIdInput === undefined || categoryIdInput === null) {
+    if (requiresCategory) {
+      throw new WalletValidationError(
+        "category_required",
+        `categoryId is required for "${txType}" transactions. Call list_categories to choose a valid active category.`,
+      );
+    }
     return null;
   }
   if (typeof categoryIdInput !== "string") {
     throw new WalletValidationError(
       "invalid_category",
-      "categoryId must be a string or null.",
+      "categoryId must be a string.",
     );
   }
   const categoryId = categoryIdInput.trim();
   if (!categoryId) {
+    if (requiresCategory) {
+      throw new WalletValidationError(
+        "category_required",
+        `categoryId is required for "${txType}" transactions. Call list_categories to choose a valid active category.`,
+      );
+    }
     return null;
   }
-  if (TRANSFER_TYPES.has(txType) || txType === CARD_PAYMENT_TYPE) {
+  if (isTransferLike) {
     throw new WalletValidationError(
       "category_not_allowed_for_transfer",
       `Categories cannot be assigned to "${txType}" transactions.`,
@@ -1692,6 +1724,17 @@ export function applyCreateTransaction(
       `counterAccountId is only allowed for "transfer" and "card_payment" transactions, not "${type}".`,
     );
   }
+  if (
+    type !== "transfer" &&
+    type !== "card_payment" &&
+    input.counterAmountMinor !== undefined &&
+    input.counterAmountMinor !== null
+  ) {
+    throw new WalletValidationError(
+      "counter_amount_not_allowed",
+      `counterAmountMinor is only allowed for "transfer" and "card_payment" transactions, not "${type}".`,
+    );
+  }
 
   const categoryId = assertCategoryForType(snapshot, input.categoryId, type);
   const name = assertOptionalString(input.name, "name", MAX_NAME_LENGTH);
@@ -1720,7 +1763,7 @@ export function applyCreateTransaction(
     baseAmount,
     counterAmount,
     originalAmount: null,
-    fxRate: null,
+    fxRate: computeFxRate(amount, counterAmount),
     originalFxRate: null,
     categoryId,
     occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),
@@ -1837,6 +1880,12 @@ export function applyUpdateTransaction(
   }
 
   let counterAmount = existing.counterAmount ?? null;
+  if (!isTwoLegged && input.counterAmountMinor !== undefined && input.counterAmountMinor !== null) {
+    throw new WalletValidationError(
+      "counter_amount_not_allowed",
+      `counterAmountMinor is only allowed for two-legged transactions (transfer, card_payment, loan_repayment), not "${existing.type}".`,
+    );
+  }
   if (isTwoLegged && counterAccountId) {
     const counter = snapshot.accounts.find((a) => a.id === counterAccountId);
     const counterCurrency = (
@@ -1888,6 +1937,9 @@ export function applyUpdateTransaction(
     amount,
     baseAmount,
     counterAmount,
+    fxRate: isTwoLegged
+      ? computeFxRate(amount, counterAmount)
+      : existing.fxRate ?? null,
     categoryId,
     status: nextStatus,
     occurredAt:
@@ -2062,6 +2114,12 @@ export function applyMergeTransactions(
           effectiveCategoryId = cat.id;
         }
       }
+    }
+    if (!effectiveCategoryId) {
+      throw new WalletValidationError(
+        "category_required",
+        `Merged "${mergedType}" transaction requires a valid active categoryId. Provide categoryId explicitly.`,
+      );
     }
   }
 

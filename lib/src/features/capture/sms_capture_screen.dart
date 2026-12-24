@@ -104,14 +104,10 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
             _scanInboxCard(scheme),
             const Gap(AppSpacing.lg),
           ] else ...[
-            SectionCard(
+            const SectionCard(
               title: 'Platform availability',
-              subtitle:
-                  'Automatic background SMS capture is supported on Android. On iOS and Web, system privacy restrictions prevent background message reading. You can still test SMS messages below or import bank statements directly.',
-              child: OutlinedButton.icon(
-                onPressed: () => context.push('/import-statement'),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('Import Bank Statement'),
+              child: Text(
+                'Automatic background SMS capture is supported on Android. On iOS and Web, system privacy restrictions prevent background message reading. You can still test SMS messages below.',
               ),
             ),
             const Gap(AppSpacing.lg),

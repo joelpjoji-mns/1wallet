@@ -45,7 +45,6 @@ export const screens = [
   ['Capture & import', 'Salary capture', '/capture/demo-capture-salary', 'Suggested salary income record'],
   ['Capture & import', 'USD notification capture', '/capture/demo-capture-usd', 'Foreign-currency subscription notification'],
   ['Capture & import', 'Unmatched capture', '/capture/demo-capture-no-account', 'Choose the account for an unrecognized alert before saving'],
-  ['Capture & import', 'Statement import', '/import-statement', 'Import a CSV or PDF using the browser file picker'],
   ['Capture & import', 'Import batch detail', '/imports/demo-import', 'Inspect a sample completed import'],
   ['Capture & import', 'Auto capture', '/auto-capture', 'Hub to open SMS and notification auto-capture settings'],
   ['Capture & import', 'Workflows', '/workflows', 'Automations that tag, categorize, rename or flag records by keyword'],

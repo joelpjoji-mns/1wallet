@@ -137,14 +137,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/budgets/new', redirect: (context, state) => '/widgets'),
       GoRoute(path: '/goals/new', redirect: (context, state) => '/widgets'),
       GoRoute(
-        path: '/import-wallet-csv',
-        redirect: (context, state) => '/import-statement',
-      ),
-      GoRoute(
-        path: '/imports/missing',
-        redirect: (context, state) => '/imports',
-      ),
-      GoRoute(
         path: '/account-deletion',
         builder: (context, state) => const AccountDeletionScreen(),
       ),
@@ -438,16 +430,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/sync',
         builder: (context, state) => const AppGlassPage(
           child: DrawerConfig(hasDrawer: true, child: SyncScreen()),
-        ),
-      ),
-      GoRoute(
-        path: '/imports',
-        redirect: (context, state) => '/import-statement',
-      ),
-      GoRoute(
-        path: '/import-statement',
-        builder: (context, state) => const AppGlassPage(
-          child: DrawerConfig(hasDrawer: true, child: ImportStatementScreen()),
         ),
       ),
       GoRoute(

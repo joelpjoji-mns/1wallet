@@ -169,7 +169,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "list_categories",
-    description: "List wallet categories with parent hierarchy paths and kinds (income/expense).",
+    description:
+      "List the user's complete category hierarchy including root categories, subcategories, and nested sub-subcategories. Each item includes id, name, parentId, kind (expense or income), isArchived, and full slash-delimited hierarchy `path` (e.g. 'Food & Dining / Restaurants / Fast Food') so AI clients can accurately classify transactions before calling create_transaction or update_transaction.",
     scope: "read",
     inputSchema: {
       type: "object",
@@ -191,24 +192,56 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "create_transaction",
     description:
-      "[Write] Create a cleared or pending transaction (expense, income, transfer, adjustment, card_payment). Requires a Read & Write token. amountMinor MUST be an integer in minor units.",
+      "[Write] Create a cleared or pending transaction (expense, income, transfer, adjustment, card_payment). Requires a Read & Write token. Workflow: call list_accounts to get valid active accountIds, list_categories to get a matching active categoryId, and optionally list_exchange_rates before cross-currency transfers. All monetary values MUST be integer minor units (e.g. 1250 = $12.50 in USD, 1000 = £10.00 in GBP). categoryId is MANDATORY for expense, income, and adjustment (must match kind: expense vs income) and FORBIDDEN for transfer and card_payment. counterAccountId is MANDATORY for transfer and card_payment (credit_card destination only). For cross-currency transfers (e.g. 10 GBP -> INR account), counterAmountMinor is optional: when omitted, it is auto-computed from stored FX rates and returned along with fxRate and counterFormattedAmount (or fails with missing_fx_rate if no rate exists). Unknown fields are rejected.",
     scope: "write",
     inputSchema: {
       type: "object",
       properties: {
-        type: { type: "string", enum: ["expense", "income", "transfer", "adjustment", "card_payment"] },
-        status: { type: "string", enum: ["cleared", "pending"], description: "Default cleared." },
-        accountId: { type: "string" },
-        counterAccountId: { type: "string", description: "Required for transfer and card_payment." },
-        amountMinor: { type: "integer", description: "Integer minor units (e.g. 1250 = $12.50)." },
-        counterAmountMinor: { type: "integer", description: "Optional destination amountMinor for cross-currency transfers." },
-        currency: { type: "string", description: "Defaults to source account currency." },
-        categoryId: { type: "string" },
-        occurredAt: { type: "string", description: "ISO-8601 timestamp (defaults to now)." },
-        name: { type: "string" },
-        notes: { type: "string" },
-        locationLabel: { type: "string" },
-        tags: { type: "array", items: { type: "string" } },
+        type: {
+          type: "string",
+          enum: ["expense", "income", "transfer", "adjustment", "card_payment"],
+          description: "Transaction type. expense/income/adjustment require categoryId; transfer/card_payment require counterAccountId and forbid categoryId.",
+        },
+        status: {
+          type: "string",
+          enum: ["cleared", "pending"],
+          description: "Posting status (default 'cleared'). For recurring scheduled/paused plans, use create_planned_payment instead.",
+        },
+        accountId: {
+          type: "string",
+          description: "Required. Active, non-archived, non-deleted source account ID from list_accounts.",
+        },
+        counterAccountId: {
+          type: "string",
+          description: "Required for transfer and card_payment (forbidden on other types). Must be active, non-archived, different from accountId, and type='credit_card' for card_payment.",
+        },
+        amountMinor: {
+          type: "integer",
+          description: "Required. Safe integer in source currency minor units (e.g. 1250 = $12.50). Must be > 0 (or non-zero for adjustment). Floats are rejected.",
+        },
+        counterAmountMinor: {
+          type: "integer",
+          description: "Optional, allowed only for transfer and card_payment. Destination amount in counter account currency minor units. Auto-computed from stored FX rates when omitted; supply explicitly if no stored FX rate exists.",
+        },
+        currency: {
+          type: "string",
+          description: "Optional 3-letter ISO-4217 currency code (defaults to source account currency). Must match source account currency for non-cash accounts.",
+        },
+        categoryId: {
+          type: "string",
+          description: "MANDATORY for expense, income, and adjustment. Must be an active, non-archived category ID from list_categories matching the transaction kind (expense vs income). Forbidden for transfer and card_payment.",
+        },
+        occurredAt: {
+          type: "string",
+          description: "Optional ISO-8601 date/time string (e.g. '2026-12-24T12:00:00Z'). Defaults to current server time.",
+        },
+        name: { type: "string", description: "Optional short title/merchant (max 120 chars)." },
+        notes: { type: "string", description: "Optional free-text notes (max 1000 chars)." },
+        locationLabel: { type: "string", description: "Optional location label (max 120 chars)." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional array of up to 20 unique non-empty tag strings (max 40 chars each)." },
+        isReimbursable: { type: "boolean", description: "Optional flag marking transaction as reimbursable (default false)." },
+        isTaxDeductible: { type: "boolean", description: "Optional flag marking transaction as tax-deductible (default false)." },
+        isExcludedFromReports: { type: "boolean", description: "Optional flag excluding transaction from cash-flow/report totals (default false)." },
       },
       required: ["type", "accountId", "amountMinor"],
       additionalProperties: false,
@@ -218,23 +251,23 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "update_transaction",
     description:
-      "[Write] Update fields on an existing transaction by id. Validates account/category status, category kind compatibility, currency, and transfer legs. Requires a Read & Write token.",
+      "[Write] Update one or more fields on an existing transaction by id. First call list_transactions to locate the exact transaction id. Only pass the fields you want to change. Enforces active accounts, currency match on non-cash accounts, category kind compatibility (categoryId CANNOT be cleared to null for expense/income/adjustment), and two-legged transfer/card_payment/loan_repayment leg + FX validation. Unknown fields are rejected.",
     scope: "write",
     inputSchema: {
       type: "object",
       properties: {
-        id: { type: "string" },
-        accountId: { type: "string" },
-        counterAccountId: { type: "string", description: "Destination account for transfer, card_payment, or loan_repayment." },
-        amountMinor: { type: "integer" },
-        counterAmountMinor: { type: "integer", description: "Optional destination amountMinor for cross-currency transfers." },
-        categoryId: { type: ["string", "null"] },
-        status: { type: "string", enum: ["cleared", "pending", "scheduled", "paused", "void", "finished"] },
-        occurredAt: { type: "string" },
-        name: { type: ["string", "null"] },
-        notes: { type: ["string", "null"] },
-        locationLabel: { type: ["string", "null"] },
-        tags: { type: "array", items: { type: "string" } },
+        id: { type: "string", description: "Required. Exact ID of the existing transaction to update." },
+        accountId: { type: "string", description: "Optional new active source account ID. Must match transaction currency for non-cash accounts." },
+        counterAccountId: { type: "string", description: "Optional new active destination account ID (only valid for transfer, card_payment, or loan_repayment)." },
+        amountMinor: { type: "integer", description: "Optional new integer minor units (> 0, or non-zero for adjustment). Recomputes FX counterAmount on two-legged transfers unless counterAmountMinor is also supplied." },
+        counterAmountMinor: { type: "integer", description: "Optional destination amountMinor (only valid for transfer, card_payment, or loan_repayment)." },
+        categoryId: { type: ["string", "null"], description: "New active category ID matching the transaction kind. Cannot be null/empty for expense, income, or adjustment transactions; forbidden for transfer and card_payment." },
+        status: { type: "string", enum: ["cleared", "pending", "scheduled", "paused", "void", "finished"], description: "Optional new transaction status." },
+        occurredAt: { type: "string", description: "Optional new ISO-8601 date/time string." },
+        name: { type: ["string", "null"], description: "Optional new title/merchant (max 120 chars), or null to clear." },
+        notes: { type: ["string", "null"], description: "Optional new notes (max 1000 chars), or null to clear." },
+        locationLabel: { type: ["string", "null"], description: "Optional new location label (max 120 chars), or null to clear." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional replacement array of up to 20 unique non-empty tag strings (max 40 chars each)." },
       },
       required: ["id"],
       additionalProperties: false,
@@ -299,6 +332,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         occurredAt: { type: "string", description: "Next due ISO-8601 date/time." },
         recurrenceFrequency: { type: "string", enum: ["daily", "weekly", "monthly", "yearly"] },
         recurrenceInterval: { type: "integer", minimum: 1 },
+        recurrenceEndDate: { type: "string", description: "Optional ISO-8601 end date." },
+        recurrenceLimit: { type: "integer", minimum: 1, description: "Optional max occurrences." },
         name: { type: "string" },
         notes: { type: "string" },
         postMode: { type: "string", enum: ["auto", "manual"] },
@@ -342,9 +377,13 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         currency: { type: "string" },
         openingBalanceMinor: { type: "integer" },
         institution: { type: "string" },
+        groupName: { type: "string" },
         creditLimitMinor: { type: "integer" },
         interestRatePercent: { type: "number" },
         repaymentSourceAccountId: { type: "string" },
+        includeInTotals: { type: "boolean" },
+        includeInReports: { type: "boolean" },
+        includeInNetWorth: { type: "boolean" },
         showOnHome: { type: "boolean" },
       },
       required: ["name", "type"],
@@ -787,6 +826,26 @@ export async function executeToolCall(
     rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
       ? (rawArgs as Record<string, unknown>)
       : {};
+
+  // Reject unknown/misspelled fields when schema sets additionalProperties: false.
+  if (tool.inputSchema.additionalProperties === false) {
+    const allowedProps = new Set(
+      Object.keys(
+        (tool.inputSchema.properties as Record<string, unknown> | undefined) ?? {},
+      ),
+    );
+    const unknownKeys = Object.keys(args).filter((k) => !allowedProps.has(k));
+    if (unknownKeys.length > 0) {
+      return {
+        isError: true,
+        payload: {
+          error: "unknown_fields",
+          message: `Unknown field(s) for "${toolName}": ${unknownKeys.join(", ")}.`,
+          unknownFields: unknownKeys,
+        },
+      };
+    }
+  }
 
   try {
     if (tool.scope === "read") {

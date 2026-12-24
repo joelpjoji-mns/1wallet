@@ -158,14 +158,6 @@ const discoveryFeatureGuides = [
       'calendar-sheet',
     ),
   ]),
-  DiscoveryFeatureGuide('statement-import', 'Statement import', [
-    DiscoveryFeatureStep(
-      'Import with a review',
-      'Choose a supported PDF or CSV statement, inspect the parsed rows and check the account before importing. Uploading or saving real data is always your choice.',
-      '/import-statement',
-      'screen',
-    ),
-  ]),
   DiscoveryFeatureGuide('home-widgets', 'Dashboard widgets', [
     DiscoveryFeatureStep(
       'Build your dashboard',

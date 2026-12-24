@@ -725,7 +725,25 @@ test("Strict MCP validation covers income/expense/transfer, category kind, archi
       auth,
     ).then((r) => r.result);
 
-  // 1. Category kind mismatch: income category on expense
+  // 1. Missing categoryId rejected on expense & income
+  const missingExpCat = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-bank",
+    amountMinor: 500,
+  });
+  assert.equal(missingExpCat.isError, true);
+  assert.equal(missingExpCat.structuredContent.error, "category_required");
+
+  const missingIncCat = await call("create_transaction", {
+    type: "income",
+    accountId: "acc-bank",
+    amountMinor: 500,
+    categoryId: "   ",
+  });
+  assert.equal(missingIncCat.isError, true);
+  assert.equal(missingIncCat.structuredContent.error, "category_required");
+
+  // 2. Category kind mismatch: income category on expense
   const catMismatch1 = await call("create_transaction", {
     type: "expense",
     accountId: "acc-bank",
@@ -807,6 +825,59 @@ test("Strict MCP validation covers income/expense/transfer, category kind, archi
   assert.equal(okFxTransfer.isError, undefined);
   assert.equal(okFxTransfer.structuredContent.transaction.counterAmountMinor, 920);
   assert.equal(okFxTransfer.structuredContent.transaction.counterCurrency, "EUR");
+  assert.equal(okFxTransfer.structuredContent.transaction.counterFormattedAmount, "€9.20");
+  assert.equal(okFxTransfer.structuredContent.transaction.fxRate, 0.92);
+
+  // 8b. Cross-currency transfer with stored FX rate auto-computes counterAmountMinor when omitted
+  const fxSnap = gateway.getCurrentSnapshot();
+  fxSnap.exchangeRates.push({
+    base: "GBP",
+    quote: "INR",
+    rate: 120.5,
+    asOfDate: "2026-12-20T00:00:00.000Z",
+    provider: "test",
+  });
+  fxSnap.accounts.push(
+    {
+      id: "acc-gbp",
+      name: "UK Bank",
+      type: "bank",
+      currency: "GBP",
+      openingBalance: { amountMinor: 10000, currency: "GBP" },
+      includeInTotals: true,
+      includeInReports: true,
+      includeInNetWorth: true,
+      showOnHome: true,
+      isArchived: false,
+      isDeleted: false,
+      sortOrder: 5,
+    },
+    {
+      id: "acc-inr",
+      name: "India Bank",
+      type: "bank",
+      currency: "INR",
+      openingBalance: { amountMinor: 0, currency: "INR" },
+      includeInTotals: true,
+      includeInReports: true,
+      includeInNetWorth: true,
+      showOnHome: true,
+      isArchived: false,
+      isDeleted: false,
+      sortOrder: 6,
+    },
+  );
+  const autoFxTransfer = await call("create_transaction", {
+    type: "transfer",
+    accountId: "acc-gbp",
+    counterAccountId: "acc-inr",
+    amountMinor: 1000,
+    name: "Send 10 GBP to India",
+  });
+  assert.equal(autoFxTransfer.isError, undefined);
+  assert.equal(autoFxTransfer.structuredContent.transaction.counterAmountMinor, 120500);
+  assert.equal(autoFxTransfer.structuredContent.transaction.counterCurrency, "INR");
+  assert.equal(autoFxTransfer.structuredContent.transaction.fxRate, 120.5);
 
   // 9. card_payment requires credit_card destination
   const badCardPay = await call("create_transaction", {
@@ -827,13 +898,20 @@ test("Strict MCP validation covers income/expense/transfer, category kind, archi
   });
   assert.equal(okCardPay.isError, undefined);
 
-  // 11. update_transaction validates category kind mismatch
+  // 11. update_transaction validates category kind mismatch and prevents clearing category
   const badUpdateCat = await call("update_transaction", {
     id: "tx-exp-1",
     categoryId: "cat-sal",
   });
   assert.equal(badUpdateCat.isError, true);
   assert.equal(badUpdateCat.structuredContent.error, "category_kind_mismatch");
+
+  const clearUpdateCat = await call("update_transaction", {
+    id: "tx-exp-1",
+    categoryId: null,
+  });
+  assert.equal(clearUpdateCat.isError, true);
+  assert.equal(clearUpdateCat.structuredContent.error, "category_required");
 
   // 12. delete_transaction rejects empty or missing id
   const badDel = await call("delete_transaction", { id: "   " });

@@ -81,7 +81,7 @@ void main() {
   );
 
   testWidgets(
-    'SettingsScreen exposes Categories, Dashboard widgets, and Import statements',
+    'SettingsScreen exposes Categories and Dashboard widgets',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 932));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -127,7 +127,6 @@ void main() {
 
       await verifyRouteTap('Categories', '/categories');
       await verifyRouteTap('Dashboard widgets', '/widgets');
-      await verifyRouteTap('Import statements', '/import-statement');
     },
   );
 

@@ -362,6 +362,17 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                               prominent: true,
                               onPressed: isWorking
                                   ? null
+                                  : () => ref
+                                        .read(
+                                          cloudSyncControllerProvider.notifier,
+                                        )
+                                        .mergeWithCloud(),
+                              icon: Icons.merge_rounded,
+                              label: 'Merge both copies',
+                            ),
+                            AppActionButton(
+                              onPressed: isWorking
+                                  ? null
                                   : _confirmOverwriteCloud,
                               icon: Icons.cloud_upload_outlined,
                               label: (isCloudOlder || isCloudFewer)
@@ -602,14 +613,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
           ),
           const Gap(AppSpacing.lg),
 
-          PremiumRow(
-            icon: Icons.picture_as_pdf_outlined,
-            title: 'Import Bank Statement (PDF)',
-            subtitle:
-                'Extract and import transactions from bank statement PDFs',
-            onTap: () => context.push('/import-statement'),
-          ),
-          const SizedBox(height: AppSpacing.sm),
           PremiumRow(
             icon: Icons.fact_check_outlined,
             title: 'Review queue',

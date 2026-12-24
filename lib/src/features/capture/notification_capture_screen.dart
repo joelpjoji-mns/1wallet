@@ -99,14 +99,10 @@ class _NotificationCaptureScreenState
             _scanNotificationsCard(scheme, prefs),
             const Gap(AppSpacing.lg),
           ] else ...[
-            SectionCard(
+            const SectionCard(
               title: 'Platform availability',
-              subtitle:
-                  'Automatic notification listener is supported on Android. On iOS and Web, system security prevents reading notifications from other apps. You can test notification formats using the tester below or import bank statements directly.',
-              child: OutlinedButton.icon(
-                onPressed: () => context.push('/import-statement'),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('Import Bank Statement'),
+              child: Text(
+                'Automatic notification listener is supported on Android. On iOS and Web, system security prevents reading notifications from other apps. You can test notification formats using the tester below.',
               ),
             ),
             const Gap(AppSpacing.lg),

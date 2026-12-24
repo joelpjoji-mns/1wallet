@@ -88,7 +88,6 @@ const _homeRoutes = <String>[
   '/categories',
   '/currencies',
   '/sync',
-  '/import-statement',
   '/imports/batch-1',
   '/imports/missing-batch',
   '/data-backup',

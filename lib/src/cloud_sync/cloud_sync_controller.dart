@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../auth/auth_controller.dart';
 import '../config/firebase_env.dart';
 import '../data/ledger_codec.dart';
+import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
 import '../data/ledger_defaults.dart';
@@ -246,6 +247,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   _userDocSubscription;
   int _uploadFailureCount = 0;
   int _uploadCircuitOpenUntil = 0;
+  int _autoMergeAttemptCount = 0;
   bool _localClearInProgress = false;
   bool _pendingRemotePull = false;
   int _syncEpoch = 0;
@@ -811,6 +813,147 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
       return CloudWriteResult(CloudWriteOutcome.failed, message: '$error');
     }
+  }
+
+  /// Merge the latest version-consistent cloud wallet with unsynced local edits
+  /// so no records from either side are lost, then upload the merged snapshot.
+  Future<CloudWriteResult> mergeWithCloud() async {
+    if (isReadOnlyClient) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: readOnlyWebUploadMessage,
+      );
+    }
+    final user = _ref.read(authControllerProvider).user;
+    if (user == null || state.phase == CloudSyncPhase.disabled) {
+      return const CloudWriteResult(CloudWriteOutcome.unavailable);
+    }
+    final epoch = _syncEpoch;
+    if (state.phase == CloudSyncPhase.checking ||
+        state.phase == CloudSyncPhase.restoring ||
+        state.phase == CloudSyncPhase.uploading) {
+      return const CloudWriteResult(CloudWriteOutcome.deferred);
+    }
+
+    try {
+      final metadata = state.metadata ?? await CloudSyncMetadata.load();
+      _ensureCurrent(user.id, epoch);
+      state = state.copyWith(phase: CloudSyncPhase.restoring, error: null);
+      final (
+        restoreData,
+        verifiedVersion,
+      ) = await readCloudSyncVersionConsistent<Map<String, dynamic>>(
+        readVersionToken: () async {
+          final snap = await _firestore
+              .doc('users/${user.id}')
+              .get(_serverGetOptions)
+              .timeout(cloudSyncReadTimeout);
+          return _cloudWriteStateFromDocData(snap.data());
+        },
+        fetchPayload: () =>
+            _fetchCloudRestoreData(user.id, options: _serverGetOptions),
+      );
+      _ensureCurrent(user.id, epoch);
+      final cloudLedger = await compute(_parseCloudRestoreData, restoreData);
+      _ensureCurrent(user.id, epoch);
+      final merged = await _applyMergeWithCloud(
+        userId: user.id,
+        epoch: epoch,
+        currentMetadata: metadata,
+        cloudLedger: cloudLedger,
+        verifiedVersion: verifiedVersion,
+        restoreData: restoreData,
+      );
+      if (!merged) {
+        return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
+      }
+      return await uploadSnapshot(reason: 'auto-merge');
+    } catch (error, stack) {
+      if (!_isCurrent(user.id, epoch)) {
+        return const CloudWriteResult(CloudWriteOutcome.deferred);
+      }
+      developer.log('Cloud merge failed', error: error, stackTrace: stack);
+      state = state.copyWith(
+        phase: CloudSyncPhase.error,
+        pendingUpload: true,
+        error: 'Could not merge local and cloud changes: $error',
+      );
+      return CloudWriteResult(CloudWriteOutcome.failed, message: '$error');
+    }
+  }
+
+  Future<bool> _applyMergeWithCloud({
+    required String userId,
+    required int epoch,
+    required CloudSyncMetadata currentMetadata,
+    required LedgerState cloudLedger,
+    required CloudWriteState verifiedVersion,
+    required Map<String, dynamic> restoreData,
+    int? expectedLocalRevision,
+  }) async {
+    final localRevision =
+        expectedLocalRevision ?? _ref.read(ledgerProvider).localRevision;
+    final localLedger = _ref.read(ledgerProvider);
+    final alignedLocal = localLedger.userId == userId
+        ? localLedger
+        : localLedger.copyWith(userId: userId);
+    final alignedCloud = cloudLedger.userId == userId
+        ? cloudLedger
+        : cloudLedger.copyWith(userId: userId);
+
+    final mergedLedger = normalizeLedgerState(
+      mergeLedgerStates(cloud: alignedCloud, local: alignedLocal),
+      forceFullCategoryReferenceScan: true,
+    );
+    _ensureCurrent(userId, epoch);
+
+    await _ledger.restoreLedgerState(
+      mergedLedger,
+      expectedUserId: userId,
+      expectedLocalRevision: localRevision,
+    );
+    _ensureCurrent(userId, epoch);
+
+    final prefs = await SharedPreferences.getInstance();
+    _ensureCurrent(userId, epoch);
+    await prefs.setBool('has_unsynced_changes', true);
+    await prefs.setString(
+      'last_local_modified_at',
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    _ensureCurrent(userId, epoch);
+
+    final syncSettings = restoreData['syncSettings'] as Map<String, dynamic>?;
+    int? restoredInterval = currentMetadata.syncIntervalHours;
+    if (syncSettings != null && syncSettings.containsKey('syncIntervalHours')) {
+      restoredInterval = syncSettings['syncIntervalHours'] as int?;
+    }
+
+    final newMetadata = currentMetadata.copyWith(
+      userId: userId,
+      lastPulledAt: DateTime.now().toIso8601String(),
+      lastCloudRevision:
+          verifiedVersion.cloudRevision ?? currentMetadata.lastCloudRevision,
+      lastObservedCloudUpdatedAt: verifiedVersion.updatedAt != null
+          ? verifiedVersion.updatedAt!.toUtc().toIso8601String()
+          : currentMetadata.lastObservedCloudUpdatedAt,
+      syncIntervalHours: restoredInterval,
+    );
+    await newMetadata.save();
+    _ensureCurrent(userId, epoch);
+
+    state = state.copyWith(
+      phase: CloudSyncPhase.idle,
+      metadata: newMetadata,
+      progress: 1.0,
+      error: null,
+      hasCloudWallet: true,
+      pendingUpload: true,
+      cloudTransactionCount: cloudLedger.transactions.length,
+      cloudAccountCount: cloudLedger.accounts.length,
+      cloudLatestTransactionAt: getLatestTransactionDate(cloudLedger),
+    );
+    return true;
   }
 
   /// Explicitly discard local unsynced changes and restore the current cloud
@@ -1615,6 +1758,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       _uploadFailureCount = 0;
       _uploadCircuitOpenUntil = 0;
+      _autoMergeAttemptCount = 0;
       state = state.copyWith(
         phase: CloudSyncPhase.idle,
         metadata: metadata,
@@ -1777,6 +1921,21 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       if (resolution == CloudSyncConflictResolution.pullCloudSnapshot) {
         await _restoreFromCloud(userId, metadata);
+      } else if (resolution ==
+              CloudSyncConflictResolution.preserveLocalAndSurfaceConflict &&
+          _autoMergeAttemptCount < 2) {
+        _autoMergeAttemptCount++;
+        debugPrint(
+          '_resolveUploadConflict: auto-merging local and cloud changes (attempt $_autoMergeAttemptCount)',
+        );
+        // Wait for the enclosing uploadSnapshot task to clear `_uploadTask`
+        // before running the merge + upload cycle.
+        unawaited(
+          Future<void>.delayed(Duration.zero, () async {
+            if (!_isCurrent(userId, epoch)) return;
+            await mergeWithCloud();
+          }),
+        );
       }
       // The other two outcomes are deliberately no-ops here: uploadSnapshot()
       // already left `pendingUpload: true` and a conflict error in state, so
@@ -1857,14 +2016,27 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!shouldAcceptCloudRestore(
         hasUnsyncedLocalChanges: hasUnsyncedChanges,
       )) {
-        state = state.copyWith(
-          phase: CloudSyncPhase.idle,
-          progress: 1.0,
-          error:
-              'Cloud sync conflict: local changes have not been uploaded '
-              'yet. Local data kept; upload will retry automatically.',
-          pendingUpload: true,
+        debugPrint(
+          '_restoreFromCloud: unsynced local changes present; auto-merging with cloud snapshot',
         );
+        final merged = await _applyMergeWithCloud(
+          userId: userId,
+          epoch: epoch,
+          currentMetadata: currentMetadata,
+          cloudLedger: ledger,
+          verifiedVersion: verifiedVersion,
+          restoreData: restoreData,
+          expectedLocalRevision: localRevision,
+        );
+        if (merged && _autoMergeAttemptCount < 2) {
+          _autoMergeAttemptCount++;
+          unawaited(
+            Future<void>.delayed(Duration.zero, () async {
+              if (!_isCurrent(userId, epoch)) return;
+              await uploadSnapshot(reason: 'auto-merge');
+            }),
+          );
+        }
         return;
       }
 
