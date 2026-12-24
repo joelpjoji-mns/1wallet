@@ -1,10 +1,11 @@
 name: Publish to Google Play
+run-name: "Publish to Google Play — ${{ inputs.track == 'production' && 'Production + Beta (Open) + Alpha (Closed) + Internal' || inputs.track }} [${{ inputs.status || 'completed' }}]"
 
 on:
   workflow_dispatch:
     inputs:
       track:
-        description: 'Google Play Track to deploy to (production deploys to all tracks)'
+        description: 'Google Play Track (production deploys to all 4 tracks)'
         required: true
         default: 'production'
         type: choice
@@ -14,13 +15,18 @@ on:
           - alpha (closed testing)
           - internal (internal testing)
       status:
-        description: 'Release status (completed or draft)'
+        description: 'Release status'
         required: true
         default: 'completed'
         type: choice
         options:
           - completed
           - draft
+      skip_tests:
+        description: 'Skip pre-release analyze & tests (emergency hotfix only)'
+        required: false
+        default: false
+        type: boolean
       release_notes:
         description: 'Optional custom release notes (leave blank to auto-generate from changelog)'
         required: false
@@ -30,11 +36,132 @@ on:
 permissions:
   contents: read
 
-jobs:
-  deploy:
-    name: Build & Upload to Google Play
-    runs-on: ubuntu-latest
+concurrency:
+  group: play-store-publish
+  cancel-in-progress: false
 
+jobs:
+  preflight:
+    name: "1 · Preflight · Version, Tracks & Release Notes"
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      tracks: ${{ steps.target_tracks.outputs.tracks }}
+      track_label: ${{ steps.target_tracks.outputs.track_label }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Extract version from pubspec.yaml
+        id: meta
+        run: |
+          VERSION_LINE=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}')
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE##*+}"
+          echo "version=$VERSION_LINE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve Google Play target tracks
+        id: target_tracks
+        env:
+          SELECTED_TRACK: ${{ inputs.track || 'production' }}
+        run: |
+          case "$SELECTED_TRACK" in
+            "production")
+              echo "tracks=production,beta,alpha,internal" >> "$GITHUB_OUTPUT"
+              echo "track_label=Production + Beta (Open) + Alpha (Closed) + Internal" >> "$GITHUB_OUTPUT"
+              ;;
+            "beta (open testing)"|"beta")
+              echo "tracks=beta" >> "$GITHUB_OUTPUT"
+              echo "track_label=Beta (Open testing)" >> "$GITHUB_OUTPUT"
+              ;;
+            "alpha (closed testing)"|"alpha")
+              echo "tracks=alpha" >> "$GITHUB_OUTPUT"
+              echo "track_label=Alpha (Closed testing)" >> "$GITHUB_OUTPUT"
+              ;;
+            "internal (internal testing)"|"internal")
+              echo "tracks=internal" >> "$GITHUB_OUTPUT"
+              echo "track_label=Internal (Internal testing)" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported track selection: $SELECTED_TRACK" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Generate Release Notes & Changelogs
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: node scripts/generate-play-store-release-notes.mjs
+
+      - name: Upload Release Notes Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-store-whatsnew
+          path: distribution/whatsnew
+          if-no-files-found: error
+
+      - name: Write Preflight Summary
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+          TRACKS: ${{ steps.target_tracks.outputs.tracks }}
+          LABEL: ${{ steps.target_tracks.outputs.track_label }}
+          STATUS: ${{ inputs.status || 'completed' }}
+        run: |
+          {
+            echo "## 1Wallet Google Play Release Preflight"
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Version** | \`$VER\` |"
+            echo "| **Target** | $LABEL |"
+            echo "| **Play Tracks** | \`$TRACKS\` |"
+            echo "| **Release Status** | \`$STATUS\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: "2 · Verify · Analyze & Critical Tests"
+    needs: preflight
+    if: ${{ !inputs.skip_tests }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Static Analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run BDD & Critical Guard Tests
+        run: |
+          flutter test \
+            test/bdd_suite_test.dart \
+            test/cloud_sync_write_guard_test.dart \
+            test/ui_design_system_guard_test.dart
+
+  build:
+    name: "3 · Build · Signed Release AAB & Mapping"
+    needs: [preflight, verify]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.checksum.outputs.sha256 }}
+      size_mb: ${{ steps.checksum.outputs.size_mb }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -57,7 +184,6 @@ jobs:
 
       - name: Setup Environment & Google Services
         run: |
-          # Create config.env
           cat << 'EOF' > config.env
           FIREBASE_API_KEY=${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_AUTH_DOMAIN=${{ secrets.FIREBASE_AUTH_DOMAIN }}
@@ -72,7 +198,6 @@ jobs:
           ACCOUNT_DELETION_BASE_URL=${{ secrets.ACCOUNT_DELETION_BASE_URL }}
           EOF
 
-          # Restore google-services.json if provided in secrets
           if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
             printf '%s' "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d -i > android/app/google-services.json
           fi
@@ -96,52 +221,85 @@ jobs:
               f.write(f"ONEWALLET_RELEASE_KEY_PASSWORD={key_pwd}\n")
           '
 
-      - name: Generate Release Notes & Changelogs
-        env:
-          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
-        run: node scripts/generate-play-store-release-notes.mjs
-
       - name: Build Release App Bundle
         run: flutter build appbundle --release --android-skip-build-dependency-validation
 
-      - name: Archive Production Release AAB
+      - name: Compute AAB Checksum & Size
+        id: checksum
+        run: |
+          AAB="build/app/outputs/bundle/release/app-release.aab"
+          SHA=$(sha256sum "$AAB" | awk '{print $1}')
+          BYTES=$(stat -c%s "$AAB")
+          SIZE_MB=$(python3 -c "print(f'{$BYTES / (1024 * 1024):.2f} MB')")
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+
+      - name: Archive Signed AAB
         uses: actions/upload-artifact@v4
         with:
           name: app-release-aab
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: Resolve Google Play target tracks
-        id: target_tracks
-        env:
-          SELECTED_TRACK: ${{ github.event.inputs.track || 'production' }}
-        run: |
-          case "$SELECTED_TRACK" in
-            "production")
-              echo "tracks=production,beta,alpha,internal" >> "$GITHUB_OUTPUT"
-              ;;
-            "beta (open testing)"|"beta")
-              echo "tracks=beta" >> "$GITHUB_OUTPUT"
-              ;;
-            "alpha (closed testing)"|"alpha")
-              echo "tracks=alpha" >> "$GITHUB_OUTPUT"
-              ;;
-            "internal (internal testing)"|"internal")
-              echo "tracks=internal" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unsupported track selection: $SELECTED_TRACK" >&2
-              exit 1
-              ;;
-          esac
+      - name: Archive ProGuard/R8 Mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-mapping
+          path: build/app/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
 
-      - name: Upload to Google Play
+  deploy:
+    name: "4 · Deploy · ${{ needs.preflight.outputs.track_label }}"
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Signed AAB
+        uses: actions/download-artifact@v4
+        with:
+          name: app-release-aab
+          path: build/app/outputs/bundle/release
+
+      - name: Download R8 Mapping
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: app-release-mapping
+          path: build/app/outputs/mapping/release
+
+      - name: Download Release Notes
+        uses: actions/download-artifact@v4
+        with:
+          name: play-store-whatsnew
+          path: distribution/whatsnew
+
+      - name: Upload AAB Atomically to Google Play Tracks
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_JSON_KEY }}
           packageName: com.joelpjoji.one.wallet
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           mappingFile: build/app/outputs/mapping/release/mapping.txt
-          tracks: ${{ steps.target_tracks.outputs.tracks }}
-          status: ${{ github.event.inputs.status || 'completed' }}
+          tracks: ${{ needs.preflight.outputs.tracks }}
+          status: ${{ inputs.status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
+
+      - name: Write Final Deployment Summary
+        env:
+          VER: ${{ needs.preflight.outputs.version }}
+          LABEL: ${{ needs.preflight.outputs.track_label }}
+          TRACKS: ${{ needs.preflight.outputs.tracks }}
+          STATUS: ${{ inputs.status || 'completed' }}
+          SHA: ${{ needs.build.outputs.sha256 }}
+          SIZE_MB: ${{ needs.build.outputs.size_mb }}
+        run: |
+          {
+            echo "## Deployment Complete"
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Version** | \`$VER\` |"
+            echo "| **Target** | $LABEL |"
+            echo "| **Tracks** | \`$TRACKS\` |"
+            echo "| **Status** | \`$STATUS\` |"
+            echo "| **AAB Size** | $SIZE_MB |"
+            echo "| **SHA-256** | \`$SHA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
