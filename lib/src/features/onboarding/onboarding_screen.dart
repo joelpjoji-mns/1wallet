@@ -10,7 +10,6 @@ import '../../ledger/ledger_selectors.dart' show minorUnits, accountTypeLabel;
 import '../../auth/auth_controller.dart';
 import '../launch/brand_widgets.dart';
 import 'onboarding_controller.dart';
-import 'discovery_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:uuid/uuid.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
@@ -290,9 +289,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       }
 
       final ledgerNotifier = ref.read(ledgerProvider.notifier);
-      final discoveryNotifier = ref.read(
-        discoveryControllerProvider(ownerId).notifier,
-      );
       _attemptedAccountIds.addAll(_accounts.map((draft) => draft.id));
       final accounts = [
         for (var index = 0; index < _accounts.length; index++)
@@ -327,10 +323,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
       if (!initialized) {
         await ledgerNotifier.flushPendingWrites();
-      }
-
-      if (initialized && discoveryNotifier.mounted) {
-        await discoveryNotifier.prepareWelcome();
       }
       if (!mounted) return;
       if (ref.read(authControllerProvider).ownerId != ownerId) {
@@ -986,8 +978,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               child: const Text('Save account'),
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          TextButton(onPressed: _nextPage, child: const Text('Skip for now')),
         ],
       ),
     );
@@ -1034,11 +1024,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Add your first cash, bank or card account before finishing setup.',
+                    'Add at least one cash, bank or card account before finishing setup.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextButton.icon(
+                    onPressed: () {
+                      _resetDraft();
+                      _pageController.animateToPage(
+                        1,
+                        duration: const Duration(milliseconds: 400),
+                        curve: Curves.easeOutCubic,
+                      );
+                    },
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add an account'),
                   ),
                 ],
               ),
@@ -1097,7 +1100,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         StaggeredFadeIn(
           delay: const Duration(milliseconds: 200),
           child: FilledButton(
-            onPressed: _nextPage,
+            onPressed: _accounts.isEmpty ? null : _nextPage,
             style: AppButtonStyles.cta,
             child: const Text('Looks good'),
           ),

@@ -74,15 +74,7 @@ void main() {
     await _pumpBounded(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Continue').first);
     await _pumpBounded(tester);
-    await tester.ensureVisible(find.text('Skip for now'));
-    await tester.tap(find.text('Skip for now'));
-    await _pumpBounded(tester);
-    await tester.ensureVisible(find.text('Looks good'));
-    await tester.tap(find.text('Looks good'));
-    await _pumpBounded(tester);
-    await tester.ensureVisible(find.text('Finish Setup'));
-    await tester.tap(find.text('Finish Setup'));
-    await _pumpBounded(tester);
+    expect(find.text('Skip for now'), findsNothing);
     expect(find.text('Step 2 of 4'), findsOneWidget);
     expect(container.read(ledgerProvider).accounts, isEmpty);
     expect(container.read(onboardingControllerProvider).completed, isFalse);
@@ -259,7 +251,8 @@ void main() {
         greaterThanOrEqualTo(AppSpacing.xs),
       );
 
-      final skip = find.widgetWithText(TextButton, 'Skip for now');
+      expect(find.widgetWithText(TextButton, 'Skip for now'), findsNothing);
+      final save = find.widgetWithText(FilledButton, 'Save account');
       final accountScroll = tester.widget<Scrollable>(
         find
             .ancestor(
@@ -269,15 +262,11 @@ void main() {
             .first,
       );
       await tester.scrollUntilVisible(
-        skip,
+        save,
         200,
         scrollable: find.byWidget(accountScroll),
       );
-      final save = find.widgetWithText(FilledButton, 'Save account');
-      expect(
-        tester.getTopLeft(skip).dy - tester.getBottomLeft(save).dy,
-        greaterThanOrEqualTo(AppSpacing.xs),
-      );
+      expect(save, findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });
@@ -362,7 +351,7 @@ void main() {
     expect(find.text('Setup complete'), findsOneWidget);
     expect(
       container.read(discoveryControllerProvider('local-user')).status,
-      DiscoveryStatus.welcome,
+      DiscoveryStatus.dormant,
     );
   });
 

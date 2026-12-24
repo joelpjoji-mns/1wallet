@@ -18,7 +18,6 @@ import '../common/route_scaffold.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../onboarding/discovery_controller.dart';
 import '../onboarding/discovery_feature_guides.dart';
-import '../onboarding/feature_discovery_guide.dart';
 import '../onboarding/contextual_discovery_hint.dart';
 import 'account_deletion_controller.dart';
 import 'mcp_settings_screen.dart';
@@ -29,9 +28,6 @@ import 'glass_effect_screen.dart';
 import 'theme_mode_screen.dart';
 import '../updates/app_update_provider.dart';
 import '../updates/play_store_update_service.dart';
-
-/// Sentinel the guide picker returns for the full workflow tour.
-const _workflowTourGuide = '__all_workflows__';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -458,30 +454,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     header: 'Feedback & Support',
                     children: [
                       AppGroupedTile(
-                        leading: const Icon(Icons.explore_outlined),
-                        title: const Text('Replay the tour'),
-                        subtitle: const Text(
-                          'Restart the guided introduction on this device.',
-                        ),
-                        showChevron: true,
-                        onTap: _replayDiscovery,
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
                         leading: const Icon(Icons.menu_book_outlined),
                         title: const Text('Feature guides & workflows'),
                         subtitle: const Text(
-                          'Tour all workflows or explore one feature.',
+                          'Walk through workflows or explore one feature.',
                         ),
                         showChevron: true,
-                        onTap: _chooseDiscoveryGuide,
+                        onTap: () => context.push('/guides'),
                       ),
                       const GlassDivider(),
                       AppGroupedTile(
                         leading: const Icon(Icons.chat_bubble_outline_rounded),
                         title: const Text('Send Feedback & Diagnostics'),
                         subtitle: const Text(
-                          'Report an issue, request features, or send logs to Joel',
+                          'Report an issue, request features, or send logs to admin',
                         ),
                         showChevron: true,
                         onTap: () => context.push('/settings/feedback'),
@@ -583,118 +569,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(ledgerProvider.notifier).zeroOutAllOpeningBalances();
   }
 
-  Future<void> _chooseDiscoveryGuide() async {
-    final guide =
-        await showAppSheet<
-          ({int? start, int? end, String? feature, String? route})
-        >(
-          context: context,
-          builder: (context) => FractionallySizedBox(
-            heightFactor: 0.7,
-            child: AppSheetSurface(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                children: [
-                  AppGroupedSection(
-                    header: 'Workflows',
-                    children: [
-                      AppGroupedTile(
-                        key: const Key('guide-all-workflows'),
-                        leading: const Icon(Icons.route_outlined),
-                        title: const Text('Explore all workflows'),
-                        subtitle: const Text(
-                          'Plans, loans, forecast, matching and more.',
-                        ),
-                        showChevron: true,
-                        onTap: () => Navigator.of(context).pop((
-                          start: null,
-                          end: null,
-                          feature: _workflowTourGuide,
-                          route: null,
-                        )),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppGroupedSection(
-                    header: 'Choose a guide',
-                    children: [
-                      for (final (label, start, end) in [
-                        ('Accounts and records', 1, 2),
-                        ('Adding a record', 1, 1),
-                        ('History', 2, 2),
-                        ('Calendar', 3, 3),
-                        ('Accounts', 4, 4),
-                        ('Personalization', 5, 5),
-                      ])
-                        AppGroupedTile(
-                          title: Text(label),
-                          showChevron: true,
-                          onTap: () => Navigator.of(context).pop((
-                            start: start,
-                            end: end,
-                            feature: null,
-                            route: null,
-                          )),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppGroupedSection(
-                    header: 'Explore more',
-                    children: [
-                      for (final featureGuide
-                          in availableDiscoveryFeatureGuides)
-                        AppGroupedTile(
-                          title: Text(featureGuide.title),
-                          showChevron: true,
-                          onTap: () => Navigator.of(context).pop((
-                            start: null,
-                            end: null,
-                            feature: featureGuide.id,
-                            route:
-                                discoveryFeatureRoute(
-                                  featureGuide.steps.first.route,
-                                  ref.read(ledgerProvider),
-                                ) ??
-                                '/accounts',
-                          )),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-    if (!mounted || guide == null) return;
-    final feature = guide.feature;
-    final route = guide.route;
-    if (feature == _workflowTourGuide) {
-      await _startWorkflowDiscovery();
-    } else if (feature != null && route != null) {
-      await _replayDiscoveryHint(feature, route);
-    } else if (guide.start != null && guide.end != null) {
-      await _replayDiscovery(startStep: guide.start!, endStep: guide.end!);
-    }
-  }
-
-  Future<void> _startWorkflowDiscovery() async {
-    final owner = ref.read(authControllerProvider).ownerId;
-    if (owner == null) return;
-    try {
-      await ref
-          .read(discoveryControllerProvider(owner).notifier)
-          .startWorkflowTour();
-      if (mounted && ref.read(authControllerProvider).ownerId == owner) {
-        context.go('/recurring');
-      }
-    } catch (error, stack) {
-      debugPrint('Could not start workflow tour: $error');
-      debugPrintStack(stackTrace: stack);
-    }
-  }
-
   Future<void> _resumeDiscovery() async {
     final owner = ref.read(authControllerProvider).ownerId;
     if (owner == null) return;
@@ -707,81 +581,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         if (!mounted || ref.read(authControllerProvider).ownerId != owner) {
           return;
         }
-        context.go(
-          discoveryFeatureRoute(
-                guide
-                    .steps[progress.guideStep.clamp(0, guide.steps.length - 1)]
-                    .route,
-                ref.read(ledgerProvider),
-              ) ??
-              '/accounts',
-        );
+        context.go('/guides/${guide.id}');
       } else {
-        await controller.start();
-        if (mounted && ref.read(authControllerProvider).ownerId == owner) {
-          context.go('/?tab=0');
-        }
+        context.go('/guides');
       }
     } catch (error, stack) {
       debugPrint('Could not resume guide: $error');
-      debugPrintStack(stackTrace: stack);
-    }
-  }
-
-  Future<void> _replayDiscoveryHint(String feature, String route) async {
-    final owner = ref.read(authControllerProvider).ownerId;
-    if (owner == null || GoRouter.maybeOf(context) == null) {
-      return;
-    }
-    try {
-      await ref
-          .read(discoveryControllerProvider(owner).notifier)
-          .replayHint(feature);
-      if (!mounted) return;
-      if (ref.read(authControllerProvider).ownerId != owner) {
-        return;
-      }
-      context.push(route);
-    } catch (error, stack) {
-      debugPrint('Could not open feature guide: $error');
-      debugPrintStack(stackTrace: stack);
-    }
-  }
-
-  Future<void> _replayDiscovery({
-    int startStep = 0,
-    int endStep = discoveryStepCount - 1,
-  }) async {
-    final owner = ref.read(authControllerProvider).ownerId;
-    if (owner == null) {
-      return;
-    }
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: 'Restart the tour?',
-      message: startStep == 0 && endStep == discoveryStepCount - 1
-          ? 'Your tour progress on this device will be reset. Your wallet data will not change.'
-          : 'This guide will restart on this device. Your other completed steps and wallet data will not change.',
-      confirmLabel: 'Restart',
-    );
-    if (!mounted || !confirmed) return;
-    if (ref.read(authControllerProvider).ownerId != owner) {
-      return;
-    }
-    try {
-      await ref
-          .read(discoveryControllerProvider(owner).notifier)
-          .replay(startStep: startStep, endStep: endStep);
-      if (!mounted) return;
-      if (ref.read(authControllerProvider).ownerId != owner) {
-        return;
-      }
-      if (GoRouter.maybeOf(context) == null) {
-        return;
-      }
-      context.go('/?tab=0');
-    } catch (error, stack) {
-      debugPrint('Could not restart the tour: $error');
       debugPrintStack(stackTrace: stack);
     }
   }
@@ -1579,9 +1384,7 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
         AppGroupedTile(
           leading: const Icon(Icons.tune_rounded),
           title: Text(
-            syncState.isReadOnly
-                ? 'Sync & cloud verification'
-                : 'Sync details & conflict resolution',
+            syncState.isReadOnly ? 'Sync & cloud verification' : 'Sync details',
           ),
           subtitle: Text(
             syncState.hasConflict

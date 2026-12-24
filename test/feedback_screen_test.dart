@@ -18,7 +18,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Feedback & Support'), findsOneWidget);
-      expect(find.text('Connect with Joel'), findsOneWidget);
+      expect(find.text('Connect with Admin'), findsOneWidget);
       expect(find.text('Category'), findsOneWidget);
       expect(find.text('Bug Report'), findsOneWidget);
       expect(find.text('Feedback Details'), findsOneWidget);

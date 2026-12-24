@@ -13,6 +13,7 @@ export '../common/route_scaffold.dart';
 export '../currencies/currencies_screen.dart';
 export '../home/widgets_manager_screen.dart';
 export '../loans/loans_screen.dart';
+export '../onboarding/feature_guides_screen.dart';
 export '../recurring/recurring_screen.dart';
 export '../settings/data_backup_screen.dart';
 export '../settings/device_permissions_screen.dart';

@@ -624,8 +624,12 @@ void main() {
         await tapAtBottom('Continue');
         expect(find.text('Step 2 of 4'), findsOneWidget);
         await _auditOverlay(tester, 'onboarding account @ ${variant.name}');
+        expect(find.text('Skip for now'), findsNothing);
 
-        await tapAtBottom('Skip for now');
+        final nameField = find.byType(TextField).first;
+        await tester.enterText(nameField, 'Cash');
+        await _settle(tester);
+        await tapAtBottom('Save account');
         expect(find.text('Step 3 of 4'), findsOneWidget);
         await _auditOverlay(tester, 'onboarding review @ ${variant.name}');
 

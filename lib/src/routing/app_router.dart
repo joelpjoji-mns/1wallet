@@ -445,6 +445,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) => '/auto-capture/debug',
       ),
       GoRoute(
+        path: '/guides',
+        builder: (context, state) =>
+            const AppGlassPage(child: FeatureGuidesScreen()),
+      ),
+      GoRoute(
+        path: '/guides/:guideId',
+        builder: (context, state) => AppGlassPage(
+          child: FeatureGuideDetailScreen(
+            guideId: state.pathParameters['guideId'] ?? '',
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/import-sms',
         builder: (context, state) =>
             const AppGlassPage(child: SmsCaptureScreen()),

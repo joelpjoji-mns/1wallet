@@ -305,7 +305,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Connect with Joel',
+                            'Connect with Admin',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
