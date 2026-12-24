@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.53] - 2026-12-24
+
+### Fixed
+- **MCP Vercel runtime (`ERR_REQUIRE_ESM`)**: Updated `mcp-host/package.json` `engines.node` from `"22.x"` to `">=24"` so Vercel stops overriding Project Settings (`26.x`) back to Node 22, fixing `jwks-rsa` → `jose` `ERR_REQUIRE_ESM` 500 crashes while keeping `firebase-admin@^14.7.0`.
+- **Cleaner MCP error messages**: Replaced raw Dio `validateStatus` exception text on HTTP 5xx/401/403 responses with concise user-friendly messages in `HttpMcpTokensApi._rethrowDio`.
+
+---
+
 ## [1.0.52] - 2026-12-24
 
 ### Fixed

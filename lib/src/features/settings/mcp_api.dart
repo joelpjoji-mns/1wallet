@@ -251,6 +251,7 @@ class HttpMcpTokensApi implements McpTokensApi {
   }
 
   Never _rethrowDio(DioException error) {
+    final status = error.response?.statusCode;
     final data = error.response?.data;
     if (data is Map) {
       final message = data['message'] as String? ?? data['error'] as String?;
@@ -258,6 +259,18 @@ class HttpMcpTokensApi implements McpTokensApi {
       if (message != null && message.isNotEmpty) {
         throw McpApiException(message, code: code);
       }
+    }
+    if (status != null && status >= 500) {
+      throw McpApiException(
+        'MCP server is temporarily unavailable (HTTP $status). Please try again shortly.',
+        code: 'server_error',
+      );
+    }
+    if (status == 401 || status == 403) {
+      throw McpApiException(
+        'Authentication failed (HTTP $status). Please sign in again and retry.',
+        code: 'auth_error',
+      );
     }
     throw McpApiException(
       error.message ?? 'Could not reach the 1Wallet MCP service.',

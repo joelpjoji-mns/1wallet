@@ -180,6 +180,28 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.53',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.53',
+    versionCode: 53,
+    runtimeVersion: '1.0.53',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T14:55:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Fixed MCP server HTTP 500 FUNCTION_INVOCATION_FAILED on Vercel by upgrading Node engine to >=24 (resolving ERR_REQUIRE_ESM in jwks-rsa/jose while keeping firebase-admin v14)',
+        'Replaced raw HTTP 500 Dio exception text in MCP Settings with a clear retry message',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.52',
     platform: 'android',
     channel: 'stable',
