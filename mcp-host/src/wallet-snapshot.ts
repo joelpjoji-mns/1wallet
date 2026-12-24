@@ -1274,27 +1274,341 @@ export function sanitizeTransactionView(
 // Validated mutations (used by write-scoped MCP tools & REST endpoints)
 // ---------------------------------------------------------------------------
 
+const ISO_CURRENCY_RE = /^[A-Z]{3}$/;
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})/;
+const ALLOWED_TX_STATUSES = new Set([
+  "cleared",
+  "pending",
+  "scheduled",
+  "paused",
+  "void",
+  "finished",
+]);
+const ALLOWED_CREATE_TX_TYPES = new Set([
+  "expense",
+  "income",
+  "transfer",
+  "adjustment",
+  "card_payment",
+]);
+const ALLOWED_ACCOUNT_TYPES = new Set([
+  "bank",
+  "cash",
+  "credit_card",
+  "investment",
+  "loan",
+  "overdraft",
+  "other",
+]);
+const ALLOWED_RECURRENCE_FREQUENCIES = new Set([
+  "daily",
+  "weekly",
+  "monthly",
+  "yearly",
+]);
+const NON_MERGEABLE_TX_TYPES = new Set([
+  "transfer",
+  "card_payment",
+  "loan_repayment",
+]);
+const MAX_TAGS = 20;
+const MAX_TAG_LENGTH = 40;
+const MAX_NAME_LENGTH = 120;
+const MAX_NOTES_LENGTH = 1000;
+const MAX_LOCATION_LENGTH = 120;
+const MAX_INSTITUTION_LENGTH = 80;
+
 function assertPositiveInt(value: unknown, field: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new WalletValidationError(
       "invalid_amount",
-      `${field} must be a positive integer in minor units (e.g. cents: 1250 = $12.50).`,
+      `${field} must be a positive safe integer in minor units (e.g. cents: 1250 = $12.50).`,
     );
   }
   return value;
 }
 
-function assertIsoDate(value: unknown, fallback?: string): string {
+function assertNonZeroInt(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value === 0) {
+    throw new WalletValidationError(
+      "invalid_amount",
+      `${field} must be a non-zero safe integer in minor units.`,
+    );
+  }
+  return value;
+}
+
+function assertNonNegativeInt(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new WalletValidationError(
+      "invalid_amount",
+      `${field} must be a non-negative safe integer in minor units.`,
+    );
+  }
+  return value;
+}
+
+function assertNonEmptyId(value: unknown, field = "id"): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new WalletValidationError(
+      "invalid_id",
+      `${field} must be a non-empty string.`,
+    );
+  }
+  return value.trim();
+}
+
+function assertCurrencyCode(value: unknown, field = "currency"): string {
+  if (typeof value !== "string") {
+    throw new WalletValidationError(
+      "invalid_currency",
+      `${field} must be a 3-letter ISO-4217 currency code (e.g. USD, INR, GBP).`,
+    );
+  }
+  const code = value.trim().toUpperCase();
+  if (!ISO_CURRENCY_RE.test(code)) {
+    throw new WalletValidationError(
+      "invalid_currency",
+      `${field} "${value}" is invalid. Expected a 3-letter ISO-4217 currency code (e.g. USD, INR, GBP).`,
+    );
+  }
+  return code;
+}
+
+function assertOptionalString(
+  value: unknown,
+  field: string,
+  maxLen: number,
+): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new WalletValidationError(
+      "invalid_field",
+      `${field} must be a string or null.`,
+    );
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxLen) {
+    throw new WalletValidationError(
+      "invalid_field",
+      `${field} must be at most ${maxLen} characters.`,
+    );
+  }
+  return trimmed;
+}
+
+function assertTags(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new WalletValidationError(
+      "invalid_tags",
+      "tags must be an array of non-empty strings.",
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new WalletValidationError(
+        "invalid_tags",
+        "Every tag must be a string.",
+      );
+    }
+    const trimmed = item.trim();
+    if (!trimmed) {
+      throw new WalletValidationError(
+        "invalid_tags",
+        "Tags cannot be empty or whitespace-only.",
+      );
+    }
+    if (trimmed.length > MAX_TAG_LENGTH) {
+      throw new WalletValidationError(
+        "invalid_tags",
+        `Tag "${trimmed.slice(0, 16)}..." exceeds max length of ${MAX_TAG_LENGTH} characters.`,
+      );
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  if (out.length > MAX_TAGS) {
+    throw new WalletValidationError(
+      "invalid_tags",
+      `At most ${MAX_TAGS} tags are allowed per transaction.`,
+    );
+  }
+  return out;
+}
+
+function assertIsoDate(
+  value: unknown,
+  fallback?: string,
+  field = "occurredAt",
+): string {
   if (value === undefined || value === null || value === "") {
     return fallback ?? new Date().toISOString();
   }
-  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) {
+  if (
+    typeof value !== "string" ||
+    !ISO_DATE_PREFIX_RE.test(value.trim()) ||
+    Number.isNaN(Date.parse(value))
+  ) {
     throw new WalletValidationError(
       "invalid_date",
-      "occurredAt must be a valid ISO-8601 timestamp string.",
+      `${field} must be a valid ISO-8601 date/time string (e.g. "2026-12-24T12:00:00Z").`,
     );
   }
   return new Date(Date.parse(value)).toISOString();
+}
+
+function assertActiveAccount(
+  snapshot: LedgerSnapshot,
+  accountIdRaw: unknown,
+  role: "account" | "counter_account" | "source_account" | "loan" = "account",
+): Account {
+  const notFoundCode =
+    role === "counter_account"
+      ? "counter_account_not_found"
+      : role === "source_account"
+        ? "source_account_not_found"
+        : role === "loan"
+          ? "loan_not_found"
+          : "account_not_found";
+  const archivedCode =
+    role === "counter_account"
+      ? "counter_account_archived"
+      : role === "source_account"
+        ? "source_account_archived"
+        : role === "loan"
+          ? "loan_archived"
+          : "account_archived";
+  const label =
+    role === "counter_account"
+      ? "Counter account"
+      : role === "source_account"
+        ? "Source account"
+        : role === "loan"
+          ? "Loan account"
+          : "Account";
+
+  const id = typeof accountIdRaw === "string" ? accountIdRaw.trim() : "";
+  if (!id) {
+    throw new WalletValidationError(
+      notFoundCode,
+      `${label} ID is required.`,
+    );
+  }
+  const account = snapshot.accounts.find((a) => a.id === id && !a.isDeleted);
+  if (!account) {
+    throw new WalletValidationError(
+      notFoundCode,
+      `Active ${label.toLowerCase()} "${id}" not found.`,
+    );
+  }
+  if (role === "loan" && account.type !== "loan" && account.type !== "overdraft") {
+    throw new WalletValidationError(
+      "loan_not_found",
+      `Account "${account.name}" (${account.id}) is of type "${account.type}", not a loan or overdraft account.`,
+    );
+  }
+  if (account.isArchived) {
+    throw new WalletValidationError(
+      archivedCode,
+      `${label} "${account.name}" (${account.id}) is archived and cannot be used for this operation.`,
+    );
+  }
+  return account;
+}
+
+function assertCategoryForType(
+  snapshot: LedgerSnapshot,
+  categoryIdInput: unknown,
+  txType: string,
+): string | null {
+  if (categoryIdInput === undefined || categoryIdInput === null) {
+    return null;
+  }
+  if (typeof categoryIdInput !== "string") {
+    throw new WalletValidationError(
+      "invalid_category",
+      "categoryId must be a string or null.",
+    );
+  }
+  const categoryId = categoryIdInput.trim();
+  if (!categoryId) {
+    return null;
+  }
+  if (TRANSFER_TYPES.has(txType) || txType === CARD_PAYMENT_TYPE) {
+    throw new WalletValidationError(
+      "category_not_allowed_for_transfer",
+      `Categories cannot be assigned to "${txType}" transactions.`,
+    );
+  }
+  const cat = snapshot.categories.find((c) => c.id === categoryId);
+  if (!cat) {
+    throw new WalletValidationError(
+      "category_not_found",
+      `Category "${categoryId}" not found.`,
+    );
+  }
+  if (cat.isArchived) {
+    throw new WalletValidationError(
+      "category_archived",
+      `Category "${cat.name}" (${cat.id}) is archived and cannot be used.`,
+    );
+  }
+  if (INCOME_TYPES.has(txType) && cat.kind !== "income") {
+    throw new WalletValidationError(
+      "category_kind_mismatch",
+      `Category "${cat.name}" (${cat.id}) is an "${cat.kind}" category, which cannot be used for "${txType}" transactions (expected "income").`,
+    );
+  }
+  if (EXPENSE_TYPES.has(txType) && cat.kind !== "expense") {
+    throw new WalletValidationError(
+      "category_kind_mismatch",
+      `Category "${cat.name}" (${cat.id}) is an "${cat.kind}" category, which cannot be used for "${txType}" transactions (expected "expense").`,
+    );
+  }
+  return cat.id;
+}
+
+function resolveCounterAmountMinor(
+  snapshot: LedgerSnapshot,
+  amountMinor: number,
+  sourceCurrency: string,
+  counterCurrency: string,
+  explicitCounterMinor: unknown,
+): number {
+  if (explicitCounterMinor !== undefined && explicitCounterMinor !== null) {
+    return assertPositiveInt(explicitCounterMinor, "counterAmountMinor");
+  }
+  const src = sourceCurrency.toUpperCase();
+  const dst = counterCurrency.toUpperCase();
+  if (src === dst) {
+    return amountMinor;
+  }
+  const rate = rateBetween(snapshot, src, dst);
+  if (rate == null || rate <= 0 || !Number.isFinite(rate)) {
+    throw new WalletValidationError(
+      "missing_fx_rate",
+      `No exchange rate found between ${src} and ${dst}. Provide counterAmountMinor explicitly.`,
+    );
+  }
+  const converted = convertMoneyMinor(
+    snapshot,
+    { amountMinor, currency: src },
+    dst,
+  ).amountMinor;
+  if (!Number.isSafeInteger(converted) || converted <= 0) {
+    throw new WalletValidationError(
+      "invalid_amount",
+      `Converted counterAmountMinor between ${src} and ${dst} must be positive. Provide counterAmountMinor explicitly.`,
+    );
+  }
+  return converted;
 }
 
 export function applyCreateTransaction(
@@ -1302,91 +1616,92 @@ export function applyCreateTransaction(
   input: Record<string, unknown>,
   now: Date = new Date(),
 ): { nextSnapshot: LedgerSnapshot; created: TransactionRecord } {
-  const type = typeof input.type === "string" ? input.type : "";
-  if (
-    !["expense", "income", "transfer", "adjustment", "card_payment"].includes(type)
-  ) {
+  const type = typeof input.type === "string" ? input.type.trim() : "";
+  if (!ALLOWED_CREATE_TX_TYPES.has(type)) {
     throw new WalletValidationError(
       "invalid_type",
       'type must be one of "expense", "income", "transfer", "adjustment", "card_payment".',
     );
   }
-  const status = typeof input.status === "string" ? input.status : "cleared";
-  if (!["cleared", "pending"].includes(status)) {
+  const status = typeof input.status === "string" ? input.status.trim() : "cleared";
+  if (status !== "cleared" && status !== "pending") {
     throw new WalletValidationError(
       "invalid_status",
       'status must be "cleared" or "pending". Use create_planned_payment for recurring plans.',
     );
   }
-  const accountId = typeof input.accountId === "string" ? input.accountId : "";
-  const account = snapshot.accounts.find((a) => a.id === accountId && !a.isDeleted);
-  if (!account) {
-    throw new WalletValidationError("account_not_found", `Active account "${accountId}" not found.`);
-  }
 
-  let amountMinor: number;
-  if (type === "adjustment") {
-    if (
-      typeof input.amountMinor !== "number" ||
-      !Number.isInteger(input.amountMinor) ||
-      input.amountMinor === 0
-    ) {
-      throw new WalletValidationError(
-        "invalid_amount",
-        "amountMinor must be a non-zero integer in minor units.",
-      );
-    }
-    amountMinor = input.amountMinor;
-  } else {
-    amountMinor = assertPositiveInt(input.amountMinor, "amountMinor");
-  }
+  const account = assertActiveAccount(snapshot, input.accountId, "account");
 
-  const currency = (
-    typeof input.currency === "string" && input.currency.trim()
-      ? input.currency.trim()
-      : account.currency
-  ).toUpperCase();
+  const amountMinor =
+    type === "adjustment"
+      ? assertNonZeroInt(input.amountMinor, "amountMinor")
+      : assertPositiveInt(input.amountMinor, "amountMinor");
+
+  const currency =
+    input.currency !== undefined && input.currency !== null && input.currency !== ""
+      ? assertCurrencyCode(input.currency, "currency")
+      : account.currency.toUpperCase();
+
+  if (account.type !== "cash" && currency !== account.currency.toUpperCase()) {
+    throw new WalletValidationError(
+      "currency_mismatch",
+      `Currency "${currency}" does not match account "${account.name}" currency "${account.currency.toUpperCase()}".`,
+    );
+  }
 
   let counterAccountId: string | null = null;
   let counterAmount: Money | null = null;
   if (type === "transfer" || type === "card_payment") {
-    const rawCounterId =
-      typeof input.counterAccountId === "string" ? input.counterAccountId : "";
-    const counter = snapshot.accounts.find(
-      (a) => a.id === rawCounterId && !a.isDeleted,
+    const counter = assertActiveAccount(
+      snapshot,
+      input.counterAccountId,
+      "counter_account",
     );
-    if (!counter) {
-      throw new WalletValidationError(
-        "counter_account_not_found",
-        `Active counterAccountId "${rawCounterId}" is required for ${type}.`,
-      );
-    }
     if (counter.id === account.id) {
       throw new WalletValidationError(
         "same_account_transfer",
         "Source and destination accounts must be different.",
       );
     }
-    counterAccountId = counter.id;
-    const explicitCounterMinor =
-      input.counterAmountMinor !== undefined
-        ? assertPositiveInt(input.counterAmountMinor, "counterAmountMinor")
-        : convertMoneyMinor(snapshot, { amountMinor, currency }, counter.currency)
-            .amountMinor;
-    counterAmount = { amountMinor: explicitCounterMinor, currency: counter.currency };
-  }
-
-  let categoryId: string | null = null;
-  if (typeof input.categoryId === "string" && input.categoryId.trim()) {
-    const cat = snapshot.categories.find((c) => c.id === input.categoryId);
-    if (!cat) {
+    if (type === "card_payment" && counter.type !== "credit_card") {
       throw new WalletValidationError(
-        "category_not_found",
-        `Category "${input.categoryId}" not found.`,
+        "invalid_counter_account_type",
+        `card_payment destination account "${counter.name}" must be a "credit_card" account (got "${counter.type}").`,
       );
     }
-    categoryId = cat.id;
+    counterAccountId = counter.id;
+    const resolvedCounterMinor = resolveCounterAmountMinor(
+      snapshot,
+      amountMinor,
+      currency,
+      counter.currency,
+      input.counterAmountMinor,
+    );
+    counterAmount = {
+      amountMinor: resolvedCounterMinor,
+      currency: counter.currency.toUpperCase(),
+    };
+  } else if (
+    input.counterAccountId !== undefined &&
+    input.counterAccountId !== null &&
+    input.counterAccountId !== ""
+  ) {
+    throw new WalletValidationError(
+      "counter_account_not_allowed",
+      `counterAccountId is only allowed for "transfer" and "card_payment" transactions, not "${type}".`,
+    );
   }
+
+  const categoryId = assertCategoryForType(snapshot, input.categoryId, type);
+  const name = assertOptionalString(input.name, "name", MAX_NAME_LENGTH);
+  const notes = assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH);
+  const locationLabel = assertOptionalString(
+    input.locationLabel,
+    "locationLabel",
+    MAX_LOCATION_LENGTH,
+  );
+  const tags = assertTags(input.tags);
 
   const amount: Money = { amountMinor, currency };
   const baseAmount = convertMoneyMinor(
@@ -1408,12 +1723,11 @@ export function applyCreateTransaction(
     fxRate: null,
     originalFxRate: null,
     categoryId,
-    occurredAt: assertIsoDate(input.occurredAt, now.toISOString()),
-    locationLabel:
-      typeof input.locationLabel === "string" ? input.locationLabel.trim() || null : null,
+    occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),
+    locationLabel,
     paymentMethod: null,
-    name: typeof input.name === "string" ? input.name.trim() || null : null,
-    notes: typeof input.notes === "string" ? input.notes.trim() || null : null,
+    name,
+    notes,
     importBatchId: null,
     recurrenceFrequency: null,
     recurrenceInterval: 1,
@@ -1422,9 +1736,7 @@ export function applyCreateTransaction(
     recurrenceEndDate: null,
     recurrenceLimit: null,
     attachments: [],
-    tags: Array.isArray(input.tags)
-      ? input.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
-      : [],
+    tags,
     isReimbursable: Boolean(input.isReimbursable),
     isTaxDeductible: Boolean(input.isTaxDeductible),
     isExcludedFromReports: Boolean(input.isExcludedFromReports),
@@ -1447,63 +1759,121 @@ export function applyUpdateTransaction(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,
 ): { nextSnapshot: LedgerSnapshot; updated: TransactionRecord } {
-  const id = typeof input.id === "string" ? input.id : "";
+  const id = assertNonEmptyId(input.id, "id");
   const index = snapshot.transactions.findIndex((t) => t.id === id);
   if (index === -1) {
     throw new WalletValidationError("transaction_not_found", `Transaction "${id}" not found.`);
   }
   const existing = snapshot.transactions[index];
 
-  const accountId =
-    typeof input.accountId === "string" ? input.accountId : existing.accountId;
-  const account = snapshot.accounts.find((a) => a.id === accountId && !a.isDeleted);
-  if (!account) {
+  let accountId = existing.accountId;
+  if (input.accountId !== undefined && input.accountId !== existing.accountId) {
+    const account = assertActiveAccount(snapshot, input.accountId, "account");
+    if (
+      account.type !== "cash" &&
+      existing.amount.currency.toUpperCase() !== account.currency.toUpperCase()
+    ) {
+      throw new WalletValidationError(
+        "currency_mismatch",
+        `Transaction currency "${existing.amount.currency.toUpperCase()}" does not match target account "${account.name}" currency "${account.currency.toUpperCase()}".`,
+      );
+    }
+    accountId = account.id;
+  }
+
+  let counterAccountId = existing.counterAccountId ?? null;
+  let counterAccountChanged = false;
+  const isTwoLegged =
+    TRANSFER_TYPES.has(existing.type) ||
+    existing.type === CARD_PAYMENT_TYPE ||
+    existing.type === "loan_repayment";
+  if (input.counterAccountId !== undefined) {
+    if (!isTwoLegged) {
+      if (input.counterAccountId !== null && input.counterAccountId !== "") {
+        throw new WalletValidationError(
+          "counter_account_not_allowed",
+          `counterAccountId cannot be set on "${existing.type}" transactions.`,
+        );
+      }
+    } else {
+      const counterRole =
+        existing.type === "loan_repayment" ? "loan" : "counter_account";
+      const counter = assertActiveAccount(
+        snapshot,
+        input.counterAccountId,
+        counterRole,
+      );
+      if (counter.id === accountId) {
+        throw new WalletValidationError(
+          "same_account_transfer",
+          "Source and destination accounts must be different.",
+        );
+      }
+      if (existing.type === CARD_PAYMENT_TYPE && counter.type !== "credit_card") {
+        throw new WalletValidationError(
+          "invalid_counter_account_type",
+          `card_payment destination account "${counter.name}" must be a "credit_card" account.`,
+        );
+      }
+      counterAccountChanged = counter.id !== existing.counterAccountId;
+      counterAccountId = counter.id;
+    }
+  } else if (isTwoLegged && counterAccountId === accountId) {
     throw new WalletValidationError(
-      "account_not_found",
-      `Active account "${accountId}" not found.`,
+      "same_account_transfer",
+      "Source and destination accounts must be different.",
     );
   }
 
   let amount = existing.amount;
+  let amountChanged = false;
   if (input.amountMinor !== undefined) {
     const minor =
       existing.type === "adjustment"
-        ? typeof input.amountMinor === "number" &&
-          Number.isInteger(input.amountMinor) &&
-          input.amountMinor !== 0
-          ? input.amountMinor
-          : (() => {
-              throw new WalletValidationError(
-                "invalid_amount",
-                "amountMinor must be a non-zero integer.",
-              );
-            })()
+        ? assertNonZeroInt(input.amountMinor, "amountMinor")
         : assertPositiveInt(input.amountMinor, "amountMinor");
-    amount = { amountMinor: minor, currency: existing.amount.currency };
+    amount = { amountMinor: minor, currency: existing.amount.currency.toUpperCase() };
+    amountChanged = minor !== existing.amount.amountMinor;
+  }
+
+  let counterAmount = existing.counterAmount ?? null;
+  if (isTwoLegged && counterAccountId) {
+    const counter = snapshot.accounts.find((a) => a.id === counterAccountId);
+    const counterCurrency = (
+      counter?.currency ??
+      existing.counterAmount?.currency ??
+      amount.currency
+    ).toUpperCase();
+    if (
+      input.counterAmountMinor !== undefined ||
+      amountChanged ||
+      counterAccountChanged
+    ) {
+      const resolvedCounterMinor = resolveCounterAmountMinor(
+        snapshot,
+        Math.abs(amount.amountMinor),
+        amount.currency,
+        counterCurrency,
+        input.counterAmountMinor,
+      );
+      counterAmount = { amountMinor: resolvedCounterMinor, currency: counterCurrency };
+    }
   }
 
   let categoryId = existing.categoryId ?? null;
   if (input.categoryId !== undefined) {
-    if (input.categoryId === null || input.categoryId === "") {
-      categoryId = null;
-    } else if (typeof input.categoryId === "string") {
-      const cat = snapshot.categories.find((c) => c.id === input.categoryId);
-      if (!cat) {
-        throw new WalletValidationError(
-          "category_not_found",
-          `Category "${input.categoryId}" not found.`,
-        );
-      }
-      categoryId = cat.id;
-    }
+    categoryId = assertCategoryForType(snapshot, input.categoryId, existing.type);
   }
 
-  const nextStatus =
-    typeof input.status === "string" ? input.status : existing.status;
-  if (
-    !["cleared", "pending", "scheduled", "paused", "void", "finished"].includes(nextStatus)
-  ) {
-    throw new WalletValidationError("invalid_status", `Invalid status "${nextStatus}".`);
+  let nextStatus = existing.status;
+  if (input.status !== undefined) {
+    if (typeof input.status !== "string" || !ALLOWED_TX_STATUSES.has(input.status)) {
+      throw new WalletValidationError(
+        "invalid_status",
+        `Invalid status "${String(input.status)}".`,
+      );
+    }
+    nextStatus = input.status;
   }
 
   const baseAmount = convertMoneyMinor(
@@ -1513,30 +1883,30 @@ export function applyUpdateTransaction(
   );
   const updated: TransactionRecord = {
     ...existing,
-    accountId: account.id,
+    accountId,
+    counterAccountId,
     amount,
     baseAmount,
+    counterAmount,
     categoryId,
     status: nextStatus,
     occurredAt:
       input.occurredAt !== undefined
-        ? assertIsoDate(input.occurredAt)
+        ? assertIsoDate(input.occurredAt, existing.occurredAt, "occurredAt")
         : existing.occurredAt,
     name:
       input.name !== undefined
-        ? typeof input.name === "string"
-          ? input.name.trim() || null
-          : null
+        ? assertOptionalString(input.name, "name", MAX_NAME_LENGTH)
         : existing.name ?? null,
     notes:
       input.notes !== undefined
-        ? typeof input.notes === "string"
-          ? input.notes.trim() || null
-          : null
+        ? assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH)
         : existing.notes ?? null,
-    tags: Array.isArray(input.tags)
-      ? input.tags.filter((t): t is string => typeof t === "string")
-      : existing.tags,
+    locationLabel:
+      input.locationLabel !== undefined
+        ? assertOptionalString(input.locationLabel, "locationLabel", MAX_LOCATION_LENGTH)
+        : existing.locationLabel ?? null,
+    tags: input.tags !== undefined ? assertTags(input.tags) : existing.tags,
   };
 
   const transactions = [...snapshot.transactions];
@@ -1549,8 +1919,9 @@ export function applyUpdateTransaction(
 
 export function applyDeleteTransaction(
   snapshot: LedgerSnapshot,
-  id: string,
+  idRaw: unknown,
 ): { nextSnapshot: LedgerSnapshot; deleted: TransactionRecord } {
+  const id = assertNonEmptyId(idRaw, "id");
   const index = snapshot.transactions.findIndex((t) => t.id === id);
   if (index === -1) {
     throw new WalletValidationError("transaction_not_found", `Transaction "${id}" not found.`);
@@ -1565,6 +1936,214 @@ export function applyDeleteTransaction(
   };
 }
 
+export function applyMergeTransactions(
+  snapshot: LedgerSnapshot,
+  input: Record<string, unknown>,
+): { nextSnapshot: LedgerSnapshot; merged: TransactionRecord; mergedIds: string[] } {
+  if (!Array.isArray(input.transactionIds)) {
+    throw new WalletValidationError(
+      "invalid_merge_ids",
+      "transactionIds must be an array of at least 2 transaction IDs.",
+    );
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const raw of input.transactionIds) {
+    const id = assertNonEmptyId(raw, "transactionIds[]");
+    if (seen.has(id)) {
+      throw new WalletValidationError(
+        "duplicate_transaction_ids",
+        `Duplicate transaction ID "${id}" provided to merge_transactions.`,
+      );
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  if (ids.length < 2) {
+    throw new WalletValidationError(
+      "insufficient_transactions",
+      "At least 2 distinct transactions are required to merge.",
+    );
+  }
+
+  const byId = new Map(snapshot.transactions.map((t) => [t.id, t]));
+  const targets: TransactionRecord[] = [];
+  for (const id of ids) {
+    const found = byId.get(id);
+    if (!found) {
+      throw new WalletValidationError(
+        "transaction_not_found",
+        `Transaction "${id}" not found.`,
+      );
+    }
+    targets.push(found);
+  }
+
+  for (const tx of targets) {
+    if (NON_MERGEABLE_TX_TYPES.has(tx.type)) {
+      throw new WalletValidationError(
+        "merge_type_not_allowed",
+        `Transaction "${tx.id}" has type "${tx.type}", which cannot be merged.`,
+      );
+    }
+    if (tx.status === "scheduled" || tx.status === "paused") {
+      throw new WalletValidationError(
+        "merge_status_not_allowed",
+        `Transaction "${tx.id}" is a "${tx.status}" planned payment and cannot be merged.`,
+      );
+    }
+  }
+
+  const firstAccountId = targets[0].accountId;
+  if (!targets.every((t) => t.accountId === firstAccountId)) {
+    throw new WalletValidationError(
+      "merge_account_mismatch",
+      "All transactions must belong to the same account to be merged.",
+    );
+  }
+  assertActiveAccount(snapshot, firstAccountId, "account");
+
+  const firstCurrency = targets[0].amount.currency.toUpperCase();
+  if (!targets.every((t) => t.amount.currency.toUpperCase() === firstCurrency)) {
+    throw new WalletValidationError(
+      "merge_currency_mismatch",
+      "All transactions must share the same currency to be merged.",
+    );
+  }
+
+  targets.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const latestTx = targets[0];
+
+  const firstType = targets[0].type;
+  const allSameType = targets.every((t) => t.type === firstType);
+
+  let netDeltaMinor = 0;
+  let netBaseDeltaMinor = 0;
+  for (const t of targets) {
+    const delta = sourceDelta(t);
+    netDeltaMinor += delta;
+    netBaseDeltaMinor +=
+      delta >= 0 ? Math.abs(t.baseAmount.amountMinor) : -Math.abs(t.baseAmount.amountMinor);
+  }
+
+  if (!allSameType && netDeltaMinor === 0) {
+    throw new WalletValidationError(
+      "merge_zero_amount",
+      "Merged transactions net to zero. Delete them individually or adjust amounts instead.",
+    );
+  }
+
+  const mergedType = allSameType
+    ? firstType
+    : netDeltaMinor >= 0
+      ? "income"
+      : "expense";
+
+  const totalAmountMinor = allSameType
+    ? targets.reduce((sum, t) => sum + t.amount.amountMinor, 0)
+    : Math.abs(netDeltaMinor);
+  const totalBaseAmountMinor = allSameType
+    ? targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
+    : Math.abs(netBaseDeltaMinor);
+
+  let effectiveCategoryId: string | null = null;
+  if (input.categoryId !== undefined) {
+    effectiveCategoryId = assertCategoryForType(snapshot, input.categoryId, mergedType);
+  } else {
+    const firstCat = targets[0].categoryId ?? null;
+    if (firstCat && targets.every((t) => (t.categoryId ?? null) === firstCat)) {
+      const cat = snapshot.categories.find((c) => c.id === firstCat);
+      if (cat && !cat.isArchived) {
+        const compatible =
+          (INCOME_TYPES.has(mergedType) && cat.kind === "income") ||
+          (EXPENSE_TYPES.has(mergedType) && cat.kind === "expense") ||
+          mergedType === "adjustment";
+        if (compatible) {
+          effectiveCategoryId = cat.id;
+        }
+      }
+    }
+  }
+
+  const explicitName = assertOptionalString(input.name, "name", MAX_NAME_LENGTH);
+  const effectiveName =
+    explicitName ??
+    targets.find((t) => t.name && t.name.trim().length > 0)?.name ??
+    "Merged transaction";
+
+  const explicitNotes = assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH);
+  const effectiveNotes =
+    explicitNotes ??
+    `Merged from ${targets.length} transactions:\n${targets
+      .map(
+        (t) =>
+          `• ${t.name ?? "Transaction"}: ${formatMoney(t.amount)} (${t.occurredAt.slice(0, 10)})`,
+      )
+      .join("\n")}`;
+
+  const mergedTags: string[] = [];
+  const tagSeen = new Set<string>();
+  for (const t of targets) {
+    for (const tag of t.tags) {
+      const key = tag.trim().toLowerCase();
+      if (key && !tagSeen.has(key) && mergedTags.length < MAX_TAGS) {
+        tagSeen.add(key);
+        mergedTags.push(tag.trim());
+      }
+    }
+  }
+
+  const merged: TransactionRecord = {
+    id: `tx_mcp_${randomUUID()}`,
+    type: mergedType,
+    status: targets.some((t) => t.status === "cleared") ? "cleared" : latestTx.status,
+    source: "mcp",
+    accountId: firstAccountId,
+    counterAccountId: null,
+    amount: { amountMinor: totalAmountMinor, currency: firstCurrency },
+    baseAmount: {
+      amountMinor: totalBaseAmountMinor,
+      currency: latestTx.baseAmount.currency.toUpperCase(),
+    },
+    counterAmount: null,
+    originalAmount: null,
+    fxRate: null,
+    originalFxRate: null,
+    categoryId: effectiveCategoryId,
+    occurredAt: latestTx.occurredAt,
+    locationLabel: latestTx.locationLabel ?? null,
+    paymentMethod: null,
+    name: effectiveName,
+    notes: effectiveNotes,
+    importBatchId: null,
+    recurrenceFrequency: null,
+    recurrenceInterval: 1,
+    recurrenceDaysOfWeek: null,
+    recurrenceDaysOfMonth: null,
+    recurrenceEndDate: null,
+    recurrenceLimit: null,
+    attachments: targets.flatMap((t) => t.attachments),
+    tags: mergedTags,
+    isReimbursable: targets.some((t) => t.isReimbursable),
+    isTaxDeductible: targets.some((t) => t.isTaxDeductible),
+    isExcludedFromReports: targets.every((t) => t.isExcludedFromReports),
+    sourceConfidence: null,
+    externalRef: null,
+    originalTransactionId: null,
+    postMode: null,
+  };
+
+  const remaining = snapshot.transactions.filter((t) => !seen.has(t.id));
+  return {
+    merged,
+    mergedIds: ids,
+    nextSnapshot: {
+      ...snapshot,
+      transactions: [merged, ...remaining],
+    },
+  };
+}
+
 export function applyCreatePlannedPayment(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,
@@ -1572,9 +2151,9 @@ export function applyCreatePlannedPayment(
 ): { nextSnapshot: LedgerSnapshot; created: TransactionRecord } {
   const frequency =
     typeof input.recurrenceFrequency === "string"
-      ? input.recurrenceFrequency
+      ? input.recurrenceFrequency.trim()
       : "monthly";
-  if (!["daily", "weekly", "monthly", "yearly"].includes(frequency)) {
+  if (!ALLOWED_RECURRENCE_FREQUENCIES.has(frequency)) {
     throw new WalletValidationError(
       "invalid_frequency",
       'recurrenceFrequency must be "daily", "weekly", "monthly", or "yearly".',
@@ -1584,6 +2163,26 @@ export function applyCreatePlannedPayment(
     input.recurrenceInterval !== undefined
       ? assertPositiveInt(input.recurrenceInterval, "recurrenceInterval")
       : 1;
+  if (
+    input.status !== undefined &&
+    input.status !== "scheduled" &&
+    input.status !== "paused"
+  ) {
+    throw new WalletValidationError(
+      "invalid_status",
+      'Planned payment status must be "scheduled" or "paused".',
+    );
+  }
+  if (
+    input.postMode !== undefined &&
+    input.postMode !== "auto" &&
+    input.postMode !== "manual"
+  ) {
+    throw new WalletValidationError(
+      "invalid_post_mode",
+      'postMode must be "auto" or "manual".',
+    );
+  }
   const status = input.status === "paused" ? "paused" : "scheduled";
   const baseResult = applyCreateTransaction(
     snapshot,
@@ -1597,7 +2196,9 @@ export function applyCreatePlannedPayment(
     recurrenceFrequency: frequency,
     recurrenceInterval: interval,
     recurrenceEndDate:
-      input.recurrenceEndDate != null ? assertIsoDate(input.recurrenceEndDate) : null,
+      input.recurrenceEndDate != null
+        ? assertIsoDate(input.recurrenceEndDate, undefined, "recurrenceEndDate")
+        : null,
     recurrenceLimit:
       input.recurrenceLimit != null
         ? assertPositiveInt(input.recurrenceLimit, "recurrenceLimit")
@@ -1618,26 +2219,12 @@ export function applyRecordLoanRepayment(
   input: Record<string, unknown>,
   now: Date = new Date(),
 ): { nextSnapshot: LedgerSnapshot; repayment: TransactionRecord } {
-  const loanId = typeof input.loanAccountId === "string" ? input.loanAccountId : "";
-  const loan = snapshot.accounts.find(
-    (a) => a.id === loanId && !a.isDeleted && (a.type === "loan" || a.type === "overdraft"),
-  );
-  if (!loan) {
-    throw new WalletValidationError("loan_not_found", `Active loan "${loanId}" not found.`);
-  }
+  const loan = assertActiveAccount(snapshot, input.loanAccountId, "loan");
   const sourceAccountId =
     typeof input.sourceAccountId === "string" && input.sourceAccountId.trim()
       ? input.sourceAccountId.trim()
       : loan.loanDetails?.repaymentSourceAccountId ?? "";
-  const source = snapshot.accounts.find(
-    (a) => a.id === sourceAccountId && !a.isDeleted,
-  );
-  if (!source) {
-    throw new WalletValidationError(
-      "source_account_not_found",
-      "A non-deleted sourceAccountId (or saved repayment source account) is required.",
-    );
-  }
+  const source = assertActiveAccount(snapshot, sourceAccountId, "source_account");
   if (source.id === loan.id) {
     throw new WalletValidationError(
       "same_account_repayment",
@@ -1646,16 +2233,20 @@ export function applyRecordLoanRepayment(
   }
 
   const amountMinor = assertPositiveInt(input.amountMinor, "amountMinor");
-  const counterMinor =
-    input.counterAmountMinor !== undefined
-      ? assertPositiveInt(input.counterAmountMinor, "counterAmountMinor")
-      : convertMoneyMinor(
-          snapshot,
-          { amountMinor, currency: source.currency },
-          loan.currency,
-        ).amountMinor;
+  const counterMinor = resolveCounterAmountMinor(
+    snapshot,
+    amountMinor,
+    source.currency,
+    loan.currency,
+    input.counterAmountMinor,
+  );
 
-  const amount: Money = { amountMinor, currency: source.currency };
+  const name =
+    assertOptionalString(input.name, "name", MAX_NAME_LENGTH) ??
+    `Repayment · ${loan.name}`;
+  const notes = assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH);
+
+  const amount: Money = { amountMinor, currency: source.currency.toUpperCase() };
   const repayment: TransactionRecord = {
     id: `tx_loan_${randomUUID()}`,
     type: "loan_repayment",
@@ -1665,19 +2256,16 @@ export function applyRecordLoanRepayment(
     counterAccountId: loan.id,
     amount,
     baseAmount: convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency),
-    counterAmount: { amountMinor: counterMinor, currency: loan.currency },
+    counterAmount: { amountMinor: counterMinor, currency: loan.currency.toUpperCase() },
     originalAmount: null,
     fxRate: null,
     originalFxRate: null,
     categoryId: null,
-    occurredAt: assertIsoDate(input.occurredAt, now.toISOString()),
+    occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),
     locationLabel: null,
     paymentMethod: null,
-    name:
-      typeof input.name === "string" && input.name.trim()
-        ? input.name.trim()
-        : `Repayment · ${loan.name}`,
-    notes: typeof input.notes === "string" ? input.notes.trim() || null : null,
+    name,
+    notes,
     importBatchId: null,
     recurrenceFrequency: null,
     recurrenceInterval: 1,
@@ -1716,31 +2304,64 @@ export function applyCreateAccount(
       "Account name must be 1 to 60 characters.",
     );
   }
-  const type = typeof input.type === "string" ? input.type : "bank";
-  if (
-    !["bank", "cash", "credit_card", "investment", "loan", "overdraft", "other"].includes(
-      type,
-    )
-  ) {
+  const type = typeof input.type === "string" ? input.type.trim() : "bank";
+  if (!ALLOWED_ACCOUNT_TYPES.has(type)) {
     throw new WalletValidationError("invalid_account_type", `Unsupported account type "${type}".`);
   }
-  const currency = (
-    typeof input.currency === "string" && input.currency.trim()
-      ? input.currency.trim()
-      : snapshot.preferences.baseCurrency
-  ).toUpperCase();
+  const currency =
+    input.currency !== undefined && input.currency !== null && input.currency !== ""
+      ? assertCurrencyCode(input.currency, "currency")
+      : snapshot.preferences.baseCurrency.toUpperCase();
   const openingBalanceMinor =
     input.openingBalanceMinor === undefined
       ? 0
       : typeof input.openingBalanceMinor === "number" &&
-          Number.isInteger(input.openingBalanceMinor)
+          Number.isSafeInteger(input.openingBalanceMinor)
         ? input.openingBalanceMinor
         : (() => {
             throw new WalletValidationError(
               "invalid_amount",
-              "openingBalanceMinor must be an integer in minor units.",
+              "openingBalanceMinor must be a safe integer in minor units.",
             );
           })();
+
+  let creditLimit: Money | null = null;
+  if (input.creditLimitMinor !== undefined && input.creditLimitMinor !== null) {
+    creditLimit = {
+      amountMinor: assertNonNegativeInt(input.creditLimitMinor, "creditLimitMinor"),
+      currency,
+    };
+  }
+
+  let interestRatePercent: number | null = null;
+  if (input.interestRatePercent !== undefined && input.interestRatePercent !== null) {
+    if (
+      typeof input.interestRatePercent !== "number" ||
+      !Number.isFinite(input.interestRatePercent) ||
+      input.interestRatePercent < 0 ||
+      input.interestRatePercent > 100
+    ) {
+      throw new WalletValidationError(
+        "invalid_interest_rate",
+        "interestRatePercent must be a finite number between 0 and 100.",
+      );
+    }
+    interestRatePercent = input.interestRatePercent;
+  }
+
+  let repaymentSourceAccountId: string | null = null;
+  if (
+    input.repaymentSourceAccountId !== undefined &&
+    input.repaymentSourceAccountId !== null &&
+    input.repaymentSourceAccountId !== ""
+  ) {
+    const src = assertActiveAccount(
+      snapshot,
+      input.repaymentSourceAccountId,
+      "source_account",
+    );
+    repaymentSourceAccountId = src.id;
+  }
 
   const isLoan = type === "loan" || type === "overdraft";
   const principalMinor = isLoan ? -Math.abs(openingBalanceMinor) : openingBalanceMinor;
@@ -1753,21 +2374,18 @@ export function applyCreateAccount(
     ...(type === "cash"
       ? { openingBalances: [{ amountMinor: principalMinor, currency }] }
       : {}),
-    institution:
-      typeof input.institution === "string" ? input.institution.trim() || null : null,
-    groupName: typeof input.groupName === "string" ? input.groupName.trim() || null : null,
+    institution: assertOptionalString(
+      input.institution,
+      "institution",
+      MAX_INSTITUTION_LENGTH,
+    ),
+    groupName: assertOptionalString(input.groupName, "groupName", 60),
     loanDetails: isLoan
       ? {
           loanKind: "borrowed",
           principal: { amountMinor: Math.abs(principalMinor), currency },
-          interestRatePercent:
-            typeof input.interestRatePercent === "number"
-              ? input.interestRatePercent
-              : null,
-          repaymentSourceAccountId:
-            typeof input.repaymentSourceAccountId === "string"
-              ? input.repaymentSourceAccountId
-              : null,
+          interestRatePercent,
+          repaymentSourceAccountId,
           recurrenceFrequency: "monthly",
           recurrenceInterval: 1,
         }
@@ -1779,11 +2397,7 @@ export function applyCreateAccount(
     isArchived: false,
     isDeleted: false,
     sortOrder: snapshot.accounts.length,
-    creditLimit:
-      typeof input.creditLimitMinor === "number" &&
-      Number.isInteger(input.creditLimitMinor)
-        ? { amountMinor: Math.abs(input.creditLimitMinor), currency }
-        : null,
+    creditLimit,
   };
 
   return {
@@ -1799,23 +2413,35 @@ export function applyUpdateAccount(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,
 ): { nextSnapshot: LedgerSnapshot; updated: Account } {
-  const id = typeof input.id === "string" ? input.id : "";
+  const id = assertNonEmptyId(input.id, "id");
   const index = snapshot.accounts.findIndex((a) => a.id === id && !a.isDeleted);
   if (index === -1) {
     throw new WalletValidationError("account_not_found", `Active account "${id}" not found.`);
   }
   const existing = snapshot.accounts[index];
+
+  let nextName = existing.name;
+  if (input.name !== undefined) {
+    const trimmed = typeof input.name === "string" ? input.name.trim() : "";
+    if (!trimmed || trimmed.length > 60) {
+      throw new WalletValidationError(
+        "invalid_name",
+        "Account name must be 1 to 60 characters.",
+      );
+    }
+    nextName = trimmed;
+  }
+
   const updated: Account = {
     ...existing,
-    ...(typeof input.name === "string" && input.name.trim()
-      ? { name: input.name.trim() }
-      : {}),
+    name: nextName,
     ...(input.institution !== undefined
       ? {
-          institution:
-            typeof input.institution === "string"
-              ? input.institution.trim() || null
-              : null,
+          institution: assertOptionalString(
+            input.institution,
+            "institution",
+            MAX_INSTITUTION_LENGTH,
+          ),
         }
       : {}),
     ...(typeof input.showOnHome === "boolean" ? { showOnHome: input.showOnHome } : {}),

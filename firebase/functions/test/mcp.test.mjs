@@ -553,3 +553,356 @@ test("Empty/unsynced cloud wallet returns clean notice without fabricating empty
   assert.equal(summary.status, 200);
   assert.equal(summary.body.hasCloudBackup, false);
 });
+
+test("Strict MCP validation covers income/expense/transfer, category kind, archived records, FX, delete, and merge", async () => {
+  const base = decodeSnapshot({
+    preferences: {
+      baseCurrency: "USD",
+      displayCurrency: "USD",
+      enabledCurrencies: ["USD", "EUR"],
+      locale: "en_US",
+      startDayOfMonth: 1,
+      hideSkippedInHistory: false,
+    },
+    accounts: [
+      {
+        id: "acc-bank",
+        name: "Checking",
+        type: "bank",
+        currency: "USD",
+        openingBalance: { amountMinor: 100000, currency: "USD" },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 0,
+      },
+      {
+        id: "acc-savings",
+        name: "Savings",
+        type: "bank",
+        currency: "USD",
+        openingBalance: { amountMinor: 50000, currency: "USD" },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 1,
+      },
+      {
+        id: "acc-eur",
+        name: "Euro Account",
+        type: "bank",
+        currency: "EUR",
+        openingBalance: { amountMinor: 20000, currency: "EUR" },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 2,
+      },
+      {
+        id: "acc-card",
+        name: "Credit Card",
+        type: "credit_card",
+        currency: "USD",
+        openingBalance: { amountMinor: 0, currency: "USD" },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 3,
+      },
+      {
+        id: "acc-archived",
+        name: "Archived Bank",
+        type: "bank",
+        currency: "USD",
+        openingBalance: { amountMinor: 10000, currency: "USD" },
+        isArchived: true,
+        isDeleted: false,
+        sortOrder: 4,
+      },
+    ],
+    categories: [
+      { id: "cat-food", name: "Dining", kind: "expense", isArchived: false, sortOrder: 0 },
+      { id: "cat-sal", name: "Salary", kind: "income", isArchived: false, sortOrder: 1 },
+      { id: "cat-old", name: "Old Expense", kind: "expense", isArchived: true, sortOrder: 2 },
+    ],
+    transactions: [
+      {
+        id: "tx-exp-1",
+        type: "expense",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-bank",
+        amount: { amountMinor: 1200, currency: "USD" },
+        baseAmount: { amountMinor: 1200, currency: "USD" },
+        categoryId: "cat-food",
+        occurredAt: "2026-12-20T10:00:00.000Z",
+        name: "Coffee A",
+        tags: ["Morning"],
+      },
+      {
+        id: "tx-exp-2",
+        type: "expense",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-bank",
+        amount: { amountMinor: 800, currency: "USD" },
+        baseAmount: { amountMinor: 800, currency: "USD" },
+        categoryId: "cat-food",
+        occurredAt: "2026-12-21T10:00:00.000Z",
+        name: "Coffee B",
+        tags: ["morning", "cafe"],
+      },
+      {
+        id: "tx-inc-1",
+        type: "income",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-bank",
+        amount: { amountMinor: 1200, currency: "USD" },
+        baseAmount: { amountMinor: 1200, currency: "USD" },
+        categoryId: "cat-sal",
+        occurredAt: "2026-12-22T10:00:00.000Z",
+        name: "Reimbursement",
+      },
+      {
+        id: "tx-other-acc",
+        type: "expense",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-savings",
+        amount: { amountMinor: 500, currency: "USD" },
+        baseAmount: { amountMinor: 500, currency: "USD" },
+        categoryId: "cat-food",
+        occurredAt: "2026-12-22T11:00:00.000Z",
+        name: "Other",
+      },
+      {
+        id: "tx-xfer",
+        type: "transfer",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-bank",
+        counterAccountId: "acc-savings",
+        amount: { amountMinor: 2500, currency: "USD" },
+        baseAmount: { amountMinor: 2500, currency: "USD" },
+        counterAmount: { amountMinor: 2500, currency: "USD" },
+        occurredAt: "2026-12-22T12:00:00.000Z",
+        name: "To Savings",
+      },
+      {
+        id: "tx-plan",
+        type: "expense",
+        status: "scheduled",
+        source: "manual",
+        accountId: "acc-bank",
+        amount: { amountMinor: 1000, currency: "USD" },
+        baseAmount: { amountMinor: 1000, currency: "USD" },
+        occurredAt: "2026-12-30T10:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+        name: "Monthly Plan",
+      },
+    ],
+  });
+
+  const gateway = createMemoryGateway(base);
+  const auth = {
+    token: {
+      id: "tok-write",
+      uid: "u1",
+      name: "Writer",
+      tokenHash: "b".repeat(64),
+      tokenPrefix: "1w_mcp_wri...",
+      scope: "write",
+      createdAtMs: 0,
+      expiresAtMs: null,
+      revokedAtMs: null,
+      lastUsedAtMs: null,
+      usageCount: 0,
+    },
+  };
+
+  const call = (name, args) =>
+    handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      gateway,
+      auth,
+    ).then((r) => r.result);
+
+  // 1. Category kind mismatch: income category on expense
+  const catMismatch1 = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-bank",
+    amountMinor: 500,
+    categoryId: "cat-sal",
+  });
+  assert.equal(catMismatch1.isError, true);
+  assert.equal(catMismatch1.structuredContent.error, "category_kind_mismatch");
+
+  // 2. Category kind mismatch: expense category on income
+  const catMismatch2 = await call("create_transaction", {
+    type: "income",
+    accountId: "acc-bank",
+    amountMinor: 500,
+    categoryId: "cat-food",
+  });
+  assert.equal(catMismatch2.isError, true);
+  assert.equal(catMismatch2.structuredContent.error, "category_kind_mismatch");
+
+  // 3. Archived category rejected
+  const archivedCat = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-bank",
+    amountMinor: 500,
+    categoryId: "cat-old",
+  });
+  assert.equal(archivedCat.isError, true);
+  assert.equal(archivedCat.structuredContent.error, "category_archived");
+
+  // 4. Category rejected on transfer
+  const xferCat = await call("create_transaction", {
+    type: "transfer",
+    accountId: "acc-bank",
+    counterAccountId: "acc-savings",
+    amountMinor: 1000,
+    categoryId: "cat-food",
+  });
+  assert.equal(xferCat.isError, true);
+  assert.equal(xferCat.structuredContent.error, "category_not_allowed_for_transfer");
+
+  // 5. Archived account rejected
+  const archivedAcc = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-archived",
+    amountMinor: 500,
+  });
+  assert.equal(archivedAcc.isError, true);
+  assert.equal(archivedAcc.structuredContent.error, "account_archived");
+
+  // 6. Currency mismatch on non-cash account
+  const currencyMismatch = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-bank",
+    amountMinor: 500,
+    currency: "EUR",
+  });
+  assert.equal(currencyMismatch.isError, true);
+  assert.equal(currencyMismatch.structuredContent.error, "currency_mismatch");
+
+  // 7. Cross-currency transfer without FX rate or explicit counterAmountMinor fails cleanly
+  const missingFx = await call("create_transaction", {
+    type: "transfer",
+    accountId: "acc-bank",
+    counterAccountId: "acc-eur",
+    amountMinor: 1000,
+  });
+  assert.equal(missingFx.isError, true);
+  assert.equal(missingFx.structuredContent.error, "missing_fx_rate");
+
+  // 8. Cross-currency transfer WITH explicit counterAmountMinor succeeds
+  const okFxTransfer = await call("create_transaction", {
+    type: "transfer",
+    accountId: "acc-bank",
+    counterAccountId: "acc-eur",
+    amountMinor: 1000,
+    counterAmountMinor: 920,
+    name: "Wire to EUR",
+  });
+  assert.equal(okFxTransfer.isError, undefined);
+  assert.equal(okFxTransfer.structuredContent.transaction.counterAmountMinor, 920);
+  assert.equal(okFxTransfer.structuredContent.transaction.counterCurrency, "EUR");
+
+  // 9. card_payment requires credit_card destination
+  const badCardPay = await call("create_transaction", {
+    type: "card_payment",
+    accountId: "acc-bank",
+    counterAccountId: "acc-savings",
+    amountMinor: 500,
+  });
+  assert.equal(badCardPay.isError, true);
+  assert.equal(badCardPay.structuredContent.error, "invalid_counter_account_type");
+
+  // 10. Valid card_payment to credit_card succeeds
+  const okCardPay = await call("create_transaction", {
+    type: "card_payment",
+    accountId: "acc-bank",
+    counterAccountId: "acc-card",
+    amountMinor: 500,
+  });
+  assert.equal(okCardPay.isError, undefined);
+
+  // 11. update_transaction validates category kind mismatch
+  const badUpdateCat = await call("update_transaction", {
+    id: "tx-exp-1",
+    categoryId: "cat-sal",
+  });
+  assert.equal(badUpdateCat.isError, true);
+  assert.equal(badUpdateCat.structuredContent.error, "category_kind_mismatch");
+
+  // 12. delete_transaction rejects empty or missing id
+  const badDel = await call("delete_transaction", { id: "   " });
+  assert.equal(badDel.isError, true);
+  assert.equal(badDel.structuredContent.error, "invalid_id");
+
+  const missingDel = await call("delete_transaction", { id: "does-not-exist" });
+  assert.equal(missingDel.isError, true);
+  assert.equal(missingDel.structuredContent.error, "transaction_not_found");
+
+  // 13. merge_transactions validations
+  const mergeDup = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-exp-1"],
+  });
+  assert.equal(mergeDup.isError, true);
+  assert.equal(mergeDup.structuredContent.error, "duplicate_transaction_ids");
+
+  const mergeAccMismatch = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-other-acc"],
+  });
+  assert.equal(mergeAccMismatch.isError, true);
+  assert.equal(mergeAccMismatch.structuredContent.error, "merge_account_mismatch");
+
+  const mergeXfer = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-xfer"],
+  });
+  assert.equal(mergeXfer.isError, true);
+  assert.equal(mergeXfer.structuredContent.error, "merge_type_not_allowed");
+
+  const mergePlan = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-plan"],
+  });
+  assert.equal(mergePlan.isError, true);
+  assert.equal(mergePlan.structuredContent.error, "merge_status_not_allowed");
+
+  const mergeZero = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-inc-1"],
+  });
+  assert.equal(mergeZero.isError, true);
+  assert.equal(mergeZero.structuredContent.error, "merge_zero_amount");
+
+  const mergeBadCat = await call("merge_transactions", {
+    transactionIds: ["tx-exp-1", "tx-exp-2"],
+    categoryId: "cat-sal",
+  });
+  assert.equal(mergeBadCat.isError, true);
+  assert.equal(mergeBadCat.structuredContent.error, "category_kind_mismatch");
+
+  // 14. Valid merge via REST route sums amounts, deduplicates tags, preserves category, replaces originals
+  const mergeOk = await handleRestApiRequest(
+    {
+      method: "POST",
+      path: "/v1/transactions/merge",
+      query: {},
+      body: {
+        transactionIds: ["tx-exp-1", "tx-exp-2"],
+        name: "Combined Coffee",
+      },
+    },
+    gateway,
+    auth,
+  );
+  assert.equal(mergeOk.status, 200);
+  assert.equal(mergeOk.body.transaction.type, "expense");
+  assert.equal(mergeOk.body.transaction.amountMinor, 2000);
+  assert.equal(mergeOk.body.transaction.categoryId, "cat-food");
+  assert.equal(mergeOk.body.transaction.name, "Combined Coffee");
+  assert.deepEqual(mergeOk.body.transaction.tags, ["morning", "cafe"]);
+  const afterSnap = gateway.getCurrentSnapshot();
+  assert.equal(afterSnap.transactions.some((t) => t.id === "tx-exp-1"), false);
+  assert.equal(afterSnap.transactions.some((t) => t.id === "tx-exp-2"), false);
+});

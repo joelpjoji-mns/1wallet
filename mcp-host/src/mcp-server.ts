@@ -11,6 +11,7 @@ import {
   applyCreatePlannedPayment,
   applyCreateTransaction,
   applyDeleteTransaction,
+  applyMergeTransactions,
   applyRecordLoanRepayment,
   applyUpdateAccount,
   applyUpdateTransaction,
@@ -217,19 +218,22 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "update_transaction",
     description:
-      "[Write] Update fields on an existing transaction by id. Requires a Read & Write token.",
+      "[Write] Update fields on an existing transaction by id. Validates account/category status, category kind compatibility, currency, and transfer legs. Requires a Read & Write token.",
     scope: "write",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" },
         accountId: { type: "string" },
+        counterAccountId: { type: "string", description: "Destination account for transfer, card_payment, or loan_repayment." },
         amountMinor: { type: "integer" },
+        counterAmountMinor: { type: "integer", description: "Optional destination amountMinor for cross-currency transfers." },
         categoryId: { type: ["string", "null"] },
         status: { type: "string", enum: ["cleared", "pending", "scheduled", "paused", "void", "finished"] },
         occurredAt: { type: "string" },
         name: { type: ["string", "null"] },
         notes: { type: ["string", "null"] },
+        locationLabel: { type: ["string", "null"] },
         tags: { type: "array", items: { type: "string" } },
       },
       required: ["id"],
@@ -240,7 +244,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "delete_transaction",
     description:
-      "[Write] Permanently remove a transaction by id. Requires a Read & Write token.",
+      "[Write] Permanently remove a transaction by id. Validates that the transaction exists in the authenticated user's wallet. Requires a Read & Write token.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -248,6 +252,32 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         id: { type: "string" },
       },
       required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+  },
+  {
+    name: "merge_transactions",
+    description:
+      "[Write] Merge 2 or more existing non-transfer transactions from the same active account and currency into a single transaction. Validates ownership, account/currency match, non-zero net amount, category existence/kind compatibility, and replaces the original records. Requires a Read & Write token.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        transactionIds: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 2,
+          description: "Distinct IDs of the transactions to merge (must share the same account and currency).",
+        },
+        categoryId: {
+          type: ["string", "null"],
+          description: "Optional category ID for the merged transaction. Must be non-archived and match the merged income/expense kind.",
+        },
+        name: { type: ["string", "null"], description: "Optional title for the merged transaction." },
+        notes: { type: ["string", "null"], description: "Optional notes for the merged transaction." },
+      },
+      required: ["transactionIds"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
@@ -828,7 +858,7 @@ export async function executeToolCall(
         case "delete_transaction": {
           const { nextSnapshot, deleted } = applyDeleteTransaction(
             snapshot,
-            String(args.id ?? ""),
+            args.id,
           );
           return {
             nextSnapshot,
@@ -836,6 +866,20 @@ export async function executeToolCall(
               ok: true,
               deletedId: deleted.id,
               deletedName: deleted.name ?? null,
+            },
+          };
+        }
+        case "merge_transactions": {
+          const { nextSnapshot, merged, mergedIds } = applyMergeTransactions(
+            snapshot,
+            args,
+          );
+          return {
+            nextSnapshot,
+            result: {
+              ok: true,
+              mergedIds,
+              transaction: sanitizeTransactionView(nextSnapshot, merged),
             },
           };
         }
@@ -1011,12 +1055,13 @@ export async function handleJsonRpcMessage(
         },
         serverInfo: {
           name: "1wallet-mcp",
-          version: "1.0.0",
+          version: "1.1.0",
         },
         instructions:
           `Connected to 1Wallet MCP server (${auth.token.scope === "write" ? "Read & Write" : "Read-only"} access` +
           `${auth.token.expiresAtMs != null ? `, expires ${new Date(auth.token.expiresAtMs).toISOString()}` : ""}). ` +
-          "All monetary amounts use integer minor units (e.g., 1250 = $12.50 in USD) alongside formatted strings.",
+          "All monetary amounts use integer minor units (e.g., 1250 = $12.50 in USD) alongside formatted strings. " +
+          "All mutations strictly validate account status, currency codes, FX availability, and category kind compatibility.",
       });
     }
 
@@ -1181,6 +1226,9 @@ export async function handleRestApiRequest(
   }
   if (method === "POST" && cleanPath === "/v1/transactions") {
     return runTool("create_transaction", isPlainObjectRecord(req.body), 201);
+  }
+  if (method === "POST" && cleanPath === "/v1/transactions/merge") {
+    return runTool("merge_transactions", isPlainObjectRecord(req.body), 200);
   }
   const txMatch = /^\/v1\/transactions\/([^/]+)$/.exec(cleanPath);
   if (txMatch) {

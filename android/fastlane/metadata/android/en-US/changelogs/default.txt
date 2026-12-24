@@ -1,1 +1,2 @@
-- Updated Android LaunchTheme styles for edge-to-edge display and API 31+ cutout handling (windowDrawsSystemBarBackgrounds=true and windowLayoutInDisplayCutoutMode=always)
+- Added MCP merge_transactions tool to combine same-account transactions
+- Enforced strict MCP validation for category kinds, archived accounts/categories, currencies, FX rates, transfers, deletes, and merges

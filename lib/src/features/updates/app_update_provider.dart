@@ -180,6 +180,28 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.49',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.49',
+    versionCode: 49,
+    runtimeVersion: '1.0.49',
+    releaseType: 'full',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T00:28:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added MCP merge_transactions tool (and POST /v1/transactions/merge) to merge transactions from the same account and currency',
+        'Added thorough MCP validation for income, expense, transfer, card payment, loan repayment, update, delete, and merge operations (category kind, archived records, currency, FX rate, and safe integer checks)',
+      ],
+      bugFixes: const [],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.48',
     platform: 'android',
     channel: 'stable',

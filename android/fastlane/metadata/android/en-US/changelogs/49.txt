@@ -1,0 +1,2 @@
+- Added MCP merge_transactions tool to combine same-account transactions
+- Enforced strict MCP validation for category kinds, archived accounts/categories, currencies, FX rates, transfers, deletes, and merges

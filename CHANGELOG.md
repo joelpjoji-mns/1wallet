@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.49] - 2026-12-24
+
+### Added
+- **MCP `merge_transactions` tool & REST route (`POST /v1/transactions/merge`)**: Merge two or more non-transfer transactions from the same active account and currency into a single record while preserving exact ledger math, tags, attachments, and category validation.
+
+### Changed
+- **Thorough MCP write validation**: Enforced strict validation across `create_transaction`, `update_transaction`, `delete_transaction`, `merge_transactions`, `create_planned_payment`, `record_loan_repayment`, `create_account`, and `update_account` — including category existence/archive/kind checks (`income` vs `expense`, disallowed on transfers), active/non-archived account checks, `credit_card` enforcement for `card_payment`, 3-letter ISO currency matching, explicit FX rate/amount checks for cross-currency transfers, safe integer amounts, strict ISO-8601 dates, and tag/field bounds.
+
 ## [1.0.48] - 2026-12-19
 
 ### Fixed
