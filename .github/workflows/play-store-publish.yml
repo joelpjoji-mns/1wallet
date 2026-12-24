@@ -144,6 +144,9 @@ jobs:
       - name: Install Dependencies
         run: flutter pub get
 
+      - name: Create placeholder config.env for asset check
+        run: touch config.env
+
       - name: Static Analysis
         run: flutter analyze --no-fatal-infos
 

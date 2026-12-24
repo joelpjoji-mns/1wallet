@@ -29,7 +29,7 @@
 
   <p align="center">
     <!-- Download Badge -->
-    <a href="https://play.google.com/store/apps/details?id=com.joelpjoji.one.wallet"><img src="https://img.shields.io/badge/Download%20it%20on-Google%20Play-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Download it on Google Play"></a>
+    <a href="https://play.google.com/store/apps/details?id=com.joelpjoji.one.wallet"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="64" alt="Get it on Google Play"></a>
   </p>
 
 ## 🚀 The Definitive Digital Wallet Experience
