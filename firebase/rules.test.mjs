@@ -132,7 +132,7 @@ test('discovery progress is owner-only, bounded, and cannot undo completion', as
     introduced: [
       'settings', 'review-inbox', 'planned-payments', 'loans', 'loan-forecast',
       'account-details', 'notification-capture', 'calendar-days',
-      'statement-import', 'home-widgets', 'personalization',
+      'home-widgets', 'personalization',
     ],
     updatedAt: new Date(),
   };

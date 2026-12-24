@@ -84,7 +84,7 @@ abstract final class SecureKeyStore {
     try {
       return await _decryptLegacy(stored);
     } catch (e) {
-      debugPrint('Legacy decryption failed: $e');
+      debugPrint('Legacy decryption failed: ${e.runtimeType}');
       return stored;
     }
   });

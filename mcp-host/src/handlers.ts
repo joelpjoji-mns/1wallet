@@ -14,6 +14,34 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://wallet-1a5af.firebaseapp.com",
 ];
 
+// Lightweight per-token sliding-window limiter (best-effort per runtime instance).
+const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
+const MCP_RATE_LIMIT_MAX_REQUESTS = 120;
+const tokenRequestBuckets = new Map<string, number[]>();
+
+function enforceTokenRateLimit(tokenId: string, nowMs = Date.now()): void {
+  const cutoff = nowMs - MCP_RATE_LIMIT_WINDOW_MS;
+  const timestamps = (tokenRequestBuckets.get(tokenId) ?? []).filter((t) => t > cutoff);
+  if (timestamps.length >= MCP_RATE_LIMIT_MAX_REQUESTS) {
+    tokenRequestBuckets.set(tokenId, timestamps);
+    throw new McpHttpError(
+      429,
+      "rate_limited",
+      `Rate limit exceeded (${MCP_RATE_LIMIT_MAX_REQUESTS} requests per minute per token). Please slow down and retry.`,
+    );
+  }
+  timestamps.push(nowMs);
+  tokenRequestBuckets.set(tokenId, timestamps);
+  // Prevent unbounded growth on long-lived containers.
+  if (tokenRequestBuckets.size > 5000) {
+    for (const [key, list] of tokenRequestBuckets.entries()) {
+      if (list.length === 0 || list[list.length - 1] <= cutoff) {
+        tokenRequestBuckets.delete(key);
+      }
+    }
+  }
+}
+
 export interface HttpReqLike extends IncomingMessage {
   body?: unknown;
   query?: Record<string, string | string[] | undefined>;
@@ -276,6 +304,7 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
       req.headers.authorization,
       requiredScope,
     );
+    enforceTokenRateLimit(tokenRecord.id);
 
     if (isRestRoute) {
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
@@ -363,6 +392,9 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
     sendJson(res, 200, rpcResponse);
   } catch (error) {
     if (error instanceof McpHttpError) {
+      if (error.statusCode === 429) {
+        res.setHeader("Retry-After", "60");
+      }
       if (error.statusCode === 401) {
         res.setHeader(
           "WWW-Authenticate",

@@ -190,8 +190,8 @@ service cloud.firestore {
           'minSdk',
           'estimatedDownloadSeconds'
         ]) &&
-        data.downloadUrl is string && data.downloadUrl.matches('^https?://.+') &&
-        (!('url' in data) || (data.url is string && data.url.matches('^https?://.+'))) &&
+        data.downloadUrl is string && data.downloadUrl.matches('^https://.+') &&
+        (!('url' in data) || (data.url is string && data.url.matches('^https://.+'))) &&
         data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 160 &&
         data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 250000000 &&
         data.sha256 is string && data.sha256.matches('^(sha256:)?[0-9a-f]{64}$') &&
@@ -211,13 +211,13 @@ service cloud.firestore {
           'minimumOsVersion'
         ]) &&
         (
-          ('appStoreUrl' in data && data.appStoreUrl is string && data.appStoreUrl.matches('^https?://.+')) ||
-          ('testFlightUrl' in data && data.testFlightUrl is string && data.testFlightUrl.matches('^https?://.+')) ||
-          ('buildUrl' in data && data.buildUrl is string && data.buildUrl.matches('^https?://.+'))
+          ('appStoreUrl' in data && data.appStoreUrl is string && data.appStoreUrl.matches('^https://.+')) ||
+          ('testFlightUrl' in data && data.testFlightUrl is string && data.testFlightUrl.matches('^https://.+')) ||
+          ('buildUrl' in data && data.buildUrl is string && data.buildUrl.matches('^https://.+'))
         ) &&
-        (!('appStoreUrl' in data) || (data.appStoreUrl is string && data.appStoreUrl.matches('^https?://.+'))) &&
-        (!('testFlightUrl' in data) || (data.testFlightUrl is string && data.testFlightUrl.matches('^https?://.+'))) &&
-        (!('buildUrl' in data) || (data.buildUrl is string && data.buildUrl.matches('^https?://.+'))) &&
+        (!('appStoreUrl' in data) || (data.appStoreUrl is string && data.appStoreUrl.matches('^https://.+'))) &&
+        (!('testFlightUrl' in data) || (data.testFlightUrl is string && data.testFlightUrl.matches('^https://.+'))) &&
+        (!('buildUrl' in data) || (data.buildUrl is string && data.buildUrl.matches('^https://.+'))) &&
         (!('appStoreId' in data) || (data.appStoreId is string && data.appStoreId.matches('^[0-9]{1,32}$'))) &&
         (!('bundleIdentifier' in data) || (data.bundleIdentifier is string && data.bundleIdentifier.matches('^[A-Za-z0-9.-]{1,160}$'))) &&
         (!('minimumOsVersion' in data) || (data.minimumOsVersion is string && data.minimumOsVersion.matches('^[0-9.]{1,20}$')));
@@ -333,7 +333,7 @@ service cloud.firestore {
               data.skippedSteps is list && data.skippedSteps.size() <= 6 &&
               data.skippedSteps.hasOnly([0, 1, 2, 3, 4, 5]) &&
               data.introduced is list && data.introduced.size() <= 32 &&
-              data.introduced.hasOnly(['settings', 'statement-import', 'planned-payments',
+              data.introduced.hasOnly(['settings', 'planned-payments',
                 'review-inbox', 'guide-account', 'guide-record', 'loans',
                 'loan-forecast', 'account-details', 'notification-capture',
                 'calendar-days', 'home-widgets', 'personalization'])));
