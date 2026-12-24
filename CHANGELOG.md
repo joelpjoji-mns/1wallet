@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.55] - 2026-12-24
+
+### Fixed
+- **AMOLED & Light/Dark header gray tint bug**: Set `backgroundColor: Colors.transparent`, `surfaceStyle: GlassAppBarSurfaceStyle.transparent`, and `automaticSurfaceVisibility: false` on both `GlassAppBar` instances (`AppHeader` and `RouteScaffold`) so `liquid_glass_widgets 1.33.0`'s new `automatic` scroll-under blur surface no longer turns the top header bar gray after navigating back from Sync or scrolling.
+
+---
+
 ## [1.0.54] - 2026-12-24
 
 ### Added

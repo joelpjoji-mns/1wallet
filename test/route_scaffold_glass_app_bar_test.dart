@@ -16,6 +16,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/features/common/route_scaffold.dart';
@@ -309,6 +310,34 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Drawer Route'), findsNothing);
+      },
+    );
+  });
+
+  group('AMOLED & theme transparency guard', () {
+    testWidgets(
+      'AppHeader and RouteScaffold disable automatic GlassAppBar scroll-under gray blur',
+      (tester) async {
+        await pumpAtWidth(
+          tester,
+          390,
+          const Column(
+            children: [
+              AppHeader(title: '1Wallet'),
+              Expanded(
+                child: RouteScaffold(title: 'Sync', child: Text('body')),
+              ),
+            ],
+          ),
+        );
+
+        final bars = tester.widgetList<GlassAppBar>(find.byType(GlassAppBar));
+        expect(bars, hasLength(2));
+        for (final bar in bars) {
+          expect(bar.backgroundColor, Colors.transparent);
+          expect(bar.surfaceStyle, GlassAppBarSurfaceStyle.transparent);
+          expect(bar.automaticSurfaceVisibility, isFalse);
+        }
       },
     );
   });

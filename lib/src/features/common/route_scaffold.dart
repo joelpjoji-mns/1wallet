@@ -151,6 +151,9 @@ class RouteScaffold extends StatelessWidget {
               : null);
 
       return GlassAppBar(
+        backgroundColor: Colors.transparent,
+        surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+        automaticSurfaceVisibility: false,
         title: discoveryFeature == null
             ? titleWidget
             : DiscoveryGuideAnchor(id: 'screen', child: titleWidget),

@@ -180,6 +180,27 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.55',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.55',
+    versionCode: 55,
+    runtimeVersion: '1.0.55',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-24T16:48:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Fixed top header bar turning gray on AMOLED (and across themes) after Sync navigation by setting GlassAppBar surfaceStyle to transparent and disabling automatic scroll-under blur',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.54',
     platform: 'android',
     channel: 'stable',

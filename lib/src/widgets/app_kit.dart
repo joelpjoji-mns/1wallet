@@ -834,6 +834,9 @@ class AppHeader extends StatelessWidget {
     final canPop = Navigator.of(context).canPop();
     final header = GlassAppBar(
       centerTitle: false,
+      backgroundColor: Colors.transparent,
+      surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+      automaticSurfaceVisibility: false,
       title: Text(
         title,
         maxLines: 1,
