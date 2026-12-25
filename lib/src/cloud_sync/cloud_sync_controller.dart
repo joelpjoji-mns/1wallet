@@ -840,7 +840,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
   /// Merge the latest version-consistent cloud wallet with unsynced local edits
   /// so no records from either side are lost, then upload the merged snapshot.
-  Future<CloudWriteResult> mergeWithCloud() async {
+  Future<CloudWriteResult> mergeWithCloud({bool isAutoMerge = false}) async {
     if (state.accountDeletionPending) {
       return const CloudWriteResult(
         CloudWriteOutcome.unavailable,
@@ -892,6 +892,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         cloudLedger: cloudLedger,
         verifiedVersion: verifiedVersion,
         restoreData: restoreData,
+        stopOnConflict: isAutoMerge,
       );
       if (!merged) {
         return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
@@ -919,6 +920,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     required CloudWriteState verifiedVersion,
     required Map<String, dynamic> restoreData,
     int? expectedLocalRevision,
+    bool stopOnConflict = false,
   }) async {
     // Retry up to 3 times if a background notification/SMS capture updates
     // the local wallet while we are merging with the cloud snapshot.
@@ -933,6 +935,23 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final alignedCloud = cloudLedger.userId == userId
           ? cloudLedger
           : cloudLedger.copyWith(userId: userId);
+
+      if (stopOnConflict) {
+        final conflicts = detectLedgerMergeConflicts(
+          cloud: alignedCloud,
+          local: alignedLocal,
+        );
+        if (conflicts.isNotEmpty) {
+          state = state.copyWith(
+            phase: CloudSyncPhase.error,
+            pendingUpload: true,
+            error:
+                'Conflicting edits found on ${conflicts.length} record(s). Open Data & Sync to review and merge.',
+            errorDetails: conflicts.join(', '),
+          );
+          return false;
+        }
+      }
 
       final mergedLedger = normalizeLedgerState(
         mergeLedgerStates(cloud: alignedCloud, local: alignedLocal),
@@ -2009,7 +2028,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
               await Future<void>.microtask(() {});
             }
             if (!_isCurrent(userId, epoch)) return;
-            await mergeWithCloud();
+            await mergeWithCloud(isAutoMerge: true);
           }),
         );
       }
@@ -2103,6 +2122,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           verifiedVersion: verifiedVersion,
           restoreData: restoreData,
           expectedLocalRevision: localRevision,
+          stopOnConflict: true,
         );
         if (merged && _autoMergeAttemptCount < 2) {
           _autoMergeAttemptCount++;
@@ -2158,6 +2178,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         cloudAccountCount: ledger.accounts.length,
         cloudLatestTransactionAt: incomingLatest,
       );
+      if (_pendingRemotePull &&
+          _isCurrent(userId, epoch) &&
+          state.phase == CloudSyncPhase.idle) {
+        _pendingRemotePull = false;
+        unawaited(fullSync(reason: 'remote_change'));
+      }
       if (!isReadOnlyClient) {
         unawaited(checkAndTriggerSync());
 
@@ -2277,7 +2303,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     // which refuses to overwrite unsynced local edits regardless of what
     // triggered the call.
     final cloudState = _cloudWriteStateFromDocData(snapshot.data());
-    if (cloudState.updatedAt == null) return;
+    if (cloudState.updatedAt == null && cloudState.cloudRevision == null)
+      return;
 
     final metadata = state.metadata ?? await CloudSyncMetadata.load();
     if (!_isCurrent(user.id, epoch)) return;
@@ -2340,21 +2367,13 @@ CloudWriteState _cloudWriteStateFromDocData(Map<String, dynamic>? data) {
     updatedAt = DateTime.tryParse(updatedAtRaw)?.toUtc();
   }
 
-  DateTime? latestTxAt;
-  final latestTxRaw = data['latestTransactionAt'];
-  if (latestTxRaw is Timestamp) {
-    latestTxAt = latestTxRaw.toDate().toUtc();
-  } else if (latestTxRaw is String) {
-    latestTxAt = DateTime.tryParse(latestTxRaw)?.toUtc();
-  }
-
+  // `transactionCount`, `accountCount`, and `latestTransactionAt` are
+  // disallowed on `users/{uid}` by `firestore.rules` and stripped by
+  // `buildSanitizedUserDocument`, so do not read them here.
   return CloudWriteState(
     cloudRevision: data['cloudRevision'] as int?,
     updatedAt: updatedAt,
     lastWriterDeviceId: data['lastWriterDeviceId'] as String?,
-    transactionCount: data['transactionCount'] as int?,
-    accountCount: data['accountCount'] as int?,
-    latestTransactionAt: latestTxAt,
   );
 }
 

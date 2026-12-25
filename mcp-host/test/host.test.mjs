@@ -809,3 +809,17 @@ test("BDD: firebase-app validates GOOGLE_APPLICATION_CREDENTIALS JSON safely", (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("BDD: firebase/functions/src/index.ts sanitizes query keys, rejects array body on mcpTokens POST, and guards stage('failed')", () => {
+  const fnIndex = readFileSync(
+    resolve("../firebase/functions/src/index.ts"),
+    "utf8",
+  );
+  assert.ok(fnIndex.includes("DANGEROUS_QUERY_KEYS"));
+  assert.ok(fnIndex.includes('"__proto__"'));
+  assert.ok(fnIndex.includes('"constructor"'));
+  assert.ok(fnIndex.includes('"prototype"'));
+  assert.ok(fnIndex.includes('"__path"'));
+  assert.ok(fnIndex.includes("!Array.isArray(request.body)"));
+  assert.match(fnIndex, /try\s*\{\s*await stage\("failed"\);\s*\}\s*catch/);
+});

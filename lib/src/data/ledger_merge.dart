@@ -118,3 +118,67 @@ List<T> _union<T>(List<T> base, List<T> extra, String Function(T) idOf) {
       if (seen.add(idOf(item))) item,
   ];
 }
+
+/// Detects conflicting modifications to existing records/rules between [cloud]
+/// and [local] that an additive ID-union merge would otherwise overwrite with
+/// [cloud]'s copy silently.
+///
+/// Returns human-readable descriptions of each conflicting key/id (empty when
+/// merging is strictly additive with identical overlapping records).
+List<String> detectLedgerMergeConflicts({
+  required LedgerState cloud,
+  required LedgerState local,
+}) {
+  final conflicts = <String>[];
+
+  final cloudAccounts = {for (final a in cloud.accounts) a.id: a};
+  for (final localAcc in local.accounts) {
+    final cloudAcc = cloudAccounts[localAcc.id];
+    if (cloudAcc == null) continue;
+    if (cloudAcc.name != localAcc.name ||
+        cloudAcc.currency.toUpperCase() != localAcc.currency.toUpperCase() ||
+        cloudAcc.openingBalance.amountMinor !=
+            localAcc.openingBalance.amountMinor ||
+        cloudAcc.isArchived != localAcc.isArchived ||
+        cloudAcc.isDeleted != localAcc.isDeleted) {
+      conflicts.add('account:${localAcc.id}');
+    }
+  }
+
+  final cloudTx = {for (final t in cloud.transactions) t.id: t};
+  for (final localTx in local.transactions) {
+    final remoteTx = cloudTx[localTx.id];
+    if (remoteTx == null) continue;
+    if (remoteTx.type != localTx.type ||
+        remoteTx.status != localTx.status ||
+        remoteTx.accountId != localTx.accountId ||
+        remoteTx.amount.amountMinor != localTx.amount.amountMinor ||
+        remoteTx.amount.currency.toUpperCase() !=
+            localTx.amount.currency.toUpperCase() ||
+        remoteTx.categoryId != localTx.categoryId ||
+        remoteTx.notes != localTx.notes ||
+        remoteTx.name != localTx.name) {
+      conflicts.add('transaction:${localTx.id}');
+    }
+  }
+
+  final cloudCategories = {for (final c in cloud.categories) c.id: c};
+  for (final localCat in local.categories) {
+    final remoteCat = cloudCategories[localCat.id];
+    if (remoteCat == null) continue;
+    if (remoteCat.name != localCat.name ||
+        remoteCat.kind != localCat.kind ||
+        remoteCat.isArchived != localCat.isArchived) {
+      conflicts.add('category:${localCat.id}');
+    }
+  }
+
+  for (final entry in local.preferences.merchantCategoryRules.entries) {
+    final remoteValue = cloud.preferences.merchantCategoryRules[entry.key];
+    if (remoteValue != null && remoteValue != entry.value) {
+      conflicts.add('merchantRule:${entry.key}');
+    }
+  }
+
+  return conflicts;
+}

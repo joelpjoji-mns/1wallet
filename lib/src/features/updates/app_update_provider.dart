@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.60',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.60',
+    versionCode: 60,
+    runtimeVersion: '1.0.60',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-25T23:14:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Prevented automatic sync conflict merges from silently overwriting concurrent edits to existing records or merchant rules',
+        'Fixed zero-amount adjustment merges, signed baseAmount sums, planned-payment idempotency cloning, and cross-currency loan repayment fxRate in MCP',
+        'Added contiguous backup chunk validation, query key sanitization, lease-loss error guarding, and tightened wallet_backups rule cap to 960 KiB',
+        'Drained pending remote pulls in restore, stopped reading disallowed legacy user count fields, and refreshed MCP tokens from server after cleanup',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.59',
     platform: 'android',
     channel: 'stable',

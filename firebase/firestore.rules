@@ -55,7 +55,7 @@ rules_version = '2';
 // Subcollection: users/{userId}/wallet_backups/{chunkId}
 //   - Live compressed backup chunks; owner-only access.
 //   - Required (hasAll & hasOnly): index (int 0..9999),
-//     data (bytes 1..1048576), updatedAt (timestamp).
+//     data (bytes 1..983040), updatedAt (timestamp).
 //
 // Subcollection: users/{userId}/wallets/{walletId}
 //   - Only walletId == 'default'; owner read/create/update/delete.
@@ -169,6 +169,7 @@ service cloud.firestore {
         isNonNegCount(summary.goals) &&
         isNonNegCount(summary.exchangeRates) &&
         summary.currencies is list && summary.currencies.size() <= 32 &&
+        // Note: Firestore CEL cannot loop over variable-length lists to validate every element beyond index 0.
         (summary.currencies.size() == 0 ||
           (summary.currencies[0] is string && summary.currencies[0].size() <= 16)) &&
         (!('dateRange' in summary) ||
@@ -295,6 +296,7 @@ service cloud.firestore {
     }
 
     function isValidUpdateList(value, maxItems) {
+      // Note: Firestore CEL cannot loop over variable-length lists to validate every element beyond index 0.
       return value is list && value.size() <= maxItems;
     }
 
@@ -558,7 +560,9 @@ service cloud.firestore {
             data.keys().hasAll(['index', 'data', 'updatedAt']) &&
             data.keys().hasOnly(['index', 'data', 'updatedAt']) &&
             data.index is int && data.index >= 0 && data.index <= 9999 &&
-            data.data is bytes && data.data.size() > 0 && data.data.size() <= 1048576 &&
+            // Capped at 960 KiB (983040 bytes) to stay strictly inside Firestore's 1 MiB
+            // document cap with margin for metadata (Flutter and MCP cap chunks at 900 KiB = 921600 bytes).
+            data.data is bytes && data.data.size() > 0 && data.data.size() <= 983040 &&
             data.updatedAt is timestamp;
         }
         allow read: if isOwner(userId);

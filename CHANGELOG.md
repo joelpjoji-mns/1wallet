@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.60] - 2026-12-25
+
+### Fixed
+- **Conflict-safe auto-merge (H1)**: Added `detectLedgerMergeConflicts()` so automatic conflict merges refuse to silently discard concurrent edits to existing accounts, categories, transactions, or `merchantCategoryRules`, surfacing a clear review prompt instead.
+- **MCP & Functions validation/parity (H2, M1–M2, M4–M5, L4–L5)**: Rejected zero-amount `adjustment` merges and fixed signed `baseAmount` sums; rejected `idempotencyKey`/`externalRef` cloning in `applyCreatePlannedPayment`; computed `fxRate` on cross-currency `applyRecordLoanRepayment`; enforced contiguous `0..N-1` backup chunk checks in `FirestoreWalletGateway.readWallet()`; stripped dangerous query keys (`__path`, `__proto__`, `constructor`, `prototype`) and array bodies in `firebase/functions/src/index.ts`; guarded `stage("failed")` on lease loss; tightened `wallet_backups` chunk cap to `960 KiB` in `firestore.rules`.
+- **Sync & MCP client polish (L1–L3, L6)**: Removed disallowed legacy `users/{uid}` count reads in `_cloudWriteStateFromDocData`; drained `_pendingRemotePull` in `_restoreFromCloud()` and stopped exiting early on `updatedAt == null` when `cloudRevision` is present; refreshed `McpTokensController.cleanupInactive()` from `listTokens()`; added secret-free `config.env` template test.
+
+---
+
 ## [1.0.59] - 2026-12-25
 
 ### Fixed

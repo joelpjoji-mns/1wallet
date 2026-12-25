@@ -344,20 +344,36 @@ export class FirestoreWalletGateway implements WalletGateway {
 
       if (!chunksSnap.empty) {
         const parts: Uint8Array[] = [];
-        for (const chunkDoc of chunksSnap.docs) {
+        for (let expectedIndex = 0; expectedIndex < chunksSnap.docs.length; expectedIndex++) {
+          const chunkDoc = chunksSnap.docs[expectedIndex];
           if (/^chunk_\d+$/.test(chunkDoc.id)) {
             existingChunkIds.push(chunkDoc.id);
           }
+          const idx = chunkDoc.get("index");
           const raw = chunkDoc.get("data");
+          let bytes: Uint8Array | null = null;
           if (raw instanceof Uint8Array || Buffer.isBuffer(raw)) {
-            parts.push(raw);
+            bytes = raw;
           } else if (
             raw &&
             typeof raw === "object" &&
             typeof (raw as { toUint8Array?: unknown }).toUint8Array === "function"
           ) {
-            parts.push((raw as { toUint8Array: () => Uint8Array }).toUint8Array());
+            bytes = (raw as { toUint8Array: () => Uint8Array }).toUint8Array();
           }
+          if (
+            typeof idx !== "number" ||
+            !Number.isInteger(idx) ||
+            idx !== expectedIndex ||
+            !bytes ||
+            bytes.byteLength === 0
+          ) {
+            throw new WalletValidationError(
+              "corrupt_backup_chunks",
+              `Cloud backup chunk sequence is corrupt or incomplete at index ${expectedIndex} (doc ${chunkDoc.id}).`,
+            );
+          }
+          parts.push(bytes);
         }
         snapshot = decodeChunkedSnapshot(parts);
         hasCloudBackup = true;

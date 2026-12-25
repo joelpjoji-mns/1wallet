@@ -1065,3 +1065,29 @@ test('wallet_backups chunk missing data field returns clean permission-denied', 
   assert.ok(caught, 'expected write missing data field to be rejected');
   assert.equal(caught.code, 'permission-denied');
 });
+
+test('wallet_backups chunk accepts payload up to 983040 bytes and rejects 983041 bytes with permission-denied', async () => {
+  const db = ownerDb();
+  const ref = db.doc(`users/${OWNER_UID}/wallet_backups/chunk_max`);
+
+  await assertSucceeds(
+    ref.set({
+      index: 0,
+      data: Bytes.fromUint8Array(new Uint8Array(983040)),
+      updatedAt: new Date(),
+    }),
+  );
+
+  let caught;
+  try {
+    await ref.set({
+      index: 0,
+      data: Bytes.fromUint8Array(new Uint8Array(983041)),
+      updatedAt: new Date(),
+    });
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught, 'expected write exceeding 983040 bytes to be rejected');
+  assert.equal(caught.code, 'permission-denied');
+});

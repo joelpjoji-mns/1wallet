@@ -2260,7 +2260,10 @@ export function applyMergeTransactions(
       delta >= 0 ? Math.abs(t.baseAmount.amountMinor) : -Math.abs(t.baseAmount.amountMinor);
   }
 
-  if (!allSameType && netDeltaMinor === 0) {
+  const totalAmountMinor = allSameType
+    ? targets.reduce((sum, t) => sum + t.amount.amountMinor, 0)
+    : Math.abs(netDeltaMinor);
+  if (totalAmountMinor === 0) {
     throw new WalletValidationError(
       "merge_zero_amount",
       "Merged transactions net to zero. Delete them individually or adjust amounts instead.",
@@ -2273,11 +2276,17 @@ export function applyMergeTransactions(
       ? "income"
       : "expense";
 
-  const totalAmountMinor = allSameType
-    ? targets.reduce((sum, t) => sum + t.amount.amountMinor, 0)
-    : Math.abs(netDeltaMinor);
   const totalBaseAmountMinor = allSameType
-    ? targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
+    ? firstType === "adjustment"
+      ? targets.reduce(
+          (sum, t) =>
+            sum +
+            (t.amount.amountMinor >= 0
+              ? Math.abs(t.baseAmount.amountMinor)
+              : -Math.abs(t.baseAmount.amountMinor)),
+          0,
+        )
+      : targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
     : Math.abs(netBaseDeltaMinor);
 
   let effectiveCategoryId: string | null = null;
@@ -2443,6 +2452,12 @@ export function applyCreatePlannedPayment(
     { ...input, status: "cleared" },
     now,
   );
+  if (baseResult.duplicate) {
+    throw new WalletValidationError(
+      "duplicate_idempotency_key",
+      "idempotencyKey/externalRef already matches an existing transaction and cannot be used to clone a planned payment.",
+    );
+  }
   const created: TransactionRecord = {
     ...baseResult.created,
     id: `plan_mcp_${randomUUID()}`,
@@ -2501,6 +2516,10 @@ export function applyRecordLoanRepayment(
   const notes = assertOptionalString(input.notes, "notes", MAX_NOTES_LENGTH);
 
   const amount: Money = { amountMinor, currency: source.currency.toUpperCase() };
+  const counterAmount: Money = {
+    amountMinor: counterMinor,
+    currency: loan.currency.toUpperCase(),
+  };
   const repayment: TransactionRecord = {
     id: `tx_loan_${randomUUID()}`,
     type: "loan_repayment",
@@ -2510,9 +2529,9 @@ export function applyRecordLoanRepayment(
     counterAccountId: loan.id,
     amount,
     baseAmount: convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency),
-    counterAmount: { amountMinor: counterMinor, currency: loan.currency.toUpperCase() },
+    counterAmount,
     originalAmount: null,
-    fxRate: null,
+    fxRate: computeFxRate(amount, counterAmount),
     originalFxRate: null,
     categoryId: null,
     occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),

@@ -13,7 +13,11 @@ import {
 } from "../lib/mcp-tokens.js";
 import {
   WalletSyncConflictError,
+  WalletValidationError,
   accountBalanceMap,
+  applyCreatePlannedPayment,
+  applyMergeTransactions,
+  applyRecordLoanRepayment,
   decodeChunkedSnapshot,
   decodeSnapshot,
   encodeChunkedSnapshot,
@@ -2001,7 +2005,8 @@ test("BDD: FirestoreTokenStore uses transactions, chunks >500 deletes, awaits te
   assert.ok(maxBatchOps > 0 && maxBatchOps <= 450, `Expected batch size <= 450, got ${maxBatchOps}`);
   assert.equal((await tokenStore.listForUser("u-bulk")).length, 0);
 
-  // 4. mutateWallet prunes non-contiguous orphan chunk_5 (and leaves no chunk_1 phantom delete)
+  // 4. readWallet rejects non-contiguous orphan chunks with corrupt_backup_chunks,
+  //    and mutateWallet prunes stale trailing chunks when shrinking a valid backup.
   const snap = sampleSnapshot();
   const compressed = Buffer.concat(encodeChunkedSnapshot(snap).map((c) => Buffer.from(c)));
   const half = Math.floor(compressed.length / 2);
@@ -2016,7 +2021,142 @@ test("BDD: FirestoreTokenStore uses transactions, chunks >500 deletes, awaits te
   store.set("users/u-chunk/wallet_backups/chunk_5", { index: 5, data: compressed.subarray(half) });
 
   const gw = new FirestoreWalletGateway(fakeDb);
+  await assert.rejects(
+    () => gw.readWallet("u-chunk"),
+    (err) => err instanceof WalletValidationError && err.code === "corrupt_backup_chunks",
+  );
+
+  // Repair to contiguous chunk_0 + chunk_1, then verify mutateWallet prunes chunk_1
+  store.delete("users/u-chunk/wallet_backups/chunk_5");
+  store.set("users/u-chunk/wallet_backups/chunk_1", { index: 1, data: compressed.subarray(half) });
   await gw.mutateWallet("u-chunk", (current) => ({ nextSnapshot: current, result: true }));
   assert.equal(store.has("users/u-chunk/wallet_backups/chunk_0"), true);
-  assert.equal(store.has("users/u-chunk/wallet_backups/chunk_5"), false);
+  assert.equal(store.has("users/u-chunk/wallet_backups/chunk_1"), false);
+});
+
+test("BDD: H2 zero-amount adjustment merge, M4 planned payment duplicate guard, and M5 loan repayment fxRate", async () => {
+  const base = sampleSnapshot();
+  const adjSnap = {
+    ...base,
+    accounts: [
+      {
+        id: "acc-usd",
+        name: "Bank USD",
+        type: "bank",
+        currency: "USD",
+        openingBalance: { amountMinor: 10000, currency: "USD" },
+        includeInTotals: true,
+        isArchived: false,
+        isDeleted: false,
+      },
+      {
+        id: "acc-loan-inr",
+        name: "Home Loan",
+        type: "loan",
+        currency: "INR",
+        openingBalance: { amountMinor: 500000, currency: "INR" },
+        includeInTotals: true,
+        isArchived: false,
+        isDeleted: false,
+      },
+    ],
+    transactions: [
+      {
+        id: "adj-pos",
+        type: "adjustment",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-usd",
+        amount: { amountMinor: 500, currency: "USD" },
+        baseAmount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        tags: [],
+        attachments: [],
+      },
+      {
+        id: "adj-neg",
+        type: "adjustment",
+        status: "cleared",
+        source: "manual",
+        accountId: "acc-usd",
+        amount: { amountMinor: -500, currency: "USD" },
+        baseAmount: { amountMinor: -500, currency: "USD" },
+        occurredAt: "2026-12-02T00:00:00.000Z",
+        tags: [],
+        attachments: [],
+      },
+      {
+        id: "tx-existing-ref",
+        type: "expense",
+        status: "cleared",
+        source: "mcp",
+        accountId: "acc-usd",
+        categoryId: base.categories[0]?.id ?? "cat-food",
+        amount: { amountMinor: 250, currency: "USD" },
+        baseAmount: { amountMinor: 250, currency: "USD" },
+        occurredAt: "2026-12-03T00:00:00.000Z",
+        externalRef: "existing-idemp-key",
+        tags: [],
+        attachments: [],
+      },
+    ],
+  };
+
+  // H2: merging +500 and -500 adjustments must throw merge_zero_amount
+  assert.throws(
+    () => applyMergeTransactions(adjSnap, { transactionIds: ["adj-pos", "adj-neg"] }),
+    (err) => err instanceof WalletValidationError && err.code === "merge_zero_amount",
+  );
+
+  // H2: merging +700 and -200 adjustments with positive baseAmount must compute signed baseAmount (500)
+  const signedAdjSnap = {
+    ...adjSnap,
+    transactions: [
+      {
+        ...adjSnap.transactions[0],
+        amount: { amountMinor: 700, currency: "USD" },
+        baseAmount: { amountMinor: 700, currency: "USD" },
+      },
+      {
+        ...adjSnap.transactions[1],
+        amount: { amountMinor: -200, currency: "USD" },
+        baseAmount: { amountMinor: 200, currency: "USD" },
+      },
+    ],
+  };
+  const mergedAdj = applyMergeTransactions(signedAdjSnap, {
+    transactionIds: ["adj-pos", "adj-neg"],
+    categoryId: adjSnap.transactions[2].categoryId,
+  });
+  assert.equal(mergedAdj.merged.amount.amountMinor, 500);
+  assert.equal(mergedAdj.merged.baseAmount.amountMinor, 500);
+
+  // M4: create_planned_payment rejects externalRef/idempotencyKey matching an existing transaction
+  assert.throws(
+    () =>
+      applyCreatePlannedPayment(adjSnap, {
+        type: "expense",
+        accountId: "acc-usd",
+        categoryId: adjSnap.transactions[2].categoryId,
+        amountMinor: 250,
+        idempotencyKey: "existing-idemp-key",
+        recurrenceFrequency: "monthly",
+      }),
+    (err) =>
+      err instanceof WalletValidationError &&
+      err.code === "duplicate_idempotency_key",
+  );
+
+  // M5: cross-currency loan repayment computes and persists non-null fxRate
+  const repay = applyRecordLoanRepayment(adjSnap, {
+    loanAccountId: "acc-loan-inr",
+    sourceAccountId: "acc-usd",
+    amountMinor: 10000,
+    counterAmountMinor: 830000,
+  });
+  assert.ok(
+    typeof repay.repayment.fxRate === "number" && repay.repayment.fxRate > 0,
+    `Expected positive fxRate, got ${repay.repayment.fxRate}`,
+  );
+  assert.equal(Math.round(repay.repayment.fxRate * 100) / 100, 83);
 });

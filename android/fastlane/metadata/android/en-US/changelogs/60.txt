@@ -1,0 +1,3 @@
+- Prevented automatic sync conflict merges from silently overwriting concurrent edits to existing records or merchant rules
+- Fixed zero-amount adjustment merges, signed baseAmount sums, planned-payment idempotency cloning, and cross-currency loan repayment fxRate in MCP
+- Added contiguous backup chunk validation, query key sanitization, lease-loss error guarding, and tightened wallet_backups rule cap to 960 KiB

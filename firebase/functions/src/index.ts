@@ -242,8 +242,23 @@ export const deleteAccountWorker = onTaskDispatched(
       logger.error("Account deletion task failed", {
         code: safeErrorCode(error),
       });
-      await stage("failed");
-      await ref.update({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: "worker-failed" });
+      try {
+        await stage("failed");
+      } catch (stageError) {
+        logger.error("Account deletion failed-stage update skipped", {
+          code: safeErrorCode(stageError),
+        });
+      }
+      try {
+        await ref.update({
+          leaseUntil: Timestamp.fromMillis(0),
+          lastErrorCode: "worker-failed",
+        });
+      } catch (releaseError) {
+        logger.error("Account deletion lease release skipped", {
+          code: safeErrorCode(releaseError),
+        });
+      }
       throw error;
     }
   },
@@ -296,7 +311,12 @@ export const mcpTokens = onRequest(
       }
 
       if (method === "POST" && path === "/") {
-        const body = request.body && typeof request.body === "object" ? request.body : {};
+        const body =
+          request.body &&
+          typeof request.body === "object" &&
+          !Array.isArray(request.body)
+            ? request.body
+            : {};
         const created = await tokenStore.createForUser(auth.uid, {
           name: body.name,
           scope: body.scope,
@@ -390,11 +410,28 @@ export const mcp = onRequest(
       tokenRateLimiter.consume(tokenRecord.id, 1);
 
       if (isRestRoute) {
+        const DANGEROUS_QUERY_KEYS = new Set([
+          "__path",
+          "__proto__",
+          "constructor",
+          "prototype",
+        ]);
+        const safeQuery: Record<string, unknown> = Object.create(null);
+        const rawQuery =
+          request.query &&
+          typeof request.query === "object" &&
+          !Array.isArray(request.query)
+            ? (request.query as Record<string, unknown>)
+            : {};
+        for (const [k, v] of Object.entries(rawQuery)) {
+          if (DANGEROUS_QUERY_KEYS.has(k)) continue;
+          safeQuery[k] = v;
+        }
         const result = await handleRestApiRequest(
           {
             method,
             path,
-            query: (request.query ?? {}) as Record<string, unknown>,
+            query: safeQuery,
             body: request.body,
           },
           walletGateway,
