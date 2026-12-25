@@ -37,7 +37,7 @@ jobs:
 
       - name: Test Web Companion PWA (Sync, Parity & UI Guards)
         working-directory: pwa
-        run: npm ci && npm test
+        run: npm ci && npm test && npm run lint && npm run build
 
   flutter-bdd:
     name: "2 · Flutter Full Analyze & BDD / Regression Suite"
@@ -57,6 +57,9 @@ jobs:
 
       - name: Create placeholder config.env for asset check
         run: touch config.env
+
+      - name: Verify Formatting
+        run: dart format --set-exit-if-changed .
 
       - name: Static Analysis
         run: flutter analyze --no-fatal-infos

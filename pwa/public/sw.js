@@ -7,8 +7,16 @@
 // firestore.googleapis.com, accounts.google.com, etc.), which are skipped
 // below via the same-origin check before anything is cached.
 
-const CACHE_NAME = 'onewallet-shell-v2';
+const CACHE_NAME = 'onewallet-shell-v3';
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
+
+function isCacheableResponse(response) {
+  return Boolean(response && response.ok && response.type === 'basic');
+}
+
+function isSensitiveConfigPath(pathname) {
+  return pathname.endsWith('.env') || pathname.includes('config.env');
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -44,9 +52,8 @@ self.addEventListener('fetch', (event) => {
   // so the service worker can never serve stale/cached auth or wallet data.
   if (url.origin !== self.location.origin) return;
 
-  // Skip Firebase Auth's own same-origin popup/redirect handler path, just in
-  // case hosting ever proxies it under this origin.
-  if (url.pathname.startsWith('/__/auth')) return;
+  // Skip Firebase Auth's own same-origin popup/redirect handler path and env files.
+  if (url.pathname.startsWith('/__/auth') || isSensitiveConfigPath(url.pathname)) return;
 
   // Network-first for HTML / navigation so newly deployed app bundles are
   // always picked up immediately, falling back to cache only when offline.
@@ -54,9 +61,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          if (isCacheableResponse(response)) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
           }
           return response;
         })
@@ -70,9 +80,14 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cached) => {
       const network = fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          const contentType = (response && response.headers.get('content-type')) || '';
+          const isHtmlFallback = contentType.includes('text/html');
+          if (isCacheableResponse(response) && !isHtmlFallback) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
           }
           return response;
         })

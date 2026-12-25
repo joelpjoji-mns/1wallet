@@ -1,5 +1,5 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -10,16 +10,19 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+export const firebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+    firebaseConfig.authDomain &&
+    firebaseConfig.projectId &&
+    firebaseConfig.appId,
+);
+
 // Deliberately does NOT import/initialize `firebase/firestore` here — this
 // module is imported eagerly by `AuthContext.tsx` (needed for the
 // login/loading screen before any user is signed in), so anything it pulls
 // in ends up in the app's critical initial-load bundle. Firestore's runtime
-// (and everything built on it — `../lib/walletSync`'s
-// `runTransaction`/`onSnapshot`/`getDocs`/etc.) is only ever needed once a
-// user is actually signed in and `Workspace`/`WalletDataProvider` render, so
-// `db` lives in the sibling `./firestore.ts` module instead, imported only
-// from that lazy-loaded side of the app. See `App.tsx`'s doc comment for the
-// full chunk-splitting rationale.
-export const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
+// lives in the sibling `./firestore.ts` module instead, imported only from
+// the lazy-loaded signed-in workspace.
+export const app: FirebaseApp | null = firebaseConfigured ? initializeApp(firebaseConfig) : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
+export const googleProvider: GoogleAuthProvider | null = app ? new GoogleAuthProvider() : null;

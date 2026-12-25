@@ -1,46 +1,277 @@
-import type { ExchangeRateRecord, Money } from './ledgerTypes';
+import type { ExchangeRateRecord, Money } from './ledgerTypes.ts';
+
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'JPY',
+  'KRW',
+  'VND',
+  'CLP',
+  'ISK',
+  'PYG',
+  'UGX',
+  'RWF',
+  'XAF',
+  'XOF',
+  'XPF',
+  'DJF',
+  'GNF',
+  'KMF',
+  'BIF',
+  'VUV',
+]);
+
+const THREE_DECIMAL_CURRENCIES = new Set([
+  'BHD',
+  'KWD',
+  'OMR',
+  'TND',
+  'IQD',
+  'JOD',
+  'LYD',
+]);
+
+/** Converts underscore locales (e.g. `en_US`) to BCP-47 tags (`en-US`). */
+export function normalizeLocale(locale?: string | null): string {
+  const trimmed = locale?.trim();
+  return trimmed ? trimmed.replace(/_/g, '-') : 'en-US';
+}
+
+/** Number of fractional minor-unit digits for an ISO currency code (matches Flutter `minorUnits`). */
+export function minorUnitsForCurrency(currency: string): number {
+  const code = currency.trim().toUpperCase();
+  if (ZERO_DECIMAL_CURRENCIES.has(code)) return 0;
+  if (THREE_DECIMAL_CURRENCIES.has(code)) return 3;
+  return 2;
+}
+
+/** Formats an integer minor-unit amount as a plain decimal string for form inputs. */
+export function minorToMajorString(amountMinor: number, currency: string): string {
+  const decimals = minorUnitsForCurrency(currency);
+  const divisor = 10 ** decimals;
+  const scaled = amountMinor / divisor;
+  return (Object.is(scaled, -0) ? 0 : scaled).toFixed(decimals);
+}
+
+/** HTML `<input type="number" step="...">` increment matching a currency's minor units. */
+export function currencyInputStep(currency: string): string {
+  const decimals = minorUnitsForCurrency(currency);
+  if (decimals === 0) return '1';
+  return (1 / 10 ** decimals).toFixed(decimals);
+}
+
+/** Strictly parses a major-unit decimal string into a safe integer minor-unit amount. */
+export function majorToMinor(
+  majorInput: string,
+  currency: string,
+): { amountMinor: number } | { error: string } {
+  const trimmed = majorInput.trim();
+  if (!trimmed) return { error: 'Please enter an amount.' };
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+    return { error: 'Please enter a valid number.' };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return { error: 'Amount must be a finite number.' };
+  }
+  const decimals = minorUnitsForCurrency(currency);
+  const scaled = parsed * 10 ** decimals;
+  if (!Number.isFinite(scaled)) {
+    return { error: 'Amount is too large.' };
+  }
+  const rounded = Math.round(scaled);
+  if (!Number.isSafeInteger(rounded)) {
+    return { error: 'Amount exceeds safe integer range.' };
+  }
+  return { amountMinor: Object.is(rounded, -0) ? 0 : rounded };
+}
+
+/** Checks that a string is a 3-letter ISO currency code. */
+export function isValidCurrencyCode(currency: string): boolean {
+  return /^[A-Z]{3}$/.test(currency.trim().toUpperCase());
+}
+
+interface ParsedRateRecord {
+  base: string;
+  quote: string;
+  rate: number;
+  timestampMs: number;
+  provider: string | null;
+}
+
+function parseRateField(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function parseRateDate(record: ExchangeRateRecord): number {
+  const candidate = record.updatedAt ?? record.asOfDate;
+  if (typeof candidate === 'string') {
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  if (typeof candidate === 'number' && Number.isFinite(candidate)) {
+    return candidate;
+  }
+  if (candidate != null && typeof candidate === 'object') {
+    const maybeTs = candidate as { toMillis?: () => number; toDate?: () => Date };
+    if (typeof maybeTs.toMillis === 'function') {
+      const ms = maybeTs.toMillis();
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (typeof maybeTs.toDate === 'function') {
+      const d = maybeTs.toDate();
+      if (d instanceof Date && !Number.isNaN(d.getTime())) return d.getTime();
+    }
+  }
+  return Number.NEGATIVE_INFINITY;
+}
+
+function parseRateRecord(record: ExchangeRateRecord): ParsedRateRecord | null {
+  const rawBase = record.base ?? record.baseCurrency ?? record.fromCurrency;
+  const rawQuote = record.quote ?? record.quoteCurrency ?? record.toCurrency;
+  if (typeof rawBase !== 'string' || typeof rawQuote !== 'string') return null;
+  const base = rawBase.trim().toUpperCase();
+  const quote = rawQuote.trim().toUpperCase();
+  const rate = parseRateField(record.rate);
+  if (!base || !quote || rate === null) return null;
+  return {
+    base,
+    quote,
+    rate,
+    timestampMs: parseRateDate(record),
+    provider: typeof record.provider === 'string' && record.provider.trim() ? record.provider : null,
+  };
+}
+
+function latestPairRate(
+  parsedRates: ParsedRateRecord[],
+  base: string,
+  quote: string,
+): ParsedRateRecord | null {
+  let best: ParsedRateRecord | null = null;
+  for (const r of parsedRates) {
+    if (r.base !== base || r.quote !== quote) continue;
+    if (!best || r.timestampMs > best.timestampMs) {
+      best = r;
+    }
+  }
+  return best;
+}
+
+function directOrInverseRate(
+  parsedRates: ParsedRateRecord[],
+  source: string,
+  target: string,
+): number | null {
+  if (source === target) return 1;
+  const direct = latestPairRate(parsedRates, source, target);
+  const inverse = latestPairRate(parsedRates, target, source);
+  if (direct && inverse) {
+    const useInverse =
+      inverse.timestampMs > direct.timestampMs ||
+      (inverse.timestampMs === direct.timestampMs && inverse.provider == null && direct.provider != null);
+    const chosen = useInverse ? 1 / inverse.rate : direct.rate;
+    return Number.isFinite(chosen) && chosen > 0 ? chosen : null;
+  }
+  if (direct) return direct.rate;
+  if (inverse) {
+    const inv = 1 / inverse.rate;
+    return Number.isFinite(inv) && inv > 0 ? inv : null;
+  }
+  return null;
+}
+
+/**
+ * Resolves the latest usable exchange rate from `from` to `to`, checking
+ * direct, inverse, and optional triangulation through `baseCurrency`.
+ */
+export function getExchangeRateValue(
+  from: string,
+  to: string,
+  rates: ExchangeRateRecord[],
+  baseCurrency?: string,
+): number | null {
+  const source = from.trim().toUpperCase();
+  const target = to.trim().toUpperCase();
+  if (!source || !target) return null;
+  if (source === target) return 1;
+
+  const parsedRates: ParsedRateRecord[] = [];
+  for (const record of rates) {
+    const parsed = parseRateRecord(record);
+    if (parsed) parsedRates.push(parsed);
+  }
+
+  const direct = directOrInverseRate(parsedRates, source, target);
+  if (direct !== null) return direct;
+
+  const pivot = baseCurrency?.trim().toUpperCase();
+  if (pivot && pivot !== source && pivot !== target) {
+    const r1 = directOrInverseRate(parsedRates, source, pivot);
+    const r2 = directOrInverseRate(parsedRates, pivot, target);
+    if (r1 !== null && r2 !== null) {
+      const combined = r1 * r2;
+      if (Number.isFinite(combined) && combined > 0) return combined;
+    }
+  }
+  return null;
+}
 
 /**
  * Converts `amountMinor` in `from` currency into `to` currency using the
  * latest matching rate in `rates` (real synced exchange-rate records — no
- * invented figures). Returns `null` when no usable rate exists so callers can
- * fall back to grouping by currency instead of showing a fabricated total.
+ * invented figures). Scales through major units so 0/2/3-decimal pairs
+ * convert accurately. Returns `null` when no usable rate exists so callers
+ * can fall back to grouping by currency instead of fabricating a total.
  */
 export function convertMinor(
   amountMinor: number,
   from: string,
   to: string,
   rates: ExchangeRateRecord[],
+  baseCurrency?: string,
 ): number | null {
-  if (from === to) return amountMinor;
-  const direct = rates.find(
-    (r) => (r as { base?: string }).base === from && (r as { quote?: string }).quote === to,
-  ) as { rate?: number } | undefined;
-  if (direct?.rate) return Math.round(amountMinor * direct.rate);
-  const inverse = rates.find(
-    (r) => (r as { base?: string }).base === to && (r as { quote?: string }).quote === from,
-  ) as { rate?: number } | undefined;
-  if (inverse?.rate) return Math.round(amountMinor / inverse.rate);
-  return null;
+  const source = from.trim().toUpperCase();
+  const target = to.trim().toUpperCase();
+  if (source === target) return amountMinor;
+  const rate = getExchangeRateValue(source, target, rates, baseCurrency);
+  if (rate === null) return null;
+  const sourceValue = amountMinor / 10 ** minorUnitsForCurrency(source);
+  const converted = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
+  return Number.isSafeInteger(converted) ? (Object.is(converted, -0) ? 0 : converted) : null;
 }
 
 /** Formats an `{ amountMinor, currency }` value as localized currency text. */
 export function formatMoney(money: Money | null | undefined, locale = 'en-US'): string {
   if (!money) return '—';
+  const code = (money.currency || 'USD').trim().toUpperCase() || 'USD';
+  const decimals = minorUnitsForCurrency(code);
+  const value = money.amountMinor / 10 ** decimals;
   try {
-    return new Intl.NumberFormat(locale, {
+    return new Intl.NumberFormat(normalizeLocale(locale), {
       style: 'currency',
-      currency: money.currency || 'USD',
+      currency: code,
       currencyDisplay: 'narrowSymbol',
-    }).format(money.amountMinor / 100);
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(value);
   } catch {
-    return `${(money.amountMinor / 100).toFixed(2)} ${money.currency}`;
+    const sign = money.amountMinor < 0 ? '-' : '';
+    return `${sign}${(Math.abs(money.amountMinor) / 10 ** decimals).toFixed(decimals)} ${code}`;
   }
 }
 
 export function sumMoney(values: Money[], currency: string): number {
+  const target = currency.trim().toUpperCase();
   return values
-    .filter((m) => m.currency === currency)
+    .filter((m) => m.currency.trim().toUpperCase() === target)
     .reduce((acc, m) => acc + m.amountMinor, 0);
 }
 

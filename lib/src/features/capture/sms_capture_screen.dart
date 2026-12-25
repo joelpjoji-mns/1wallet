@@ -466,7 +466,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
             icon: Icons.history_rounded,
             title: 'Timeframe',
             subtitle: _scanTimeframeLabel(_scanTimeframe),
-            onTap: _isScanning ? () {} : _showScanTimeframePicker,
+            onTap: _isScanning ? null : _showScanTimeframePicker,
           ),
           const SizedBox(height: AppSpacing.md),
           FilledButton.icon(

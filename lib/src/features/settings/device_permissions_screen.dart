@@ -274,9 +274,9 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
                       ),
                     ),
                     FilledButton.tonalIcon(
-                      onPressed: () => context.push('/imports'),
+                      onPressed: () => context.push('/data-backup'),
                       icon: const Icon(Icons.file_upload_outlined),
-                      label: const Text('Open imports'),
+                      label: const Text('Data & backup'),
                     ),
                   ],
                 ),

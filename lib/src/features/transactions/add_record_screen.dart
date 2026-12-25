@@ -213,14 +213,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(ledgerProvider);
     final uniqueNotes = _recentNotes(state.transactions);
-    final allTags =
-        state.transactions
-            .expand((t) => t.tags)
-            .map((t) => t.replaceAll('#', '').trim())
-            .where((t) => t.isNotEmpty)
-            .toSet()
-            .toList()
-          ..sort();
+    final allTags = collectLedgerTags(state);
     final editingTransaction = widget.transactionId == null
         ? null
         : state.transactions.firstWhereOrNull(

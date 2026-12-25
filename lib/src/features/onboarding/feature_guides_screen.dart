@@ -446,6 +446,21 @@ class _SampleScreenPreview extends StatelessWidget {
           meta: 'Alert',
         ),
       ],
+      'notification-capture' => const [
+        _SamplePreviewRow(
+          icon: Icons.notifications_active_outlined,
+          title: 'Bank & SMS alert capture',
+          subtitle: 'Queued privately on-device for review',
+          meta: 'On-device',
+        ),
+        SizedBox(height: AppSpacing.xs),
+        _SamplePreviewRow(
+          icon: Icons.verified_user_outlined,
+          title: 'OTP & promo filtering',
+          subtitle: 'Ignores one-time codes and raw text logs',
+          meta: 'Protected',
+        ),
+      ],
       'calendar-days' => const [
         _SamplePreviewRow(
           icon: Icons.today_rounded,

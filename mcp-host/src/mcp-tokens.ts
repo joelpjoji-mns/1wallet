@@ -306,3 +306,119 @@ export function assertTokenAccess(
   }
   return record;
 }
+
+export function decodeSafePathId(raw: string, field = "id"): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    throw new McpHttpError(
+      400,
+      "invalid_path_param",
+      `Malformed URL-encoded ${field}.`,
+    );
+  }
+  if (
+    !decoded ||
+    decoded.includes("/") ||
+    decoded.includes("\\") ||
+    decoded.includes("..") ||
+    decoded.includes("\0")
+  ) {
+    throw new McpHttpError(
+      400,
+      "invalid_path_param",
+      `Invalid ${field} path segment.`,
+    );
+  }
+  return decoded;
+}
+
+export function extractClientIp(req: {
+  ip?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+}): string {
+  const clean = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const first = value.split(",")[0]?.replace(/[\r\n]/g, "").trim();
+    return first ? first.slice(0, 64) : null;
+  };
+  return (
+    clean(req.ip) ??
+    clean(req.headers?.["x-real-ip"]) ??
+    clean(req.headers?.["x-forwarded-for"]) ??
+    clean(req.socket?.remoteAddress) ??
+    "unknown"
+  );
+}
+
+interface RateBucketEntry {
+  ts: number;
+  weight: number;
+}
+
+export interface RateLimiterOptions {
+  windowMs: number;
+  maxRequests: number;
+  maxBuckets?: number;
+  errorMessage?: string;
+}
+
+export class SlidingWindowRateLimiter {
+  private readonly windowMs: number;
+  private readonly maxRequests: number;
+  private readonly maxBuckets: number;
+  private readonly errorMessage: string;
+  private readonly buckets = new Map<string, RateBucketEntry[]>();
+
+  constructor(options: RateLimiterOptions) {
+    this.windowMs = options.windowMs;
+    this.maxRequests = options.maxRequests;
+    this.maxBuckets = options.maxBuckets ?? 5000;
+    this.errorMessage =
+      options.errorMessage ??
+      `Rate limit exceeded (${options.maxRequests} requests per ${Math.round(options.windowMs / 1000)}s). Please slow down and retry.`;
+  }
+
+  consume(key: string, cost = 1, nowMs = Date.now()): void {
+    const safeCost = Math.max(1, Math.trunc(cost));
+    const cutoff = nowMs - this.windowMs;
+    const existing = this.buckets.get(key);
+    const active = existing ? existing.filter((e) => e.ts > cutoff) : [];
+    const currentTotal = active.reduce((sum, e) => sum + e.weight, 0);
+
+    if (currentTotal + safeCost > this.maxRequests) {
+      if (active.length > 0) {
+        this.buckets.set(key, active);
+      } else {
+        this.buckets.delete(key);
+      }
+      throw new McpHttpError(429, "rate_limited", this.errorMessage);
+    }
+
+    if (!this.buckets.has(key) && this.buckets.size >= this.maxBuckets) {
+      for (const [bucketKey, list] of this.buckets.entries()) {
+        if (list.length === 0 || list[list.length - 1].ts <= cutoff) {
+          this.buckets.delete(bucketKey);
+        }
+      }
+      while (this.buckets.size >= this.maxBuckets) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.buckets.delete(oldestKey);
+      }
+    }
+
+    active.push({ ts: nowMs, weight: safeCost });
+    this.buckets.set(key, active);
+  }
+
+  get bucketCount(): number {
+    return this.buckets.size;
+  }
+
+  clear(): void {
+    this.buckets.clear();
+  }
+}

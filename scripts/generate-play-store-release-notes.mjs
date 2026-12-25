@@ -20,6 +20,96 @@ function readPubspecVersion() {
   };
 }
 
+function extractBracketedList(source, fieldName) {
+  const fieldPattern = new RegExp(`\\b${fieldName}\\s*:`);
+  const match = fieldPattern.exec(source);
+  if (!match) return [];
+  const listStart = source.indexOf('[', match.index + match[0].length);
+  if (listStart === -1) return [];
+
+  let depth = 0;
+  let quote = null;
+  let listEnd = -1;
+  for (let i = listStart; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '[') {
+      depth++;
+    } else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        listEnd = i;
+        break;
+      }
+    }
+  }
+  if (listEnd === -1) return [];
+
+  const raw = source.slice(listStart + 1, listEnd);
+  const items = [];
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '/' && raw[i + 1] === '/') {
+      while (i < raw.length && raw[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      let val = '';
+      i++;
+      while (i < raw.length) {
+        if (raw[i] === '\\' && i + 1 < raw.length) {
+          val += raw[i + 1];
+          i += 2;
+          continue;
+        }
+        if (raw[i] === q) break;
+        val += raw[i];
+        i++;
+      }
+      const trimmed = val.trim();
+      if (trimmed.length > 0) items.push(trimmed);
+    }
+  }
+  return items;
+}
+
+function extractBalancedReleaseBlock(source, startIndex) {
+  const openParen = source.indexOf('(', startIndex);
+  if (openParen === -1) return '';
+  let depth = 0;
+  let quote = null;
+  for (let i = openParen; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      depth--;
+      if (depth === 0) return source.slice(startIndex, i + 1);
+    }
+  }
+  return source.slice(startIndex);
+}
+
 function extractChangelogFromDart(versionName) {
   const providerPath = path.join(
     repoRoot,
@@ -35,33 +125,30 @@ function extractChangelogFromDart(versionName) {
   const historyStart = content.indexOf('kBuiltInReleaseHistory = [');
   if (historyStart === -1) return null;
 
-  const historyBlock = content.slice(historyStart, historyStart + 4000);
-  // Find release block for the version or take the first one
-  let versionIndex = historyBlock.indexOf(`versionName: '${versionName}'`);
-  if (versionIndex === -1) {
-    versionIndex = historyBlock.indexOf('AppUpdateRelease(');
-  }
-  if (versionIndex === -1) return null;
+  const historyTail = content.slice(historyStart);
+  const needle = `AppUpdateRelease(`;
+  let cursor = 0;
+  let firstBlock = '';
+  let matchedBlock = '';
 
-  const releaseChunk = historyBlock.slice(versionIndex, versionIndex + 1500);
-
-  function parseStringList(fieldName) {
-    const fieldIndex = releaseChunk.indexOf(fieldName);
-    if (fieldIndex === -1) return [];
-    const listStart = releaseChunk.indexOf('[', fieldIndex);
-    const listEnd = releaseChunk.indexOf(']', listStart);
-    if (listStart === -1 || listEnd === -1) return [];
-    const rawList = releaseChunk.slice(listStart + 1, listEnd);
-    return rawList
-      .split('\n')
-      .map((line) => line.trim())
-      .map((line) => line.replace(/^['"]|['"],?$/g, '').trim())
-      .filter((line) => line.length > 0 && !line.startsWith('//'));
+  while (true) {
+    const idx = historyTail.indexOf(needle, cursor);
+    if (idx === -1) break;
+    const block = extractBalancedReleaseBlock(historyTail, idx);
+    if (!firstBlock) firstBlock = block;
+    if (block.includes(`versionName: '${versionName}'`) || block.includes(`versionName: "${versionName}"`)) {
+      matchedBlock = block;
+      break;
+    }
+    cursor = idx + Math.max(needle.length, block.length);
   }
 
-  const features = parseStringList('newFeatures:');
-  const fixes = parseStringList('bugFixes:');
-  const notes = parseStringList('notes:');
+  const releaseChunk = matchedBlock || firstBlock;
+  if (!releaseChunk) return null;
+
+  const features = extractBracketedList(releaseChunk, 'newFeatures');
+  const fixes = extractBracketedList(releaseChunk, 'bugFixes');
+  const notes = extractBracketedList(releaseChunk, 'notes');
 
   const allItems = [...features, ...fixes, ...notes];
   return allItems.length > 0 ? allItems : null;

@@ -424,7 +424,10 @@ bool shouldPullCloudSnapshot({
   DateTime? localLatestTransactionAt,
   DateTime? cloudLatestTransactionAt,
 }) {
+  final bothHaveRevision =
+      cloudRevision != null && lastKnownCloudRevision != null;
   final isCloudNewer =
+      !bothHaveRevision &&
       cloudUpdatedAt != null &&
       localModifiedAt != null &&
       cloudUpdatedAt.isAfter(localModifiedAt);

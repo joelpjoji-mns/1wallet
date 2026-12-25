@@ -1,5 +1,79 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file enforces the following Firestore structures:
+//
+// Collection: accountDeletionJobs/{userId}
+//   - Server-managed deletion tombstone; owner may `get` only, no client writes.
+//   - Presence blocks all owner reads/writes under users/{userId}.
+//
+// Collection: mcpTokens/{tokenId}
+//   - Server-managed hashed MCP bearer tokens; all client access denied.
+//
+// Collection: appUpdates/{platform}/releases/{releaseId}
+//   - platform: 'android' | 'ios'
+//   - Public `get` only when document passes strict schema validation; no list/write.
+//   - Required: platform, channel, status ('published'), versionName (<=64),
+//     versionCode (1..2147483647), runtimeVersion (1..80), releaseType,
+//     mandatory, requirement, minimumSupportedVersionCode (0..2147483647),
+//     publishedAt (timestamp | string 1..64), changelog ({newFeatures, bugFixes, notes}
+//     lists <=20), and apk (android) or ios (ios).
+//   - Optional: id (string <=120), version (string <=64),
+//     generatedAt (timestamp | string 1..64).
+//
+// Collection: appUpdates/{platform}/channels/{channel}
+//   - platform: 'android' | 'ios'
+//   - Public `get` only when document passes strict schema validation; no list/write.
+//   - Required: channel, latestVersionCode (1..2147483647),
+//     updatedAt (timestamp | string 1..64).
+//   - Optional: platform, status ('published'), latestReleaseId (string <=120),
+//     versionName (string <=64), latestVersionName (string <=64).
+//
+// Collection: users/{userId}
+//   - Owner-only profile & sync coordination doc.
+//   - Optional fields (hasOnly): email (string <=320 | null),
+//     displayName (string <=200 | null), authProvider ('google'),
+//     createdAt (timestamp), updatedAt (timestamp),
+//     lastWriterDeviceId (string <=80 | null),
+//     cloudRevision (int 0..2147483647), ledgerVersion (int 1..1000).
+//
+// Subcollection: users/{userId}/discovery/{documentId}
+//   - Only documentId == 'intro'; owner `get`/create/update/delete; no list.
+//   - Completion is monotonic (cannot revert completed == true to false).
+//
+// Subcollection: users/{userId}/metadata/{metadataId}
+//   - Only documentId == 'preferences'; owner read/create/update/delete.
+//   - Dynamic legacy preferences keys allowed; bounded to <= 50 keys.
+//
+// Subcollections: users/{userId}/{accounts,categories,transactions,budgets,
+//   goals,captureCandidates,importBatches}/{documentId}
+//   - Legacy per-document restore-fallback collections; owner-only access.
+//
+// Subcollection: users/{userId}/wallet_backups/{chunkId}
+//   - Live compressed backup chunks; owner-only access.
+//   - Required (hasAll & hasOnly): index (int 0..9999),
+//     data (bytes 1..1048576), updatedAt (timestamp).
+//
+// Subcollection: users/{userId}/wallets/{walletId}
+//   - Only walletId == 'default'; owner read/create/update/delete.
+//   - Required (hasAll & hasOnly): walletId, cloudRevision (0..2147483647),
+//     latestSnapshotId, latestSnapshotChecksum, latestSnapshotChunks (1..200),
+//     latestSnapshotSize (1..104857600), ledgerStateVersion (1..1000),
+//     summary, lastWriterDeviceId (8..80), lastWriterAt (1..64), updatedAt.
+//   - Note: monotonic cloudRevision is intentionally NOT enforced here so
+//     user-initiated backup restores/resets remain allowed.
+//
+// Subcollection: users/{userId}/wallets/{walletId}/snapshots/{snapshotId}
+//   - Only walletId == 'default'; owner read/create/delete; immutable (no update).
+//
+// Subcollection: users/{userId}/wallets/{walletId}/snapshots/{snapshotId}/chunks/{chunkId}
+//   - Only walletId == 'default'; owner read/create/delete; immutable (no update).
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner(userId) {
@@ -19,16 +93,15 @@ service cloud.firestore {
       allow get, list, create, update, delete: if false;
     }
 
-    function isStringOrNull(value) {
-      return value == null || value is string;
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) ||
+        (data[key] is string && data[key].size() <= maxLen);
     }
 
-    function isOptionalString(data, key) {
-      return !(key in data) || data[key] is string;
-    }
-
-    function isOptionalStringOrNull(data, key) {
-      return !(key in data) || isStringOrNull(data[key]);
+    function isOptionalBoundedStringOrNull(data, key, maxLen) {
+      return !(key in data) ||
+        data[key] == null ||
+        (data[key] is string && data[key].size() <= maxLen);
     }
 
     function isOptionalTimestamp(data, key) {
@@ -41,15 +114,34 @@ service cloud.firestore {
     }
 
     function isTimestampOrIsoString(value) {
-      return value is timestamp || value is string;
+      return value is timestamp ||
+        (value is string && value.size() >= 1 && value.size() <= 64);
     }
 
     function isValidChecksum(value) {
       return value is string && value.matches('^fnv1a32:[0-9a-f]{8}$');
     }
 
+    function isNonNegCount(value) {
+      return value is int && value >= 0 && value <= 2147483647;
+    }
+
     function isValidSummary(summary) {
       return summary is map &&
+        summary.keys().hasAll([
+          'accounts',
+          'categories',
+          'transactions',
+          'transactionSplits',
+          'captureCandidates',
+          'importBatches',
+          'plannedPayments',
+          'loanAccounts',
+          'budgets',
+          'goals',
+          'exchangeRates',
+          'currencies'
+        ]) &&
         summary.keys().hasOnly([
           'accounts',
           'categories',
@@ -65,33 +157,41 @@ service cloud.firestore {
           'currencies',
           'dateRange'
         ]) &&
-        summary.accounts is int && summary.accounts >= 0 &&
-        summary.categories is int && summary.categories >= 0 &&
-        summary.transactions is int && summary.transactions >= 0 &&
-        summary.transactionSplits is int && summary.transactionSplits >= 0 &&
-        summary.captureCandidates is int && summary.captureCandidates >= 0 &&
-        summary.importBatches is int && summary.importBatches >= 0 &&
-        summary.plannedPayments is int && summary.plannedPayments >= 0 &&
-        summary.loanAccounts is int && summary.loanAccounts >= 0 &&
-        summary.budgets is int && summary.budgets >= 0 &&
-        summary.goals is int && summary.goals >= 0 &&
-        summary.exchangeRates is int && summary.exchangeRates >= 0 &&
+        isNonNegCount(summary.accounts) &&
+        isNonNegCount(summary.categories) &&
+        isNonNegCount(summary.transactions) &&
+        isNonNegCount(summary.transactionSplits) &&
+        isNonNegCount(summary.captureCandidates) &&
+        isNonNegCount(summary.importBatches) &&
+        isNonNegCount(summary.plannedPayments) &&
+        isNonNegCount(summary.loanAccounts) &&
+        isNonNegCount(summary.budgets) &&
+        isNonNegCount(summary.goals) &&
+        isNonNegCount(summary.exchangeRates) &&
         summary.currencies is list && summary.currencies.size() <= 32 &&
+        (summary.currencies.size() == 0 ||
+          (summary.currencies[0] is string && summary.currencies[0].size() <= 16)) &&
         (!('dateRange' in summary) ||
           (summary.dateRange is map &&
+            summary.dateRange.keys().hasAll(['start', 'end']) &&
             summary.dateRange.keys().hasOnly(['start', 'end']) &&
-            summary.dateRange.start is string &&
-            summary.dateRange.end is string));
+            summary.dateRange.start is string && summary.dateRange.start.size() <= 64 &&
+            summary.dateRange.end is string && summary.dateRange.end.size() <= 64));
+    }
+
+    function isValidPreferencesDocument(data) {
+      return data is map && data.keys().size() <= 50;
     }
 
     function isValidUserDocument(data) {
-      return data.keys().hasOnly(['email', 'displayName', 'authProvider', 'createdAt', 'updatedAt', 'lastWriterDeviceId', 'cloudRevision', 'ledgerVersion']) &&
-        isOptionalStringOrNull(data, 'email') &&
-        isOptionalStringOrNull(data, 'displayName') &&
+      return data is map &&
+        data.keys().hasOnly(['email', 'displayName', 'authProvider', 'createdAt', 'updatedAt', 'lastWriterDeviceId', 'cloudRevision', 'ledgerVersion']) &&
+        isOptionalBoundedStringOrNull(data, 'email', 320) &&
+        isOptionalBoundedStringOrNull(data, 'displayName', 200) &&
         (!('authProvider' in data) || data.authProvider == 'google') &&
         isOptionalTimestamp(data, 'createdAt') &&
         isOptionalTimestamp(data, 'updatedAt') &&
-        isOptionalStringOrNull(data, 'lastWriterDeviceId') &&
+        isOptionalBoundedStringOrNull(data, 'lastWriterDeviceId', 80) &&
         // `cloudRevision`: both the Flutter and web clients now write this on
         // every wallet sync (see `claimAndWriteSnapshot()` in
         // `pwa/src/lib/walletSync.ts` and `CloudSyncController.uploadSnapshot()`
@@ -108,6 +208,20 @@ service cloud.firestore {
 
     function isValidWalletDocument(data, walletId) {
       return walletId == 'default' &&
+        data is map &&
+        data.keys().hasAll([
+          'walletId',
+          'cloudRevision',
+          'latestSnapshotId',
+          'latestSnapshotChecksum',
+          'latestSnapshotChunks',
+          'latestSnapshotSize',
+          'ledgerStateVersion',
+          'summary',
+          'lastWriterDeviceId',
+          'lastWriterAt',
+          'updatedAt'
+        ]) &&
         data.keys().hasOnly([
           'walletId',
           'cloudRevision',
@@ -122,7 +236,7 @@ service cloud.firestore {
           'updatedAt'
         ]) &&
         data.walletId == walletId &&
-        data.cloudRevision is int && data.cloudRevision >= 0 &&
+        data.cloudRevision is int && data.cloudRevision >= 0 && data.cloudRevision <= 2147483647 &&
         data.latestSnapshotId is string &&
         data.latestSnapshotId.matches('^[0-9]{12,17}-[A-Za-z0-9_-]{8,80}$') &&
         isValidChecksum(data.latestSnapshotChecksum) &&
@@ -131,12 +245,24 @@ service cloud.firestore {
         data.ledgerStateVersion is int && data.ledgerStateVersion >= 1 && data.ledgerStateVersion <= 1000 &&
         isValidSummary(data.summary) &&
         data.lastWriterDeviceId is string && data.lastWriterDeviceId.size() >= 8 && data.lastWriterDeviceId.size() <= 80 &&
-        data.lastWriterAt is string &&
+        data.lastWriterAt is string && data.lastWriterAt.size() >= 1 && data.lastWriterAt.size() <= 64 &&
         data.updatedAt is timestamp;
     }
 
     function isValidSnapshotDocument(data, snapshotId) {
-      return data.keys().hasOnly([
+      return data is map &&
+        data.keys().hasAll([
+          'snapshotId',
+          'checksum',
+          'chunks',
+          'size',
+          'reason',
+          'ledgerStateVersion',
+          'summary',
+          'writerDeviceId',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
           'snapshotId',
           'checksum',
           'chunks',
@@ -161,6 +287,8 @@ service cloud.firestore {
 
     function isValidChunkDocument(data, chunkId) {
       return chunkId.matches('^[0-9]{5}$') &&
+        data is map &&
+        data.keys().hasAll(['index', 'content']) &&
         data.keys().hasOnly(['index', 'content']) &&
         data.index is int && data.index >= 0 && data.index <= 99999 &&
         data.content is string && data.content.size() > 0 && data.content.size() <= 524288;
@@ -172,14 +300,26 @@ service cloud.firestore {
 
     function isValidUpdateChangelog(data) {
       return data is map &&
+        data.keys().hasAll(['newFeatures', 'bugFixes', 'notes']) &&
         data.keys().hasOnly(['newFeatures', 'bugFixes', 'notes']) &&
         isValidUpdateList(data.newFeatures, 20) &&
         isValidUpdateList(data.bugFixes, 20) &&
         isValidUpdateList(data.notes, 20);
     }
 
+    function isValidUpdateUrl(url) {
+      return url is string && url.size() <= 2048 && url.matches('^https://.+');
+    }
+
     function isValidUpdateApk(data) {
       return data is map &&
+        data.keys().hasAll([
+          'downloadUrl',
+          'fileName',
+          'sizeBytes',
+          'sha256',
+          'architecture'
+        ]) &&
         data.keys().hasOnly([
           'downloadUrl',
           'url',
@@ -190,8 +330,8 @@ service cloud.firestore {
           'minSdk',
           'estimatedDownloadSeconds'
         ]) &&
-        data.downloadUrl is string && data.downloadUrl.matches('^https://.+') &&
-        (!('url' in data) || (data.url is string && data.url.matches('^https://.+'))) &&
+        isValidUpdateUrl(data.downloadUrl) &&
+        (!('url' in data) || isValidUpdateUrl(data.url)) &&
         data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 160 &&
         data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 250000000 &&
         data.sha256 is string && data.sha256.matches('^(sha256:)?[0-9a-f]{64}$') &&
@@ -211,13 +351,13 @@ service cloud.firestore {
           'minimumOsVersion'
         ]) &&
         (
-          ('appStoreUrl' in data && data.appStoreUrl is string && data.appStoreUrl.matches('^https://.+')) ||
-          ('testFlightUrl' in data && data.testFlightUrl is string && data.testFlightUrl.matches('^https://.+')) ||
-          ('buildUrl' in data && data.buildUrl is string && data.buildUrl.matches('^https://.+'))
+          ('appStoreUrl' in data && isValidUpdateUrl(data.appStoreUrl)) ||
+          ('testFlightUrl' in data && isValidUpdateUrl(data.testFlightUrl)) ||
+          ('buildUrl' in data && isValidUpdateUrl(data.buildUrl))
         ) &&
-        (!('appStoreUrl' in data) || (data.appStoreUrl is string && data.appStoreUrl.matches('^https://.+'))) &&
-        (!('testFlightUrl' in data) || (data.testFlightUrl is string && data.testFlightUrl.matches('^https://.+'))) &&
-        (!('buildUrl' in data) || (data.buildUrl is string && data.buildUrl.matches('^https://.+'))) &&
+        (!('appStoreUrl' in data) || isValidUpdateUrl(data.appStoreUrl)) &&
+        (!('testFlightUrl' in data) || isValidUpdateUrl(data.testFlightUrl)) &&
+        (!('buildUrl' in data) || isValidUpdateUrl(data.buildUrl)) &&
         (!('appStoreId' in data) || (data.appStoreId is string && data.appStoreId.matches('^[0-9]{1,32}$'))) &&
         (!('bundleIdentifier' in data) || (data.bundleIdentifier is string && data.bundleIdentifier.matches('^[A-Za-z0-9.-]{1,160}$'))) &&
         (!('minimumOsVersion' in data) || (data.minimumOsVersion is string && data.minimumOsVersion.matches('^[0-9.]{1,20}$')));
@@ -226,22 +366,41 @@ service cloud.firestore {
     function isValidAppUpdateRelease(data, platform) {
       return platform in ['android', 'ios'] &&
         data is map &&
+        data.keys().hasAll([
+          'platform',
+          'channel',
+          'status',
+          'versionName',
+          'versionCode',
+          'runtimeVersion',
+          'releaseType',
+          'mandatory',
+          'requirement',
+          'minimumSupportedVersionCode',
+          'publishedAt',
+          'changelog'
+        ]) &&
         data.platform == platform &&
         data.channel is string && data.channel.matches('^[a-z0-9._-]{1,40}$') &&
         data.status == 'published' &&
-        data.versionName is string && data.versionName.matches('^[0-9]+\\.[0-9]+(\\.[0-9]+)?([+-][0-9A-Za-z.-]+)?$') &&
+        data.versionName is string && data.versionName.size() <= 64 &&
+        data.versionName.matches('^[0-9]+\\.[0-9]+(\\.[0-9]+)?([+-][0-9A-Za-z.-]+)?$') &&
+        isOptionalBoundedString(data, 'id', 120) &&
+        isOptionalBoundedString(data, 'version', 64) &&
         data.versionCode is int && data.versionCode > 0 && data.versionCode <= 2147483647 &&
         data.runtimeVersion is string && data.runtimeVersion.size() > 0 && data.runtimeVersion.size() <= 80 &&
         data.releaseType in ['major', 'minor', 'patch'] &&
         data.mandatory is bool &&
         data.requirement in ['mandatory', 'optional'] &&
         ((data.mandatory == true && data.requirement == 'mandatory') || (data.mandatory == false && data.requirement == 'optional')) &&
-        data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 0 &&
+        data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 0 && data.minimumSupportedVersionCode <= 2147483647 &&
         isTimestampOrIsoString(data.publishedAt) &&
+        (!('generatedAt' in data) || isTimestampOrIsoString(data.generatedAt)) &&
         isValidUpdateChangelog(data.changelog) &&
         (
           (
             platform == 'android' &&
+            'apk' in data &&
             data.keys().hasOnly([
               'id',
               'platform',
@@ -264,6 +423,7 @@ service cloud.firestore {
           ) ||
           (
             platform == 'ios' &&
+            'ios' in data &&
             data.keys().hasOnly([
               'id',
               'platform',
@@ -290,11 +450,15 @@ service cloud.firestore {
     function isValidAppUpdateChannel(data, platform, channel) {
       return platform in ['android', 'ios'] &&
         data is map &&
+        data.keys().hasAll(['channel', 'latestVersionCode', 'updatedAt']) &&
         data.keys().hasOnly(['platform', 'channel', 'status', 'latestVersionCode', 'latestReleaseId', 'versionName', 'latestVersionName', 'updatedAt']) &&
         (!('platform' in data) || data.platform == platform) &&
         data.channel == channel &&
         (!('status' in data) || data.status == 'published') &&
         data.latestVersionCode is int && data.latestVersionCode > 0 && data.latestVersionCode <= 2147483647 &&
+        isOptionalBoundedString(data, 'latestReleaseId', 120) &&
+        isOptionalBoundedString(data, 'versionName', 64) &&
+        isOptionalBoundedString(data, 'latestVersionName', 64) &&
         isTimestampOrIsoString(data.updatedAt);
     }
 
@@ -319,7 +483,9 @@ service cloud.firestore {
         allow get: if isOwner(userId) && documentId == 'intro';
         allow list: if false;
         function validProgress(data) {
-          return data.updatedAt is timestamp && data.completed is bool &&
+          return data is map &&
+            data.keys().hasAll(['completed', 'updatedAt']) &&
+            data.updatedAt is timestamp && data.completed is bool &&
             ((data.keys().hasOnly(['completed', 'updatedAt']) &&
               data.completed == true) ||
              (data.keys().hasAll(['completed', 'updatedAt', 'welcomeSeen', 'started',
@@ -350,8 +516,9 @@ service cloud.firestore {
 
       match /metadata/{metadataId} {
         allow read: if isOwner(userId) && metadataId == 'preferences';
-        allow create, update: if isOwner(userId) && metadataId == 'preferences';
-        allow delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && metadataId == 'preferences' &&
+          isValidPreferencesDocument(request.resource.data);
+        allow delete: if isOwner(userId) && metadataId == 'preferences';
       }
 
       match /accounts/{documentId} {
@@ -387,7 +554,9 @@ service cloud.firestore {
         // with older clients while migration to /wallets/snapshots/chunks is completed.
         // Schema enforced to prevent oversized or malformed documents.
         function isValidBackupChunk(data) {
-          return data.keys().hasOnly(['index', 'data', 'updatedAt']) &&
+          return data is map &&
+            data.keys().hasAll(['index', 'data', 'updatedAt']) &&
+            data.keys().hasOnly(['index', 'data', 'updatedAt']) &&
             data.index is int && data.index >= 0 && data.index <= 9999 &&
             data.data is bytes && data.data.size() > 0 && data.data.size() <= 1048576 &&
             data.updatedAt is timestamp;
@@ -400,19 +569,19 @@ service cloud.firestore {
       match /wallets/{walletId} {
         allow read: if isOwner(userId) && walletId == 'default';
         allow create, update: if isOwner(userId) && isValidWalletDocument(request.resource.data, walletId);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) && walletId == 'default';
 
         match /snapshots/{snapshotId} {
           allow read: if isOwner(userId) && walletId == 'default';
           allow create: if isOwner(userId) && walletId == 'default' && isValidSnapshotDocument(request.resource.data, snapshotId);
           allow update: if false;
-          allow delete: if isOwner(userId);
+          allow delete: if isOwner(userId) && walletId == 'default';
 
           match /chunks/{chunkId} {
             allow read: if isOwner(userId) && walletId == 'default';
             allow create: if isOwner(userId) && walletId == 'default' && isValidChunkDocument(request.resource.data, chunkId);
             allow update: if false;
-            allow delete: if isOwner(userId);
+            allow delete: if isOwner(userId) && walletId == 'default';
           }
         }
       }

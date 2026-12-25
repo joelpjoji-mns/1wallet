@@ -1,37 +1,79 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useWalletData } from '../context/WalletDataContext';
-import { formatMoney, upcomingTransactions } from '../lib/ledgerSelectors';
+import {
+  convertForDisplayWithFallback,
+  EXPENSE_TYPES,
+  formatMoney,
+  formatTransactionAmount,
+  transactionDisplayMeta,
+  upcomingTransactions,
+} from '../lib/ledgerSelectors';
+import { normalizeLocale } from '../lib/money';
 
 /**
  * There is no `budgets`/`goals` collection in the current cloud snapshot
- * schema (see `_encodeCloudSnapshotData` in
- * `lib/src/cloud_sync/cloud_sync_controller.dart` — it only ever writes
- * accounts/categories/transactions/captureCandidates/importBatches/
- * exchangeRates/preferences). Rather than inventing budget/goal figures that
- * don't exist in the synced data, the planner surfaces real forward-looking
- * data that *is* synced: scheduled/recurring transactions and loan payoff
- * details already present on loan accounts.
+ * schema. Rather than inventing budget/goal figures that don't exist in the
+ * synced data, the planner surfaces real forward-looking data that *is*
+ * synced: scheduled/paused transactions and loan payoff details already
+ * present on loan accounts.
  */
 export function PlannerPage() {
   const { snapshot } = useWalletData();
-  const { transactions, accounts, categories, preferences } = snapshot;
-  const locale = preferences.locale || 'en-US';
+  const { transactions, accounts, categories, preferences, exchangeRates } = snapshot;
+  const locale = normalizeLocale(preferences.locale);
+  const displayCurrency = (preferences.displayCurrency || 'USD').toUpperCase();
+  const baseCurrency = (preferences.baseCurrency || 'USD').toUpperCase();
 
-  const categoryById = new Map(categories.map((c) => [c.id, c] as const));
-  const accountById = new Map(accounts.map((a) => [a.id, a] as const));
+  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a] as const)), [accounts]);
 
-  const [nowIso] = useState(() => new Date().toISOString());
+  // Keeps the 30-day window fresh across midnight rollovers and tab returns.
+  const [nowIso, setNowIso] = useState(() => new Date().toISOString());
+  useEffect(() => {
+    const syncNow = () => setNowIso(new Date().toISOString());
+    const timer = window.setInterval(syncNow, 60_000);
+    document.addEventListener('visibilitychange', syncNow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncNow);
+    };
+  }, []);
   const upcoming = useMemo(
-    () => upcomingTransactions(transactions, nowIso, 30),
-    [transactions, nowIso],
+    () => upcomingTransactions(transactions, nowIso, 30, accounts, exchangeRates, baseCurrency),
+    [transactions, nowIso, accounts, exchangeRates, baseCurrency],
   );
 
-  const loanAccounts = accounts.filter((a) => a.type === 'loan' && !a.isArchived && a.loanDetails);
+  const loanAccounts = useMemo(
+    () => accounts.filter((a) => a.type === 'loan' && !a.isArchived && !a.isDeleted && a.loanDetails),
+    [accounts],
+  );
 
-  const recurringUpcomingTotal = upcoming.reduce((sum, t) => {
-    return t.type === 'expense' ? sum + Math.abs(t.amount.amountMinor) : sum;
-  }, 0);
-  const displayCurrency = preferences.displayCurrency || 'USD';
+  const { recurringUpcomingTotal, unconvertedByCurrency } = useMemo(() => {
+    let total = 0;
+    const unconverted = new Map<string, number>();
+    for (const t of upcoming) {
+      if (t.status === 'paused') continue;
+      if (!EXPENSE_TYPES.has(t.type)) continue;
+      const rawAbs = Math.abs(t.amount.amountMinor);
+      const baseAbs = t.baseAmount
+        ? { amountMinor: Math.abs(t.baseAmount.amountMinor), currency: t.baseAmount.currency }
+        : null;
+      const converted = convertForDisplayWithFallback(
+        { amountMinor: rawAbs, currency: t.amount.currency },
+        displayCurrency,
+        exchangeRates,
+        baseCurrency,
+        baseAbs,
+      );
+      if (converted === null) {
+        const code = t.amount.currency.toUpperCase();
+        unconverted.set(code, (unconverted.get(code) ?? 0) + rawAbs);
+      } else {
+        total += converted;
+      }
+    }
+    return { recurringUpcomingTotal: total, unconvertedByCurrency: unconverted };
+  }, [upcoming, displayCurrency, exchangeRates, baseCurrency]);
 
   return (
     <div className="section-panel">
@@ -49,6 +91,14 @@ export function PlannerPage() {
         <div className="stat-value" style={{ fontSize: 28 }}>
           {formatMoney({ amountMinor: recurringUpcomingTotal, currency: displayCurrency }, locale)}
         </div>
+        {unconvertedByCurrency.size > 0 && (
+          <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+            Additional (no FX rate to {displayCurrency}):{' '}
+            {[...unconvertedByCurrency.entries()]
+              .map(([currency, amountMinor]) => formatMoney({ amountMinor, currency }, locale))
+              .join(', ')}
+          </p>
+        )}
       </div>
 
       <div className="glass-card" style={{ marginBottom: 20 }}>
@@ -56,21 +106,27 @@ export function PlannerPage() {
         {upcoming.length === 0 ? (
           <p style={{ color: 'var(--text-muted)' }}>No scheduled transactions in the next 30 days.</p>
         ) : (
-          upcoming.map((t) => (
-            <div key={t.id} className="transaction-row">
-              <div>
-                <div style={{ fontWeight: 600 }}>
-                  {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
+          upcoming.map((t) => {
+            const meta = transactionDisplayMeta(t);
+            return (
+              <div key={t.id} className="transaction-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>
+                    {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
+                    {t.status === 'paused' ? ' (paused)' : ''}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    {accountById.get(t.accountId)?.name ?? 'Unknown'} ·{' '}
+                    {new Date(t.occurredAt).toLocaleDateString(locale)}
+                    {t.recurrenceFrequency ? ` · repeats ${t.recurrenceFrequency}` : ''}
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {accountById.get(t.accountId)?.name ?? 'Unknown'} ·{' '}
-                  {new Date(t.occurredAt).toLocaleDateString(locale)}
-                  {t.recurrenceFrequency ? ` · repeats ${t.recurrenceFrequency}` : ''}
+                <div style={{ fontWeight: 600, color: meta.color }}>
+                  {formatTransactionAmount(t, locale)}
                 </div>
               </div>
-              <div style={{ fontWeight: 600 }}>{formatMoney(t.amount, locale)}</div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

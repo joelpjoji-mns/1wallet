@@ -1984,3 +1984,65 @@ int creditCardsDueSoonCount(LedgerState state, {DateTime? now}) {
   }
   return count;
 }
+
+/// Normalizes a user-entered tag by stripping leading/embedded `#` characters
+/// and trimming surrounding whitespace.
+String normalizeTagName(String raw) => raw.replaceAll('#', '').trim();
+
+/// Returns all known tags across saved standalone tags and existing
+/// transactions, normalized, case-insensitively deduplicated, and sorted.
+List<String> collectLedgerTags(LedgerState state) {
+  final byKey = <String, String>{};
+  for (final raw in [
+    ...state.preferences.savedTags,
+    ...state.transactions.expand((t) => t.tags),
+  ]) {
+    final clean = normalizeTagName(raw);
+    if (clean.isEmpty) continue;
+    byKey.putIfAbsent(clean.toLowerCase(), () => clean);
+  }
+  final tags = byKey.values.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return tags;
+}
+
+/// Maps lowercase normalized tag names to the number of transactions using
+/// each tag.
+Map<String, int> tagUsageCounts(LedgerState state) {
+  final counts = <String, int>{};
+  for (final transaction in state.transactions) {
+    final seenInTx = <String>{};
+    for (final raw in transaction.tags) {
+      final clean = normalizeTagName(raw);
+      if (clean.isEmpty) continue;
+      final key = clean.toLowerCase();
+      if (seenInTx.add(key)) {
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
+}
+
+/// Maps lowercase normalized tag names to the number of automation rules that
+/// reference each tag.
+Map<String, int> automationRuleTagUsageCounts(LedgerState state) {
+  final counts = <String, int>{};
+  for (final rule in state.preferences.automationRules) {
+    final seenInRule = <String>{};
+    for (final raw in [
+      ...rule.anyTags,
+      ...rule.excludeTags,
+      ...rule.addTags,
+      ...rule.removeTags,
+    ]) {
+      final clean = normalizeTagName(raw);
+      if (clean.isEmpty) continue;
+      final key = clean.toLowerCase();
+      if (seenInRule.add(key)) {
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
+}

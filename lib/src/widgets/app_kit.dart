@@ -2156,7 +2156,7 @@ class PremiumRow extends StatelessWidget {
   final Color? iconColor;
   final bool selected;
   final Widget? trailing;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
   /// Opts this row into a refractive `GlassCard` surface instead of the
@@ -2274,7 +2274,8 @@ class PremiumRow extends StatelessWidget {
 
     final row = Semantics(
       container: true,
-      button: true,
+      button: onTap != null,
+      enabled: onTap != null,
       selected: selected,
       child: content,
     );

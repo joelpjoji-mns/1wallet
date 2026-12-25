@@ -25,6 +25,7 @@ import android.content.ComponentName
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.view.Display
+import android.view.WindowManager
 import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterFragmentActivity() {
@@ -32,28 +33,53 @@ class MainActivity : FlutterFragmentActivity() {
     private var initialRoute: String? = null
     private var methodChannel: MethodChannel? = null
 
+    private fun sanitizeInternalRoute(candidate: String?): String? {
+        val trimmed = candidate?.trim() ?: return null
+        if (trimmed.isEmpty() || !trimmed.startsWith("/")) return null
+        if (trimmed.startsWith("//") || trimmed.contains("://") || trimmed.contains("..") ||
+            trimmed.contains('\r') || trimmed.contains('\n') || trimmed.length > 512) {
+            return null
+        }
+        return trimmed
+    }
+
     private fun extractRoute(intent: Intent?): String? {
-        val directRoute = intent?.getStringExtra("flutter_route")
-        if (!directRoute.isNullOrBlank()) return directRoute
+        val directRoute = sanitizeInternalRoute(intent?.getStringExtra("flutter_route"))
+        if (directRoute != null) return directRoute
         val dataUri = intent?.data
         if (dataUri != null) {
             if (dataUri.scheme == "onewallet" && dataUri.host == "app") {
                 val path = dataUri.path ?: ""
                 val query = dataUri.query?.let { "?$it" } ?: ""
-                return path + query
+                return sanitizeInternalRoute(path + query)
             }
             if (dataUri.host == "review") return "/review"
             if (dataUri.host == "sync") return "/sync"
             if (dataUri.host == "updates") return "/settings"
             val hostPath = dataUri.host ?: ""
-            if (hostPath.isNotBlank()) return "/$hostPath"
+            if (hostPath.isNotBlank()) return sanitizeInternalRoute("/$hostPath")
         }
         return null
+    }
+
+    private fun applySecureWindowFlag() {
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            val lockEnabled = prefs.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false)
+            val privacyEnabled = prefs.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
+            if (lockEnabled || privacyEnabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        applySecureWindowFlag()
         setHighRefreshRate()
         initialRoute = extractRoute(intent)
         val widgetContext = applicationContext
@@ -62,6 +88,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applySecureWindowFlag()
         setHighRefreshRate()
     }
 
@@ -175,6 +202,17 @@ class MainActivity : FlutterFragmentActivity() {
 					val r = initialRoute
 					initialRoute = null
 					result.success(r)
+				}
+				"setSecureWindow" -> {
+					val enabled = call.argument<Boolean>("enabled") == true
+					runOnUiThread {
+						if (enabled) {
+							window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+						} else {
+							window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+						}
+					}
+					result.success(true)
 				}
 				"isAvailable" -> result.success(true)
 				"readInbox" -> {

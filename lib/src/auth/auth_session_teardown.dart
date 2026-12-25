@@ -8,6 +8,7 @@ import '../features/onboarding/onboarding_controller.dart';
 import '../features/onboarding/discovery_controller.dart';
 import 'app_mode.dart';
 import '../features/settings/permission_setup_controller.dart';
+import '../utils/secure_key_store.dart';
 import 'auth_controller.dart';
 
 /// Signs out of offline mode. The device-only wallet has no other copy, so it
@@ -79,6 +80,7 @@ Future<void> signOutAppSession(WidgetRef ref) async {
   }
 
   try {
+    SecureKeyStore.clearMemoryCache();
     onboarding.clear();
     permissions.clear();
   } catch (e) {

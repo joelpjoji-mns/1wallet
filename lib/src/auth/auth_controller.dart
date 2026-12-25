@@ -84,18 +84,7 @@ class AuthState {
 
   /// Identity to display in profile UI, including the synthetic local owner.
   AuthUser? get profileUser {
-    final customName = localDisplayName?.trim();
-    if (user != null) {
-      if (customName != null && customName.isNotEmpty) {
-        return AuthUser(
-          id: user!.id,
-          email: user!.email,
-          displayName: customName,
-          photoUrl: user!.photoUrl,
-        );
-      }
-      return user;
-    }
+    if (user != null) return user;
     return isLocalOnly ? AuthUser.local(displayName: localDisplayName) : null;
   }
 
@@ -401,12 +390,15 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> updateDisplayName(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
-    await _appModeStore.setLocalDisplayName(trimmed);
-    if (!mounted) return;
     if (state.isAuthenticated) {
       try {
         await _repository.updateDisplayName(trimmed);
-      } catch (_) {}
+      } catch (error) {
+        if (!mounted) return;
+        state = state.copyWith(errorMessage: _friendlyError(error));
+        rethrow;
+      }
+      if (!mounted) return;
       final current = state.user;
       if (current != null) {
         state = state.copyWith(
@@ -416,10 +408,11 @@ class AuthController extends StateNotifier<AuthState> {
             displayName: trimmed,
             photoUrl: current.photoUrl,
           ),
-          localDisplayName: trimmed,
         );
       }
     } else {
+      await _appModeStore.setLocalDisplayName(trimmed);
+      if (!mounted) return;
       state = state.copyWith(localDisplayName: trimmed);
     }
   }
@@ -545,10 +538,12 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(errorMessage: _friendlyError(error));
       if (rethrowOnError) rethrow;
     } finally {
+      await _appModeStore.setLocalDisplayName('');
       if (mounted) {
         state = state.copyWith(
           phase: AuthPhase.signedOut,
           user: null,
+          localDisplayName: null,
           isSigningIn: false,
           errorMessage: null,
         );

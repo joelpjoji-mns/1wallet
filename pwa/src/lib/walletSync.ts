@@ -26,6 +26,7 @@ import type { LedgerSnapshot } from './ledgerTypes';
 import {
   assertFitsInOneCommit,
   buildSanitizedUserDocument,
+  computeStaleChunkIds,
   hasWriteConflict,
   nextCloudRevision,
   readVersionConsistent,
@@ -77,6 +78,8 @@ export interface CloudMeta {
    * cloud state hasn't moved since that read — see `claimAndWriteSnapshot`.
    */
   chunkCount: number;
+  /** Actual existing `wallet_backups` doc ids observed alongside `chunkCount` for safe non-contiguous pruning. */
+  existingChunkIds?: string[];
 }
 
 /** Thrown when another writer has changed `users/{uid}` since `expectedMeta` was observed. */
@@ -171,13 +174,18 @@ async function downloadLegacySnapshot(uid: string): Promise<LedgerSnapshot> {
   // already defaults sensibly when absent). Routed through the same robust
   // `decodeSnapshot` used for the compressed-chunk path so every field gets
   // the same defensive validation/coercion and unknown-field preservation.
+  const withDocId = (d: { id: string; data: () => DocumentData }) => {
+    const data = d.data();
+    const existingId = typeof data.id === 'string' && data.id.trim().length > 0 ? data.id : d.id;
+    return { ...data, id: existingId };
+  };
   return decodeSnapshot({
     preferences: prefsSnap.exists() ? prefsSnap.data() : null,
-    accounts: accountsSnap.docs.map((d) => d.data()),
-    categories: categoriesSnap.docs.map((d) => d.data()),
-    transactions: transactionsSnap.docs.map((d) => d.data()),
-    captureCandidates: captureSnap.docs.map((d) => d.data()),
-    importBatches: importsSnap.docs.map((d) => d.data()),
+    accounts: accountsSnap.docs.map(withDocId),
+    categories: categoriesSnap.docs.map(withDocId),
+    transactions: transactionsSnap.docs.map(withDocId),
+    captureCandidates: captureSnap.docs.map(withDocId),
+    importBatches: importsSnap.docs.map(withDocId),
   });
 }
 
@@ -225,9 +233,10 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
     async () => {
       const snap = await getDocsFromServer(query(backupsCollection(uid), orderBy('index')));
       if (snap.empty) {
-        return { snapshot: await downloadLegacySnapshot(uid), chunkCount: 0 };
+        return { snapshot: await downloadLegacySnapshot(uid), chunkCount: 0, existingChunkIds: [] };
       }
 
+      const existingChunkIds = snap.docs.map((d) => d.id);
       const parts: Uint8Array[] = [];
       for (const d of snap.docs) {
         const data = d.data();
@@ -235,6 +244,11 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
         if (bytes) parts.push(bytes.toUint8Array());
       }
       const total = parts.reduce((sum, p) => sum + p.length, 0);
+      if (total === 0) {
+        throw new Error(
+          'Cloud backup chunks are missing binary data (0 bytes). Refusing to overwrite with an empty wallet.',
+        );
+      }
       const merged = new Uint8Array(total);
       let offset = 0;
       for (const part of parts) {
@@ -250,13 +264,17 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
       // fallbacks (mirrors lib/src/data/ledger_codec.dart), and any keys this
       // client doesn't model yet are preserved via the `Extra` bag on each
       // object instead of being silently dropped.
-      return { snapshot: decodeSnapshot(parsed), chunkCount: snap.docs.length };
+      return { snapshot: decodeSnapshot(parsed), chunkCount: snap.docs.length, existingChunkIds };
     },
   );
 
   return {
     snapshot: payload.snapshot,
-    meta: { ...version, chunkCount: payload.chunkCount },
+    meta: {
+      ...version,
+      chunkCount: payload.chunkCount,
+      existingChunkIds: payload.existingChunkIds,
+    },
   };
 }
 
@@ -330,10 +348,16 @@ export async function claimAndWriteSnapshot(
   const compressed = gzip(jsonBytes);
   const chunks = splitIntoChunks(compressed);
 
-  const staleChunkCount = Math.max(0, expectedMeta.chunkCount - chunks.length);
+  const staleChunkIds =
+    expectedMeta.existingChunkIds !== undefined
+      ? computeStaleChunkIds(expectedMeta.existingChunkIds, chunks.length)
+      : Array.from(
+          { length: Math.max(0, expectedMeta.chunkCount - chunks.length) },
+          (_, offset) => `chunk_${chunks.length + offset}`,
+        );
   assertFitsInOneCommit({
     newChunkCount: chunks.length,
-    staleChunkCount,
+    staleChunkCount: staleChunkIds.length,
     totalBytes: compressed.length,
   });
 
@@ -382,8 +406,8 @@ export async function claimAndWriteSnapshot(
         updatedAt: writeTimestamp,
       });
     });
-    for (let i = chunks.length; i < expectedMeta.chunkCount; i++) {
-      transaction.delete(chunkRef(uid, i));
+    for (const staleId of staleChunkIds) {
+      transaction.delete(doc(db, 'users', uid, 'wallet_backups', staleId));
     }
 
     return {
@@ -391,6 +415,7 @@ export async function claimAndWriteSnapshot(
       lastWriterDeviceId: deviceId,
       cloudRevision: nextRevision,
       chunkCount: chunks.length,
+      existingChunkIds: chunks.map((_, i) => `chunk_${i}`),
     };
   });
 }

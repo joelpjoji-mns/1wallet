@@ -653,3 +653,415 @@ test('clients cannot read, list, create, update, or delete mcpTokens directly', 
   await assertFails(owner.doc('mcpTokens/tok-1').update({ scope: 'write' }));
   await assertFails(owner.doc('mcpTokens/tok-1').delete());
 });
+
+const VALID_SNAPSHOT_ID = '20261225100000-abcdef12';
+const VALID_CHECKSUM = 'fnv1a32:deadbeef';
+
+function validSummary(overrides = {}) {
+  return {
+    accounts: 2,
+    categories: 5,
+    transactions: 10,
+    transactionSplits: 1,
+    captureCandidates: 0,
+    importBatches: 1,
+    plannedPayments: 2,
+    loanAccounts: 0,
+    budgets: 1,
+    goals: 1,
+    exchangeRates: 3,
+    currencies: ['USD', 'EUR'],
+    dateRange: { start: '2026-01-01T00:00:00Z', end: '2026-12-25T10:00:00Z' },
+    ...overrides,
+  };
+}
+
+function validWalletDoc(overrides = {}) {
+  return {
+    walletId: 'default',
+    cloudRevision: 1,
+    latestSnapshotId: VALID_SNAPSHOT_ID,
+    latestSnapshotChecksum: VALID_CHECKSUM,
+    latestSnapshotChunks: 1,
+    latestSnapshotSize: 1024,
+    ledgerStateVersion: 1,
+    summary: validSummary(),
+    lastWriterDeviceId: 'device-12345678',
+    lastWriterAt: '2026-12-25T10:00:00.000Z',
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+function validSnapshotDoc(overrides = {}) {
+  return {
+    snapshotId: VALID_SNAPSHOT_ID,
+    checksum: VALID_CHECKSUM,
+    chunks: 1,
+    size: 1024,
+    reason: 'auto',
+    ledgerStateVersion: 1,
+    summary: validSummary(),
+    writerDeviceId: 'device-12345678',
+    createdAt: new Date(),
+    ...overrides,
+  };
+}
+
+function validIosRelease(overrides = {}) {
+  return {
+    id: 'ios-stable-1',
+    platform: 'ios',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.2.3',
+    version: '1.2.3',
+    versionCode: 10,
+    runtimeVersion: '1.2.0',
+    releaseType: 'patch',
+    mandatory: false,
+    requirement: 'optional',
+    minimumSupportedVersionCode: 0,
+    publishedAt: '2026-12-25T10:00:00Z',
+    generatedAt: '2026-12-25T09:55:00Z',
+    changelog: { newFeatures: ['Faster sync'], bugFixes: [], notes: [] },
+    ios: {
+      appStoreUrl: 'https://apps.apple.com/app/id1234567890',
+      appStoreId: '1234567890',
+      bundleIdentifier: 'com.joelpjoji.one.wallet',
+      minimumOsVersion: '16.0',
+    },
+    ...overrides,
+  };
+}
+
+function validChannelDoc(platform, channel, overrides = {}) {
+  return {
+    platform,
+    channel,
+    status: 'published',
+    latestVersionCode: 10,
+    latestReleaseId: `${channel}-10`,
+    versionName: '1.2.3',
+    latestVersionName: '1.2.3',
+    updatedAt: '2026-12-25T10:00:00Z',
+    ...overrides,
+  };
+}
+
+test('wallets/default enforces schema, bounds, walletId, and owner isolation', async () => {
+  const owner = ownerDb();
+  const other = otherDb();
+  const defaultRef = owner.doc(`users/${OWNER_UID}/wallets/default`);
+
+  await assertSucceeds(defaultRef.set(validWalletDoc()));
+  await assertSucceeds(defaultRef.get());
+  await assertSucceeds(defaultRef.set(validWalletDoc({ cloudRevision: 2 })));
+
+  // Cross-user read/create/update/delete denied
+  await assertFails(other.doc(`users/${OWNER_UID}/wallets/default`).get());
+  await assertFails(other.doc(`users/${OWNER_UID}/wallets/default`).set(validWalletDoc({ cloudRevision: 3 })));
+  await assertFails(other.doc(`users/${OWNER_UID}/wallets/default`).delete());
+
+  // Non-default walletId denied on read/create/update/delete
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${OWNER_UID}/wallets/other`).set(validWalletDoc({ walletId: 'other' }));
+  });
+  await assertFails(owner.doc(`users/${OWNER_UID}/wallets/other`).get());
+  await assertFails(owner.doc(`users/${OWNER_UID}/wallets/other`).set(validWalletDoc({ walletId: 'other' })));
+  await assertFails(owner.doc(`users/${OWNER_UID}/wallets/other`).delete());
+
+  // Invalid checksum, cloudRevision overflow, oversized/empty lastWriterAt, missing required field
+  await assertFails(defaultRef.set(validWalletDoc({ latestSnapshotChecksum: 'md5:bad' })));
+  await assertFails(defaultRef.set(validWalletDoc({ cloudRevision: 2147483648 })));
+  await assertFails(defaultRef.set(validWalletDoc({ lastWriterAt: '' })));
+  await assertFails(defaultRef.set(validWalletDoc({ lastWriterAt: '2'.repeat(65) })));
+  const missingWalletField = validWalletDoc();
+  delete missingWalletField.lastWriterAt;
+  await assertFails(defaultRef.set(missingWalletField));
+
+  // Invalid summary variants (missing key, oversized dateRange, currencies list/element bounds)
+  const missingSummaryKey = validSummary();
+  delete missingSummaryKey.accounts;
+  await assertFails(defaultRef.set(validWalletDoc({ summary: missingSummaryKey })));
+  await assertFails(defaultRef.set(validWalletDoc({
+    summary: validSummary({ dateRange: { start: 'x'.repeat(65), end: '2026-12-25T10:00:00Z' } }),
+  })));
+  await assertFails(defaultRef.set(validWalletDoc({
+    summary: validSummary({ currencies: Array(33).fill('USD') }),
+  })));
+  await assertFails(defaultRef.set(validWalletDoc({
+    summary: validSummary({ currencies: [123] }),
+  })));
+  await assertFails(defaultRef.set(validWalletDoc({
+    summary: validSummary({ accounts: 2147483648 }),
+  })));
+
+  // Owner can delete wallets/default
+  await assertSucceeds(defaultRef.delete());
+});
+
+test('wallets/default/snapshots enforces immutable creation, schema, walletId, and owner isolation', async () => {
+  const owner = ownerDb();
+  const other = otherDb();
+  const snapPath = `users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}`;
+  const snapRef = owner.doc(snapPath);
+
+  await assertSucceeds(snapRef.set(validSnapshotDoc()));
+  await assertSucceeds(snapRef.get());
+  await assertFails(snapRef.set(validSnapshotDoc({ reason: 'seed' }))); // immutable (no update)
+
+  // Invalid snapshotId and reason
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/bad-id`)
+      .set(validSnapshotDoc({ snapshotId: 'bad-id' })),
+  );
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/20261225100001-abcdef12`)
+      .set(validSnapshotDoc({ snapshotId: '20261225100001-abcdef12', reason: 'manual' })),
+  );
+  const missingSnapField = validSnapshotDoc({ snapshotId: '20261225100002-abcdef12' });
+  delete missingSnapField.checksum;
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/20261225100002-abcdef12`)
+      .set(missingSnapField),
+  );
+
+  // Non-default walletId denied on delete as well
+  const nonDefaultSnapPath = `users/${OWNER_UID}/wallets/other/snapshots/${VALID_SNAPSHOT_ID}`;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(nonDefaultSnapPath).set(validSnapshotDoc());
+  });
+  await assertFails(owner.doc(nonDefaultSnapPath).delete());
+
+  // Cross-user isolation
+  await assertFails(other.doc(snapPath).get());
+  await assertFails(other.doc(snapPath).delete());
+  await assertFails(
+    other.doc(`users/${OWNER_UID}/wallets/default/snapshots/20261225100003-abcdef12`)
+      .set(validSnapshotDoc({ snapshotId: '20261225100003-abcdef12' })),
+  );
+
+  await assertSucceeds(snapRef.delete());
+});
+
+test('wallets/default/snapshots/.../chunks enforces immutable creation, bounds, walletId, and owner isolation', async () => {
+  const owner = ownerDb();
+  const other = otherDb();
+  const chunkPath = `users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00000`;
+  const chunkRef = owner.doc(chunkPath);
+
+  await assertSucceeds(chunkRef.set({ index: 0, content: 'chunk-payload' }));
+  await assertSucceeds(chunkRef.get());
+  await assertFails(chunkRef.set({ index: 0, content: 'mutated-payload' })); // immutable (no update)
+
+  // Invalid chunkId, empty content, oversized content, missing field
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/0`)
+      .set({ index: 0, content: 'bad-id' }),
+  );
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00001`)
+      .set({ index: 1, content: '' }),
+  );
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00002`)
+      .set({ index: 2, content: 'a'.repeat(524289) }),
+  );
+  await assertFails(
+    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00003`)
+      .set({ index: 3 }),
+  );
+
+  // Non-default walletId denied on delete as well
+  const nonDefaultChunkPath = `users/${OWNER_UID}/wallets/other/snapshots/${VALID_SNAPSHOT_ID}/chunks/00000`;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(nonDefaultChunkPath).set({ index: 0, content: 'seed' });
+  });
+  await assertFails(owner.doc(nonDefaultChunkPath).delete());
+
+  // Cross-user isolation
+  await assertFails(other.doc(chunkPath).get());
+  await assertFails(other.doc(chunkPath).delete());
+  await assertFails(
+    other.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00004`)
+      .set({ index: 4, content: 'hijack' }),
+  );
+
+  await assertSucceeds(chunkRef.delete());
+});
+
+test('appUpdates/ios/releases validates schema, URL scheme, optional fields, and denies list/write', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await f.doc('appUpdates/ios/releases/valid').set(validIosRelease());
+    await f.doc('appUpdates/ios/releases/bad-url').set(
+      validIosRelease({ ios: { appStoreUrl: 'http://apps.apple.com/insecure' } }),
+    );
+    await f.doc('appUpdates/ios/releases/bad-id').set(
+      validIosRelease({ id: 'x'.repeat(121) }),
+    );
+    await f.doc('appUpdates/ios/releases/bad-version').set(
+      validIosRelease({ version: 123 }),
+    );
+    await f.doc('appUpdates/ios/releases/bad-generated-at').set(
+      validIosRelease({ generatedAt: 'x'.repeat(65) }),
+    );
+    await f.doc('appUpdates/ios/releases/missing-changelog-key').set(
+      validIosRelease({ changelog: { newFeatures: [], bugFixes: [] } }),
+    );
+    await f.doc('appUpdates/android/releases/missing-apk').set({
+      platform: 'android',
+      channel: 'stable',
+      status: 'published',
+      versionName: '1.0.0',
+      versionCode: 1,
+      runtimeVersion: '1.0.0',
+      releaseType: 'patch',
+      mandatory: false,
+      requirement: 'optional',
+      minimumSupportedVersionCode: 0,
+      publishedAt: '2026-12-25T10:00:00Z',
+      changelog: { newFeatures: [], bugFixes: [], notes: [] },
+    });
+  });
+
+  const anon = anonDb();
+  await assertSucceeds(anon.doc('appUpdates/ios/releases/valid').get());
+  await assertFails(anon.collection('appUpdates/ios/releases').get());
+  await assertFails(anon.doc('appUpdates/ios/releases/valid').set(validIosRelease()));
+  await assertFails(anon.doc('appUpdates/ios/releases/valid').delete());
+  await assertFails(anon.doc('appUpdates/ios/releases/bad-url').get());
+  await assertFails(anon.doc('appUpdates/ios/releases/bad-id').get());
+  await assertFails(anon.doc('appUpdates/ios/releases/bad-version').get());
+  await assertFails(anon.doc('appUpdates/ios/releases/bad-generated-at').get());
+  await assertFails(anon.doc('appUpdates/ios/releases/missing-changelog-key').get());
+  await assertFails(anon.doc('appUpdates/android/releases/missing-apk').get());
+});
+
+test('appUpdates channels allow valid public get, validate optional fields, and deny list/write', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await f.doc('appUpdates/android/channels/stable').set(validChannelDoc('android', 'stable'));
+    await f.doc('appUpdates/ios/channels/stable').set(validChannelDoc('ios', 'stable'));
+    await f.doc('appUpdates/android/channels/bad-release-id').set(
+      validChannelDoc('android', 'bad-release-id', { latestReleaseId: 999 }),
+    );
+    await f.doc('appUpdates/android/channels/bad-version-name').set(
+      validChannelDoc('android', 'bad-version-name', { versionName: 'v'.repeat(65) }),
+    );
+    await f.doc('appUpdates/ios/channels/bad-latest-name').set(
+      validChannelDoc('ios', 'bad-latest-name', { latestVersionName: { nested: true } }),
+    );
+    await f.doc('appUpdates/android/channels/missing-updated-at').set({
+      channel: 'missing-updated-at',
+      latestVersionCode: 10,
+    });
+  });
+
+  const anon = anonDb();
+  await assertSucceeds(anon.doc('appUpdates/android/channels/stable').get());
+  await assertSucceeds(anon.doc('appUpdates/ios/channels/stable').get());
+  await assertFails(anon.collection('appUpdates/android/channels').get());
+  await assertFails(anon.collection('appUpdates/ios/channels').get());
+  await assertFails(anon.doc('appUpdates/android/channels/stable').set(validChannelDoc('android', 'stable')));
+  await assertFails(anon.doc('appUpdates/android/channels/bad-release-id').get());
+  await assertFails(anon.doc('appUpdates/android/channels/bad-version-name').get());
+  await assertFails(anon.doc('appUpdates/ios/channels/bad-latest-name').get());
+  await assertFails(anon.doc('appUpdates/android/channels/missing-updated-at').get());
+});
+
+test('metadata only allows preferences doc for owner and bounds key count', async () => {
+  const owner = ownerDb();
+  const other = otherDb();
+  const prefsRef = owner.doc(`users/${OWNER_UID}/metadata/preferences`);
+  const otherMetaRef = owner.doc(`users/${OWNER_UID}/metadata/other`);
+
+  await assertSucceeds(prefsRef.set({ theme: 'dark', locale: 'en-US' }));
+  await assertSucceeds(prefsRef.get());
+  await assertSucceeds(prefsRef.set({ theme: 'light' }, { merge: true }));
+  await assertFails(other.doc(`users/${OWNER_UID}/metadata/preferences`).get());
+  await assertFails(other.doc(`users/${OWNER_UID}/metadata/preferences`).set({ theme: 'hack' }));
+  await assertFails(other.doc(`users/${OWNER_UID}/metadata/preferences`).delete());
+
+  const tooManyKeys = Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`k${i}`, i]));
+  await assertFails(prefsRef.set(tooManyKeys));
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${OWNER_UID}/metadata/other`).set({ foo: 'bar' });
+  });
+  await assertFails(otherMetaRef.get());
+  await assertFails(otherMetaRef.set({ foo: 'baz' }));
+  await assertFails(otherMetaRef.update({ foo: 'qux' }));
+  await assertFails(otherMetaRef.delete());
+
+  await assertSucceeds(prefsRef.delete());
+});
+
+test('user profile rejects non-google authProvider and oversized string fields', async () => {
+  const db = ownerDb();
+  const ref = db.doc(`users/${OWNER_UID}`);
+
+  await assertFails(ref.set({ authProvider: 'password' }));
+  await assertFails(ref.set({ email: `${'a'.repeat(309)}@example.com` })); // 321 chars
+  await assertFails(ref.set({ displayName: 'D'.repeat(201) }));
+  await assertFails(ref.set({ lastWriterDeviceId: 'd'.repeat(81) }));
+
+  // Exact upper bounds and nulls remain valid
+  await assertSucceeds(ref.set({
+    email: `${'a'.repeat(308)}@example.com`, // 320 chars
+    displayName: 'D'.repeat(200),
+    lastWriterDeviceId: 'd'.repeat(80),
+    authProvider: 'google',
+  }));
+  await assertSucceeds(ref.set({
+    email: null,
+    displayName: null,
+    lastWriterDeviceId: null,
+  }));
+});
+
+test('cross-user and unauthenticated access is denied across all 7 legacy collections', async () => {
+  const collections = [
+    'accounts',
+    'categories',
+    'transactions',
+    'budgets',
+    'goals',
+    'captureCandidates',
+    'importBatches',
+  ];
+  const owner = ownerDb();
+  const other = otherDb();
+  const anon = anonDb();
+
+  for (const col of collections) {
+    const path = `users/${OWNER_UID}/${col}/doc1`;
+    await assertSucceeds(owner.doc(path).set({ id: 'doc1', label: 'seed' }));
+    await assertSucceeds(owner.doc(path).get());
+
+    await assertFails(other.doc(path).get());
+    await assertFails(other.collection(`users/${OWNER_UID}/${col}`).get());
+    await assertFails(other.doc(`users/${OWNER_UID}/${col}/doc2`).set({ id: 'doc2' }));
+    await assertFails(other.doc(path).update({ label: 'hijack' }));
+    await assertFails(other.doc(path).delete());
+
+    await assertFails(anon.doc(path).get());
+    await assertFails(anon.doc(path).set({ id: 'doc1' }));
+  }
+});
+
+test('wallet_backups chunk missing data field returns clean permission-denied', async () => {
+  const db = ownerDb();
+  let caught;
+  try {
+    await db.doc(`users/${OWNER_UID}/wallet_backups/chunk_0`).set({
+      index: 0,
+      updatedAt: new Date(),
+    });
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught, 'expected write missing data field to be rejected');
+  assert.equal(caught.code, 'permission-denied');
+});

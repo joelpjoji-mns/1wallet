@@ -25,6 +25,49 @@ LedgerState mergeLedgerStates({
       currency.toUpperCase(),
     for (final account in accounts) account.currency.toUpperCase(),
   }.toList()..sort();
+  final savedTagsByKey = <String, String>{};
+  for (final raw in [
+    ...cloud.preferences.savedTags,
+    ...local.preferences.savedTags,
+  ]) {
+    final clean = raw.replaceAll('#', '').trim();
+    if (clean.isEmpty) continue;
+    savedTagsByKey.putIfAbsent(clean.toLowerCase(), () => clean);
+  }
+  final savedTags = savedTagsByKey.values.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  final merchantCategoryRules = <String, String>{
+    ...local.preferences.merchantCategoryRules,
+    ...cloud.preferences.merchantCategoryRules,
+  };
+  final loanPriorityIds = _union(
+    cloud.preferences.loanPriorityIds,
+    local.preferences.loanPriorityIds,
+    (id) => id,
+  );
+  final readNotificationIds = <String>{
+    ...cloud.preferences.readNotificationIds,
+    ...local.preferences.readNotificationIds,
+  }.toList()..sort();
+  final dismissedNotificationIds = <String>{
+    ...cloud.preferences.dismissedNotificationIds,
+    ...local.preferences.dismissedNotificationIds,
+  }.toList()..sort();
+  final automationRules = _union(
+    cloud.preferences.automationRules,
+    local.preferences.automationRules,
+    (rule) => rule.id,
+  );
+  final cloudFutureRules = cloud.preferences.futureGenerationRules;
+  final localFutureRules = local.preferences.futureGenerationRules;
+  final List<FutureGenerationRule>? futureGenerationRules =
+      cloudFutureRules == null && localFutureRules == null
+      ? null
+      : _union(
+          cloudFutureRules ?? const [],
+          localFutureRules ?? const [],
+          (rule) => rule.id,
+        );
   return cloud.copyWith(
     accounts: accounts,
     categories: _union(cloud.categories, local.categories, (item) => item.id),
@@ -46,10 +89,18 @@ LedgerState mergeLedgerStates({
     exchangeRates: _union(
       cloud.exchangeRates,
       local.exchangeRates,
-      (item) => '${item.base}|${item.quote}|${item.asOfDate.toIso8601String()}',
+      (item) =>
+          '${item.base.toUpperCase()}|${item.quote.toUpperCase()}|${item.asOfDate.toUtc().toIso8601String()}',
     ),
     preferences: cloud.preferences.copyWith(
       enabledCurrencies: enabledCurrencies,
+      savedTags: savedTags,
+      merchantCategoryRules: merchantCategoryRules,
+      loanPriorityIds: loanPriorityIds,
+      readNotificationIds: readNotificationIds,
+      dismissedNotificationIds: dismissedNotificationIds,
+      automationRules: automationRules,
+      futureGenerationRules: futureGenerationRules,
     ),
     ingressReceipts: Set<String>.unmodifiable({
       ...cloud.ingressReceipts,

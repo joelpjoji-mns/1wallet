@@ -20,6 +20,7 @@
     <application
         android:label="1wallet"
         android:name="${applicationName}"
+        android:allowBackup="false"
         android:fullBackupContent="@xml/widget_backup_rules"
         android:dataExtractionRules="@xml/widget_data_extraction_rules"
         android:icon="@mipmap/ic_launcher">

@@ -201,4 +201,36 @@ void main() {
     final violations = _violations(_dartFiles('lib/src'), _globalRules);
     expect(violations, isEmpty, reason: violations.join('\n'));
   });
+
+  test('every GlassAppBar disables automatic scroll-under gray blur', () {
+    final violations = <String>[];
+    for (final file in _dartFiles('lib/src')) {
+      final content = file.readAsStringSync();
+      final matches = RegExp(r'\bGlassAppBar\s*\(').allMatches(content);
+      for (final match in matches) {
+        final snippet = content.substring(
+          match.start,
+          (match.start + 600).clamp(0, content.length),
+        );
+        final hasTransparentBg = snippet.contains(
+          'backgroundColor: Colors.transparent',
+        );
+        final hasTransparentStyle = snippet.contains(
+          'surfaceStyle: GlassAppBarSurfaceStyle.transparent',
+        );
+        final hasNoAutoSurface = snippet.contains(
+          'automaticSurfaceVisibility: false',
+        );
+        if (!hasTransparentBg || !hasTransparentStyle || !hasNoAutoSurface) {
+          violations.add(
+            '${_rel(file)}@${match.start}: GlassAppBar must set '
+            'backgroundColor: Colors.transparent, '
+            'surfaceStyle: GlassAppBarSurfaceStyle.transparent, and '
+            'automaticSurfaceVisibility: false',
+          );
+        }
+      }
+    }
+    expect(violations, isEmpty, reason: violations.join('\n'));
+  });
 }

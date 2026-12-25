@@ -43,8 +43,12 @@ DateTime advanceRecurrenceCursor({
   }
 
   if (freq == 'weekly') {
-    if (daysOfWeek != null && daysOfWeek.isNotEmpty) {
-      final sortedDays = List<int>.from(daysOfWeek)..sort();
+    final validDaysOfWeek = daysOfWeek
+        ?.where((day) => day >= 1 && day <= 7)
+        .toSet()
+        .toList();
+    if (validDaysOfWeek != null && validDaysOfWeek.isNotEmpty) {
+      final sortedDays = validDaysOfWeek..sort();
       final currentWeekday = current.weekday;
 
       // Look for the next day in the SAME week
@@ -91,7 +95,18 @@ DateTime advanceRecurrenceCursor({
 
   if (freq == 'monthly') {
     if (daysOfMonth != null && daysOfMonth.isNotEmpty) {
-      final sortedDays = List<int>.from(daysOfMonth)..sort();
+      // Sort sentinel "last day of month" values (-1 or >= 32) AFTER 1..31 so
+      // next-month selection picks the earliest positive day (e.g. 1) first.
+      int sortRank(int day) => (day == -1 || day >= 32) ? 32 : day;
+      final validDays = daysOfMonth
+          .where((day) => day == -1 || day >= 1)
+          .toSet()
+          .toList();
+      if (validDays.isEmpty) {
+        return _addMonths(current, interval, anchorDay: anchorDay);
+      }
+      final sortedDays = validDays
+        ..sort((a, b) => sortRank(a).compareTo(sortRank(b)));
       final currentDay = current.day;
 
       // Look for the next day in the SAME month

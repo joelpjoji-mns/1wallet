@@ -851,6 +851,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         'notificationTriggerWords': preferences.notificationTriggerWords,
         'notificationIgnoreWords': preferences.notificationIgnoreWords,
         'notificationTargetPackages': preferences.notificationTargetPackages,
+        'privacyModeEnabled': preferences.privacyModeEnabled,
       },
     );
   }
@@ -1755,15 +1756,75 @@ class LedgerController extends StateNotifier<LedgerState> {
         ) ||
         before.locale != after.locale ||
         before.startDayOfMonth != after.startDayOfMonth ||
+        !foundation.listEquals(before.homeWidgetOrder, after.homeWidgetOrder) ||
+        !foundation.listEquals(
+          before.homeWidgetHidden,
+          after.homeWidgetHidden,
+        ) ||
+        !foundation.mapEquals(before.homeWidgetSizes, after.homeWidgetSizes) ||
+        !foundation.mapEquals(
+          before.homeWidgetFilters,
+          after.homeWidgetFilters,
+        ) ||
         !foundation.listEquals(
           before.futureGenerationRules,
           after.futureGenerationRules,
+        ) ||
+        before.glassFinish != after.glassFinish ||
+        before.glassIntensity != after.glassIntensity ||
+        before.glassSpecularOpacity != after.glassSpecularOpacity ||
+        before.glassSpecularSaturation != after.glassSpecularSaturation ||
+        before.glassRefractionLevel != after.glassRefractionLevel ||
+        before.glassBlurLevel != after.glassBlurLevel ||
+        before.glassProgressiveBlurStrength !=
+            after.glassProgressiveBlurStrength ||
+        before.glassBackgroundOpacity != after.glassBackgroundOpacity ||
+        before.glassInteractionStrength != after.glassInteractionStrength ||
+        !foundation.mapEquals(
+          before.glassComponentOptics,
+          after.glassComponentOptics,
+        ) ||
+        before.notificationInboxEnabled != after.notificationInboxEnabled ||
+        before.deviceNotificationsEnabled != after.deviceNotificationsEnabled ||
+        before.channelScheduledEnabled != after.channelScheduledEnabled ||
+        !foundation.listEquals(
+          before.readNotificationIds,
+          after.readNotificationIds,
+        ) ||
+        !foundation.listEquals(
+          before.dismissedNotificationIds,
+          after.dismissedNotificationIds,
+        ) ||
+        before.privacyModeEnabled != after.privacyModeEnabled ||
+        before.smsCaptureEnabled != after.smsCaptureEnabled ||
+        !foundation.listEquals(before.smsTriggerWords, after.smsTriggerWords) ||
+        !foundation.listEquals(before.smsIgnoreWords, after.smsIgnoreWords) ||
+        !foundation.listEquals(
+          before.smsBlockPatterns,
+          after.smsBlockPatterns,
+        ) ||
+        before.notificationCaptureEnabled != after.notificationCaptureEnabled ||
+        !foundation.listEquals(
+          before.notificationTriggerWords,
+          after.notificationTriggerWords,
+        ) ||
+        !foundation.listEquals(
+          before.notificationIgnoreWords,
+          after.notificationIgnoreWords,
+        ) ||
+        !foundation.listEquals(
+          before.notificationTargetPackages,
+          after.notificationTargetPackages,
         ) ||
         !foundation.mapEquals(
           before.merchantCategoryRules,
           after.merchantCategoryRules,
         ) ||
+        before.hideSkippedInHistory != after.hideSkippedInHistory ||
+        before.showExcludedAccounts != after.showExcludedAccounts ||
+        before.showArchivedAccounts != after.showArchivedAccounts ||
         !foundation.listEquals(before.automationRules, after.automationRules) ||
+        !foundation.listEquals(before.savedTags, after.savedTags) ||
         !foundation.listEquals(before.loanPriorityIds, after.loanPriorityIds) ||
         before.loanPayoffDelayDays != after.loanPayoffDelayDays ||
         before.forecastEmergencyCashMinor != after.forecastEmergencyCashMinor ||
@@ -2080,7 +2141,8 @@ class LedgerController extends StateNotifier<LedgerState> {
       originalAmount: originalAmount,
       fxRate: fxRate,
       originalFxRate: originalFxRate,
-      categoryId: type == 'transfer' || type == 'adjustment'
+      categoryId:
+          type == 'transfer' || type == 'adjustment' || type == cardPaymentType
           ? null
           : categoryId,
       locationLabel: _blankToNull(locationLabel) ?? existing?.locationLabel,
@@ -2251,11 +2313,18 @@ class LedgerController extends StateNotifier<LedgerState> {
       throw StateError('Some transactions to merge were not found.');
     }
 
-    if (targetList.any((t) => t.type == 'transfer')) {
-      throw ArgumentError('Transfers cannot be merged.');
+    if (targetList.any(
+      (t) =>
+          t.type == 'transfer' ||
+          t.type == cardPaymentType ||
+          t.type == 'loan_repayment',
+    )) {
+      throw ArgumentError(
+        'Transfers, card payments, and loan repayments cannot be merged.',
+      );
     }
 
-    // Constraint 1: Must be from the same account
+    // Constraint 1: Must be from the same account and same currency
     final firstAccountId = targetList.first.accountId;
     final allSameAccount = targetList.every(
       (t) => t.accountId == firstAccountId,
@@ -2263,6 +2332,15 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (!allSameAccount) {
       throw ArgumentError(
         'All transactions must belong to the same account to be merged.',
+      );
+    }
+    final firstCurrency = targetList.first.amount.currency.toUpperCase();
+    final allSameCurrency = targetList.every(
+      (t) => t.amount.currency.toUpperCase() == firstCurrency,
+    );
+    if (!allSameCurrency) {
+      throw ArgumentError(
+        'All transactions must share the same currency to be merged.',
       );
     }
 
@@ -2320,7 +2398,17 @@ class LedgerController extends StateNotifier<LedgerState> {
     // Default notes if not provided: include source transactions info
     final effectiveNotes = (notes != null && notes.trim().isNotEmpty)
         ? notes.trim()
-        : 'Merged from ${targetList.length} transactions:\n${targetList.map((t) => '• ${t.name ?? "Transaction"}: ${t.amount.amountMinor / 100} (${t.occurredAt.toLocal().toString().split(" ").first})').join('\n')}';
+        : 'Merged from ${targetList.length} transactions:\n${targetList.map((t) => '• ${t.name ?? "Transaction"}: ${formatMoney(t.amount, state.preferences.locale)} (${t.occurredAt.toLocal().toString().split(" ").first})').join('\n')}';
+
+    final mergedTags = <String>{for (final t in targetList) ...t.tags}.toList();
+    final sharedLocation =
+        targetList.every((t) => t.locationLabel == latestTx.locationLabel)
+        ? latestTx.locationLabel
+        : null;
+    final sharedPaymentMethod =
+        targetList.every((t) => t.paymentMethod == latestTx.paymentMethod)
+        ? latestTx.paymentMethod
+        : null;
 
     final mergedTx = TransactionRecord(
       id: _newId('tx'),
@@ -2339,10 +2427,16 @@ class LedgerController extends StateNotifier<LedgerState> {
         currency: latestTx.baseAmount.currency,
       ),
       categoryId: effectiveCategoryId,
+      locationLabel: sharedLocation,
+      paymentMethod: sharedPaymentMethod,
       occurredAt: latestTx.occurredAt,
       name: effectiveName,
       notes: effectiveNotes,
+      tags: mergedTags,
       attachments: [for (final t in targetList) ...t.attachments],
+      isReimbursable: targetList.any((t) => t.isReimbursable),
+      isTaxDeductible: targetList.any((t) => t.isTaxDeductible),
+      isExcludedFromReports: targetList.every((t) => t.isExcludedFromReports),
     );
 
     // Remove old transactions and prepend merged transaction
@@ -2365,34 +2459,8 @@ class LedgerController extends StateNotifier<LedgerState> {
     final index = transactions.indexWhere((item) => item.id == transactionId);
     if (index == -1) throw StateError('Transaction not found.');
     final existing = transactions[index];
-    final updated = TransactionRecord(
-      id: existing.id,
-      type: existing.type,
-      status: existing.status,
-      source: existing.source,
-      accountId: existing.accountId,
-      counterAccountId: existing.counterAccountId,
-      amount: existing.amount,
-      baseAmount: existing.baseAmount,
-      counterAmount: existing.counterAmount,
-      originalAmount: existing.originalAmount,
-      fxRate: existing.fxRate,
-      originalFxRate: existing.originalFxRate,
-      categoryId: existing.categoryId,
-      locationLabel: existing.locationLabel,
-      paymentMethod: existing.paymentMethod,
-      name: existing.name,
-      notes: existing.notes,
-      importBatchId: existing.importBatchId,
-      occurredAt: existing.occurredAt,
-      recurrenceFrequency: existing.recurrenceFrequency,
+    final updated = existing.copyWith(
       attachments: [...existing.attachments, attachment],
-      isReimbursable: existing.isReimbursable,
-      isTaxDeductible: existing.isTaxDeductible,
-      isExcludedFromReports: existing.isExcludedFromReports,
-      sourceConfidence: existing.sourceConfidence,
-      externalRef: existing.externalRef,
-      originalTransactionId: existing.originalTransactionId,
     );
     transactions[index] = updated;
     await _commit(state.copyWith(transactions: transactions));
@@ -2406,36 +2474,10 @@ class LedgerController extends StateNotifier<LedgerState> {
         );
         if (index == -1) throw StateError('Transaction not found.');
         final existing = transactions[index];
-        final updated = TransactionRecord(
-          id: existing.id,
-          type: existing.type,
-          status: existing.status,
-          source: existing.source,
-          accountId: existing.accountId,
-          counterAccountId: existing.counterAccountId,
-          amount: existing.amount,
-          baseAmount: existing.baseAmount,
-          counterAmount: existing.counterAmount,
-          originalAmount: existing.originalAmount,
-          fxRate: existing.fxRate,
-          originalFxRate: existing.originalFxRate,
-          categoryId: existing.categoryId,
-          locationLabel: existing.locationLabel,
-          paymentMethod: existing.paymentMethod,
-          name: existing.name,
-          notes: existing.notes,
-          importBatchId: existing.importBatchId,
-          occurredAt: existing.occurredAt,
-          recurrenceFrequency: existing.recurrenceFrequency,
+        final updated = existing.copyWith(
           attachments: existing.attachments
               .where((att) => att.id != attachmentId)
               .toList(),
-          isReimbursable: existing.isReimbursable,
-          isTaxDeductible: existing.isTaxDeductible,
-          isExcludedFromReports: existing.isExcludedFromReports,
-          sourceConfidence: existing.sourceConfidence,
-          externalRef: existing.externalRef,
-          originalTransactionId: existing.originalTransactionId,
         );
         transactions[index] = updated;
         await _commit(state.copyWith(transactions: transactions));
@@ -2598,16 +2640,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       }
     }
 
-    final displayCurrency = current.preferences.displayCurrency.toUpperCase();
+    final baseCurrency = current.preferences.baseCurrency.toUpperCase();
     final added = <TransactionRecord>[];
     for (final entry in openingEntries) {
       final isPositive = entry.amountMinor > 0;
       final absMoney = entry.copyWith(amountMinor: entry.amountMinor.abs());
-      final baseMoney = convertMoneyForDisplay(
-        current,
-        absMoney,
-        displayCurrency,
-      );
+      final baseMoney = convertMoneyForDisplay(current, absMoney, baseCurrency);
       added.add(
         TransactionRecord(
           id: _newId('tx'),
@@ -3160,6 +3198,170 @@ class LedgerController extends StateNotifier<LedgerState> {
         );
         await _commit(normalized);
       });
+
+  /// Creates a standalone tag so it can be managed and suggested before it is
+  /// attached to any transaction.
+  Future<void> addTag(String rawName) => _runMutation(() async {
+    final clean = normalizeTagName(rawName);
+    if (clean.isEmpty) {
+      throw ArgumentError('Tag name cannot be empty.');
+    }
+    final existing = collectLedgerTags(state);
+    if (existing.any((t) => t.toLowerCase() == clean.toLowerCase())) {
+      throw ArgumentError('Tag "$clean" already exists.');
+    }
+    final nextSaved = _dedupeAndSortTags([
+      ...state.preferences.savedTags,
+      clean,
+    ]);
+    await _commit(
+      state.copyWith(
+        preferences: state.preferences.copyWith(savedTags: nextSaved),
+      ),
+    );
+  });
+
+  /// Renames a tag everywhere it appears: saved tags, transactions, and
+  /// automation rules. Deduplicates if the destination tag already exists on
+  /// a record.
+  Future<void> renameTag(
+    String oldRawName,
+    String newRawName,
+  ) => _runMutation(() async {
+    final oldClean = normalizeTagName(oldRawName);
+    final newClean = normalizeTagName(newRawName);
+    if (oldClean.isEmpty || newClean.isEmpty) {
+      throw ArgumentError('Tag name cannot be empty.');
+    }
+    final oldKey = oldClean.toLowerCase();
+    final newKey = newClean.toLowerCase();
+    if (oldClean == newClean) return;
+
+    // Disallow renaming onto a different existing tag unless it is only
+    // changing the casing of the same tag.
+    if (oldKey != newKey) {
+      final existing = collectLedgerTags(state);
+      if (existing.any((t) => t.toLowerCase() == newKey)) {
+        throw ArgumentError('Tag "$newClean" already exists.');
+      }
+    }
+
+    final nextSaved = _dedupeAndSortTags([
+      for (final tag in state.preferences.savedTags)
+        normalizeTagName(tag).toLowerCase() == oldKey ? newClean : tag,
+      newClean,
+    ]);
+
+    var changedTx = false;
+    final nextTransactions = [
+      for (final tx in state.transactions)
+        () {
+          if (!_containsTagKey(tx.tags, oldKey)) return tx;
+          changedTx = true;
+          return tx.copyWith(
+            tags: _replaceTagInList(tx.tags, oldKey, newClean),
+          );
+        }(),
+    ];
+
+    var changedRules = false;
+    final nextRules = [
+      for (final rule in state.preferences.automationRules)
+        () {
+          final hasMatch =
+              _containsTagKey(rule.anyTags, oldKey) ||
+              _containsTagKey(rule.excludeTags, oldKey) ||
+              _containsTagKey(rule.addTags, oldKey) ||
+              _containsTagKey(rule.removeTags, oldKey);
+          if (!hasMatch) return rule;
+          changedRules = true;
+          return rule.copyWith(
+            anyTags: _replaceTagInList(rule.anyTags, oldKey, newClean),
+            excludeTags: _replaceTagInList(rule.excludeTags, oldKey, newClean),
+            addTags: _replaceTagInList(rule.addTags, oldKey, newClean),
+            removeTags: _replaceTagInList(rule.removeTags, oldKey, newClean),
+          );
+        }(),
+    ];
+
+    await _commit(
+      state.copyWith(
+        transactions: changedTx ? nextTransactions : state.transactions,
+        preferences: state.preferences.copyWith(
+          savedTags: nextSaved,
+          automationRules: changedRules
+              ? nextRules
+              : state.preferences.automationRules,
+        ),
+      ),
+    );
+  });
+
+  /// Deletes a tag from saved tags, every transaction that uses it, and every
+  /// automation rule that references it.
+  Future<void> deleteTag(String rawName) => _runMutation(() async {
+    final clean = normalizeTagName(rawName);
+    if (clean.isEmpty) return;
+    final key = clean.toLowerCase();
+
+    final nextSaved = state.preferences.savedTags
+        .where((tag) => normalizeTagName(tag).toLowerCase() != key)
+        .toList();
+
+    var changedTx = false;
+    final nextTransactions = [
+      for (final tx in state.transactions)
+        () {
+          if (!_containsTagKey(tx.tags, key)) return tx;
+          changedTx = true;
+          return tx.copyWith(
+            tags: tx.tags
+                .where((tag) => normalizeTagName(tag).toLowerCase() != key)
+                .toList(),
+          );
+        }(),
+    ];
+
+    var changedRules = false;
+    final nextRules = [
+      for (final rule in state.preferences.automationRules)
+        () {
+          final hasMatch =
+              _containsTagKey(rule.anyTags, key) ||
+              _containsTagKey(rule.excludeTags, key) ||
+              _containsTagKey(rule.addTags, key) ||
+              _containsTagKey(rule.removeTags, key);
+          if (!hasMatch) return rule;
+          changedRules = true;
+          return rule.copyWith(
+            anyTags: rule.anyTags
+                .where((t) => normalizeTagName(t).toLowerCase() != key)
+                .toList(),
+            excludeTags: rule.excludeTags
+                .where((t) => normalizeTagName(t).toLowerCase() != key)
+                .toList(),
+            addTags: rule.addTags
+                .where((t) => normalizeTagName(t).toLowerCase() != key)
+                .toList(),
+            removeTags: rule.removeTags
+                .where((t) => normalizeTagName(t).toLowerCase() != key)
+                .toList(),
+          );
+        }(),
+    ];
+
+    await _commit(
+      state.copyWith(
+        transactions: changedTx ? nextTransactions : state.transactions,
+        preferences: state.preferences.copyWith(
+          savedTags: nextSaved,
+          automationRules: changedRules
+              ? nextRules
+              : state.preferences.automationRules,
+        ),
+      ),
+    );
+  });
 
   Future<void> updateCaptureCandidateStatus(String id, String status) =>
       _runMutation(() async {
@@ -4163,8 +4365,17 @@ class LedgerController extends StateNotifier<LedgerState> {
           source: 'import',
           accountId: account.id,
           amount: amount,
-          baseAmount: amount.copyWith(currency: state.preferences.baseCurrency),
-          categoryId: category?.id,
+          baseAmount: convertMoneyForDisplay(
+            state,
+            amount,
+            state.preferences.baseCurrency,
+          ),
+          categoryId:
+              row.type == 'transfer' ||
+                  row.type == 'adjustment' ||
+                  row.type == cardPaymentType
+              ? null
+              : category?.id,
           occurredAt: row.occurredAt ?? DateTime.now(),
           notes: _blankToNull(row.notes) ?? 'Imported CSV row ${row.rowNumber}',
           importBatchId: batchId,
@@ -5290,7 +5501,9 @@ Account? _bestAccountMatchForText({
 
       if (account.encryptedDetails != null) {
         final accNum = account.encryptedDetails!['accountNumber'];
-        if (accNum != null) {
+        if (accNum != null &&
+            !accNum.startsWith('v2:') &&
+            !accNum.contains(':')) {
           final cleanAccNum = accNum.replaceAll(_nonDigitRegex, '');
           if (cleanAccNum.isNotEmpty && cleanAccNum.endsWith(primaryLast4)) {
             identifyingScore += 150;
@@ -5311,7 +5524,9 @@ Account? _bestAccountMatchForText({
     }
     if (account.encryptedDetails != null) {
       final accNum = account.encryptedDetails!['accountNumber'];
-      if (accNum != null) {
+      if (accNum != null &&
+          !accNum.startsWith('v2:') &&
+          !accNum.contains(':')) {
         final cleanAccNum = accNum.replaceAll(_nonDigitRegex, '');
         if (cleanAccNum.isNotEmpty) {
           for (final fragment in allFragments) {
@@ -5511,4 +5726,37 @@ CaptureBlockReason _reasonForDuplicate(_CaptureDuplicateKind kind) {
     _CaptureDuplicateKind.batch => CaptureBlockReason.duplicateBatch,
     _CaptureDuplicateKind.reviewedText => CaptureBlockReason.duplicatePosted,
   };
+}
+
+List<String> _dedupeAndSortTags(Iterable<String> rawTags) {
+  final byKey = <String, String>{};
+  for (final raw in rawTags) {
+    final clean = normalizeTagName(raw);
+    if (clean.isEmpty) continue;
+    byKey.putIfAbsent(clean.toLowerCase(), () => clean);
+  }
+  return byKey.values.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
+bool _containsTagKey(Iterable<String> tags, String lowerKey) =>
+    tags.any((tag) => normalizeTagName(tag).toLowerCase() == lowerKey);
+
+List<String> _replaceTagInList(
+  Iterable<String> tags,
+  String oldLowerKey,
+  String newClean,
+) {
+  final seen = <String>{};
+  final result = <String>[];
+  for (final raw in tags) {
+    final clean = normalizeTagName(raw);
+    if (clean.isEmpty) continue;
+    final replacement = clean.toLowerCase() == oldLowerKey ? newClean : clean;
+    final key = replacement.toLowerCase();
+    if (seen.add(key)) {
+      result.add(replacement);
+    }
+  }
+  return result;
 }

@@ -1,6 +1,19 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
-import type { Account, TransactionRecord } from '../lib/ledgerTypes';
+import { useEffect, useId, useState } from 'react';
+import {
+  COUNTER_ACCOUNT_TYPES,
+  INCOME_TYPES,
+} from '../lib/ledgerSelectors.ts';
+import {
+  VALID_TRANSACTION_STATUSES,
+  type Account,
+  type TransactionRecord,
+} from '../lib/ledgerTypes.ts';
+import {
+  currencyInputStep,
+  majorToMinor,
+  minorToMajorString,
+} from '../lib/money.ts';
 
 export interface TransactionFormValue {
   id?: string;
@@ -10,6 +23,7 @@ export interface TransactionFormValue {
   counterAccountId: string;
   categoryId: string;
   amountMajor: string;
+  counterAmountMajor: string;
   currency: string;
   occurredAt: string;
   name: string;
@@ -24,8 +38,22 @@ function toDatetimeLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function categoryKindForType(type: string): 'income' | 'expense' | null {
+  if (type === 'transfer' || type === 'card_payment') return null;
+  return INCOME_TYPES.has(type) ? 'income' : 'expense';
+}
+
+function formatLabel(raw: string): string {
+  const spaced = raw.replace(/_/g, ' ');
+  return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : raw;
+}
+
 // oxlint-disable-next-line react/only-export-components
-export function transactionToFormValue(t?: TransactionRecord, defaultAccountId = ''): TransactionFormValue {
+export function transactionToFormValue(
+  t?: TransactionRecord,
+  defaultAccountId = '',
+  defaultCurrency = 'USD',
+): TransactionFormValue {
   if (!t) {
     return {
       type: 'expense',
@@ -34,13 +62,15 @@ export function transactionToFormValue(t?: TransactionRecord, defaultAccountId =
       counterAccountId: '',
       categoryId: '',
       amountMajor: '',
-      currency: 'USD',
+      counterAmountMajor: '',
+      currency: (defaultCurrency || 'USD').toUpperCase(),
       occurredAt: toDatetimeLocal(new Date().toISOString()),
       name: '',
       notes: '',
       recurrenceFrequency: '',
     };
   }
+  const signedMinor = t.type === 'adjustment' ? t.amount.amountMinor : Math.abs(t.amount.amountMinor);
   return {
     id: t.id,
     type: t.type,
@@ -48,8 +78,11 @@ export function transactionToFormValue(t?: TransactionRecord, defaultAccountId =
     accountId: t.accountId,
     counterAccountId: t.counterAccountId ?? '',
     categoryId: t.categoryId ?? '',
-    amountMajor: (Math.abs(t.amount.amountMinor) / 100).toString(),
-    currency: t.amount.currency,
+    amountMajor: minorToMajorString(signedMinor, t.amount.currency),
+    counterAmountMajor: t.counterAmount
+      ? minorToMajorString(Math.abs(t.counterAmount.amountMinor), t.counterAmount.currency)
+      : '',
+    currency: t.amount.currency.toUpperCase(),
     occurredAt: toDatetimeLocal(t.occurredAt),
     name: t.name ?? '',
     notes: t.notes ?? '',
@@ -63,10 +96,13 @@ interface Props {
   initial: TransactionFormValue;
   isEditing: boolean;
   onCancel: () => void;
-  onSubmit: (value: TransactionFormValue) => void;
+  /** Returns an error string to keep the modal open, or `null`/`void` on success. */
+  onSubmit: (value: TransactionFormValue) => string | null | void;
   onDelete?: () => void;
   onCreateCategory: (name: string, kind: string) => string;
 }
+
+const PRIMARY_TYPES = ['expense', 'income', 'transfer'];
 
 export function TransactionModal({
   accounts,
@@ -78,83 +114,209 @@ export function TransactionModal({
   onDelete,
   onCreateCategory,
 }: Props) {
+  const titleId = useId();
   const [value, setValue] = useState<TransactionFormValue>(initial);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const activeAccounts = accounts.filter((a) => !a.isArchived);
-  const categoryKind = value.type === 'income' ? 'income' : 'expense';
-  const availableCategories = categories.filter((c) => c.kind === categoryKind);
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel]);
 
-  const set = <K extends keyof TransactionFormValue>(key: K, v: TransactionFormValue[K]) =>
+  // Exclude archived and soft-deleted accounts from selection, while preserving
+  // the account(s) already referenced by an edited transaction.
+  const selectableAccounts = accounts.filter(
+    (a) =>
+      (!a.isArchived && !a.isDeleted) ||
+      a.id === initial.accountId ||
+      a.id === initial.counterAccountId,
+  );
+  const accountById = new Map(accounts.map((a) => [a.id, a] as const));
+  const selectedAccount = accountById.get(value.accountId);
+  const counterAccount = accountById.get(value.counterAccountId);
+  const effectiveCurrency = (selectedAccount?.currency ?? value.currency ?? 'USD').toUpperCase();
+  const isCounterType = COUNTER_ACCOUNT_TYPES.has(value.type);
+  const counterCurrency = counterAccount?.currency.toUpperCase() ?? '';
+  const isCrossCurrencyCounter =
+    isCounterType && Boolean(counterCurrency) && counterCurrency !== effectiveCurrency;
+
+  const categoryKind = categoryKindForType(value.type);
+  const availableCategories = categoryKind
+    ? categories.filter((c) => c.kind === categoryKind)
+    : [];
+
+  const typeTabs = PRIMARY_TYPES.includes(initial.type)
+    ? PRIMARY_TYPES
+    : [...PRIMARY_TYPES, initial.type];
+
+  const statusOptions = (VALID_TRANSACTION_STATUSES as readonly string[]).includes(value.status)
+    ? [...VALID_TRANSACTION_STATUSES]
+    : [value.status, ...VALID_TRANSACTION_STATUSES];
+
+  const set = <K extends keyof TransactionFormValue>(key: K, v: TransactionFormValue[K]) => {
+    setFormError(null);
     setValue((prev) => ({ ...prev, [key]: v }));
+  };
+
+  const handleTypeChange = (nextType: string) => {
+    setFormError(null);
+    setNewCategoryName('');
+    setValue((prev) => {
+      const prevKind = categoryKindForType(prev.type);
+      const nextKind = categoryKindForType(nextType);
+      const shouldClearCategory = prevKind !== nextKind;
+      const shouldClearCounter = !COUNTER_ACCOUNT_TYPES.has(nextType);
+      return {
+        ...prev,
+        type: nextType,
+        categoryId: shouldClearCategory ? '' : prev.categoryId,
+        counterAccountId: shouldClearCounter ? '' : prev.counterAccountId,
+        counterAmountMajor: shouldClearCounter ? '' : prev.counterAmountMajor,
+      };
+    });
+  };
 
   const handleAccountChange = (id: string) => {
-    const acc = accounts.find((a) => a.id === id);
-    set('accountId', id);
-    if (acc) set('currency', acc.currency);
+    const acc = accountById.get(id);
+    setFormError(null);
+    setValue((prev) => ({
+      ...prev,
+      accountId: id,
+      currency: acc ? acc.currency.toUpperCase() : prev.currency,
+      counterAccountId: prev.counterAccountId === id ? '' : prev.counterAccountId,
+    }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    let categoryId = value.categoryId;
-    if (value.type !== 'transfer' && newCategoryName.trim()) {
+    if (!value.accountId) {
+      setFormError('Please select an account.');
+      return;
+    }
+    if (isCounterType && !value.counterAccountId) {
+      setFormError('Please select a destination account.');
+      return;
+    }
+    if (isCounterType && value.counterAccountId === value.accountId) {
+      setFormError('Source and destination accounts must be different.');
+      return;
+    }
+    const parsedAmount = majorToMinor(value.amountMajor, effectiveCurrency);
+    if ('error' in parsedAmount) {
+      setFormError(parsedAmount.error);
+      return;
+    }
+    if (value.type !== 'adjustment' && parsedAmount.amountMinor < 0) {
+      setFormError('Amount cannot be negative for this transaction type.');
+      return;
+    }
+    if (isCrossCurrencyCounter && value.counterAmountMajor.trim() !== '') {
+      const parsedCounter = majorToMinor(value.counterAmountMajor, counterCurrency);
+      if ('error' in parsedCounter) {
+        setFormError(`Destination amount: ${parsedCounter.error}`);
+        return;
+      }
+      if (parsedCounter.amountMinor < 0) {
+        setFormError('Destination amount cannot be negative.');
+        return;
+      }
+    }
+    if (!value.occurredAt || Number.isNaN(Date.parse(value.occurredAt))) {
+      setFormError('Please enter a valid date and time.');
+      return;
+    }
+
+    let categoryId = categoryKind ? value.categoryId : '';
+    if (categoryKind && newCategoryName.trim()) {
       categoryId = onCreateCategory(newCategoryName.trim(), categoryKind);
     }
-    onSubmit({ ...value, categoryId });
+    const parentError = onSubmit({
+      ...value,
+      currency: effectiveCurrency,
+      categoryId,
+    });
+    if (parentError) {
+      setFormError(parentError);
+    }
+  };
+
+  const accountOptionLabel = (a: Account) => {
+    const flags: string[] = [];
+    if (a.isDeleted) flags.push('deleted');
+    else if (a.isArchived) flags.push('archived');
+    return flags.length > 0 ? `${a.name} (${flags.join(', ')})` : a.name;
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <form className="glass-card modal-card" onSubmit={handleSubmit}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <form className="glass-card modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-header">
-          <h2>{isEditing ? 'Edit transaction' : 'Add transaction'}</h2>
+          <h2 id={titleId}>{isEditing ? 'Edit transaction' : 'Add transaction'}</h2>
           <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
-        <div className="segmented">
-          {['expense', 'income', 'transfer'].map((t) => (
+        {formError && (
+          <p className="form-error" role="alert">
+            {formError}
+          </p>
+        )}
+
+        <div className="segmented" style={{ flexWrap: 'wrap' }}>
+          {typeTabs.map((t) => (
             <button
               key={t}
               type="button"
               className={`segmented__item ${value.type === t ? 'active' : ''}`}
-              onClick={() => set('type', t)}
+              onClick={() => handleTypeChange(t)}
             >
-              {t[0]!.toUpperCase() + t.slice(1)}
+              {formatLabel(t)}
             </button>
           ))}
         </div>
 
         <label className="field">
-          <span>Amount</span>
+          <span>Amount ({effectiveCurrency})</span>
           <input
             required
             type="number"
-            min="0"
-            step="0.01"
+            min={value.type === 'adjustment' ? undefined : '0'}
+            step={currencyInputStep(effectiveCurrency)}
             inputMode="decimal"
             value={value.amountMajor}
             onChange={(e) => set('amountMajor', e.target.value)}
-            placeholder="0.00"
+            placeholder={minorToMajorString(0, effectiveCurrency)}
           />
         </label>
 
         <label className="field">
-          <span>{value.type === 'transfer' ? 'From account' : 'Account'}</span>
+          <span>{isCounterType ? 'From account' : 'Account'}</span>
           <select required value={value.accountId} onChange={(e) => handleAccountChange(e.target.value)}>
             <option value="" disabled>
               Select account
             </option>
-            {activeAccounts.map((a) => (
+            {selectableAccounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name}
+                {accountOptionLabel(a)} ({a.currency})
               </option>
             ))}
           </select>
         </label>
 
-        {value.type === 'transfer' && (
+        {isCounterType && (
           <label className="field">
             <span>To account</span>
             <select
@@ -165,18 +327,33 @@ export function TransactionModal({
               <option value="" disabled>
                 Select account
               </option>
-              {activeAccounts
+              {selectableAccounts
                 .filter((a) => a.id !== value.accountId)
                 .map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {accountOptionLabel(a)} ({a.currency})
                   </option>
                 ))}
             </select>
           </label>
         )}
 
-        {value.type !== 'transfer' && (
+        {isCrossCurrencyCounter && (
+          <label className="field">
+            <span>Destination amount ({counterCurrency})</span>
+            <input
+              type="number"
+              min="0"
+              step={currencyInputStep(counterCurrency)}
+              inputMode="decimal"
+              value={value.counterAmountMajor}
+              onChange={(e) => set('counterAmountMajor', e.target.value)}
+              placeholder={minorToMajorString(0, counterCurrency)}
+            />
+          </label>
+        )}
+
+        {categoryKind && (
           <label className="field">
             <span>Category</span>
             <select value={value.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
@@ -215,9 +392,11 @@ export function TransactionModal({
         <label className="field">
           <span>Status</span>
           <select value={value.status} onChange={(e) => set('status', e.target.value)}>
-            <option value="cleared">Cleared</option>
-            <option value="scheduled">Scheduled</option>
-            <option value="planned">Planned</option>
+            {statusOptions.map((s) => (
+              <option key={s} value={s}>
+                {formatLabel(s)}
+              </option>
+            ))}
           </select>
         </label>
 

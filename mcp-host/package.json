@@ -3,15 +3,15 @@
   "private": true,
   "version": "1.0.56",
   "type": "module",
-  "main": "lib/cli.js",
+  "main": "lib/src/cli.js",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test test/host.test.mjs",
-    "start:http": "npm run build && node lib/cli.js http",
-    "start:stdio": "npm run build && node lib/cli.js stdio"
+    "start:http": "npm run build && node lib/src/cli.js http",
+    "start:stdio": "npm run build && node lib/src/cli.js stdio"
   },
   "dependencies": {
     "firebase-admin": "^14.7.0"

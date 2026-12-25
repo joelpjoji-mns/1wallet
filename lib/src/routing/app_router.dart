@@ -305,6 +305,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             const AppGlassPage(child: McpSettingsScreen()),
       ),
       GoRoute(
+        path: '/settings/tags',
+        builder: (context, state) => const AppGlassPage(child: TagsScreen()),
+      ),
+      GoRoute(
         path: '/workflows',
         builder: (context, state) =>
             const AppGlassPage(child: WorkflowsScreen()),

@@ -24,6 +24,7 @@ import {
   type CloudMeta,
 } from '../lib/walletSync';
 import {
+  canMutateInPhase,
   friendlyWebSyncError,
   shouldAcceptCloudLoad,
   shouldAutoLoadOnRemoteChange,
@@ -56,17 +57,13 @@ interface WalletDataContextValue {
   conflictCloud: ConflictCloudCopy | null;
   refresh: () => Promise<void>;
   /**
-   * Resolves a conflict by adopting the reloaded cloud baseline and retrying
-   * the user's unsaved local edit via an atomic transaction.
+   * Resolves a conflict by retrying the user's unsaved local edit against the
+   * reloaded cloud baseline via an atomic transaction.
    */
   keepLocalAndOverwriteCloud: () => Promise<void>;
   /**
-   * The only safe, explicit way out of the `conflict` phase if discarding:
-   * irrevocably discards the currently-held unsynced local edit — which exists
-   * only in this tab's in-memory `snapshot` state, never written to durable
-   * storage, so it's already one reload/tab-close away from being lost
-   * unannounced — and loads the verified current cloud snapshot, exactly
-   * like a normal load.
+   * Discards the currently-held unsynced local edit (which exists only in
+   * this tab's memory) and loads the verified current cloud snapshot.
    */
   discardConflictAndReload: () => Promise<void>;
   addAccount: (account: Account) => Promise<void>;
@@ -83,17 +80,24 @@ interface WalletDataContextValue {
 const WalletDataContext = createContext<WalletDataContextValue | undefined>(undefined);
 
 const SAVE_DEBOUNCE_MS = 1200;
+const VISIBILITY_RELOAD_DEDUPE_MS = 1500;
 
 const EMPTY_CLOUD_META: CloudMeta = {
   updatedAtToken: null,
   lastWriterDeviceId: null,
   cloudRevision: null,
   chunkCount: 0,
+  existingChunkIds: [],
 };
 
 interface PendingSavePayload {
   snapshot: LedgerSnapshot;
   profile: { email: string | null; displayName: string | null };
+}
+
+interface PersistOptions {
+  expectedMetaOverride?: CloudMeta;
+  lockAlreadyHeld?: boolean;
 }
 
 export function WalletDataProvider({ children }: { children: ReactNode }) {
@@ -108,38 +112,29 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [conflictCloud, setConflictCloud] = useState<ConflictCloudCopy | null>(null);
 
-  // Full baseline of what we last observed in the cloud (updatedAt,
-  // cloudRevision, lastWriterDeviceId, and — crucially — the exact
-  // wallet_backups chunk count from that same read), so a subsequent write's
-  // atomic conflict check can compute an exact stale-chunk prune range
-  // without needing a query inside the transaction. See `claimAndWriteSnapshot`
-  // in `walletSync.ts` for why that matters.
   const lastKnownMetaRef = useRef<CloudMeta>(EMPTY_CLOUD_META);
   const snapshotRef = useRef(snapshot);
   const phaseRef = useRef<SyncPhase>(phase);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const persistRef = useRef<
-    (uid: string, next: LedgerSnapshot, profile: PendingSavePayload['profile']) => Promise<void>
+    (
+      uid: string,
+      next: LedgerSnapshot,
+      profile: PendingSavePayload['profile'],
+      options?: PersistOptions,
+    ) => Promise<void>
   >(async () => {});
   const savingSelfRef = useRef(false);
   const deletionPendingRef = useRef(false);
+  const conflictGenerationRef = useRef(0);
+  const lastVisibilityReloadRef = useRef(0);
 
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
 
-  // Binds every debounced save to the uid that was active when it was
-  // scheduled, so switching users (sign-out / sign-in as someone else)
-  // before the debounce timer fires can never upload the new user's
-  // snapshot to the old user's uid (or vice versa) — see
-  // `pendingSaveGuard.test.ts` for the regression coverage.
   const saveGuardRef = useRef(new PendingSaveGuard<PendingSavePayload>());
-
-  // Guards against a stale `load()` call (from a previous uid, or an older
-  // realtime/refresh trigger for the *same* uid) applying its result after a
-  // newer one has already started — classic "ignore out-of-order async
-  // response" pattern.
   const loadGenerationRef = useRef(0);
   const activeUidRef = useRef<string | null>(null);
 
@@ -148,74 +143,57 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     setSnapshot(next);
   }, []);
 
-  const load = useCallback(async (uid: string, generation: number) => {
-    setPhase('loading');
-    setError(null);
-    try {
-      // `downloadSnapshot` returns `{ snapshot, meta }` captured
-      // version-consistently in one call (see its doc comment) — no
-      // separate `readCloudMeta()` call here. A previous version did
-      // `Promise.all([downloadSnapshot(uid), readCloudMeta(uid)])`, two
-      // independent round-trips that could straddle an atomic snapshot
-      // write: the chunk query could return old content while the parallel
-      // metadata read returned the new `cloudRevision`, poisoning the
-      // baseline this provider would later trust for its own writes.
-      const downloaded = await downloadSnapshot(uid);
-      if (loadGenerationRef.current !== generation || activeUidRef.current !== uid) {
-        // A newer load/uid-switch has started since this one began; this
-        // result is stale and must never be applied.
-        return;
-      }
-      const incoming = downloaded.snapshot;
-      // `downloaded.snapshot` is already version-consistently verified (see
-      // `downloadSnapshot`'s doc comment) to accurately describe one
-      // specific cloud revision — it is the current cloud state by
-      // definition, not a heuristic guess, so a legitimate cross-device
-      // deletion (fewer transactions, or zero) must be allowed through. The
-      // only thing left worth protecting is *this* client's own unsynced
-      // local edits: a save that's still debounced/pending, or actively
-      // mid-flight, hasn't reached the cloud yet, so blindly applying the
-      // incoming snapshot here would silently discard it. `shouldAcceptCloudLoad()`
-      // in `walletSyncGuards.ts` — mirroring the Flutter client's
-      // `shouldAcceptCloudRestore()` byte-for-byte — replaces the previous
-      // count/timestamp heuristic (`isIncomingSnapshotSafer()`, still kept
-      // for a possible future local-backup-file restore path) with exactly
-      // this version-aware check. See `walletSyncGuards.test.ts` for the
-      // regression coverage, including the cross-device-deletion scenario
-      // this replaced heuristic used to permanently block.
-      const hasUnsyncedLocalChanges = saveGuardRef.current.hasPending() || savingSelfRef.current;
-      if (!shouldAcceptCloudLoad({ hasUnsyncedLocalChanges })) {
-        // Deliberately leave `snapshot` and `lastKnownMetaRef` untouched: the
-        // stale baseline means the pending/in-flight save's own conflict
-        // check (in `persist()`) will correctly detect it's out of date
-        // against the live cloud state once it actually commits, and drive
-        // the existing conflict-reload flow from there.
-        setError(
-          'Cloud sync conflict: local changes have not been uploaded yet. Local data kept; upload will retry automatically.',
-        );
-        setHasUnsyncedChanges(true);
-        setPhase('idle');
-        return;
-      }
-      commitSnapshot(incoming);
-      lastKnownMetaRef.current = downloaded.meta;
-      setConflictCloud(null);
-      setHasUnsyncedChanges(false);
-      setLastSyncedAt(new Date().toISOString());
-      setPhase('idle');
-    } catch (e) {
-      if (loadGenerationRef.current !== generation || activeUidRef.current !== uid) return;
-      if (e instanceof WalletSyncUnstableError) {
-        setError(e.message);
-        setPhase('error');
-        return;
-      }
-      setError(friendlyWebSyncError(e));
-      setPhase('error');
+  const clearTimers = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
-  }, [commitSnapshot]);
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
 
-  /** Bumps the load generation and starts a fresh load for `uid`, invalidating any in-flight one. */
+  const load = useCallback(
+    async (uid: string, generation: number) => {
+      phaseRef.current = 'loading';
+      setPhase('loading');
+      setError(null);
+      try {
+        const downloaded = await downloadSnapshot(uid);
+        if (loadGenerationRef.current !== generation || activeUidRef.current !== uid) {
+          return;
+        }
+        const incoming = downloaded.snapshot;
+        const hasUnsyncedLocalChanges = saveGuardRef.current.hasPending() || savingSelfRef.current;
+        if (!shouldAcceptCloudLoad({ hasUnsyncedLocalChanges })) {
+          setError(
+            'Cloud sync conflict: local changes have not been uploaded yet. Local data kept; upload will retry automatically.',
+          );
+          setHasUnsyncedChanges(true);
+          setPhase((prev) => (prev === 'conflict' ? prev : 'idle'));
+          return;
+        }
+        commitSnapshot(incoming);
+        lastKnownMetaRef.current = downloaded.meta;
+        conflictGenerationRef.current += 1;
+        setConflictCloud(null);
+        setHasUnsyncedChanges(false);
+        setLastSyncedAt(new Date().toISOString());
+        phaseRef.current = 'idle';
+        setPhase('idle');
+      } catch (e) {
+        if (loadGenerationRef.current !== generation || activeUidRef.current !== uid) return;
+        const msg =
+          e instanceof WalletSyncUnstableError ? e.message : friendlyWebSyncError(e);
+        setError(msg);
+        phaseRef.current = 'error';
+        setPhase('error');
+      }
+    },
+    [commitSnapshot],
+  );
+
   const startLoad = useCallback(
     (uid: string) => {
       loadGenerationRef.current += 1;
@@ -225,47 +203,10 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   );
 
   useLayoutEffect(() => {
-    // Any uid change — including signing out *and* a direct account switch
-    // from one signed-in user straight to another — invalidates in-flight
-    // loads and drops any debounced save queued for the previous user.
-    //
-    // Critically, this must *also* immediately clear `snapshot` and the
-    // cloud-metadata baseline for a direct A→B switch, not just on sign-out.
-    // Previously the reset only happened in the `!user` branch below, so a
-    // direct switch left `snapshotRef.current` holding user A's transactions
-    // while `load()` fetched user B's data — leaving user A's private
-    // financial data visible on screen for the entire in-flight load (see
-    // `uidSwitchRender.test.ts` for that regression). `load()`'s acceptance
-    // check is now `shouldAcceptCloudLoad()` (version-aware, not
-    // content-based — see its doc comment in `walletSyncGuards.ts`), so a
-    // stale leftover snapshot from a previous user can no longer cause B's
-    // load to be *rejected* the way the old content-heuristic could; this
-    // reset is purely about the visual leak, not load acceptance — see
-    // `uidSwitchGuard.test.ts` for that history and the current guard's
-    // regression coverage.
-    //
-    // This is `useLayoutEffect` (not `useEffect`) as defense-in-depth: it
-    // flushes synchronously after DOM mutations but *before* the browser
-    // paints, so even if this provider were ever rendered without the
-    // `key={user.uid}` remount guard in `Workspace.tsx` (the actual primary
-    // fix — that guard makes this whole reset redundant for a
-    // same-instance uid change, since a keyed remount can never observe the
-    // old uid and new uid within one component instance), there would
-    // still be no visible frame showing the new user alongside the
-    // previous user's data. See `Workspace.tsx`'s `Workspace` component for
-    // why keying is preferred over relying on effect timing alone, and
-    // `uidSwitchGuard.test.ts` / `uidSwitchRender.test.ts` for the
-    // regressions.
     loadGenerationRef.current += 1;
+    conflictGenerationRef.current += 1;
     activeUidRef.current = user?.uid ?? null;
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    clearTimers();
     saveGuardRef.current.setActiveUid(user?.uid ?? null);
 
     // oxlint-disable-next-line react/set-state-in-effect
@@ -277,53 +218,66 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     setConflictCloud(null);
 
     if (!user) {
+      phaseRef.current = 'idle';
       setPhase('idle');
       return;
     }
     startLoad(user.uid);
-  }, [user, startLoad, commitSnapshot]);
+  }, [user, startLoad, commitSnapshot, clearTimers]);
 
-  // Unmount: cancel any pending timer/save so nothing fires after teardown.
   useEffect(
     () => () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      clearTimers();
       saveGuardRef.current.clear();
     },
-    [],
+    [clearTimers],
   );
 
-  // Real-time: if another device pushes a newer snapshot, refresh ours —
-  // unless we have our own unsynced local changes (a debounced-but-not-yet-
-  // sent edit, or one actively mid-flight), in which case an auto-reload
-  // here would race that edit and silently discard it before its own
-  // `persist()`/conflict handling ever runs. See `shouldAutoLoadOnRemoteChange()`
-  // in `walletSyncGuards.ts` and `pendingSaveRaceGuard.test.ts` for the
-  // regression this specifically guards against.
+  // Warn before closing/reloading tab when unsynced local changes exist in memory.
+  useEffect(() => {
+    if (!hasUnsyncedChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsyncedChanges]);
+
+  // Real-time listeners: accountDeletionJobs (enabled by default; firestore.rules
+  // permits `get` on `accountDeletionJobs/{uid}`) and `users/{uid}`.
   useEffect(() => {
     deletionPendingRef.current = false;
     if (!user) return;
     const uid = user.uid;
-    const deletionUnsub = import.meta.env?.VITE_ACCOUNT_DELETION_ENABLED === 'true'
-      ? onSnapshot(doc(db, 'accountDeletionJobs', uid), (job) => {
-      if (activeUidRef.current !== uid || !job.exists() || job.metadata.hasPendingWrites) return;
-      deletionPendingRef.current = true;
-      loadGenerationRef.current++;
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveGuardRef.current.clear();
-      const empty = emptyLedgerSnapshot();
-      snapshotRef.current = empty;
-      setSnapshot(empty);
-      setPhase('error');
-      setError('Account deletion is in progress. Wallet writes are disabled.');
-    }, (failure) => {
-      if (activeUidRef.current === uid) setError(`Could not check account deletion: ${failure.message}`);
-    }) : () => {};
+    const deletionUnsub = onSnapshot(
+      doc(db, 'accountDeletionJobs', uid),
+      (job) => {
+        if (activeUidRef.current !== uid || !job.exists() || job.metadata.hasPendingWrites) return;
+        deletionPendingRef.current = true;
+        loadGenerationRef.current += 1;
+        conflictGenerationRef.current += 1;
+        clearTimers();
+        saveGuardRef.current.clear();
+        lastKnownMetaRef.current = EMPTY_CLOUD_META;
+        setConflictCloud(null);
+        setHasUnsyncedChanges(false);
+        commitSnapshot(emptyLedgerSnapshot());
+        phaseRef.current = 'error';
+        setPhase('error');
+        setError('Account deletion is in progress. Wallet writes are disabled.');
+      },
+      (failure) => {
+        if (activeUidRef.current !== uid || phaseRef.current === 'conflict') return;
+        setError(`Could not check account deletion: ${friendlyWebSyncError(failure)}`);
+      },
+    );
     const unsub = onSnapshot(
       doc(db, 'users', uid),
       (snap) => {
-        if (activeUidRef.current !== uid) return; // stale listener from a previous user
+        if (activeUidRef.current !== uid) return;
         if (!snap.exists()) return;
+        if (phaseRef.current === 'conflict') return;
         const data = snap.data();
         const cloud = cloudMetaFromUserDoc(data, lastKnownMetaRef.current.chunkCount);
         const hasUnsyncedLocalChanges = saveGuardRef.current.hasPending() || savingSelfRef.current;
@@ -339,50 +293,69 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       },
       (failure) => {
         if (activeUidRef.current !== uid) return;
+        if (phaseRef.current === 'conflict') return;
         setError(friendlyWebSyncError(failure));
+        phaseRef.current = 'error';
         setPhase('error');
       },
     );
-    return () => { deletionUnsub(); unsub(); };
-  }, [user, startLoad]);
+    return () => {
+      deletionUnsub();
+      unsub();
+    };
+  }, [user, startLoad, clearTimers, commitSnapshot]);
 
   const persist = useCallback(
-    async (uid: string, next: LedgerSnapshot, profile: PendingSavePayload['profile']) => {
+    async (
+      uid: string,
+      next: LedgerSnapshot,
+      profile: PendingSavePayload['profile'],
+      options?: PersistOptions,
+    ) => {
       if (deletionPendingRef.current) {
         setError('Account deletion is in progress. Wallet writes are disabled.');
+        if (options?.lockAlreadyHeld) savingSelfRef.current = false;
         return;
       }
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
+      phaseRef.current = 'saving';
       setPhase('saving');
       setError(null);
+      savingSelfRef.current = true;
       try {
-        savingSelfRef.current = true;
-        const expectedMeta = lastKnownMetaRef.current;
+        const expectedMeta = options?.expectedMetaOverride ?? lastKnownMetaRef.current;
         const meta = await claimAndWriteSnapshot(uid, next, profile, expectedMeta);
         if (activeUidRef.current === uid) {
           lastKnownMetaRef.current = meta;
+          conflictGenerationRef.current += 1;
           setConflictCloud(null);
           setHasUnsyncedChanges(saveGuardRef.current.hasPending());
           setLastSyncedAt(new Date().toISOString());
+          phaseRef.current = 'idle';
           setPhase('idle');
         }
       } catch (e) {
-        if (activeUidRef.current !== uid) return; // user switched away mid-save; nothing to report
+        if (activeUidRef.current !== uid) return;
         if (e instanceof WalletSyncConflictError) {
           saveGuardRef.current.schedule(uid, { snapshot: next, profile });
+          conflictGenerationRef.current += 1;
+          const myConflictGen = conflictGenerationRef.current;
           setHasUnsyncedChanges(true);
+          phaseRef.current = 'conflict';
           setPhase('conflict');
           setError(
             'Your wallet changed on another device or tab. Your edit was not saved — it remains visible only in this browser tab (in memory, not saved to this device) and will be lost if you reload or close this tab before resolving. Choose "Discard unsaved edit and load cloud" to load the latest data (this discards your edit), then reapply it if still needed.',
           );
-          // Reload the latest cloud copy read-only so the user can compare and
-          // choose whether to keep their local edit or load the cloud copy.
           void downloadSnapshot(uid)
             .then((downloaded) => {
-              if (activeUidRef.current === uid && phaseRef.current === 'conflict') {
+              if (
+                activeUidRef.current === uid &&
+                phaseRef.current === 'conflict' &&
+                conflictGenerationRef.current === myConflictGen
+              ) {
                 setConflictCloud({ snapshot: downloaded.snapshot, meta: downloaded.meta });
               }
             })
@@ -391,22 +364,22 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
             });
           return;
         }
-        // Always re-queue failed edits so offline/network failures never drop
-        // user changes or let a subsequent onSnapshot silently overwrite them.
         saveGuardRef.current.schedule(uid, { snapshot: next, profile });
         setHasUnsyncedChanges(true);
         if (e instanceof WalletSyncTooLargeError || e instanceof WalletSyncRevisionOverflowError) {
+          phaseRef.current = 'error';
           setPhase('error');
           setError(e.message);
           return;
         }
         setError(friendlyWebSyncError(e));
+        phaseRef.current = 'error';
         setPhase('error');
         if (typeof navigator === 'undefined' || navigator.onLine) {
           retryTimerRef.current = setTimeout(() => {
             retryTimerRef.current = null;
             if (activeUidRef.current !== uid || savingSelfRef.current) return;
-            if (phaseRef.current === 'conflict') return;
+            if (phaseRef.current === 'conflict' || phaseRef.current === 'loading') return;
             const pending = saveGuardRef.current.take();
             if (!pending) return;
             void persistRef.current(pending.uid, pending.payload.snapshot, pending.payload.profile);
@@ -425,35 +398,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   // Sync on network reconnect and tab focus/visibility return.
   useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      if (!user || activeUidRef.current !== user.uid) return;
-      if (savingSelfRef.current) return;
-      if (
-        shouldRetryPendingSaveOnReconnect({
-          hasPendingLocalChanges: saveGuardRef.current.hasPending(),
-          phase: phaseRef.current,
-        })
-      ) {
-        if (saveTimerRef.current) {
-          clearTimeout(saveTimerRef.current);
-          saveTimerRef.current = null;
-        }
-        const pending = saveGuardRef.current.take();
-        if (pending) {
-          void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
-        }
-      } else if (!saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
-        startLoad(user.uid);
-      }
-    };
-
-    const handleOffline = () => {
-      setIsOnline(false);
-    };
-
-    const handleVisible = () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const syncOnReturn = (dedupe: boolean) => {
       if (!user || activeUidRef.current !== user.uid) return;
       if (savingSelfRef.current || phaseRef.current === 'loading') return;
       if (
@@ -471,8 +416,27 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
           void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
         }
       } else if (!saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
+        if (dedupe) {
+          const now = Date.now();
+          if (now - lastVisibilityReloadRef.current < VISIBILITY_RELOAD_DEDUPE_MS) return;
+          lastVisibilityReloadRef.current = now;
+        }
         startLoad(user.uid);
       }
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncOnReturn(false);
+    };
+
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    const handleVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      syncOnReturn(true);
     };
 
     window.addEventListener('online', handleOnline);
@@ -488,12 +452,15 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   }, [user, persist, startLoad]);
 
   const scheduleSave = useCallback(
-    (next: LedgerSnapshot) => {
-      if (!user) return; // no signed-in user to bind this save to; drop it
+    (next: LedgerSnapshot): boolean => {
+      if (!user) return false;
       if (deletionPendingRef.current) {
-        const message = 'Account deletion is in progress. Wallet writes are disabled.';
-        setError(message);
-        throw new Error(message);
+        setError('Account deletion is in progress. Wallet writes are disabled.');
+        return false;
+      }
+      if (!canMutateInPhase(phaseRef.current)) {
+        setError('Wallet is still loading from the cloud. Please wait a moment before making changes.');
+        return false;
       }
       commitSnapshot(next);
       setHasUnsyncedChanges(true);
@@ -501,18 +468,24 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         snapshot: next,
         profile: { email: user.email, displayName: user.displayName },
       });
+      // While resolving a conflict, keep ConflictBanner mounted and wait for
+      // explicit user action instead of firing another doomed debounced write.
+      if (phaseRef.current === 'conflict') {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        return true;
+      }
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
+        if (phaseRef.current === 'conflict' || phaseRef.current === 'loading') return;
         const pending = saveGuardRef.current.take();
-        // `take()` returns null if the active uid changed since this save
-        // was scheduled — e.g. the user signed out or switched accounts
-        // before the debounce elapsed. Dropping it here (rather than firing
-        // against whatever uid/snapshot happen to be current now) is exactly
-        // the fix for the cross-user upload bug this guard exists for.
         if (!pending) return;
         void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
       }, SAVE_DEBOUNCE_MS);
+      return true;
     },
     [user, persist, commitSnapshot],
   );
@@ -527,9 +500,23 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const updateAccount = useCallback(
     async (id: string, patch: Partial<Omit<Account, 'id' | 'encryptedDetails'>>) => {
       const current = snapshotRef.current;
+      // Strip encryptedDetails at runtime too so device-encrypted secrets are always preserved verbatim.
+      const safePatch = { ...(patch as Partial<Account>) };
+      delete safePatch.encryptedDetails;
+      delete safePatch.id;
       scheduleSave({
         ...current,
-        accounts: current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+        accounts: current.accounts.map((a) =>
+          a.id === id
+            ? {
+                ...a,
+                ...safePatch,
+                ...(a.encryptedDetails !== undefined
+                  ? { encryptedDetails: a.encryptedDetails }
+                  : {}),
+              }
+            : a,
+        ),
       });
     },
     [scheduleSave],
@@ -594,7 +581,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (!user || activeUidRef.current !== user.uid) return;
-    if (savingSelfRef.current) return;
+    if (savingSelfRef.current || phaseRef.current === 'loading') return;
     if (saveGuardRef.current.hasPending() && phaseRef.current !== 'conflict') {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
@@ -614,46 +601,54 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const keepLocalAndOverwriteCloud = useCallback(async () => {
     if (!user || activeUidRef.current !== user.uid) return;
     if (savingSelfRef.current) return;
+    if (deletionPendingRef.current) {
+      setError('Account deletion is in progress. Wallet writes are disabled.');
+      return;
+    }
     const uid = user.uid;
+    savingSelfRef.current = true;
+    conflictGenerationRef.current += 1;
+    phaseRef.current = 'saving';
+    setPhase('saving');
+    setError(null);
     try {
-      setPhase('saving');
-      setError(null);
+      // Do NOT overwrite lastKnownMetaRef before persist() actually succeeds.
       const latestMeta = conflictCloud?.meta ?? (await readCloudMeta(uid));
-      if (activeUidRef.current !== uid) return;
-      lastKnownMetaRef.current = latestMeta;
-      setConflictCloud(null);
+      if (activeUidRef.current !== uid) {
+        savingSelfRef.current = false;
+        return;
+      }
       const pending = saveGuardRef.current.take();
       const targetSnapshot = pending?.payload.snapshot ?? snapshotRef.current;
       const targetProfile = pending?.payload.profile ?? {
         email: user.email,
         displayName: user.displayName,
       };
-      await persist(uid, targetSnapshot, targetProfile);
+      await persist(uid, targetSnapshot, targetProfile, {
+        expectedMetaOverride: latestMeta,
+        lockAlreadyHeld: true,
+      });
     } catch (e) {
+      savingSelfRef.current = false;
       if (activeUidRef.current !== uid) return;
       setError(friendlyWebSyncError(e));
-      setPhase('error');
+      phaseRef.current = 'conflict';
+      setPhase('conflict');
     }
   }, [user, conflictCloud, persist]);
 
   const discardConflictAndReload = useCallback(async () => {
     if (!user) return;
     const uid = user.uid;
-    if (activeUidRef.current !== uid) return; // stale action from a previous user's UI
+    if (activeUidRef.current !== uid || savingSelfRef.current) return;
+    conflictGenerationRef.current += 1;
     saveGuardRef.current.clear();
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    clearTimers();
     setConflictCloud(null);
     setHasUnsyncedChanges(false);
     setError(null);
     startLoad(uid);
-  }, [user, startLoad]);
+  }, [user, startLoad, clearTimers]);
 
   const isStale =
     phase === 'error' ||

@@ -1,6 +1,12 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
-import type { Account } from '../lib/ledgerTypes';
+import { useEffect, useId, useState } from 'react';
+import type { Account } from '../lib/ledgerTypes.ts';
+import {
+  currencyInputStep,
+  isValidCurrencyCode,
+  majorToMinor,
+  minorToMajorString,
+} from '../lib/money.ts';
 
 export interface AccountFormValue {
   id?: string;
@@ -17,13 +23,14 @@ export interface AccountFormValue {
 }
 
 // oxlint-disable-next-line react/only-export-components
-export function accountToFormValue(a?: Account): AccountFormValue {
+export function accountToFormValue(a?: Account, defaultCurrency = 'USD'): AccountFormValue {
   if (!a) {
+    const currency = isValidCurrencyCode(defaultCurrency) ? defaultCurrency.trim().toUpperCase() : 'USD';
     return {
       name: '',
       type: 'bank',
-      currency: 'USD',
-      openingBalanceMajor: '0',
+      currency,
+      openingBalanceMajor: minorToMajorString(0, currency),
       institution: '',
       groupName: '',
       includeInTotals: true,
@@ -36,8 +43,8 @@ export function accountToFormValue(a?: Account): AccountFormValue {
     id: a.id,
     name: a.name,
     type: a.type,
-    currency: a.currency,
-    openingBalanceMajor: (a.openingBalance.amountMinor / 100).toString(),
+    currency: a.currency.toUpperCase(),
+    openingBalanceMajor: minorToMajorString(a.openingBalance.amountMinor, a.currency),
     institution: a.institution ?? '',
     groupName: a.groupName ?? '',
     includeInTotals: a.includeInTotals,
@@ -47,14 +54,20 @@ export function accountToFormValue(a?: Account): AccountFormValue {
   };
 }
 
-const ACCOUNT_TYPES = ['bank', 'cash', 'card', 'wallet', 'investment', 'loan', 'other'];
+const ACCOUNT_TYPES = ['bank', 'cash', 'card', 'credit_card', 'wallet', 'investment', 'loan', 'other'];
+
+function formatTypeLabel(type: string): string {
+  const spaced = type.replace(/_/g, ' ');
+  return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : type;
+}
 
 interface Props {
   initial: AccountFormValue;
   isEditing: boolean;
   hasEncryptedDetails: boolean;
   onCancel: () => void;
-  onSubmit: (value: AccountFormValue) => void;
+  /** Returns an error string to keep the modal open, or `null`/`void` on success. */
+  onSubmit: (value: AccountFormValue) => string | null | void;
   onArchiveToggle?: () => void;
   isArchived?: boolean;
   onDelete?: () => void;
@@ -70,25 +83,72 @@ export function AccountModal({
   isArchived,
   onDelete,
 }: Props) {
+  const titleId = useId();
   const [value, setValue] = useState<AccountFormValue>(initial);
-  const set = <K extends keyof AccountFormValue>(key: K, v: AccountFormValue[K]) =>
+  const [formError, setFormError] = useState<string | null>(null);
+  const set = <K extends keyof AccountFormValue>(key: K, v: AccountFormValue[K]) => {
+    setFormError(null);
     setValue((prev) => ({ ...prev, [key]: v }));
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel]);
+
+  const typeOptions = ACCOUNT_TYPES.includes(value.type)
+    ? ACCOUNT_TYPES
+    : [value.type, ...ACCOUNT_TYPES];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = value.name.trim();
+    if (!trimmedName) {
+      setFormError('Account name is required.');
+      return;
+    }
+    const currency = value.currency.trim().toUpperCase();
+    if (!isValidCurrencyCode(currency)) {
+      setFormError('Currency must be a 3-letter ISO code (for example USD, EUR, JPY, KWD).');
+      return;
+    }
+    const parsedBalance = majorToMinor(value.openingBalanceMajor, currency);
+    if ('error' in parsedBalance) {
+      setFormError(parsedBalance.error);
+      return;
+    }
+    const parentError = onSubmit({ ...value, name: trimmedName, currency });
+    if (parentError) {
+      setFormError(parentError);
+    }
+  };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <form
-        className="glass-card modal-card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit(value);
-        }}
-      >
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <form className="glass-card modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-header">
-          <h2>{isEditing ? 'Edit account' : 'Add account'}</h2>
+          <h2 id={titleId}>{isEditing ? 'Edit account' : 'Add account'}</h2>
           <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close">
             <X size={18} />
           </button>
         </div>
+
+        {formError && (
+          <p className="form-error" role="alert">
+            {formError}
+          </p>
+        )}
 
         {hasEncryptedDetails && (
           <p className="hint-banner">
@@ -106,9 +166,9 @@ export function AccountModal({
         <label className="field">
           <span>Type</span>
           <select value={value.type} onChange={(e) => set('type', e.target.value)}>
-            {ACCOUNT_TYPES.map((t) => (
+            {typeOptions.map((t) => (
               <option key={t} value={t}>
-                {t[0]!.toUpperCase() + t.slice(1)}
+                {formatTypeLabel(t)}
               </option>
             ))}
           </select>
@@ -120,6 +180,8 @@ export function AccountModal({
             required
             type="text"
             maxLength={3}
+            pattern="[A-Za-z]{3}"
+            placeholder="USD"
             style={{ textTransform: 'uppercase' }}
             value={value.currency}
             onChange={(e) => set('currency', e.target.value.toUpperCase())}
@@ -127,11 +189,11 @@ export function AccountModal({
         </label>
 
         <label className="field">
-          <span>Opening balance</span>
+          <span>Opening balance ({isValidCurrencyCode(value.currency) ? value.currency.toUpperCase() : '—'})</span>
           <input
             required
             type="number"
-            step="0.01"
+            step={currencyInputStep(value.currency || 'USD')}
             value={value.openingBalanceMajor}
             onChange={(e) => set('openingBalanceMajor', e.target.value)}
           />

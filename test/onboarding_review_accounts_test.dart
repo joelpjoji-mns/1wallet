@@ -559,7 +559,7 @@ void main() {
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Save account'));
     await _pumpBounded(tester);
-    await tester.tap(find.text('Add another account'));
+    await tester.tap(find.text('Add account'));
     await _pumpBounded(tester);
     fields = find.byType(AppGlassTextField);
     expect(

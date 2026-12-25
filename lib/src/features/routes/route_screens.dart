@@ -19,5 +19,6 @@ export '../settings/data_backup_screen.dart';
 export '../settings/device_permissions_screen.dart';
 export '../settings/permissions_setup_screen.dart';
 export '../settings/settings_screen.dart';
+export '../settings/tags_screen.dart';
 export '../transactions/add_record_screen.dart';
 export '../transactions/transaction_detail_screen.dart';

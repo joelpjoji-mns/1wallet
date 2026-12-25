@@ -1,4 +1,9 @@
-import { McpHttpError, type McpTokenScope, type StoredMcpTokenRecord } from "./mcp-tokens.js";
+import {
+  McpHttpError,
+  decodeSafePathId,
+  type McpTokenScope,
+  type StoredMcpTokenRecord,
+} from "./mcp-tokens.js";
 import {
   type CloudMeta,
   type LedgerSnapshot,
@@ -413,6 +418,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
           type: "array",
           items: { type: "string" },
           minItems: 2,
+          maxItems: 50,
           description: "Distinct IDs of the transactions to merge (must share the same account and currency).",
         },
         categoryId: {
@@ -575,16 +581,121 @@ function noBackupPayload(meta: CloudMeta) {
   };
 }
 
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})/;
+
+function parseStrictOptionalBoolean(
+  value: unknown,
+  field: string,
+  fallback: boolean,
+): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new WalletValidationError("invalid_boolean", `${field} must be a boolean.`);
+  }
+  return value;
+}
+
+function parseStrictOptionalString(
+  value: unknown,
+  field: string,
+): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string") {
+    throw new WalletValidationError("invalid_field", `${field} must be a string.`);
+  }
+  return value;
+}
+
+function parseStrictOptionalInt(
+  value: unknown,
+  field: string,
+  fallback: number | undefined,
+  bounds?: { min?: number; max?: number },
+): number | undefined {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new WalletValidationError("invalid_number", `${field} must be a safe integer.`);
+  }
+  if (bounds?.min !== undefined && value < bounds.min) {
+    throw new WalletValidationError(
+      "invalid_number",
+      `${field} must be at least ${bounds.min}.`,
+    );
+  }
+  if (bounds?.max !== undefined && value > bounds.max) {
+    throw new WalletValidationError(
+      "invalid_number",
+      `${field} must be at most ${bounds.max}.`,
+    );
+  }
+  return value;
+}
+
+function parseStrictOptionalDateMs(value: unknown, field: string): number {
+  if (value === undefined) return NaN;
+  if (
+    typeof value !== "string" ||
+    !ISO_DATE_PREFIX_RE.test(value.trim()) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    throw new WalletValidationError(
+      "invalid_date",
+      `${field} must be a valid ISO-8601 date/time string.`,
+    );
+  }
+  return Date.parse(value);
+}
+
+function parseOptionalQueryString(raw: unknown, field: string): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new WalletValidationError("invalid_query_param", `${field} must be a single string.`);
+  }
+  return raw;
+}
+
+function parseOptionalQueryInt(raw: unknown, field: string): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string" && typeof raw !== "number") {
+    throw new WalletValidationError("invalid_query_param", `${field} must be an integer.`);
+  }
+  const s = String(raw).trim();
+  if (!s) return undefined;
+  if (!/^-?\d+$/.test(s)) {
+    throw new WalletValidationError("invalid_query_param", `${field} must be a valid integer.`);
+  }
+  const n = Number(s);
+  if (!Number.isSafeInteger(n)) {
+    throw new WalletValidationError("invalid_query_param", `${field} must be a safe integer.`);
+  }
+  return n;
+}
+
+function parseOptionalQueryBool(raw: unknown, field: string): boolean | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "true") return true;
+    if (lower === "false") return false;
+  }
+  throw new WalletValidationError(
+    "invalid_query_param",
+    `${field} must be "true" or "false".`,
+  );
+}
+
 export function buildWalletSummary(
   read: WalletReadResult,
-  days = 30,
+  days: unknown = 30,
   now: Date = new Date(),
 ) {
   if (!read.hasCloudBackup || !read.snapshot) {
     return noBackupPayload(read.meta);
   }
   const snapshot = read.snapshot;
-  const clampedDays = Math.min(365, Math.max(1, Math.trunc(days)));
+  const validatedDays = parseStrictOptionalInt(days, "days", 30, { min: 1, max: 365 }) ?? 30;
+  const clampedDays = validatedDays;
   const cutoffMs = now.getTime() - clampedDays * 86_400_000;
   const balances = accountBalanceMap(snapshot);
   const nw = computeNetWorth(snapshot);
@@ -670,9 +781,18 @@ export function buildAccountsList(
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
   const balances = accountBalanceMap(snapshot);
-  const includeArchived = Boolean(args.includeArchived);
-  const includeDeleted = Boolean(args.includeDeleted);
-  const typeFilter = typeof args.type === "string" ? args.type.trim() : null;
+  const includeArchived = parseStrictOptionalBoolean(
+    args.includeArchived,
+    "includeArchived",
+    false,
+  );
+  const includeDeleted = parseStrictOptionalBoolean(
+    args.includeDeleted,
+    "includeDeleted",
+    false,
+  );
+  const rawType = parseStrictOptionalString(args.type, "type");
+  const typeFilter = rawType ? rawType.trim() : null;
 
   const accounts = snapshot.accounts
     .filter((a) => {
@@ -689,7 +809,7 @@ export function buildAccountsList(
 
 export function buildSingleAccount(
   read: WalletReadResult,
-  args: { accountId: string; recentLimit?: number },
+  args: { accountId: string; recentLimit?: unknown },
 ) {
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
@@ -701,7 +821,9 @@ export function buildSingleAccount(
     );
   }
   const balances = accountBalanceMap(snapshot);
-  const limit = Math.min(50, Math.max(0, Math.trunc(args.recentLimit ?? 10)));
+  const limit =
+    parseStrictOptionalInt(args.recentLimit, "recentLimit", 10, { min: 0, max: 50 }) ??
+    10;
   const recent = snapshot.transactions
     .filter(
       (tx) => tx.accountId === account.id || tx.counterAccountId === account.id,
@@ -723,29 +845,24 @@ export function buildTransactionsList(
 ) {
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
-  const accountId = typeof args.accountId === "string" ? args.accountId : null;
-  const categoryId = typeof args.categoryId === "string" ? args.categoryId : null;
-  const type = typeof args.type === "string" ? args.type : null;
-  const status = typeof args.status === "string" ? args.status : null;
-  const startMs =
-    typeof args.startDate === "string" ? Date.parse(args.startDate) : NaN;
-  const endMs = typeof args.endDate === "string" ? Date.parse(args.endDate) : NaN;
-  const search =
-    typeof args.search === "string" && args.search.trim()
-      ? args.search.trim().toLowerCase()
-      : null;
-  const minMinor =
-    typeof args.minAmountMinor === "number" ? args.minAmountMinor : null;
-  const maxMinor =
-    typeof args.maxAmountMinor === "number" ? args.maxAmountMinor : null;
-  const limit = Math.min(
-    200,
-    Math.max(1, typeof args.limit === "number" ? Math.trunc(args.limit) : 50),
-  );
-  const offset = Math.max(
-    0,
-    typeof args.offset === "number" ? Math.trunc(args.offset) : 0,
-  );
+  const accountId = parseStrictOptionalString(args.accountId, "accountId");
+  const categoryId = parseStrictOptionalString(args.categoryId, "categoryId");
+  const type = parseStrictOptionalString(args.type, "type");
+  const status = parseStrictOptionalString(args.status, "status");
+  const startMs = parseStrictOptionalDateMs(args.startDate, "startDate");
+  const endMs = parseStrictOptionalDateMs(args.endDate, "endDate");
+  const rawSearch = parseStrictOptionalString(args.search, "search");
+  const search = rawSearch && rawSearch.trim() ? rawSearch.trim().toLowerCase() : null;
+  const minMinor = parseStrictOptionalInt(args.minAmountMinor, "minAmountMinor", undefined, {
+    min: 0,
+  });
+  const maxMinor = parseStrictOptionalInt(args.maxAmountMinor, "maxAmountMinor", undefined, {
+    min: 0,
+  });
+  const limit =
+    parseStrictOptionalInt(args.limit, "limit", 50, { min: 1, max: 200 }) ?? 50;
+  const offset =
+    parseStrictOptionalInt(args.offset, "offset", 0, { min: 0 }) ?? 0;
 
   const filtered = snapshot.transactions
     .filter((tx) => {
@@ -794,8 +911,12 @@ export function buildPlannedPaymentsList(
 ) {
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
-  const includePaused = args.includePaused !== false;
-  const accountId = typeof args.accountId === "string" ? args.accountId : null;
+  const includePaused = parseStrictOptionalBoolean(
+    args.includePaused,
+    "includePaused",
+    true,
+  );
+  const accountId = parseStrictOptionalString(args.accountId, "accountId");
   const items = scheduledTransactions(snapshot)
     .filter((tx) => {
       if (!includePaused && tx.status === "paused") return false;
@@ -816,7 +937,11 @@ export function buildLoansList(
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
   const balances = accountBalanceMap(snapshot);
-  const includeClosed = args.includeClosed !== false;
+  const includeClosed = parseStrictOptionalBoolean(
+    args.includeClosed,
+    "includeClosed",
+    true,
+  );
   const loans = snapshot.accounts
     .filter((a) => !a.isDeleted && (a.type === "loan" || a.type === "overdraft"))
     .filter((loan) => includeClosed || !isPastLoan(snapshot, loan, balances))
@@ -878,8 +1003,12 @@ export function buildCategoriesList(
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
   const byId = new Map(snapshot.categories.map((c) => [c.id, c]));
-  const kind = typeof args.kind === "string" ? args.kind : null;
-  const includeArchived = Boolean(args.includeArchived);
+  const kind = parseStrictOptionalString(args.kind, "kind");
+  const includeArchived = parseStrictOptionalBoolean(
+    args.includeArchived,
+    "includeArchived",
+    false,
+  );
   const pathOf = (id: string | null | undefined): string => {
     const parts: string[] = [];
     let cur = id ? byId.get(id) : undefined;
@@ -918,37 +1047,42 @@ export function buildTransactionExistsCheck(
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
   const snapshot = read.snapshot;
   const accountId = typeof args.accountId === "string" ? args.accountId.trim() : "";
-  const amountMinor =
-    typeof args.amountMinor === "number" && Number.isSafeInteger(args.amountMinor)
-      ? Math.abs(args.amountMinor)
-      : NaN;
   if (!accountId) {
     throw new WalletValidationError("invalid_account", "accountId is required.");
   }
-  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+  if (
+    typeof args.amountMinor !== "number" ||
+    !Number.isSafeInteger(args.amountMinor) ||
+    args.amountMinor <= 0
+  ) {
     throw new WalletValidationError(
       "invalid_amount",
       "amountMinor must be a positive safe integer.",
     );
   }
-  const typeFilter = typeof args.type === "string" ? args.type.trim() : null;
-  let startMs = typeof args.startDate === "string" ? Date.parse(args.startDate) : NaN;
-  let endMs = typeof args.endDate === "string" ? Date.parse(args.endDate) : NaN;
-  if (!Number.isFinite(startMs) && !Number.isFinite(endMs) && typeof args.occurredAt === "string") {
-    const center = Date.parse(args.occurredAt);
-    if (Number.isFinite(center)) {
-      const hours =
-        typeof args.windowHours === "number"
-          ? Math.min(720, Math.max(1, Math.trunc(args.windowHours)))
-          : 24;
-      startMs = center - hours * 3_600_000;
-      endMs = center + hours * 3_600_000;
-    }
+  const amountMinor = args.amountMinor;
+  const rawType = parseStrictOptionalString(args.type, "type");
+  const typeFilter = rawType ? rawType.trim() : null;
+  let startMs = parseStrictOptionalDateMs(args.startDate, "startDate");
+  let endMs = parseStrictOptionalDateMs(args.endDate, "endDate");
+  const occurredCenterMs = parseStrictOptionalDateMs(args.occurredAt, "occurredAt");
+  const windowHours = parseStrictOptionalInt(args.windowHours, "windowHours", 24, {
+    min: 1,
+    max: 720,
+  }) ?? 24;
+  if (!Number.isFinite(startMs) && !Number.isFinite(endMs) && Number.isFinite(occurredCenterMs)) {
+    startMs = occurredCenterMs - windowHours * 3_600_000;
+    endMs = occurredCenterMs + windowHours * 3_600_000;
   }
 
   const matches = snapshot.transactions
     .filter((tx) => {
-      if (tx.status === "scheduled" || tx.status === "paused" || tx.status === "void") {
+      if (
+        tx.status === "scheduled" ||
+        tx.status === "paused" ||
+        tx.status === "void" ||
+        tx.status === "finished"
+      ) {
         return false;
       }
       if (typeFilter && tx.type !== typeFilter) return false;
@@ -956,10 +1090,9 @@ export function buildTransactionExistsCheck(
       const onCounter = tx.counterAccountId === accountId;
       if (!onSource && !onCounter) return false;
       const sourceMatch = onSource && Math.abs(tx.amount.amountMinor) === amountMinor;
+      const counterAmount = tx.counterAmount ?? tx.amount;
       const counterMatch =
-        onCounter &&
-        tx.counterAmount != null &&
-        Math.abs(tx.counterAmount.amountMinor) === amountMinor;
+        onCounter && Math.abs(counterAmount.amountMinor) === amountMinor;
       if (!sourceMatch && !counterMatch) return false;
       const ts = Date.parse(tx.occurredAt);
       if (Number.isFinite(startMs) && ts < startMs) return false;
@@ -992,12 +1125,15 @@ export function buildMatchAccount(
       "last4 must contain 2 to 8 alphanumeric characters/digits.",
     );
   }
-  const typeFilter = typeof args.type === "string" ? args.type.trim() : null;
-  const instHint =
-    typeof args.institution === "string" && args.institution.trim()
-      ? args.institution.trim().toLowerCase()
-      : null;
-  const includeArchived = Boolean(args.includeArchived);
+  const rawType = parseStrictOptionalString(args.type, "type");
+  const typeFilter = rawType ? rawType.trim() : null;
+  const rawInst = parseStrictOptionalString(args.institution, "institution");
+  const instHint = rawInst && rawInst.trim() ? rawInst.trim().toLowerCase() : null;
+  const includeArchived = parseStrictOptionalBoolean(
+    args.includeArchived,
+    "includeArchived",
+    false,
+  );
 
   const matches: Array<Record<string, unknown>> = [];
   for (const acc of snapshot.accounts) {
@@ -1056,14 +1192,10 @@ export function buildCaptureCandidatesList(
   args: Record<string, unknown> = {},
 ) {
   if (!read.hasCloudBackup || !read.snapshot) return noBackupPayload(read.meta);
-  const statusFilter =
-    typeof args.status === "string" && args.status.trim()
-      ? args.status.trim().toLowerCase()
-      : "pending";
-  const limit = Math.min(
-    200,
-    Math.max(1, typeof args.limit === "number" ? Math.trunc(args.limit) : 50),
-  );
+  const rawStatus = parseStrictOptionalString(args.status, "status");
+  const statusFilter = rawStatus && rawStatus.trim() ? rawStatus.trim().toLowerCase() : "pending";
+  const limit =
+    parseStrictOptionalInt(args.limit, "limit", 50, { min: 1, max: 200 }) ?? 50;
 
   const candidates = read.snapshot.captureCandidates
     .filter((c) => {
@@ -1072,25 +1204,73 @@ export function buildCaptureCandidatesList(
       return st === statusFilter;
     })
     .slice(0, limit)
-    .map((c) => ({
-      id: c.id ?? null,
-      status: c.status ?? "pending",
-      source: c.source ?? null,
-      title: c.title ?? c.merchant ?? c.sender ?? null,
-      merchant: c.merchant ?? null,
-      amountMinor: typeof c.amountMinor === "number" ? c.amountMinor : null,
-      currency: c.currency ?? null,
-      type: c.type ?? null,
-      accountId: c.accountId ?? null,
-      accountHint: c.accountHint ?? c.last4 ?? null,
-      occurredAt: c.occurredAt ?? c.receivedAt ?? null,
-      rawPreview:
+    .map((c) => {
+      const parsedAmountRaw =
+        c.parsedAmount && typeof c.parsedAmount === "object" && !Array.isArray(c.parsedAmount)
+          ? (c.parsedAmount as Record<string, unknown>)
+          : null;
+      const parsedAmount =
+        parsedAmountRaw &&
+        typeof parsedAmountRaw.amountMinor === "number" &&
+        Number.isFinite(parsedAmountRaw.amountMinor)
+          ? {
+              amountMinor: Math.trunc(parsedAmountRaw.amountMinor),
+              currency:
+                typeof parsedAmountRaw.currency === "string"
+                  ? parsedAmountRaw.currency.toUpperCase()
+                  : null,
+            }
+          : null;
+      const amountMinor =
+        parsedAmount?.amountMinor ??
+        (typeof c.amountMinor === "number" && Number.isFinite(c.amountMinor)
+          ? c.amountMinor
+          : null);
+      const currency =
+        parsedAmount?.currency ??
+        (typeof c.currency === "string" ? c.currency.toUpperCase() : null);
+      const transactionType = c.transactionType ?? c.type ?? null;
+      const suggestedAccountId = c.suggestedAccountId ?? c.accountId ?? null;
+      const createdAt = c.createdAt ?? c.occurredAt ?? c.receivedAt ?? null;
+      const rawText =
         typeof c.rawText === "string"
-          ? c.rawText.slice(0, 240)
+          ? c.rawText.slice(0, 1000)
           : typeof c.body === "string"
-            ? c.body.slice(0, 240)
+            ? c.body.slice(0, 1000)
+            : null;
+      return {
+        id: c.id ?? null,
+        source: c.source ?? null,
+        status: c.status ?? "pending",
+        createdAt,
+        rawText,
+        parsedAmount,
+        merchant: c.merchant ?? null,
+        transactionType,
+        suggestedAccountId,
+        suggestedCounterAccountId: c.suggestedCounterAccountId ?? null,
+        pairedCandidateId: c.pairedCandidateId ?? null,
+        suggestedCategoryId: c.suggestedCategoryId ?? null,
+        suggestedCategoryConfidence:
+          typeof c.suggestedCategoryConfidence === "number" &&
+          Number.isFinite(c.suggestedCategoryConfidence)
+            ? c.suggestedCategoryConfidence
             : null,
-    }));
+        suggestedCategoryReason:
+          typeof c.suggestedCategoryReason === "string"
+            ? c.suggestedCategoryReason
+            : null,
+        // Legacy compatibility aliases populated canonical-first.
+        title: c.merchant ?? c.title ?? c.sender ?? null,
+        amountMinor,
+        currency,
+        type: transactionType,
+        accountId: suggestedAccountId,
+        accountHint: c.accountHint ?? c.last4 ?? null,
+        occurredAt: createdAt,
+        rawPreview: rawText ? rawText.slice(0, 240) : null,
+      };
+    });
 
   return {
     hasCloudBackup: true,
@@ -1154,17 +1334,13 @@ export async function executeToolCall(
       const payload = (() => {
         switch (toolName) {
           case "get_wallet_summary":
-            return buildWalletSummary(
-              read,
-              typeof args.days === "number" ? args.days : 30,
-            );
+            return buildWalletSummary(read, args.days);
           case "list_accounts":
             return buildAccountsList(read, args);
           case "get_account_balance":
             return buildSingleAccount(read, {
               accountId: String(args.accountId ?? ""),
-              recentLimit:
-                typeof args.recentLimit === "number" ? args.recentLimit : 10,
+              recentLimit: args.recentLimit,
             });
           case "list_transactions":
             return buildTransactionsList(read, args);
@@ -1572,7 +1748,7 @@ export async function handleRestApiRequest(
       const status =
         errCode === "insufficient_scope"
           ? 403
-          : errCode === "sync_conflict"
+          : errCode === "sync_conflict" || errCode === "idempotency_conflict"
             ? 409
             : String(errCode).endsWith("_not_found")
               ? 404
@@ -1582,143 +1758,166 @@ export async function handleRestApiRequest(
     return { status: successStatus, body: res.payload };
   };
 
-  if (method === "GET" && cleanPath === "/v1/summary") {
-    const days = req.query.days ? Number(req.query.days) : 30;
-    return runTool("get_wallet_summary", { days });
-  }
-  if (method === "GET" && cleanPath === "/v1/accounts") {
-    return runTool("list_accounts", {
-      type: typeof req.query.type === "string" ? req.query.type : undefined,
-      includeArchived: req.query.includeArchived === "true",
-      includeDeleted: req.query.includeDeleted === "true",
-    });
-  }
-  if (method === "POST" && cleanPath === "/v1/accounts") {
-    return runTool(
-      "create_account",
-      isPlainObjectRecord(req.body),
-      201,
-    );
-  }
-  const accountMatch = /^\/v1\/accounts\/([^/]+)$/.exec(cleanPath);
-  if (accountMatch) {
-    const accountId = decodeURIComponent(accountMatch[1]);
-    if (method === "GET") {
-      return runTool("get_account_balance", { accountId });
+  try {
+    if (method === "GET" && cleanPath === "/v1/summary") {
+      const days = parseOptionalQueryInt(req.query.days, "days") ?? 30;
+      return runTool("get_wallet_summary", { days });
     }
-    if (method === "PATCH") {
-      return runTool("update_account", {
-        ...isPlainObjectRecord(req.body),
-        id: accountId,
+    if (method === "GET" && cleanPath === "/v1/accounts") {
+      return runTool("list_accounts", {
+        type: parseOptionalQueryString(req.query.type, "type"),
+        includeArchived:
+          parseOptionalQueryBool(req.query.includeArchived, "includeArchived") ?? false,
+        includeDeleted:
+          parseOptionalQueryBool(req.query.includeDeleted, "includeDeleted") ?? false,
       });
     }
-  }
-
-  if (method === "GET" && cleanPath === "/v1/transactions") {
-    return runTool("list_transactions", {
-      accountId: typeof req.query.accountId === "string" ? req.query.accountId : undefined,
-      categoryId:
-        typeof req.query.categoryId === "string" ? req.query.categoryId : undefined,
-      type: typeof req.query.type === "string" ? req.query.type : undefined,
-      status: typeof req.query.status === "string" ? req.query.status : undefined,
-      startDate: typeof req.query.startDate === "string" ? req.query.startDate : undefined,
-      endDate: typeof req.query.endDate === "string" ? req.query.endDate : undefined,
-      search: typeof req.query.search === "string" ? req.query.search : undefined,
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
-      offset: req.query.offset ? Number(req.query.offset) : undefined,
-    });
-  }
-  if (method === "GET" && cleanPath === "/v1/transactions/exists") {
-    return runTool("check_transaction_exists", {
-      accountId: typeof req.query.accountId === "string" ? req.query.accountId : undefined,
-      amountMinor: req.query.amountMinor ? Number(req.query.amountMinor) : undefined,
-      occurredAt: typeof req.query.occurredAt === "string" ? req.query.occurredAt : undefined,
-      windowHours: req.query.windowHours ? Number(req.query.windowHours) : undefined,
-      startDate: typeof req.query.startDate === "string" ? req.query.startDate : undefined,
-      endDate: typeof req.query.endDate === "string" ? req.query.endDate : undefined,
-      type: typeof req.query.type === "string" ? req.query.type : undefined,
-    });
-  }
-  if (method === "POST" && cleanPath === "/v1/transactions/bulk") {
-    return runTool("create_transactions", isPlainObjectRecord(req.body), 200);
-  }
-  if (method === "GET" && cleanPath === "/v1/accounts/match") {
-    return runTool("match_account", {
-      last4: typeof req.query.last4 === "string" ? req.query.last4 : undefined,
-      type: typeof req.query.type === "string" ? req.query.type : undefined,
-      institution:
-        typeof req.query.institution === "string" ? req.query.institution : undefined,
-      includeArchived: req.query.includeArchived === "true",
-    });
-  }
-  if (method === "GET" && cleanPath === "/v1/capture-candidates") {
-    return runTool("list_capture_candidates", {
-      status: typeof req.query.status === "string" ? req.query.status : undefined,
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
-    });
-  }
-  const planRecordMatch = /^\/v1\/plans\/([^/]+)\/record$/.exec(cleanPath);
-  if (planRecordMatch && method === "POST") {
-    const planId = decodeURIComponent(planRecordMatch[1]);
-    return runTool(
-      "record_planned_payment_occurrence",
-      { ...isPlainObjectRecord(req.body), planId },
-      201,
-    );
-  }
-  if (method === "POST" && cleanPath === "/v1/transactions") {
-    return runTool("create_transaction", isPlainObjectRecord(req.body), 201);
-  }
-  if (method === "POST" && cleanPath === "/v1/transactions/merge") {
-    return runTool("merge_transactions", isPlainObjectRecord(req.body), 200);
-  }
-  const txMatch = /^\/v1\/transactions\/([^/]+)$/.exec(cleanPath);
-  if (txMatch) {
-    const id = decodeURIComponent(txMatch[1]);
-    if (method === "PATCH") {
-      return runTool("update_transaction", { ...isPlainObjectRecord(req.body), id });
+    if (method === "GET" && cleanPath === "/v1/accounts/match") {
+      return runTool("match_account", {
+        last4: parseOptionalQueryString(req.query.last4, "last4"),
+        type: parseOptionalQueryString(req.query.type, "type"),
+        institution: parseOptionalQueryString(req.query.institution, "institution"),
+        includeArchived:
+          parseOptionalQueryBool(req.query.includeArchived, "includeArchived") ?? false,
+      });
     }
-    if (method === "DELETE") {
-      return runTool("delete_transaction", { id });
+    if (method === "POST" && cleanPath === "/v1/accounts") {
+      return runTool(
+        "create_account",
+        isPlainObjectRecord(req.body),
+        201,
+      );
     }
-  }
+    const accountMatch = /^\/v1\/accounts\/([^/]+)$/.exec(cleanPath);
+    if (accountMatch) {
+      const accountId = decodeSafePathId(accountMatch[1], "accountId");
+      if (method === "GET") {
+        return runTool("get_account_balance", {
+          accountId,
+          recentLimit: parseOptionalQueryInt(req.query.recentLimit, "recentLimit"),
+        });
+      }
+      if (method === "PATCH") {
+        return runTool("update_account", {
+          ...isPlainObjectRecord(req.body),
+          id: accountId,
+        });
+      }
+    }
 
-  if (method === "GET" && cleanPath === "/v1/plans") {
-    return runTool("list_planned_payments", {
-      includePaused: req.query.includePaused !== "false",
-      accountId: typeof req.query.accountId === "string" ? req.query.accountId : undefined,
-    });
-  }
-  if (method === "POST" && cleanPath === "/v1/plans") {
-    return runTool("create_planned_payment", isPlainObjectRecord(req.body), 201);
-  }
+    if (method === "GET" && cleanPath === "/v1/transactions") {
+      return runTool("list_transactions", {
+        accountId: parseOptionalQueryString(req.query.accountId, "accountId"),
+        categoryId: parseOptionalQueryString(req.query.categoryId, "categoryId"),
+        type: parseOptionalQueryString(req.query.type, "type"),
+        status: parseOptionalQueryString(req.query.status, "status"),
+        startDate: parseOptionalQueryString(req.query.startDate, "startDate"),
+        endDate: parseOptionalQueryString(req.query.endDate, "endDate"),
+        search: parseOptionalQueryString(req.query.search, "search"),
+        limit: parseOptionalQueryInt(req.query.limit, "limit"),
+        offset: parseOptionalQueryInt(req.query.offset, "offset"),
+      });
+    }
+    if (method === "GET" && cleanPath === "/v1/transactions/exists") {
+      return runTool("check_transaction_exists", {
+        accountId: parseOptionalQueryString(req.query.accountId, "accountId"),
+        amountMinor: parseOptionalQueryInt(req.query.amountMinor, "amountMinor"),
+        occurredAt: parseOptionalQueryString(req.query.occurredAt, "occurredAt"),
+        windowHours: parseOptionalQueryInt(req.query.windowHours, "windowHours"),
+        startDate: parseOptionalQueryString(req.query.startDate, "startDate"),
+        endDate: parseOptionalQueryString(req.query.endDate, "endDate"),
+        type: parseOptionalQueryString(req.query.type, "type"),
+      });
+    }
+    if (method === "POST" && cleanPath === "/v1/transactions/bulk") {
+      return runTool("create_transactions", isPlainObjectRecord(req.body), 200);
+    }
+    if (method === "GET" && cleanPath === "/v1/capture-candidates") {
+      return runTool("list_capture_candidates", {
+        status: parseOptionalQueryString(req.query.status, "status"),
+        limit: parseOptionalQueryInt(req.query.limit, "limit"),
+      });
+    }
+    const planRecordMatch = /^\/v1\/plans\/([^/]+)\/record$/.exec(cleanPath);
+    if (planRecordMatch && method === "POST") {
+      const planId = decodeSafePathId(planRecordMatch[1], "planId");
+      return runTool(
+        "record_planned_payment_occurrence",
+        { ...isPlainObjectRecord(req.body), planId },
+        201,
+      );
+    }
+    if (method === "POST" && cleanPath === "/v1/transactions") {
+      return runTool("create_transaction", isPlainObjectRecord(req.body), 201);
+    }
+    if (method === "POST" && cleanPath === "/v1/transactions/merge") {
+      return runTool("merge_transactions", isPlainObjectRecord(req.body), 200);
+    }
+    const txMatch = /^\/v1\/transactions\/([^/]+)$/.exec(cleanPath);
+    if (txMatch) {
+      const id = decodeSafePathId(txMatch[1], "id");
+      if (method === "PATCH") {
+        return runTool("update_transaction", { ...isPlainObjectRecord(req.body), id });
+      }
+      if (method === "DELETE") {
+        return runTool("delete_transaction", { id });
+      }
+    }
 
-  if (method === "GET" && cleanPath === "/v1/loans") {
-    return runTool("list_loans", {
-      includeClosed: req.query.includeClosed !== "false",
-    });
-  }
-  const loanRepayMatch = /^\/v1\/loans\/([^/]+)\/repayments$/.exec(cleanPath);
-  if (loanRepayMatch && method === "POST") {
-    const loanAccountId = decodeURIComponent(loanRepayMatch[1]);
-    return runTool(
-      "record_loan_repayment",
-      { ...isPlainObjectRecord(req.body), loanAccountId },
-      201,
-    );
-  }
+    if (method === "GET" && cleanPath === "/v1/plans") {
+      return runTool("list_planned_payments", {
+        includePaused:
+          parseOptionalQueryBool(req.query.includePaused, "includePaused") ?? true,
+        accountId: parseOptionalQueryString(req.query.accountId, "accountId"),
+      });
+    }
+    if (method === "POST" && cleanPath === "/v1/plans") {
+      return runTool("create_planned_payment", isPlainObjectRecord(req.body), 201);
+    }
 
-  if (method === "GET" && cleanPath === "/v1/categories") {
-    return runTool("list_categories", {
-      kind: typeof req.query.kind === "string" ? req.query.kind : undefined,
-      includeArchived: req.query.includeArchived === "true",
-    });
-  }
+    if (method === "GET" && cleanPath === "/v1/loans") {
+      return runTool("list_loans", {
+        includeClosed:
+          parseOptionalQueryBool(req.query.includeClosed, "includeClosed") ?? true,
+      });
+    }
+    const loanRepayMatch = /^\/v1\/loans\/([^/]+)\/repayments$/.exec(cleanPath);
+    if (loanRepayMatch && method === "POST") {
+      const loanAccountId = decodeSafePathId(loanRepayMatch[1], "loanAccountId");
+      return runTool(
+        "record_loan_repayment",
+        { ...isPlainObjectRecord(req.body), loanAccountId },
+        201,
+      );
+    }
 
-  return {
-    status: 404,
-    body: { error: "not_found", message: `Unknown API route: ${method} ${cleanPath}` },
-  };
+    if (method === "GET" && cleanPath === "/v1/categories") {
+      return runTool("list_categories", {
+        kind: parseOptionalQueryString(req.query.kind, "kind"),
+        includeArchived:
+          parseOptionalQueryBool(req.query.includeArchived, "includeArchived") ?? false,
+      });
+    }
+
+    return {
+      status: 404,
+      body: { error: "not_found", message: `Unknown API route: ${method} ${cleanPath}` },
+    };
+  } catch (error) {
+    if (error instanceof WalletValidationError) {
+      return {
+        status: 400,
+        body: { error: error.code, message: error.message },
+      };
+    }
+    if (error instanceof McpHttpError) {
+      return {
+        status: error.statusCode,
+        body: { error: error.code, message: error.message },
+      };
+    }
+    throw error;
+  }
 }
 
 function isPlainObjectRecord(value: unknown): Record<string, unknown> {

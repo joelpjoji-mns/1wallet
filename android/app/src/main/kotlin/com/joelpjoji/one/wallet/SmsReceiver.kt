@@ -65,6 +65,24 @@ class SmsReceiver : BroadcastReceiver() {
         val ignores = CaptureQueue.words(captureConfiguration.settings, "smsIgnoreWords", DEFAULT_IGNORES)
         val lowerBody = body.lowercase()
 
+        val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
+        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList())
+        val matchedBlockPattern = blockPatterns.firstOrNull { pattern ->
+            lowerBody.contains(pattern)
+        }
+        if (matchedBlockPattern != null) {
+            appendDiagnostic(
+                context,
+                source = "sms",
+                stage = "native-sms",
+                decision = "ignored",
+                reason = "matched block pattern",
+                rawText = null,
+                matchedIgnoreWord = matchedBlockPattern
+            )
+            return
+        }
+
         val builtInBillIgnores = listOf(
             "bill generated", "statement generated", "bill is generated", "statement is generated",
             "bill has been generated", "statement has been generated", "bill has generated",
@@ -86,14 +104,14 @@ class SmsReceiver : BroadcastReceiver() {
                 expectedRevision = captureConfiguration.revision,
                 smsTimestamp = smsTimestamp
             )
-            val notificationShown = showBillStatementNotification(context, amount, extractLast4(body))
+            val notificationShown = showBillStatementNotification(context, amount, extractLast4(body), privacyMode)
             appendDiagnostic(
                 context,
                 source = "sms",
                 stage = "native-sms",
                 decision = "bill-statement-notice",
                 reason = "detected card bill/statement notice and spooled for card account update",
-                rawText = body,
+                rawText = null,
                 amount = amount,
                 matchedIgnoreWord = matchedBillNotice,
                 notificationShown = notificationShown,
@@ -120,7 +138,7 @@ class SmsReceiver : BroadcastReceiver() {
                 notificationShown = shouldNotify,
                 smsTimestamp = smsTimestamp
             )
-            val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4) else false
+            val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4, privacyMode) else false
             appendDiagnostic(
                 context,
                 source = "sms",
@@ -134,14 +152,16 @@ class SmsReceiver : BroadcastReceiver() {
                 nativeAccepted = spooled
             )
         } else if (amount != null || matchedTrigger != null || matchedIgnore != null) {
+            // Never persist rawText for ignored SMS messages so OTPs and private messages
+            // are not written to plaintext SharedPreferences diagnostics.
             appendDiagnostic(
                 context,
                 source = "sms",
                 stage = "native-sms",
                 decision = "ignored",
                 reason = nativeIgnoreReason(amount, matchedTrigger, matchedIgnore),
-                rawText = body,
-                amount = amount,
+                rawText = null,
+                amount = if (matchedIgnore != null) null else amount,
                 matchedTriggerWord = matchedTrigger,
                 matchedIgnoreWord = matchedIgnore
             )
@@ -154,8 +174,7 @@ class SmsReceiver : BroadcastReceiver() {
             if (word.isEmpty()) continue
             val matched = when {
                 word.contains(" ") -> lowerBody.contains(word)
-                word.length <= 3 -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerBody)
-                else -> lowerBody.contains(word)
+                else -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerBody)
             }
             if (matched) return raw
         }
@@ -210,7 +229,12 @@ class SmsReceiver : BroadcastReceiver() {
         return CaptureQueue.append(context, "sms", payload, expectedOwner, expectedRevision)
     }
 
-    private fun showBillStatementNotification(context: Context, amount: String?, last4: String?): Boolean {
+    private fun showBillStatementNotification(
+        context: Context,
+        amount: String?,
+        last4: String?,
+        privacyMode: Boolean = false
+    ): Boolean {
         return try {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channelId = "one_wallet_capture"
@@ -222,14 +246,15 @@ class SmsReceiver : BroadcastReceiver() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Notifications for detected bank transactions and statements"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 }
                 notificationManager.createNotificationChannel(channel)
             }
 
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                putExtra("flutter_route", "/sync")
+                putExtra("flutter_route", "/review")
                 addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                data = android.net.Uri.parse("onewallet://sync?ts=${System.currentTimeMillis()}")
+                data = android.net.Uri.parse("onewallet://review?ts=${System.currentTimeMillis()}")
             }
             val reqCode = (System.currentTimeMillis() % 100000).toInt() + 1000
             val pendingIntent = PendingIntent.getActivity(
@@ -245,8 +270,8 @@ class SmsReceiver : BroadcastReceiver() {
                 Notification.Builder(context)
             }
 
-            val title = if (amount != null) "Statement notice: $amount" else "Bill statement detected"
-            val text = if (last4 != null) {
+            val title = if (privacyMode || amount == null) "Bill statement detected" else "Statement notice: $amount"
+            val text = if (!privacyMode && last4 != null) {
                 "Card ••$last4 · Tap to view upcoming statement."
             } else {
                 "Tap to review detected statement notice."
@@ -255,6 +280,7 @@ class SmsReceiver : BroadcastReceiver() {
             NotificationReceiver.applyNotificationIcons(context, builder)
             builder.setContentTitle(title)
                 .setContentText(text)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 
@@ -266,7 +292,12 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showNotification(context: Context, amount: String?, last4: String?): Boolean {
+    private fun showNotification(
+        context: Context,
+        amount: String?,
+        last4: String?,
+        privacyMode: Boolean = false
+    ): Boolean {
         return try {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channelId = "one_wallet_capture"
@@ -278,6 +309,7 @@ class SmsReceiver : BroadcastReceiver() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Notifications for detected bank transactions and statements"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -301,8 +333,8 @@ class SmsReceiver : BroadcastReceiver() {
                 Notification.Builder(context)
             }
 
-            val title = if (amount != null) "Transaction detected: $amount" else "Transaction detected"
-            val text = if (last4 != null) {
+            val title = if (privacyMode || amount == null) "Transaction detected" else "Transaction detected: $amount"
+            val text = if (!privacyMode && last4 != null) {
                 "Account ••$last4 · Tap to review and save."
             } else {
                 "Tap to review and save."
@@ -311,6 +343,7 @@ class SmsReceiver : BroadcastReceiver() {
             NotificationReceiver.applyNotificationIcons(context, builder)
             builder.setContentTitle(title)
                 .setContentText(text)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 

@@ -1,26 +1,38 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
-import { dailyCashflow, formatMoney } from '../lib/ledgerSelectors';
+import {
+  dailyCashflow,
+  formatMoney,
+  formatTransactionAmount,
+  parseLocalDateKey,
+  toLocalDateKey,
+  transactionDisplayMeta,
+} from '../lib/ledgerSelectors';
+import { minorUnitsForCurrency, normalizeLocale } from '../lib/money';
 
-function isoDateKey(year: number, monthIndex: number, day: number): string {
-  const d = new Date(year, monthIndex, day);
+function localMonthDayKey(year: number, monthIndex: number, day: number): string {
   const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
 }
 
 export function CalendarPage() {
   const { snapshot } = useWalletData();
-  const { transactions, preferences } = snapshot;
-  const locale = preferences.locale || 'en-US';
-  const displayCurrency = preferences.displayCurrency || 'USD';
+  const { transactions, preferences, exchangeRates } = snapshot;
+  const locale = normalizeLocale(preferences.locale);
+  const displayCurrency = (preferences.displayCurrency || 'USD').toUpperCase();
+  const baseCurrency = (preferences.baseCurrency || 'USD').toUpperCase();
+  const divisor = 10 ** minorUnitsForCurrency(displayCurrency);
 
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
 
-  const cashflow = useMemo(() => dailyCashflow(transactions), [transactions]);
+  const cashflow = useMemo(
+    () => dailyCashflow(transactions, exchangeRates, displayCurrency, baseCurrency),
+    [transactions, exchangeRates, displayCurrency, baseCurrency],
+  );
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -38,18 +50,20 @@ export function CalendarPage() {
   const monthTotals = useMemo(() => {
     let income = 0;
     let expense = 0;
+    const unconverted = new Set<string>();
     for (let d = 1; d <= daysInMonth; d++) {
-      const bucket = cashflow.get(isoDateKey(year, month, d));
+      const bucket = cashflow.get(localMonthDayKey(year, month, d));
       if (bucket) {
         income += bucket.incomeMinor;
         expense += bucket.expenseMinor;
+        for (const c of bucket.unconvertedCurrencies) unconverted.add(c);
       }
     }
-    return { income, expense };
+    return { income, expense, unconverted: [...unconverted] };
   }, [cashflow, daysInMonth, year, month]);
 
   const selectedTransactions = selectedDate
-    ? transactions.filter((t) => t.occurredAt.slice(0, 10) === selectedDate)
+    ? transactions.filter((t) => toLocalDateKey(t.occurredAt) === selectedDate)
     : [];
 
   return (
@@ -70,25 +84,32 @@ export function CalendarPage() {
         </div>
       </header>
 
-      <div className="glass-card" style={{ marginBottom: 20, display: 'flex', gap: 32 }}>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Income</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: '#4ade80' }}>
-            {formatMoney({ amountMinor: monthTotals.income, currency: displayCurrency }, locale)}
+      <div className="glass-card" style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Income</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#4ade80' }}>
+              {formatMoney({ amountMinor: monthTotals.income, currency: displayCurrency }, locale)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Expense</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#f87171' }}>
+              {formatMoney({ amountMinor: monthTotals.expense, currency: displayCurrency }, locale)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Net</div>
+            <div style={{ fontSize: 22, fontWeight: 700 }}>
+              {formatMoney({ amountMinor: monthTotals.income - monthTotals.expense, currency: displayCurrency }, locale)}
+            </div>
           </div>
         </div>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Expense</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: '#f87171' }}>
-            {formatMoney({ amountMinor: monthTotals.expense, currency: displayCurrency }, locale)}
-          </div>
-        </div>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Net</div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {formatMoney({ amountMinor: monthTotals.income - monthTotals.expense, currency: displayCurrency }, locale)}
-          </div>
-        </div>
+        {monthTotals.unconverted.length > 0 && (
+          <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+            Totals exclude currencies without an FX rate to {displayCurrency}: {monthTotals.unconverted.join(', ')}.
+          </p>
+        )}
       </div>
 
       <div className="glass-card">
@@ -102,9 +123,10 @@ export function CalendarPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
           {dayCells.map((day, i) => {
             if (day == null) return <div key={`empty-${i}`} />;
-            const key = isoDateKey(year, month, day);
+            const key = localMonthDayKey(year, month, day);
             const bucket = cashflow.get(key);
             const net = bucket ? bucket.incomeMinor - bucket.expenseMinor : 0;
+            const hasConverted = bucket && (bucket.incomeMinor !== 0 || bucket.expenseMinor !== 0);
             return (
               <button
                 key={key}
@@ -126,10 +148,10 @@ export function CalendarPage() {
                 }}
               >
                 <span style={{ fontSize: 12, fontWeight: 700 }}>{day}</span>
-                {bucket && (
+                {hasConverted && (
                   <span style={{ fontSize: 9, color: net >= 0 ? '#4ade80' : '#f87171' }}>
                     {net >= 0 ? '+' : ''}
-                    {(net / 100).toFixed(0)}
+                    {(net / divisor).toFixed(0)}
                   </span>
                 )}
               </button>
@@ -140,16 +162,23 @@ export function CalendarPage() {
 
       {selectedDate && (
         <div className="glass-card" style={{ marginTop: 20 }}>
-          <h3 style={{ marginBottom: 12 }}>{new Date(selectedDate).toLocaleDateString(locale, { dateStyle: 'full' })}</h3>
+          <h3 style={{ marginBottom: 12 }}>
+            {parseLocalDateKey(selectedDate).toLocaleDateString(locale, { dateStyle: 'full' })}
+          </h3>
           {selectedTransactions.length === 0 ? (
             <p style={{ color: 'var(--text-muted)' }}>No transactions on this day.</p>
           ) : (
-            selectedTransactions.map((t) => (
-              <div key={t.id} className="transaction-row">
-                <span>{t.name || t.type}</span>
-                <span>{formatMoney(t.amount, locale)}</span>
-              </div>
-            ))
+            selectedTransactions.map((t) => {
+              const meta = transactionDisplayMeta(t);
+              return (
+                <div key={t.id} className="transaction-row">
+                  <span>{t.name || t.type}</span>
+                  <span style={{ fontWeight: 600, color: meta.color }}>
+                    {formatTransactionAmount(t, locale)}
+                  </span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

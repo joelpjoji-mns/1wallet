@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
-import { formatMoney, sortedTransactions } from '../lib/ledgerSelectors';
+import {
+  formatTransactionAmount,
+  sortedTransactions,
+  transactionDisplayMeta,
+} from '../lib/ledgerSelectors';
 import { generateId } from '../lib/id';
 import type { TransactionRecord } from '../lib/ledgerTypes';
+import { normalizeLocale } from '../lib/money';
+import { buildTransactionPatch } from '../lib/transactionEdit';
 import {
   TransactionModal,
   transactionToFormValue,
@@ -11,47 +17,55 @@ import {
 } from '../components/TransactionModal';
 
 export function HistoryPage() {
-  const { snapshot, addTransaction, updateTransaction, deleteTransaction, addCategory } = useWalletData();
-  const { accounts, categories, transactions, preferences } = snapshot;
+  const { snapshot, phase, addTransaction, updateTransaction, deleteTransaction, addCategory } =
+    useWalletData();
+  const { accounts, categories, transactions, preferences, exchangeRates } = snapshot;
   const locale = preferences.locale || 'en-US';
+  const baseCurrency = (preferences.baseCurrency || 'USD').toUpperCase();
 
   const [search, setSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a] as const)), [accounts]);
+  const defaultAccount = useMemo(
+    () => accounts.find((a) => !a.isArchived && !a.isDeleted),
+    [accounts],
+  );
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return sortedTransactions(transactions, { includeScheduled: true }).filter((t) => {
+      if (preferences.hideSkippedInHistory && t.status === 'void') {
+        return false;
+      }
       if (accountFilter && t.accountId !== accountFilter && t.counterAccountId !== accountFilter) {
         return false;
       }
       if (!term) return true;
-      const haystack = `${t.name ?? ''} ${t.notes ?? ''} ${categoryById.get(t.categoryId ?? '')?.name ?? ''}`.toLowerCase();
+      const tagsText = (t.tags ?? []).join(' ');
+      const haystack = `${t.name ?? ''} ${t.notes ?? ''} ${categoryById.get(t.categoryId ?? '')?.name ?? ''} ${tagsText}`.toLowerCase();
       return haystack.includes(term);
     });
-  }, [transactions, search, accountFilter, categoryById]);
+  }, [transactions, search, accountFilter, categoryById, preferences.hideSkippedInHistory]);
 
-  const handleSubmit = (value: TransactionFormValue) => {
-    const amountMinor = Math.round(Number.parseFloat(value.amountMajor || '0') * 100);
-    const account = accountById.get(value.accountId);
-    const currency = account?.currency ?? value.currency;
-    const patch: Partial<TransactionRecord> = {
-      type: value.type,
-      status: value.status,
-      accountId: value.accountId,
-      counterAccountId: value.type === 'transfer' ? value.counterAccountId || null : null,
-      categoryId: value.type === 'transfer' ? null : value.categoryId || null,
-      amount: { amountMinor, currency },
-      baseAmount: { amountMinor, currency },
-      occurredAt: new Date(value.occurredAt).toISOString(),
-      name: value.name || null,
-      notes: value.notes || null,
-      recurrenceFrequency: value.recurrenceFrequency || null,
-    };
+  const handleSubmit = (value: TransactionFormValue): string | null => {
+    if (phase === 'loading') {
+      return 'Wallet is still loading from the cloud. Please wait a moment before saving.';
+    }
+    const existing = value.id ? transactions.find((t) => t.id === value.id) : undefined;
+    const result = buildTransactionPatch({
+      input: value,
+      existing,
+      accounts,
+      exchangeRates,
+      baseCurrency,
+    });
+    if ('error' in result) return result.error;
+    const { patch, notice: fxNotice } = result;
 
     if (value.id) {
       void updateTransaction(value.id, patch);
@@ -68,8 +82,10 @@ export function HistoryPage() {
       } as TransactionRecord;
       void addTransaction(newTx);
     }
+    setNotice(fxNotice);
     setShowModal(false);
     setEditing(null);
+    return null;
   };
 
   const handleCreateCategory = (name: string, kind: string): string => {
@@ -88,6 +104,7 @@ export function HistoryPage() {
         <button
           type="button"
           className="btn-primary"
+          disabled={phase === 'loading'}
           onClick={() => {
             setEditing(null);
             setShowModal(true);
@@ -97,12 +114,18 @@ export function HistoryPage() {
         </button>
       </header>
 
+      {notice && (
+        <div className="hint-banner" style={{ marginBottom: 16 }}>
+          {notice}
+        </div>
+      )}
+
       <div className="glass-card" style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 220 }}>
           <Search size={18} color="var(--text-muted)" />
           <input
             type="text"
-            placeholder="Search name, notes, category…"
+            placeholder="Search name, notes, category, tags…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ background: 'transparent', border: 'none', color: 'inherit', width: '100%', outline: 'none' }}
@@ -123,29 +146,33 @@ export function HistoryPage() {
           <p style={{ color: 'var(--text-muted)' }}>No transactions match.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {filtered.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="transaction-row"
-                style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', textAlign: 'left' }}
-                onClick={() => {
-                  setEditing(t);
-                  setShowModal(true);
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600 }}>
-                    {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
+            {filtered.map((t) => {
+              const meta = transactionDisplayMeta(t);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="transaction-row transaction-row--button"
+                  onClick={() => {
+                    setEditing(t);
+                    setShowModal(true);
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600 }}>
+                      {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      {accountById.get(t.accountId)?.name ?? 'Unknown'} ·{' '}
+                      {new Date(t.occurredAt).toLocaleString(normalizeLocale(locale))} · {t.status}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {accountById.get(t.accountId)?.name ?? 'Unknown'} ·{' '}
-                    {new Date(t.occurredAt).toLocaleString(locale)} · {t.status}
+                  <div style={{ fontWeight: 600, color: meta.color }}>
+                    {formatTransactionAmount(t, locale)}
                   </div>
-                </div>
-                <div style={{ fontWeight: 600 }}>{formatMoney(t.amount, locale)}</div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -154,7 +181,11 @@ export function HistoryPage() {
         <TransactionModal
           accounts={accounts}
           categories={categories}
-          initial={transactionToFormValue(editing ?? undefined, accounts[0]?.id ?? '')}
+          initial={transactionToFormValue(
+            editing ?? undefined,
+            defaultAccount?.id ?? '',
+            defaultAccount?.currency ?? baseCurrency,
+          )}
           isEditing={editing != null}
           onCancel={() => {
             setShowModal(false);
@@ -164,6 +195,10 @@ export function HistoryPage() {
           onDelete={
             editing
               ? () => {
+                  if (phase === 'loading') {
+                    setNotice('Wallet is still loading from the cloud. Please wait before deleting.');
+                    return;
+                  }
                   void deleteTransaction(editing.id);
                   setShowModal(false);
                   setEditing(null);

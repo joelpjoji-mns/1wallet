@@ -24,6 +24,7 @@ import 'offline_mode_section.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
 import 'glass_effect_screen.dart';
+import 'tags_screen.dart';
 import 'theme_mode_screen.dart';
 import '../updates/app_update_provider.dart';
 import '../updates/play_store_update_service.dart';
@@ -221,6 +222,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         showChevron: true,
                         onTap: () => context.push('/categories'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        key: const Key('settings-tags-tile'),
+                        leading: const Icon(Icons.sell_outlined),
+                        title: const Text('Tags'),
+                        subtitle: const Text(
+                          'Create, rename, and delete transaction tags.',
+                        ),
+                        showChevron: true,
+                        onTap: () {
+                          if (GoRouter.maybeOf(context) != null) {
+                            context.push('/settings/tags');
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const TagsScreen(),
+                              ),
+                            );
+                          }
+                        },
                       ),
                       const GlassDivider(),
                       AppGroupedTile(
@@ -1354,7 +1376,7 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
           ),
           subtitle: Text(
             syncState.hasConflict
-                ? 'Conflict needs your choice'
+                ? 'Sync conflict — open to merge or retry'
                 : syncState.isReadOnly
                 ? 'Live verification and cloud restore status'
                 : 'Interval, live verification, and backup status',

@@ -104,9 +104,9 @@ Future<LedgerState> _rewrapFields(
           );
         } catch (error) {
           debugPrint(
-            'Secure field kept during import re-wrap: ${error.runtimeType}',
+            'Secure field encryption failed during import re-wrap: ${error.runtimeType}',
           );
-          next[entry.key] = entry.value;
+          rethrow;
         }
       }
     }

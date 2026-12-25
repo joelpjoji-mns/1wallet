@@ -2,7 +2,10 @@
 // so the PWA computes exactly the same real balances the Flutter app shows —
 // no fabricated numbers.
 
-import type { Account, Money, TransactionRecord } from './ledgerTypes';
+import type { Account, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
+import { convertMinor, formatMoney } from './money.ts';
+
+export { formatMoney };
 
 export const INCOME_TYPES = new Set([
   'income',
@@ -26,7 +29,53 @@ export const TRANSFER_TYPES = new Set(['transfer']);
 
 export const CARD_PAYMENT_TYPE = 'card_payment';
 
-const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void', 'finished']);
+export const COUNTER_ACCOUNT_TYPES = new Set(['transfer', 'card_payment', 'loan_repayment']);
+
+export const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void', 'finished']);
+
+/** Matches Flutter `Account.countsInTotals`. */
+export function shouldIncludeAccountInTotals(account: Account): boolean {
+  return !account.isArchived && !account.isDeleted && account.includeInTotals;
+}
+
+/** Formats an ISO timestamp or date string as a local `yyyy-MM-dd` key. */
+export function toLocalDateKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Parses a `yyyy-MM-dd` date key in local time (avoiding UTC midnight shift). */
+export function parseLocalDateKey(dateKey: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return new Date(dateKey);
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+export function transactionDisplayMeta(t: TransactionRecord): {
+  sign: '+' | '-' | '';
+  tone: 'income' | 'expense' | 'neutral';
+  color: string;
+} {
+  if (INCOME_TYPES.has(t.type)) {
+    return { sign: '+', tone: 'income', color: '#4ade80' };
+  }
+  if (EXPENSE_TYPES.has(t.type)) {
+    return { sign: '-', tone: 'expense', color: '#f87171' };
+  }
+  if (t.type === 'adjustment') {
+    if (t.amount.amountMinor > 0) return { sign: '+', tone: 'income', color: '#4ade80' };
+    if (t.amount.amountMinor < 0) return { sign: '-', tone: 'expense', color: '#f87171' };
+    return { sign: '', tone: 'neutral', color: 'var(--text-main)' };
+  }
+  return { sign: '', tone: 'neutral', color: 'var(--text-muted)' };
+}
+
+export function formatTransactionAmount(t: TransactionRecord, locale = 'en-US'): string {
+  const { sign } = transactionDisplayMeta(t);
+  return `${sign}${formatMoney({ amountMinor: Math.abs(t.amount.amountMinor), currency: t.amount.currency }, locale)}`;
+}
 
 export function sourceDelta(t: TransactionRecord): number {
   if (INCOME_TYPES.has(t.type)) return t.amount.amountMinor;
@@ -38,7 +87,7 @@ export function sourceDelta(t: TransactionRecord): number {
 }
 
 export function counterDelta(t: TransactionRecord): number {
-  if (TRANSFER_TYPES.has(t.type) || t.type === CARD_PAYMENT_TYPE || t.type === 'loan_repayment') {
+  if (COUNTER_ACCOUNT_TYPES.has(t.type)) {
     const counterAmt = t.counterAmount ?? t.amount;
     if (counterAmt.amountMinor === 0 && t.amount.amountMinor !== 0) {
       if (t.counterAmount?.currency.toUpperCase() === t.amount.currency.toUpperCase()) {
@@ -50,10 +99,121 @@ export function counterDelta(t: TransactionRecord): number {
   return 0;
 }
 
+function effectiveOpeningBalances(account: Account): Money[] {
+  if (account.openingBalances && account.openingBalances.length > 0) {
+    return account.openingBalances;
+  }
+  if (account.openingBalance.amountMinor !== 0) {
+    return [account.openingBalance];
+  }
+  return [];
+}
+
+function cashSourceTransactionMoney(
+  t: TransactionRecord,
+  heldCurrencies: Set<string>,
+): Money {
+  const originalCurrency = t.originalAmount?.currency.toUpperCase();
+  const amountCurrency = t.amount.currency.toUpperCase();
+  const hasDistinctOriginal = originalCurrency != null && originalCurrency !== amountCurrency;
+  if (!hasDistinctOriginal || !t.originalAmount) return t.amount;
+  if (heldCurrencies.has(originalCurrency) || t.amount.amountMinor === 0) {
+    return t.originalAmount;
+  }
+  return t.amount;
+}
+
+/** Per-currency pockets held in a cash account (matching Flutter `cashCurrencyBalancesForAccount`). */
+export function cashCurrencyBalancesForAccount(
+  account: Account,
+  transactions: TransactionRecord[],
+): Money[] {
+  if (account.type !== 'cash') return [];
+  const openings = effectiveOpeningBalances(account);
+  const held = new Set<string>([
+    account.currency.toUpperCase(),
+    ...openings.map((o) => o.currency.toUpperCase()),
+  ]);
+  for (const t of transactions) {
+    if (INACTIVE_STATUSES.has(t.status)) continue;
+    if (TRANSFER_TYPES.has(t.type) && t.counterAccountId === account.id) {
+      held.add((t.counterAmount ?? t.amount).currency.toUpperCase());
+    }
+  }
+
+  const byCurrency = new Map<string, number>();
+  const add = (money: Money, direction: number) => {
+    const code = money.currency.toUpperCase();
+    byCurrency.set(code, (byCurrency.get(code) ?? 0) + money.amountMinor * direction);
+  };
+
+  for (const opening of openings) {
+    const code = opening.currency.toUpperCase();
+    if (!byCurrency.has(code)) byCurrency.set(code, 0);
+    add(opening, 1);
+  }
+
+  for (const t of transactions) {
+    if (INACTIVE_STATUSES.has(t.status)) continue;
+    if (t.accountId === account.id) {
+      const sourceMoney = cashSourceTransactionMoney(t, held);
+      if (INCOME_TYPES.has(t.type) || t.type === 'adjustment') {
+        add(sourceMoney, 1);
+      } else if (
+        EXPENSE_TYPES.has(t.type) ||
+        TRANSFER_TYPES.has(t.type) ||
+        t.type === CARD_PAYMENT_TYPE
+      ) {
+        add({ amountMinor: Math.abs(sourceMoney.amountMinor), currency: sourceMoney.currency }, -1);
+      }
+    }
+    if (TRANSFER_TYPES.has(t.type) && t.counterAccountId === account.id) {
+      const dest = t.counterAmount ?? t.amount;
+      add({ amountMinor: Math.abs(dest.amountMinor), currency: dest.currency }, 1);
+    }
+  }
+
+  const openingCurrencies = new Set(openings.map((o) => o.currency.toUpperCase()));
+  const accountCurrency = account.currency.toUpperCase();
+  return [...byCurrency.entries()]
+    .filter(([currency, amountMinor]) => amountMinor !== 0 || openingCurrencies.has(currency))
+    .map(([currency, amountMinor]) => ({ amountMinor, currency }))
+    .sort((a, b) => {
+      const aHome = a.currency === accountCurrency;
+      const bHome = b.currency === accountCurrency;
+      if (aHome && !bHome) return -1;
+      if (!aHome && bHome) return 1;
+      return b.amountMinor - a.amountMinor;
+    });
+}
+
+/**
+ * Returns foreign-currency pockets for a cash account that could not be
+ * converted into `account.currency` because no FX rate was available.
+ */
+export function unconvertedCashPockets(
+  account: Account,
+  transactions: TransactionRecord[],
+  exchangeRates: ExchangeRateRecord[] = [],
+  baseCurrency?: string,
+): Money[] {
+  if (account.type !== 'cash') return [];
+  const target = account.currency.toUpperCase();
+  const pockets = cashCurrencyBalancesForAccount(account, transactions);
+  return pockets.filter(
+    (p) =>
+      p.currency.toUpperCase() !== target &&
+      p.amountMinor !== 0 &&
+      convertMinor(p.amountMinor, p.currency, target, exchangeRates, baseCurrency) === null,
+  );
+}
+
 /** Current balance for every account, in the account's own currency. */
 export function accountBalanceMap(
   accounts: Account[],
   transactions: TransactionRecord[],
+  exchangeRates: ExchangeRateRecord[] = [],
+  baseCurrency?: string,
 ): Map<string, Money> {
   const balances = new Map<string, Money>();
   for (const account of accounts) {
@@ -82,6 +242,29 @@ export function accountBalanceMap(
     }
   }
 
+  for (const account of accounts) {
+    if (account.type === 'cash') {
+      const pockets = cashCurrencyBalancesForAccount(account, transactions);
+      let totalConvertedMinor = 0;
+      for (const pocket of pockets) {
+        const converted = convertMinor(
+          pocket.amountMinor,
+          pocket.currency,
+          account.currency,
+          exchangeRates,
+          baseCurrency,
+        );
+        if (converted !== null) {
+          totalConvertedMinor += converted;
+        }
+      }
+      balances.set(account.id, {
+        amountMinor: totalConvertedMinor,
+        currency: account.currency,
+      });
+    }
+  }
+
   return balances;
 }
 
@@ -95,16 +278,27 @@ export function accountBalance(
   };
 }
 
-export function formatMoney(money: Money, locale = 'en-US'): string {
-  try {
-    return new Intl.NumberFormat(locale.replace('_', '-'), {
-      style: 'currency',
-      currency: money.currency || 'USD',
-      currencyDisplay: 'narrowSymbol',
-    }).format(money.amountMinor / 100);
-  } catch {
-    return `${(money.amountMinor / 100).toFixed(2)} ${money.currency}`;
+/**
+ * Converts `money` into `targetCurrency` using synced FX rates (falling back to
+ * the transaction's stored `baseAmount` if it matches `targetCurrency`). Never
+ * invents a rate or mixes raw minor units across currencies.
+ */
+export function convertForDisplayWithFallback(
+  money: Money,
+  targetCurrency: string,
+  exchangeRates: ExchangeRateRecord[],
+  baseCurrency?: string,
+  txBaseAmount?: Money | null,
+): number | null {
+  const target = targetCurrency.trim().toUpperCase();
+  const source = money.currency.trim().toUpperCase();
+  if (source === target) return money.amountMinor;
+  const converted = convertMinor(money.amountMinor, source, target, exchangeRates, baseCurrency);
+  if (converted !== null) return converted;
+  if (txBaseAmount && txBaseAmount.currency.trim().toUpperCase() === target) {
+    return txBaseAmount.amountMinor;
   }
+  return null;
 }
 
 export function transactionsForAccount(
@@ -126,42 +320,121 @@ export function sortedTransactions(
   return [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
 }
 
-/** Net cashflow (income - expense, transfers excluded) per ISO date (yyyy-MM-dd). */
+export interface DailyCashflowBucket {
+  incomeMinor: number;
+  expenseMinor: number;
+  currency: string;
+  unconvertedCurrencies: string[];
+}
+
+/**
+ * Net cashflow (income - expense, transfers excluded) per local date key (`yyyy-MM-dd`).
+ * When `targetCurrency` is supplied, converts amounts via `exchangeRates` /
+ * `tx.baseAmount` and records currencies lacking a rate in `unconvertedCurrencies`
+ * instead of summing raw minor units across currencies.
+ */
 export function dailyCashflow(
   transactions: TransactionRecord[],
-): Map<string, { incomeMinor: number; expenseMinor: number; currency: string }> {
-  const byDate = new Map<string, { incomeMinor: number; expenseMinor: number; currency: string }>();
+  exchangeRates: ExchangeRateRecord[] = [],
+  targetCurrency?: string,
+  baseCurrency?: string,
+): Map<string, DailyCashflowBucket> {
+  const normalizedTarget = targetCurrency?.trim().toUpperCase();
+  const byDate = new Map<string, DailyCashflowBucket>();
   for (const t of transactions) {
     if (INACTIVE_STATUSES.has(t.status) || TRANSFER_TYPES.has(t.type)) continue;
-    const dateKey = t.occurredAt.slice(0, 10);
+    if (!INCOME_TYPES.has(t.type) && !EXPENSE_TYPES.has(t.type)) continue;
+    const dateKey = toLocalDateKey(t.occurredAt);
     const bucket = byDate.get(dateKey) ?? {
       incomeMinor: 0,
       expenseMinor: 0,
-      currency: t.amount.currency,
+      currency: normalizedTarget ?? t.amount.currency,
+      unconvertedCurrencies: [],
     };
-    if (INCOME_TYPES.has(t.type)) {
-      bucket.incomeMinor += t.amount.amountMinor;
-    } else if (EXPENSE_TYPES.has(t.type)) {
-      bucket.expenseMinor += Math.abs(t.amount.amountMinor);
+    const isIncome = INCOME_TYPES.has(t.type);
+    const rawMinor = isIncome ? t.amount.amountMinor : Math.abs(t.amount.amountMinor);
+    const rawBase = t.baseAmount
+      ? {
+          amountMinor: isIncome ? t.baseAmount.amountMinor : Math.abs(t.baseAmount.amountMinor),
+          currency: t.baseAmount.currency,
+        }
+      : null;
+
+    if (normalizedTarget) {
+      const converted = convertForDisplayWithFallback(
+        { amountMinor: rawMinor, currency: t.amount.currency },
+        normalizedTarget,
+        exchangeRates,
+        baseCurrency,
+        rawBase,
+      );
+      if (converted === null) {
+        const code = t.amount.currency.toUpperCase();
+        if (!bucket.unconvertedCurrencies.includes(code)) {
+          bucket.unconvertedCurrencies.push(code);
+        }
+      } else if (isIncome) {
+        bucket.incomeMinor += converted;
+      } else {
+        bucket.expenseMinor += converted;
+      }
+    } else if (isIncome) {
+      bucket.incomeMinor += rawMinor;
+    } else {
+      bucket.expenseMinor += rawMinor;
     }
     byDate.set(dateKey, bucket);
   }
   return byDate;
 }
 
-/** Scheduled (future/recurring) transactions occurring within `days` days of `fromIso`. */
+export function isPastLoan(
+  loan: Account,
+  balances: Map<string, Money>,
+): boolean {
+  if (loan.isArchived || loan.isDeleted) return true;
+  const remaining = accountBalance(balances, loan).amountMinor;
+  if (remaining >= 0) {
+    const principalMinor = Math.abs(
+      loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,
+    );
+    if (principalMinor > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Scheduled and paused recurring/future transactions occurring within `days`
+ * days of `fromIso`, matching Flutter `scheduledTransactions` by excluding
+ * plans tied to deleted accounts or paid-off/archived loans.
+ */
 export function upcomingTransactions(
   transactions: TransactionRecord[],
   fromIso: string,
   days: number,
+  accounts: Account[] = [],
+  exchangeRates: ExchangeRateRecord[] = [],
+  baseCurrency?: string,
 ): TransactionRecord[] {
-  const from = new Date(fromIso).getTime();
+  const from = Date.parse(fromIso);
+  if (Number.isNaN(from)) return [];
   const to = from + days * 86_400_000;
+  const accountById = new Map(accounts.map((a) => [a.id, a] as const));
+  const balances = accounts.length > 0
+    ? accountBalanceMap(accounts, transactions, exchangeRates, baseCurrency)
+    : null;
+
   return transactions
-    .filter((t) => t.status === 'scheduled')
+    .filter((t) => t.status === 'scheduled' || t.status === 'paused')
     .filter((t) => {
-      const time = new Date(t.occurredAt).getTime();
-      return time >= from && time <= to;
+      if (accountById.get(t.accountId)?.isDeleted) return false;
+      if (t.counterAccountId && accountById.get(t.counterAccountId)?.isDeleted) return false;
+      if (t.type === 'loan_repayment' && t.counterAccountId && balances) {
+        const loan = accountById.get(t.counterAccountId);
+        if (loan && isPastLoan(loan, balances)) return false;
+      }
+      const time = Date.parse(t.occurredAt);
+      return !Number.isNaN(time) && time >= from && time <= to;
     })
     .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
 }

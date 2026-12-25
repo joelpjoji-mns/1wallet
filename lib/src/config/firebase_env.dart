@@ -139,9 +139,26 @@ abstract final class FirebaseEnv {
       missing.add('GOOGLE_WEB_CLIENT_ID');
     }
     if (useFirebaseEmulator) missing.add('FIREBASE_USE_EMULATOR=false');
+    if (emailPasswordAuthEnabled) {
+      missing.add('ONEWALLET_ENABLE_EMAIL_PASSWORD_AUTH=false');
+    }
+    if (_hasValue(qaEmailPasswordEmail) || _hasValue(qaEmailPasswordPassword)) {
+      missing.add('ONEWALLET_QA_EMAIL/ONEWALLET_QA_PASSWORD must be empty');
+    }
+    for (final entry in <String, String?>{
+      'ACCOUNT_DELETION_BASE_URL': accountDeletionBaseUrl,
+      'MCP_BASE_URL': _value('MCP_BASE_URL'),
+      'FUNCTIONS_BASE_URL': _value('FUNCTIONS_BASE_URL'),
+      'MCP_SERVER_URL': _value('MCP_SERVER_URL'),
+    }.entries) {
+      final url = entry.value;
+      if (_hasValue(url) && !url!.startsWith('https://')) {
+        missing.add('${entry.key} must use https://');
+      }
+    }
     if (missing.isNotEmpty) {
       throw StateError(
-        'Production Firebase/Google configuration is missing: '
+        'Production Firebase/Google configuration is missing or invalid: '
         '${missing.join(', ')}',
       );
     }

@@ -93,6 +93,12 @@ abstract final class SecureKeyStore {
   /// Use this to decide whether to migrate after decryption.
   static bool isLegacyFormat(String stored) => !stored.startsWith('v2:');
 
+  /// Clears cached in-memory AES keys (without deleting keys from OS storage).
+  /// Call on normal sign-out so keys do not linger in RAM across accounts.
+  static void clearMemoryCache() {
+    _keys.clear();
+  }
+
   /// Clears stored cryptographic keys from the device secure storage.
   static Future<void> clear({String? userId}) => _cryptoOperation(
     () => _storageOperation(() async {

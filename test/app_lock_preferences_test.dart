@@ -147,4 +147,40 @@ void main() {
       expect(auth.calls, 2);
     },
   );
+
+  test(
+    'app lock disable requires authentication when unlocked and refuses while locked',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'one_wallet.device.app_lock.enabled.v1': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final auth = _FakeAuthenticator();
+      final lock = AppLockController(prefs, auth);
+
+      // While locked, disable must refuse without even clearing preference.
+      await lock.disable();
+      expect(lock.state.enabled, isTrue);
+      expect(lock.state.locked, isTrue);
+      expect(prefs.getBool('one_wallet.device.app_lock.enabled.v1'), isTrue);
+      expect(auth.calls, 0);
+
+      // Unlock, then cancel disabling — lock must remain enabled.
+      auth.answers.addAll([true, false]);
+      await lock.unlockAtLaunch();
+      expect(lock.state.locked, isFalse);
+
+      await lock.disable();
+      expect(lock.state.enabled, isTrue);
+      expect(prefs.getBool('one_wallet.device.app_lock.enabled.v1'), isTrue);
+      expect(auth.calls, 2);
+
+      // Confirm disabling — now lock clears cleanly.
+      auth.answers.add(true);
+      await lock.disable();
+      expect(lock.state.enabled, isFalse);
+      expect(prefs.getBool('one_wallet.device.app_lock.enabled.v1'), isFalse);
+      expect(auth.calls, 3);
+    },
+  );
 }

@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -39,10 +42,33 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   bool _processingSpooledForRoute = false;
   Map<String, Object>? _nativeAppearance;
   String? _nativeAppearanceSignature;
+  bool? _lastSecureWindowEnabled;
 
   void _syncNativeWidgets() {
     final startup = ref.read(startupStateProvider);
-    final availability = ref.read(appLockProvider).enabled
+    final lockEnabled = ref.read(appLockProvider).enabled;
+    final ledger = ref.read(ledgerProvider);
+    final secureEnabled = lockEnabled || ledger.preferences.privacyModeEnabled;
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        _lastSecureWindowEnabled != secureEnabled) {
+      _lastSecureWindowEnabled = secureEnabled;
+      unawaited(
+        const MethodChannel('com.joelpjoji.one.wallet/sms')
+            .invokeMethod<void>('setSecureWindow', {'enabled': secureEnabled})
+            .catchError((_) {}),
+      );
+      unawaited(
+        ref
+            .read(sharedPreferencesProvider)
+            .setBool(
+              'one_wallet.device.privacy_mode.v1',
+              ledger.preferences.privacyModeEnabled,
+            )
+            .catchError((_) => false),
+      );
+    }
+    final availability = lockEnabled
         ? NativeWidgetAvailability.private
         : startup.isRecoverableError
         ? NativeWidgetAvailability.error
@@ -135,15 +161,24 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
 
   Future<void> _pushRoute(String route) async {
     if (!mounted) return;
+    final trimmed = route.trim();
+    if (!trimmed.startsWith('/') ||
+        trimmed.startsWith('//') ||
+        trimmed.contains('://') ||
+        trimmed.contains('..') ||
+        trimmed.contains('\r') ||
+        trimmed.contains('\n')) {
+      return;
+    }
     final startup = ref.read(startupStateProvider);
     if (startup.isPending || startup.destination != StartupDestination.home) {
-      _pendingNotificationRoute = route;
+      _pendingNotificationRoute = trimmed;
       return;
     }
     final router = ref.read(appRouterProvider);
     final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
-    if (currentLoc != route) {
-      await router.push(route);
+    if (currentLoc != trimmed) {
+      await router.push(trimmed);
     }
   }
 

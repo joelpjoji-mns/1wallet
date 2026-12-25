@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'bdd/bdd_context.dart';
 import 'bdd/bdd_parser.dart';
 import 'bdd/bdd_reporter.dart';
+import 'bdd/step_definitions/audit_steps.dart';
 import 'bdd/step_definitions/offline_steps.dart';
 
 void main() {
@@ -45,6 +46,7 @@ void main() {
           test(scenario.name, () async {
             final context = BddContext();
             registerOfflineSteps(context);
+            registerAuditSteps(context);
 
             final stepRecords = <StepExecutionRecord>[];
             var scenarioPassed = true;

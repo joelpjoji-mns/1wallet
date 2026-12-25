@@ -166,8 +166,14 @@ class NotificationService {
   static Future<void> syncScheduledNotifications(LedgerState state) async {
     if (kIsWeb || !_initialized) return;
 
-    // Clear old schedules
-    await _notificationsPlugin.cancelAll();
+    // Clear only previously scheduled payment reminders (ID >= 1000) so active
+    // update notifications (ID 0) are preserved.
+    final pending = await _notificationsPlugin.pendingNotificationRequests();
+    for (final request in pending) {
+      if (request.id >= 1000) {
+        await _notificationsPlugin.cancel(id: request.id);
+      }
+    }
 
     // Respect the "Device notifications" master toggle and the "Scheduled"
     // channel toggle — both gate this entirely native/OS-level reminder
@@ -187,6 +193,7 @@ class NotificationService {
 
     int idCounter = 1000;
     final now = DateTime.now();
+    final hideDetails = state.preferences.privacyModeEnabled;
 
     for (final transaction in scheduled) {
       final targetDate = transaction.occurredAt;
@@ -197,7 +204,10 @@ class NotificationService {
         targetDate.day,
       );
       final daysUntil = targetDay.difference(today).inDays;
-      final isTodayOrTomorrow = daysUntil == 0 || daysUntil == 1;
+      final encodedRoute = '/recurring/${Uri.encodeComponent(transaction.id)}';
+      final label = hideDetails
+          ? 'Scheduled payment'
+          : (transaction.notes ?? transactionTypeLabel(transaction.type));
 
       // Calculate 10 AM on the day
       var dayOf = DateTime(
@@ -224,32 +234,27 @@ class NotificationService {
       if (dayBefore.isAfter(now)) {
         await _scheduleTimezoned(
           id: idCounter++,
-          title:
-              'Upcoming: ${transaction.notes ?? transactionTypeLabel(transaction.type)}',
+          title: 'Upcoming: $label',
           body: _dueBody(
             state: state,
             amount: transaction.amount,
             when: 'tomorrow',
           ),
           scheduledDate: dayBefore,
-          route: '/recurring/${transaction.id}',
+          route: encodedRoute,
           accentColor: accentColor,
         );
-      } else if (isTodayOrTomorrow) {
-        // The 10:00 reminder time already passed, but the event is still
-        // today/tomorrow — fire an immediate fallback instead of silently
-        // dropping the reminder.
+      } else if (daysUntil == 1) {
         await _scheduleTimezoned(
           id: idCounter++,
-          title:
-              'Upcoming: ${transaction.notes ?? transactionTypeLabel(transaction.type)}',
+          title: 'Upcoming: $label',
           body: _dueBody(
             state: state,
             amount: transaction.amount,
             when: 'tomorrow',
           ),
           scheduledDate: now.add(const Duration(seconds: 5)),
-          route: '/recurring/${transaction.id}',
+          route: encodedRoute,
           accentColor: accentColor,
         );
       }
@@ -257,30 +262,27 @@ class NotificationService {
       if (dayOf.isAfter(now)) {
         await _scheduleTimezoned(
           id: idCounter++,
-          title:
-              'Due Today: ${transaction.notes ?? transactionTypeLabel(transaction.type)}',
+          title: 'Due Today: $label',
           body: _dueBody(
             state: state,
             amount: transaction.amount,
             when: 'today',
           ),
           scheduledDate: dayOf,
-          route: '/recurring/${transaction.id}',
+          route: encodedRoute,
           accentColor: accentColor,
         );
-      } else if (isTodayOrTomorrow) {
-        // Same fallback for the "due today" reminder when 10:00 has passed.
+      } else if (daysUntil == 0) {
         await _scheduleTimezoned(
           id: idCounter++,
-          title:
-              'Due Today: ${transaction.notes ?? transactionTypeLabel(transaction.type)}',
+          title: 'Due Today: $label',
           body: _dueBody(
             state: state,
             amount: transaction.amount,
             when: 'today',
           ),
           scheduledDate: now.add(const Duration(seconds: 5)),
-          route: '/recurring/${transaction.id}',
+          route: encodedRoute,
           accentColor: accentColor,
         );
       }

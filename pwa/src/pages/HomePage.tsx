@@ -1,14 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Receipt, RefreshCw } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
+import { normalizeLocale } from '../lib/money';
 import {
   accountBalance,
   accountBalanceMap,
+  convertForDisplayWithFallback,
+  EXPENSE_TYPES,
   formatMoney,
+  formatTransactionAmount,
+  INACTIVE_STATUSES,
+  shouldIncludeAccountInTotals,
   sortedTransactions,
+  transactionDisplayMeta,
+  unconvertedCashPockets,
 } from '../lib/ledgerSelectors';
-
-const INACTIVE_STATUSES = new Set(['scheduled', 'paused', 'void', 'finished']);
 
 function formatLastSynced(iso: string | null): string {
   if (!iso) return 'Never synced';
@@ -29,51 +35,98 @@ export function HomePage() {
     hasUnsyncedChanges,
     refresh,
   } = useWalletData();
-  const { accounts, transactions, categories, preferences } = snapshot;
-  const displayCurrency = preferences.displayCurrency || 'USD';
+  const { accounts, transactions, categories, preferences, exchangeRates } = snapshot;
+  const displayCurrency = (preferences.displayCurrency || 'USD').toUpperCase();
+  const baseCurrency = (preferences.baseCurrency || 'USD').toUpperCase();
   const locale = preferences.locale || 'en-US';
 
-  const balances = useMemo(() => accountBalanceMap(accounts, transactions), [accounts, transactions]);
+  const balances = useMemo(
+    () => accountBalanceMap(accounts, transactions, exchangeRates, baseCurrency),
+    [accounts, transactions, exchangeRates, baseCurrency],
+  );
 
-  const activeAccounts = accounts.filter((a) => a.isDeleted || a.includeInTotals);
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => shouldIncludeAccountInTotals(a)),
+    [accounts],
+  );
 
   const totalsByCurrency = useMemo(() => {
     const totals = new Map<string, number>();
     for (const account of activeAccounts) {
       const balance = accountBalance(balances, account);
-      totals.set(balance.currency, (totals.get(balance.currency) ?? 0) + balance.amountMinor);
+      const code = balance.currency.toUpperCase();
+      totals.set(code, (totals.get(code) ?? 0) + balance.amountMinor);
+      for (const pocket of unconvertedCashPockets(account, transactions, exchangeRates, baseCurrency)) {
+        const pCode = pocket.currency.toUpperCase();
+        totals.set(pCode, (totals.get(pCode) ?? 0) + pocket.amountMinor);
+      }
     }
     return totals;
-  }, [activeAccounts, balances]);
+  }, [activeAccounts, balances, transactions, exchangeRates, baseCurrency]);
 
   const recent = useMemo(
     () => sortedTransactions(transactions, { includeScheduled: false }).slice(0, 6),
     [transactions],
   );
 
-  const [monthStart] = useState(() => {
+  // Keeps the month boundary current across midnight/month rollovers and tab returns.
+  const [monthStart, setMonthStart] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   });
+  useEffect(() => {
+    const syncMonth = () => {
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      setMonthStart((prev) => (prev === next ? prev : next));
+    };
+    const timer = window.setInterval(syncMonth, 60_000);
+    document.addEventListener('visibilitychange', syncMonth);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncMonth);
+    };
+  }, []);
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
 
-  const topCategories = useMemo(() => {
+  const { topCategories, unconvertedSpendByCurrency } = useMemo(() => {
     const spend = new Map<string, number>();
+    const unconverted = new Map<string, number>();
     for (const t of transactions) {
-      if (t.type !== 'expense') continue;
+      if (!EXPENSE_TYPES.has(t.type)) continue;
       if (INACTIVE_STATUSES.has(t.status) || t.isExcludedFromReports) continue;
-      if (Date.parse(t.occurredAt) < monthStart) continue;
+      const time = Date.parse(t.occurredAt);
+      if (Number.isNaN(time) || time < monthStart) continue;
       if (!t.categoryId) continue;
-      spend.set(t.categoryId, (spend.get(t.categoryId) ?? 0) + Math.abs(t.amount.amountMinor));
+
+      const rawAbs = Math.abs(t.amount.amountMinor);
+      const baseAbs = t.baseAmount
+        ? { amountMinor: Math.abs(t.baseAmount.amountMinor), currency: t.baseAmount.currency }
+        : null;
+      const converted = convertForDisplayWithFallback(
+        { amountMinor: rawAbs, currency: t.amount.currency },
+        displayCurrency,
+        exchangeRates,
+        baseCurrency,
+        baseAbs,
+      );
+      if (converted === null) {
+        const code = t.amount.currency.toUpperCase();
+        unconverted.set(code, (unconverted.get(code) ?? 0) + rawAbs);
+        continue;
+      }
+      spend.set(t.categoryId, (spend.get(t.categoryId) ?? 0) + converted);
     }
-    return [...spend.entries()]
+    const items = [...spend.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
       .map(([categoryId, amountMinor]) => ({
+        categoryId,
         category: categoryById.get(categoryId),
         amountMinor,
       }));
-  }, [transactions, monthStart, categoryById]);
+    return { topCategories: items, unconvertedSpendByCurrency: unconverted };
+  }, [transactions, monthStart, categoryById, displayCurrency, exchangeRates, baseCurrency]);
 
   const maxCategorySpend = topCategories[0]?.amountMinor || 1;
   const isWorking = phase === 'loading' || phase === 'saving';
@@ -158,25 +211,30 @@ export function HomePage() {
             <p style={{ color: 'var(--text-muted)' }}>No transactions yet.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {recent.map((t) => (
-                <div key={t.id} className="transaction-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                    <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--glass)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Receipt size={20} color="var(--primary)" />
+              {recent.map((t) => {
+                const meta = transactionDisplayMeta(t);
+                return (
+                  <div key={t.id} className="transaction-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--glass)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Receipt size={20} color="var(--primary)" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
+                        </div>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                          {accounts.find((a) => a.id === t.accountId)?.name ?? 'Unknown account'} ·{' '}
+                          {new Date(t.occurredAt).toLocaleDateString(normalizeLocale(locale))}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {t.name || categoryById.get(t.categoryId ?? '')?.name || t.type}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {accounts.find((a) => a.id === t.accountId)?.name ?? 'Unknown account'} ·{' '}
-                        {new Date(t.occurredAt).toLocaleDateString(locale)}
-                      </div>
+                    <div style={{ fontWeight: 600, color: meta.color }}>
+                      {formatTransactionAmount(t, locale)}
                     </div>
                   </div>
-                  <div style={{ fontWeight: 600 }}>{formatMoney(t.amount, locale)}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -189,8 +247,8 @@ export function HomePage() {
             <p style={{ color: 'var(--text-muted)' }}>No categorized spending yet this month.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {topCategories.map(({ category, amountMinor }) => (
-                <div key={category?.id ?? 'uncategorized'}>
+              {topCategories.map(({ categoryId, category, amountMinor }) => (
+                <div key={category?.id ?? categoryId}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '14px' }}>
                     <span>{category?.name ?? 'Uncategorized'}</span>
                     <span style={{ fontWeight: 600 }}>{formatMoney({ amountMinor, currency: displayCurrency }, locale)}</span>
@@ -208,6 +266,14 @@ export function HomePage() {
                 </div>
               ))}
             </div>
+          )}
+          {unconvertedSpendByCurrency.size > 0 && (
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
+              Excluded (no FX rate to {displayCurrency}):{' '}
+              {[...unconvertedSpendByCurrency.entries()]
+                .map(([currency, amountMinor]) => formatMoney({ amountMinor, currency }, locale))
+                .join(', ')}
+            </p>
           )}
         </div>
       </div>

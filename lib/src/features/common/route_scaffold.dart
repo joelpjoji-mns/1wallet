@@ -89,11 +89,7 @@ class RouteScaffold extends StatelessWidget {
                   if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
                     Navigator.of(context).pop();
                   }
-                  // We must go back to the main shell and switch tabs
-                  context.go('/');
-                  // The tab selection is handled by MainShell when it mounts, but AppMainDrawer
-                  // doesn't have a way to force MainShell's state from here easily unless we pass a param.
-                  // For now, context.go('/') takes them home.
+                  context.go(index == 0 ? '/' : '/?tab=$index');
                 },
               )
             : null);
@@ -183,7 +179,7 @@ class RouteScaffold extends StatelessWidget {
                   selectedIndex: -1,
                   isStatic: true,
                   onTabSelected: (index) {
-                    context.go('/');
+                    context.go(index == 0 ? '/' : '/?tab=$index');
                   },
                 ),
           Expanded(child: body),

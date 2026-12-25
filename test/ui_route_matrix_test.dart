@@ -71,6 +71,7 @@ const _homeRoutes = <String>[
   '/settings/feedback',
   '/settings/deleted-accounts',
   '/settings/mcp',
+  '/settings/tags',
   '/workflows',
   '/workflows/new?template=tag',
   '/recurring',

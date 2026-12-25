@@ -29,13 +29,24 @@ export interface AccountLoanDetails extends Extra {
   hideInterestInLedger?: boolean;
 }
 
+export const VALID_TRANSACTION_STATUSES = [
+  'cleared',
+  'pending',
+  'scheduled',
+  'paused',
+  'void',
+  'finished',
+] as const;
+
 export interface Account extends Extra {
   id: string;
   name: string;
   type: string;
   currency: string;
   openingBalance: Money;
-  color?: number | null;
+  /** Optional multi-currency pockets for cash accounts. */
+  openingBalances?: Money[];
+  color?: number | string | null;
   institution?: string | null;
   groupName?: string | null;
   cardLast4?: string | null;
@@ -64,7 +75,7 @@ export interface Category extends Extra {
   id: string;
   name: string;
   kind: string;
-  color?: number | null;
+  color?: number | string | null;
   parentId?: string | null;
   isArchived: boolean;
   sortOrder: number;
@@ -105,6 +116,7 @@ export interface TransactionRecord extends Extra {
   recurrenceEndDate?: string | null;
   recurrenceLimit?: number | null;
   attachments: TransactionAttachment[];
+  tags?: string[];
   isReimbursable: boolean;
   isTaxDeductible: boolean;
   isExcludedFromReports: boolean;
@@ -124,8 +136,12 @@ export interface LedgerPreferences extends Extra {
   homeWidgetHidden: string[];
   homeWidgetSizes: Record<string, string>;
   homeWidgetFilters: Record<string, string>;
+  /** Preserves any extra keys nested inside the legacy `homeWidgets` object. */
+  homeWidgets?: Extra;
   futureGenerationRules?: Extra[];
   hideSkippedInHistory: boolean;
+  showExcludedAccounts?: boolean;
+  showArchivedAccounts?: boolean;
 }
 
 /** Raw pass-through records the PWA does not edit but must never drop. */
@@ -142,6 +158,8 @@ export interface LedgerSnapshot {
   captureCandidates: CaptureCandidate[];
   importBatches: ImportBatch[];
   exchangeRates: ExchangeRateRecord[];
+  /** Preserves unknown top-level keys from newer/older clients across round-trips. */
+  extraRootKeys?: Extra;
 }
 
 export function emptyLedgerSnapshot(): LedgerSnapshot {
@@ -158,6 +176,8 @@ export function emptyLedgerSnapshot(): LedgerSnapshot {
       homeWidgetSizes: {},
       homeWidgetFilters: {},
       hideSkippedInHistory: false,
+      showExcludedAccounts: true,
+      showArchivedAccounts: false,
     },
     accounts: [],
     categories: [],

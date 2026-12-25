@@ -6,4 +6,8 @@
 import { getFirestore } from 'firebase/firestore';
 import { app } from './firebase';
 
+if (!app) {
+  throw new Error('Firebase is not configured. Please check VITE_FIREBASE_* environment variables.');
+}
+
 export const db = getFirestore(app);

@@ -1,33 +1,58 @@
 import { useMemo, useState } from 'react';
 import { Lock, Plus } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
-import { accountBalance, accountBalanceMap, formatMoney } from '../lib/ledgerSelectors';
+import {
+  accountBalance,
+  accountBalanceMap,
+  formatMoney,
+  unconvertedCashPockets,
+} from '../lib/ledgerSelectors';
 import { generateId } from '../lib/id';
 import type { Account } from '../lib/ledgerTypes';
+import { isValidCurrencyCode, majorToMinor } from '../lib/money';
 import { AccountModal, accountToFormValue, type AccountFormValue } from '../components/AccountModal';
 
 export function AccountsPage() {
-  const { snapshot, addAccount, updateAccount, archiveAccount } = useWalletData();
-  const { accounts, transactions, preferences } = snapshot;
+  const { snapshot, phase, addAccount, updateAccount, archiveAccount } = useWalletData();
+  const { accounts, transactions, preferences, exchangeRates } = snapshot;
   const locale = preferences.locale || 'en-US';
+  const baseCurrency = (preferences.baseCurrency || 'USD').toUpperCase();
 
   const [editing, setEditing] = useState<Account | null>(null);
   const [showModal, setShowModal] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchivedOverride, setShowArchivedOverride] = useState<boolean | null>(null);
+  const [showExcludedOverride, setShowExcludedOverride] = useState<boolean | null>(null);
 
-  const balances = useMemo(() => accountBalanceMap(accounts, transactions), [accounts, transactions]);
+  const showArchived = showArchivedOverride ?? (preferences.showArchivedAccounts ?? false);
+  const showExcluded = showExcludedOverride ?? (preferences.showExcludedAccounts ?? true);
+
+  const balances = useMemo(
+    () => accountBalanceMap(accounts, transactions, exchangeRates, baseCurrency),
+    [accounts, transactions, exchangeRates, baseCurrency],
+  );
   // Soft-deleted accounts stay in the snapshot only for transaction history.
-  const visible = accounts.filter((a) => !a.isDeleted && (showArchived || !a.isArchived));
+  const visible = accounts.filter(
+    (a) =>
+      !a.isDeleted &&
+      (showArchived || !a.isArchived) &&
+      (showExcluded || a.includeInTotals),
+  );
 
-  const handleSubmit = (value: AccountFormValue) => {
-    const openingBalance = {
-      amountMinor: Math.round(Number.parseFloat(value.openingBalanceMajor || '0') * 100),
-      currency: value.currency,
-    };
+  const handleSubmit = (value: AccountFormValue): string | null => {
+    if (phase === 'loading') {
+      return 'Wallet is still loading from the cloud. Please wait a moment before saving.';
+    }
+    const currency = value.currency.trim().toUpperCase();
+    if (!isValidCurrencyCode(currency)) {
+      return 'Currency must be a 3-letter ISO code (for example USD, EUR, JPY, KWD).';
+    }
+    const parsedBalance = majorToMinor(value.openingBalanceMajor, currency);
+    if ('error' in parsedBalance) return parsedBalance.error;
+    const openingBalance = { amountMinor: parsedBalance.amountMinor, currency };
     const patch = {
-      name: value.name,
+      name: value.name.trim(),
       type: value.type,
-      currency: value.currency,
+      currency,
       openingBalance,
       institution: value.institution || null,
       groupName: value.groupName || null,
@@ -49,22 +74,35 @@ export function AccountsPage() {
     }
     setShowModal(false);
     setEditing(null);
+    return null;
   };
 
   return (
     <div className="section-panel">
-      <header className="section-header">
+      <header className="section-header" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1>Accounts</h1>
           <p>Manage wallets, cards, and balances — synced from your real ledger.</p>
         </div>
-        <div style={{ display: 'flex', gap: 12 }}>
-          <button type="button" className="btn-secondary" onClick={() => setShowArchived((v) => !v)}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowExcludedOverride(!showExcluded)}
+          >
+            {showExcluded ? 'Hide excluded' : 'Show excluded'}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowArchivedOverride(!showArchived)}
+          >
             {showArchived ? 'Hide archived' : 'Show archived'}
           </button>
           <button
             type="button"
             className="btn-primary"
+            disabled={phase === 'loading'}
             onClick={() => {
               setEditing(null);
               setShowModal(true);
@@ -77,19 +115,20 @@ export function AccountsPage() {
 
       {visible.length === 0 ? (
         <div className="glass-card placeholder-card">
-          <p style={{ color: 'var(--text-muted)' }}>No accounts synced yet. Add your first account above.</p>
+          <p style={{ color: 'var(--text-muted)' }}>No accounts match the current view. Add your first account above.</p>
         </div>
       ) : (
         <div className="dashboard-grid">
           {visible.map((a) => {
             const balance = accountBalance(balances, a);
+            const extraPockets = unconvertedCashPockets(a, transactions, exchangeRates, baseCurrency);
             const hasEncrypted = !!a.encryptedDetails && Object.keys(a.encryptedDetails).length > 0;
             return (
               <button
                 key={a.id}
                 type="button"
-                className="glass-card"
-                style={{ textAlign: 'left', cursor: 'pointer', opacity: a.isArchived ? 0.5 : 1 }}
+                className="glass-card account-card"
+                style={{ opacity: a.isArchived ? 0.5 : 1 }}
                 onClick={() => {
                   setEditing(a);
                   setShowModal(true);
@@ -99,14 +138,14 @@ export function AccountsPage() {
                   <div>
                     <h3 style={{ fontSize: 16, fontWeight: 700 }}>{a.name}</h3>
                     <p style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                      {a.type}
+                      {a.type.replace(/_/g, ' ')}
                       {a.institution ? ` · ${a.institution}` : ''}
                       {a.cardLast4 ? ` ···· ${a.cardLast4}` : ''}
                       {a.accountLast4 && !a.cardLast4 ? ` ···· ${a.accountLast4}` : ''}
                     </p>
                   </div>
                   {hasEncrypted && (
-                    <span title="Device-encrypted details are unavailable on web" style={{ color: 'var(--text-muted)' }}>
+                    <span title="Device-encrypted details are unavailable on web" className="secure-badge">
                       <Lock size={16} />
                     </span>
                   )}
@@ -114,6 +153,11 @@ export function AccountsPage() {
                 <div className="stat-value" style={{ fontSize: 24, marginTop: 12 }}>
                   {formatMoney(balance, locale)}
                 </div>
+                {extraPockets.length > 0 && (
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    + {extraPockets.map((p) => formatMoney(p, locale)).join(', ')} (no FX rate)
+                  </p>
+                )}
                 {a.isArchived && <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Archived</p>}
               </button>
             );
@@ -123,7 +167,7 @@ export function AccountsPage() {
 
       {showModal && (
         <AccountModal
-          initial={accountToFormValue(editing ?? undefined)}
+          initial={accountToFormValue(editing ?? undefined, baseCurrency)}
           isEditing={editing != null}
           hasEncryptedDetails={!!editing?.encryptedDetails && Object.keys(editing.encryptedDetails).length > 0}
           isArchived={editing?.isArchived}
@@ -135,6 +179,7 @@ export function AccountsPage() {
           onArchiveToggle={
             editing
               ? () => {
+                  if (phase === 'loading') return;
                   void archiveAccount(editing.id, !editing.isArchived);
                   setShowModal(false);
                   setEditing(null);

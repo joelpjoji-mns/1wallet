@@ -64,11 +64,29 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
 
   const credsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
   if (credsPath && existsSync(credsPath)) {
-    const fileJson = JSON.parse(readFileSync(credsPath, "utf8")) as Record<string, unknown>;
+    let fileJson: Record<string, unknown>;
+    try {
+      fileJson = JSON.parse(readFileSync(credsPath, "utf8")) as Record<string, unknown>;
+    } catch {
+      throw new Error(
+        "GOOGLE_APPLICATION_CREDENTIALS file could not be read or parsed as valid JSON.",
+      );
+    }
+    const saProjectId =
+      typeof fileJson.project_id === "string" ? fileJson.project_id.trim() : "";
+    const saClientEmail =
+      typeof fileJson.client_email === "string" ? fileJson.client_email.trim() : "";
+    const saPrivateKey =
+      typeof fileJson.private_key === "string" ? fileJson.private_key.trim() : "";
+    if (!saProjectId || !saClientEmail || !saPrivateKey) {
+      throw new Error(
+        "GOOGLE_APPLICATION_CREDENTIALS file is missing required non-empty project_id, client_email, or private_key fields.",
+      );
+    }
     return {
-      projectId: String(fileJson.project_id ?? ""),
-      clientEmail: String(fileJson.client_email ?? ""),
-      privateKey: String(fileJson.private_key ?? "").replace(/\\n/g, "\n"),
+      projectId: saProjectId,
+      clientEmail: saClientEmail,
+      privateKey: saPrivateKey.replace(/\\n/g, "\n"),
     };
   }
 

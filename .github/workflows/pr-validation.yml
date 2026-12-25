@@ -33,15 +33,15 @@ jobs:
       - name: Write dummy environment
         run: |
           {
-            echo "EXPO_PUBLIC_FIREBASE_API_KEY=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_PROJECT_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_APP_ID=dummy"
-            echo "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=dummy"
-            echo "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_USE_EMULATOR=false"
+            echo "FIREBASE_API_KEY=dummy"
+            echo "FIREBASE_AUTH_DOMAIN=dummy"
+            echo "FIREBASE_PROJECT_ID=dummy"
+            echo "FIREBASE_STORAGE_BUCKET=dummy"
+            echo "FIREBASE_MESSAGING_SENDER_ID=dummy"
+            echo "FIREBASE_APP_ID=dummy"
+            echo "GOOGLE_ANDROID_CLIENT_ID=dummy"
+            echo "GOOGLE_WEB_CLIENT_ID=dummy"
+            echo "FIREBASE_USE_EMULATOR=false"
             echo "ONEWALLET_ENABLE_EMAIL_PASSWORD_AUTH=false"
           } > .env
           cp .env config.env
@@ -92,15 +92,15 @@ jobs:
       - name: Write dummy environment
         run: |
           {
-            echo "EXPO_PUBLIC_FIREBASE_API_KEY=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_PROJECT_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_APP_ID=dummy"
-            echo "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=dummy"
-            echo "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=dummy"
-            echo "EXPO_PUBLIC_FIREBASE_USE_EMULATOR=false"
+            echo "FIREBASE_API_KEY=dummy"
+            echo "FIREBASE_AUTH_DOMAIN=dummy"
+            echo "FIREBASE_PROJECT_ID=dummy"
+            echo "FIREBASE_STORAGE_BUCKET=dummy"
+            echo "FIREBASE_MESSAGING_SENDER_ID=dummy"
+            echo "FIREBASE_APP_ID=dummy"
+            echo "GOOGLE_ANDROID_CLIENT_ID=dummy"
+            echo "GOOGLE_WEB_CLIENT_ID=dummy"
+            echo "FIREBASE_USE_EMULATOR=false"
             echo "ONEWALLET_ENABLE_EMAIL_PASSWORD_AUTH=false"
           } > .env
           cp .env config.env
@@ -175,11 +175,15 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             firebase/package-lock.json
             firebase/functions/package-lock.json
+            mcp-host/package-lock.json
+
+      - name: Install and test MCP host
+        run: npm ci --prefix mcp-host && npm --prefix mcp-host test
 
       - name: Install Firebase rules test dependencies
         run: npm ci --prefix firebase

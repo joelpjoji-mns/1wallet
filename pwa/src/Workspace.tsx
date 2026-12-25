@@ -92,7 +92,7 @@ function SyncBadge() {
       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
         Last synced: {formatShortSyncTime(lastSyncedAt)}
       </span>
-      {isFailed && error && (
+      {error && (
         <span style={{ fontSize: 11, color: '#f87171', lineHeight: 1.3 }}>{error}</span>
       )}
     </div>
@@ -246,10 +246,85 @@ function Sidebar({
   );
 }
 
+function MobileTopBar({
+  activeSection,
+  onSectionChange,
+}: {
+  activeSection: SectionId;
+  onSectionChange: (section: SectionId) => void;
+}) {
+  const { signOutUser } = useAuth();
+  const { phase, isOnline, hasUnsyncedChanges, error, refresh } = useWalletData();
+  const isWorking = phase === 'loading' || phase === 'saving';
+  const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
+
+  return (
+    <header className="mobile-topbar">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <div
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 10,
+            background: 'var(--primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <Wallet size={18} color="white" />
+        </div>
+        <span style={{ fontSize: 16, fontWeight: 800 }}>1Wallet</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span
+          className={`sync-badge ${isFailed ? 'sync-badge--error' : isWorking ? '' : 'sync-badge--ok'}`}
+          title={error ?? undefined}
+        >
+          {isWorking ? 'Syncing…' : isFailed ? 'Sync failed' : hasUnsyncedChanges ? 'Unsynced' : 'Synced'}
+        </span>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 32, height: 32 }}
+          disabled={isWorking}
+          onClick={() => void refresh()}
+          aria-label="Sync now"
+          title="Sync now"
+        >
+          <RefreshCw size={15} className={isWorking ? 'spin' : undefined} />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn ${activeSection === 'settings' ? 'icon-btn--active' : ''}`}
+          style={{ width: 32, height: 32 }}
+          onClick={() => onSectionChange('settings')}
+          aria-label="Settings"
+          aria-current={activeSection === 'settings' ? 'page' : undefined}
+          title="Settings"
+        >
+          <Settings size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 32, height: 32 }}
+          onClick={() => void signOutUser()}
+          aria-label="Sign out"
+          title="Sign out"
+        >
+          <LogOut size={16} />
+        </button>
+      </div>
+    </header>
+  );
+}
+
 function HomeBottomIsland({ activeSection, onSectionChange }: { activeSection: SectionId; onSectionChange: (section: SectionId) => void }) {
   const mobileItems = navItems.filter((item) => item.id !== 'settings');
   return (
-    <nav className="home-bottom-island" aria-label="Home quick navigation">
+    <nav className="home-bottom-island" aria-label="Primary navigation">
       <div className="home-bottom-island__track">
         {mobileItems.map(item => (
           <button
@@ -257,9 +332,9 @@ function HomeBottomIsland({ activeSection, onSectionChange }: { activeSection: S
             type="button"
             className={`home-bottom-island__item ${activeSection === item.id ? 'active' : ''}`}
             onClick={() => onSectionChange(item.id)}
-            aria-pressed={activeSection === item.id}
+            aria-current={activeSection === item.id ? 'page' : undefined}
           >
-            <item.icon size={22} />
+            <item.icon size={20} />
             {item.name}
           </button>
         ))}
@@ -318,13 +393,12 @@ export function Workspace() {
     <WalletDataProvider key={user?.uid ?? 'signed-out'}>
       <div className="app-container">
         <Sidebar activeSection={activeSection} onSectionChange={setActiveSection} />
-        <main className={`main-content ${activeSection === 'home' ? 'with-home-island' : ''}`}>
+        <MobileTopBar activeSection={activeSection} onSectionChange={setActiveSection} />
+        <main className="main-content with-home-island">
           <ConflictBanner />
           <Suspense fallback={<p role="status">Loading section…</p>}>{content}</Suspense>
         </main>
-        {activeSection === 'home' ? (
-          <HomeBottomIsland activeSection={activeSection} onSectionChange={setActiveSection} />
-        ) : null}
+        <HomeBottomIsland activeSection={activeSection} onSectionChange={setActiveSection} />
       </div>
     </WalletDataProvider>
   );

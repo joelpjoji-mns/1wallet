@@ -76,8 +76,8 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _appVersion = '2.2.89';
-          _buildNumber = '89';
+          _appVersion = 'unknown';
+          _buildNumber = '0';
         });
       }
     }

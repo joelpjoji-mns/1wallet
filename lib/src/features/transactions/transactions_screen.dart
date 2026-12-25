@@ -448,13 +448,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final transactions = ref.watch(_filteredTransactionsProvider(filterState));
     final flow = ref.watch(_transactionsFlowProvider(filterState));
     final hasActiveFilters = _hasActiveFilters(accountFilter);
-    final allLedgerTags =
-        state.transactions
-            .expand((t) => t.tags)
-            .where((t) => t.trim().isNotEmpty)
-            .toSet()
-            .toList()
-          ..sort();
+    final allLedgerTags = collectLedgerTags(state);
     final commandStrip = TransactionCommandStrip(
       key: _commandStripKey,
       query: _query,

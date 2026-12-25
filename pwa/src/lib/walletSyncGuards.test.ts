@@ -9,7 +9,9 @@ import {
   ALLOWED_USER_DOC_KEYS,
   assertFitsInOneCommit,
   buildSanitizedUserDocument,
+  canMutateInPhase,
   CHUNK_SIZE,
+  computeStaleChunkIds,
   FIRESTORE_BATCH_WRITE_LIMIT,
   FIRESTORE_COMMIT_BYTE_LIMIT,
   friendlyWebSyncError,
@@ -18,6 +20,7 @@ import {
   MAX_CLOUD_REVISION,
   MAX_VERSION_CONSISTENCY_ATTEMPTS,
   nextCloudRevision,
+  parseChunkIndex,
   readVersionConsistent,
   shouldAcceptCloudLoad,
   shouldAutoLoadOnRemoteChange,
@@ -30,7 +33,7 @@ import {
   type VersionToken,
 } from './walletSyncGuards.ts';
 import { decodeSnapshot, encodeSnapshot } from './ledgerCodec.ts';
-import { accountBalanceMap, dailyCashflow } from './ledgerSelectors.ts';
+import { accountBalanceMap, dailyCashflow, shouldIncludeAccountInTotals } from './ledgerSelectors.ts';
 import { emptyLedgerSnapshot } from './ledgerTypes.ts';
 
 test('hasWriteConflict: no conflict when nothing has ever been written', () => {
@@ -707,6 +710,22 @@ test('friendlyWebSyncError: translates Firebase errors into plain-English user m
     /permission was denied/i,
   );
   assert.match(
+    friendlyWebSyncError(new Error('unauthenticated: token expired')),
+    /session expired/i,
+  );
+  assert.match(
+    friendlyWebSyncError(new Error('resource-exhausted: quota exceeded')),
+    /quota/i,
+  );
+  assert.match(
+    friendlyWebSyncError(new Error('quota-exceeded')),
+    /quota/i,
+  );
+  assert.match(
+    friendlyWebSyncError(new Error('failed-precondition: query requires index')),
+    /precondition/i,
+  );
+  assert.match(
     friendlyWebSyncError(new Error('Failed to get document because the client is offline.')),
     /offline/i,
   );
@@ -714,6 +733,28 @@ test('friendlyWebSyncError: translates Firebase errors into plain-English user m
     friendlyWebSyncError(new Error('deadline-exceeded while writing chunks')),
     /timed out/i,
   );
+});
+
+test('non-contiguous chunk pruning: computeStaleChunkIds removes every chunk with index >= newChunkCount', () => {
+  assert.equal(parseChunkIndex('chunk_0'), 0);
+  assert.equal(parseChunkIndex('chunk_12'), 12);
+  assert.equal(parseChunkIndex('not_a_chunk'), null);
+  assert.deepEqual(
+    computeStaleChunkIds(['chunk_0', 'chunk_2', 'chunk_5', 'other'], 1),
+    ['chunk_2', 'chunk_5'],
+  );
+  assert.deepEqual(
+    computeStaleChunkIds(['chunk_0', 'chunk_1'], 2),
+    [],
+  );
+});
+
+test('canMutateInPhase: blocks mutations during initial loading phase', () => {
+  assert.equal(canMutateInPhase('loading'), false);
+  assert.equal(canMutateInPhase('idle'), true);
+  assert.equal(canMutateInPhase('saving'), true);
+  assert.equal(canMutateInPhase('error'), true);
+  assert.equal(canMutateInPhase('conflict'), true);
 });
 
 test('cross-client parity: Android multi-currency snapshot decodes accurately in PWA and preserves encryptedDetails on write-back', () => {
@@ -845,9 +886,24 @@ test('cross-client parity: Android multi-currency snapshot decodes accurately in
   // GBP bank opening 250.00 - coffee 4.50 = 245.50 GBP
   assert.equal(balances.get('acc-gbp-bank')?.amountMinor, 24550);
 
-  // Deleted account still exposes isDeleted for Flutter parity (`isDeleted || includeInTotals`).
+  // Deleted or archived accounts must be excluded from totals (matching Flutter Account.countsInTotals).
   const deletedAcc = snapshot.accounts.find((a) => a.id === 'acc-deleted-hist');
-  assert.equal(Boolean(deletedAcc?.isDeleted || deletedAcc?.includeInTotals), true);
+  assert.ok(deletedAcc);
+  assert.equal(shouldIncludeAccountInTotals(deletedAcc), false);
+  assert.equal(
+    shouldIncludeAccountInTotals({ ...deletedAcc, includeInTotals: true }),
+    false,
+    'deleted account must never count in totals even if includeInTotals is true',
+  );
+  assert.equal(
+    shouldIncludeAccountInTotals({ ...deletedAcc, isDeleted: false, isArchived: true, includeInTotals: true }),
+    false,
+    'archived account must never count in totals even if includeInTotals is true',
+  );
+  assert.equal(
+    shouldIncludeAccountInTotals({ ...deletedAcc, isDeleted: false, isArchived: false, includeInTotals: true }),
+    true,
+  );
 
   // card_payment and finished status must NOT count toward expense cashflow.
   const cashflow = dailyCashflow(snapshot.transactions);

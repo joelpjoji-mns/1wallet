@@ -28,7 +28,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function str(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback;
+  return typeof value === 'string' && value.trim().length > 0 ? value : fallback;
+}
+
+function currencyStr(value: unknown, fallback = DEFAULT_CURRENCY): string {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim().toUpperCase()
+    : fallback.trim().toUpperCase();
 }
 
 function nullableStr(value: unknown): string | null {
@@ -38,18 +44,48 @@ function nullableStr(value: unknown): string | null {
 function num_(value: unknown, fallback = 0): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
+    const trimmed = value.trim();
+    if (trimmed !== '') {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
   }
   return fallback;
 }
 
 function int_(value: unknown, fallback = 0): number {
-  return Math.trunc(num_(value, fallback));
+  return Math.round(num_(value, fallback));
 }
 
 function nullableNum(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed !== '') {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
+function nullableInt(value: unknown): number | null {
+  const n = nullableNum(value);
+  return n === null ? null : Math.round(n);
+}
+
+const HEX_COLOR_RE = /^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function colorValue(value: unknown): number | string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (HEX_COLOR_RE.test(trimmed)) return trimmed;
+    const parsed = nullableInt(trimmed);
+    return parsed !== null && parsed >= 0 ? parsed : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
   return null;
 }
 
@@ -64,8 +100,9 @@ function strList(value: unknown, fallback: string[] = []): string[] {
 
 function numList(value: unknown): number[] | null {
   if (!Array.isArray(value)) return null;
-  const out = value.filter((v): v is number => typeof v === 'number');
-  return out.length ? out : null;
+  return value
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    .map((v) => Math.round(v));
 }
 
 function stringMap(value: unknown, fallback: Record<string, string> = {}): Record<string, string> {
@@ -115,6 +152,9 @@ function extraKeys(source: Record<string, unknown>, known: string[]): Extra {
 }
 
 function generatedId(prefix: string): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+    return `${prefix}_${globalThis.crypto.randomUUID()}`;
+  }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -141,7 +181,7 @@ export function moneyFromJson(value: unknown, fallback?: Money): Money {
   }
   return {
     amountMinor: minor,
-    currency: str(json.currency, fallback?.currency ?? DEFAULT_CURRENCY),
+    currency: currencyStr(json.currency, fallback?.currency ?? DEFAULT_CURRENCY),
   };
 }
 
@@ -189,21 +229,21 @@ function loanDetailsFromJson(value: unknown, currency: string): AccountLoanDetai
     repaymentAmount:
       value.repaymentAmount == null ? null : moneyFromJson(value.repaymentAmount, fallbackMoney),
     interestRatePercent: nullableNum(value.interestRatePercent),
-    repaymentCount: nullableNum(value.repaymentCount),
+    repaymentCount: nullableInt(value.repaymentCount),
     repaymentStartsOn: value.repaymentStartsOn == null ? null : isoDate(value.repaymentStartsOn),
     repaymentSourceAccountId: nullableStr(value.repaymentSourceAccountId),
     recurrenceFrequency: str(value.recurrenceFrequency, 'monthly'),
-    recurrenceInterval: int_(value.recurrenceInterval, 1),
+    recurrenceInterval: Math.max(1, int_(value.recurrenceInterval, 1)),
     recurrenceDaysOfWeek: numList(value.recurrenceDaysOfWeek),
     recurrenceDaysOfMonth: numList(value.recurrenceDaysOfMonth),
     recurrenceEndDate: value.recurrenceEndDate == null ? null : isoDate(value.recurrenceEndDate),
-    recurrenceLimit: nullableNum(value.recurrenceLimit),
+    recurrenceLimit: nullableInt(value.recurrenceLimit),
     hideInterestInLedger: bool_(value.hideInterestInLedger, true),
   };
 }
 
 const ACCOUNT_KEYS = [
-  'id', 'name', 'type', 'currency', 'openingBalance', 'color', 'institution',
+  'id', 'name', 'type', 'currency', 'openingBalance', 'openingBalances', 'color', 'institution',
   'groupName', 'loanDetails', 'encryptedDetails', 'cardLast4', 'accountLast4',
   'includeInTotals', 'includeInReports', 'includeInNetWorth', 'showOnHome',
   'isArchived', 'sortOrder', 'creditLimit',
@@ -218,6 +258,9 @@ export function accountToJson(account: Account): Record<string, unknown> {
     type: account.type,
     currency: account.currency,
     openingBalance: moneyToJson(account.openingBalance),
+    ...(account.openingBalances !== undefined
+      ? { openingBalances: account.openingBalances.map(moneyToJson) }
+      : {}),
     color: account.color ?? null,
     institution: account.institution ?? null,
     groupName: account.groupName ?? null,
@@ -240,8 +283,13 @@ export function accountToJson(account: Account): Record<string, unknown> {
 
 export function accountFromJson(json: unknown): Account {
   const value = isPlainObject(json) ? json : {};
-  const currency = str(value.currency, DEFAULT_CURRENCY);
+  const currency = currencyStr(value.currency, DEFAULT_CURRENCY);
   const encryptedDetailsRaw = value.encryptedDetails;
+  const openingBalances = Array.isArray(value.openingBalances)
+    ? value.openingBalances
+        .filter(isPlainObject)
+        .map((m) => moneyFromJson(m, { amountMinor: 0, currency }))
+    : undefined;
   return {
     ...extraKeys(value, ACCOUNT_KEYS),
     id: str(value.id, generatedId('acc')),
@@ -249,7 +297,8 @@ export function accountFromJson(json: unknown): Account {
     type: str(value.type, 'bank'),
     currency,
     openingBalance: moneyFromJson(value.openingBalance, { amountMinor: 0, currency }),
-    color: nullableNum(value.color),
+    ...(openingBalances !== undefined ? { openingBalances } : {}),
+    color: colorValue(value.color),
     institution: nullableStr(value.institution),
     groupName: nullableStr(value.groupName),
     cardLast4: nullableStr(value.cardLast4),
@@ -266,7 +315,10 @@ export function accountFromJson(json: unknown): Account {
     showOnHome: bool_(value.showOnHome, true),
     isArchived: bool_(value.isArchived, false),
     sortOrder: int_(value.sortOrder, 0),
-    creditLimit: value.creditLimit == null ? null : moneyFromJson(value.creditLimit),
+    creditLimit:
+      value.creditLimit == null
+        ? null
+        : moneyFromJson(value.creditLimit, { amountMinor: 0, currency }),
   };
 }
 
@@ -296,7 +348,7 @@ export function categoryFromJson(json: unknown): Category {
     id: str(value.id, generatedId('cat')),
     name: str(value.name, 'Category'),
     kind: str(value.kind, 'expense'),
-    color: nullableNum(value.color),
+    color: colorValue(value.color),
     parentId: nullableStr(value.parentId),
     isArchived: bool_(value.isArchived, false),
     sortOrder: int_(value.sortOrder, 0),
@@ -325,8 +377,8 @@ function attachmentFromJson(json: unknown): TransactionAttachment {
   return {
     ...extraKeys(value, ATTACHMENT_KEYS),
     id: str(value.id, generatedId('att')),
-    source: str(value.source, 'manual'),
-    name: str(value.name),
+    source: str(value.source, 'file'),
+    name: str(value.name, 'Attachment'),
     uri: str(value.uri),
     mimeType: nullableStr(value.mimeType),
   };
@@ -338,7 +390,7 @@ const TRANSACTION_KEYS = [
   'categoryId', 'occurredAt', 'locationLabel', 'paymentMethod', 'name',
   'notes', 'importBatchId', 'recurrenceFrequency', 'recurrenceInterval',
   'recurrenceDaysOfWeek', 'recurrenceDaysOfMonth', 'recurrenceEndDate',
-  'recurrenceLimit', 'attachments', 'isReimbursable', 'isTaxDeductible',
+  'recurrenceLimit', 'attachments', 'tags', 'isReimbursable', 'isTaxDeductible',
   'isExcludedFromReports', 'sourceConfidence', 'externalRef',
   'originalTransactionId', 'postMode',
 ];
@@ -372,6 +424,7 @@ export function transactionToJson(t: TransactionRecord): Record<string, unknown>
     recurrenceEndDate: t.recurrenceEndDate ?? null,
     recurrenceLimit: t.recurrenceLimit ?? null,
     attachments: t.attachments.map(attachmentToJson),
+    ...(t.tags !== undefined ? { tags: t.tags } : {}),
     isReimbursable: t.isReimbursable,
     isTaxDeductible: t.isTaxDeductible,
     isExcludedFromReports: t.isExcludedFromReports,
@@ -408,12 +461,13 @@ export function transactionFromJson(json: unknown): TransactionRecord {
     notes: nullableStr(value.notes),
     importBatchId: nullableStr(value.importBatchId),
     recurrenceFrequency: nullableStr(value.recurrenceFrequency),
-    recurrenceInterval: int_(value.recurrenceInterval, 1),
+    recurrenceInterval: Math.max(1, int_(value.recurrenceInterval, 1)),
     recurrenceDaysOfWeek: numList(value.recurrenceDaysOfWeek),
     recurrenceDaysOfMonth: numList(value.recurrenceDaysOfMonth),
     recurrenceEndDate: value.recurrenceEndDate == null ? null : isoDate(value.recurrenceEndDate),
-    recurrenceLimit: nullableNum(value.recurrenceLimit),
+    recurrenceLimit: nullableInt(value.recurrenceLimit),
     attachments: Array.isArray(value.attachments) ? value.attachments.map(attachmentFromJson) : [],
+    ...(Array.isArray(value.tags) ? { tags: strList(value.tags) } : {}),
     isReimbursable: bool_(value.isReimbursable, false),
     isTaxDeductible: bool_(value.isTaxDeductible, false),
     isExcludedFromReports: bool_(value.isExcludedFromReports, false),
@@ -428,11 +482,13 @@ export function transactionFromJson(json: unknown): TransactionRecord {
 // Preferences (kept mostly opaque; the PWA reads a handful of fields today)
 // ---------------------------------------------------------------------------
 
+const HOME_WIDGETS_KNOWN_KEYS = ['order', 'hidden', 'sizes', 'filters'];
+
 const PREFERENCES_KEYS = [
   'baseCurrency', 'displayCurrency', 'enabledCurrencies', 'locale',
   'startDayOfMonth', 'homeWidgetOrder', 'homeWidgetHidden', 'homeWidgetSizes',
   'homeWidgetFilters', 'homeWidgets', 'futureGenerationRules',
-  'hideSkippedInHistory',
+  'hideSkippedInHistory', 'showExcludedAccounts', 'showArchivedAccounts',
 ];
 
 export function preferencesToJson(p: LedgerPreferences): Record<string, unknown> {
@@ -448,6 +504,7 @@ export function preferencesToJson(p: LedgerPreferences): Record<string, unknown>
     homeWidgetSizes: p.homeWidgetSizes,
     homeWidgetFilters: p.homeWidgetFilters,
     homeWidgets: {
+      ...(p.homeWidgets ? extraKeys(p.homeWidgets, HOME_WIDGETS_KNOWN_KEYS) : {}),
       order: p.homeWidgetOrder,
       hidden: p.homeWidgetHidden,
       sizes: p.homeWidgetSizes,
@@ -455,26 +512,48 @@ export function preferencesToJson(p: LedgerPreferences): Record<string, unknown>
     },
     ...(p.futureGenerationRules ? { futureGenerationRules: p.futureGenerationRules } : {}),
     hideSkippedInHistory: p.hideSkippedInHistory,
+    ...(p.showExcludedAccounts !== undefined
+      ? { showExcludedAccounts: p.showExcludedAccounts }
+      : {}),
+    ...(p.showArchivedAccounts !== undefined
+      ? { showArchivedAccounts: p.showArchivedAccounts }
+      : {}),
   };
 }
 
 export function preferencesFromJson(json: unknown): LedgerPreferences {
   const value = isPlainObject(json) ? json : {};
+  const homeWidgetsRaw = isPlainObject(value.homeWidgets) ? value.homeWidgets : {};
+  const homeWidgetsExtra = extraKeys(homeWidgetsRaw, HOME_WIDGETS_KNOWN_KEYS);
+  const enabledRaw = strList(value.enabledCurrencies, [DEFAULT_CURRENCY])
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => c.length > 0);
   return {
     ...extraKeys(value, PREFERENCES_KEYS),
-    baseCurrency: str(value.baseCurrency, DEFAULT_CURRENCY),
-    displayCurrency: str(value.displayCurrency, DEFAULT_CURRENCY),
-    enabledCurrencies: strList(value.enabledCurrencies, [DEFAULT_CURRENCY]),
+    baseCurrency: currencyStr(value.baseCurrency, DEFAULT_CURRENCY),
+    displayCurrency: currencyStr(value.displayCurrency, DEFAULT_CURRENCY),
+    enabledCurrencies: enabledRaw.length > 0 ? enabledRaw : [DEFAULT_CURRENCY],
     locale: str(value.locale, 'en_US'),
     startDayOfMonth: int_(value.startDayOfMonth, 1),
-    homeWidgetOrder: strList(value.homeWidgetOrder),
-    homeWidgetHidden: strList(value.homeWidgetHidden),
-    homeWidgetSizes: stringMap(value.homeWidgetSizes),
-    homeWidgetFilters: stringMap(value.homeWidgetFilters),
+    homeWidgetOrder: Array.isArray(value.homeWidgetOrder)
+      ? strList(value.homeWidgetOrder)
+      : strList(homeWidgetsRaw.order),
+    homeWidgetHidden: Array.isArray(value.homeWidgetHidden)
+      ? strList(value.homeWidgetHidden)
+      : strList(homeWidgetsRaw.hidden),
+    homeWidgetSizes: isPlainObject(value.homeWidgetSizes)
+      ? stringMap(value.homeWidgetSizes)
+      : stringMap(homeWidgetsRaw.sizes),
+    homeWidgetFilters: isPlainObject(value.homeWidgetFilters)
+      ? stringMap(value.homeWidgetFilters)
+      : stringMap(homeWidgetsRaw.filters),
+    ...(Object.keys(homeWidgetsExtra).length > 0 ? { homeWidgets: homeWidgetsExtra } : {}),
     futureGenerationRules: Array.isArray(value.futureGenerationRules)
-      ? (value.futureGenerationRules as Extra[])
+      ? value.futureGenerationRules.filter(isPlainObject)
       : undefined,
     hideSkippedInHistory: bool_(value.hideSkippedInHistory, false),
+    showExcludedAccounts: bool_(value.showExcludedAccounts, true),
+    showArchivedAccounts: bool_(value.showArchivedAccounts, false),
   };
 }
 
@@ -483,8 +562,14 @@ export function preferencesFromJson(json: unknown): LedgerPreferences {
 // `_parseCloudRestoreData` in cloud_sync_controller.dart exactly.
 // ---------------------------------------------------------------------------
 
+const ROOT_KEYS = [
+  'syncSettings', 'preferences', 'accounts', 'categories',
+  'transactions', 'captureCandidates', 'importBatches', 'exchangeRates',
+];
+
 export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown> {
   return {
+    ...(snapshot.extraRootKeys ?? {}),
     syncSettings: snapshot.syncSettings,
     preferences: preferencesToJson(snapshot.preferences),
     accounts: snapshot.accounts.map(accountToJson),
@@ -499,6 +584,7 @@ export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown
 export function decodeSnapshot(json: unknown): LedgerSnapshot {
   const value = isPlainObject(json) ? json : {};
   const empty = emptyLedgerSnapshot();
+  const extraRootKeys = extraKeys(value, ROOT_KEYS);
   return {
     syncSettings: isPlainObject(value.syncSettings) ? (value.syncSettings as Extra) : null,
     preferences: value.preferences !== undefined
@@ -514,6 +600,7 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
       : [],
     importBatches: Array.isArray(value.importBatches) ? (value.importBatches as Extra[]) : [],
     exchangeRates: Array.isArray(value.exchangeRates) ? (value.exchangeRates as Extra[]) : [],
+    ...(Object.keys(extraRootKeys).length > 0 ? { extraRootKeys } : {}),
   };
 }
 

@@ -5,7 +5,10 @@ import {
   MAX_ACTIVE_TOKENS_PER_USER,
   MAX_TOTAL_TOKENS_PER_USER,
   McpHttpError,
+  SlidingWindowRateLimiter,
+  decodeSafePathId,
   extractBearerToken,
+  extractClientIp,
 } from "./mcp-tokens.js";
 import { getFirebaseAdmin, isFirebaseConfigured } from "./firebase-app.js";
 
@@ -14,37 +17,40 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://wallet-1a5af.firebaseapp.com",
 ];
 
-// Lightweight per-token sliding-window limiter (best-effort per runtime instance).
-const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
-const MCP_RATE_LIMIT_MAX_REQUESTS = 120;
-const tokenRequestBuckets = new Map<string, number[]>();
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function enforceTokenRateLimit(tokenId: string, nowMs = Date.now()): void {
-  const cutoff = nowMs - MCP_RATE_LIMIT_WINDOW_MS;
-  const timestamps = (tokenRequestBuckets.get(tokenId) ?? []).filter((t) => t > cutoff);
-  if (timestamps.length >= MCP_RATE_LIMIT_MAX_REQUESTS) {
-    tokenRequestBuckets.set(tokenId, timestamps);
-    throw new McpHttpError(
-      429,
-      "rate_limited",
-      `Rate limit exceeded (${MCP_RATE_LIMIT_MAX_REQUESTS} requests per minute per token). Please slow down and retry.`,
-    );
-  }
-  timestamps.push(nowMs);
-  tokenRequestBuckets.set(tokenId, timestamps);
-  // Prevent unbounded growth on long-lived containers.
-  if (tokenRequestBuckets.size > 5000) {
-    for (const [key, list] of tokenRequestBuckets.entries()) {
-      if (list.length === 0 || list[list.length - 1] <= cutoff) {
-        tokenRequestBuckets.delete(key);
-      }
-    }
-  }
+// Best-effort sliding-window limiters per runtime instance (bounded memory).
+const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
+const MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS = 120;
+const MCP_IP_RATE_LIMIT_MAX_REQUESTS = 240;
+
+const tokenRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: MCP_RATE_LIMIT_WINDOW_MS,
+  maxRequests: MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS,
+  maxBuckets: 5000,
+  errorMessage: `Rate limit exceeded (${MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS} requests per minute per token). Please slow down and retry.`,
+});
+
+const ipRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: MCP_RATE_LIMIT_WINDOW_MS,
+  maxRequests: MCP_IP_RATE_LIMIT_MAX_REQUESTS,
+  maxBuckets: 5000,
+  errorMessage: `Rate limit exceeded (${MCP_IP_RATE_LIMIT_MAX_REQUESTS} requests per minute per IP). Please slow down and retry.`,
+});
+
+export function resetRateLimitersForTest(): void {
+  tokenRateLimiter.clear();
+  ipRateLimiter.clear();
+}
+
+export function enforceTokenRateLimitForTest(tokenId: string, cost = 1, nowMs = Date.now()): void {
+  tokenRateLimiter.consume(tokenId, cost, nowMs);
 }
 
 export interface HttpReqLike extends IncomingMessage {
   body?: unknown;
   query?: Record<string, string | string[] | undefined>;
+  ip?: string;
 }
 
 export interface HttpResLike extends ServerResponse {
@@ -53,7 +59,20 @@ export interface HttpResLike extends ServerResponse {
 }
 
 const allowedUid = (uid: unknown): uid is string =>
-  typeof uid === "string" && uid.length > 0 && uid.length <= 128 && !uid.includes("/");
+  typeof uid === "string" &&
+  uid.length > 0 &&
+  uid.length <= 128 &&
+  !uid.includes("/") &&
+  !uid.includes("\\") &&
+  !uid.includes("..") &&
+  !uid.includes("\0");
+
+export function applySecurityHeaders(res: HttpResLike): void {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+}
 
 function sendJson(res: HttpResLike, statusCode: number, payload: unknown): void {
   res.statusCode = statusCode;
@@ -64,6 +83,28 @@ function sendJson(res: HttpResLike, statusCode: number, payload: unknown): void 
 function sendEmpty(res: HttpResLike, statusCode: number): void {
   res.statusCode = statusCode;
   res.end();
+}
+
+function safeErrorCode(error: unknown): string {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    return (error as { code: string }).code;
+  }
+  if (error instanceof Error && error.name) return error.name;
+  return "internal_error";
+}
+
+function setWwwAuthenticate(res: HttpResLike, error: McpHttpError): void {
+  const safeCode = error.code.replace(/[\r\n"]/g, "");
+  const safeDescription = error.message.replace(/[\r\n]+/g, " ").replace(/"/g, "'");
+  res.setHeader(
+    "WWW-Authenticate",
+    `Bearer realm="1wallet-mcp", error="${safeCode}", error_description="${safeDescription}"`,
+  );
 }
 
 function resolveAllowedOrigins(): string[] {
@@ -103,8 +144,16 @@ function applyMcpCors(res: HttpResLike): void {
   );
 }
 
-async function readJsonBody(req: HttpReqLike, maxBytes: number): Promise<unknown> {
+export async function readJsonBody(req: HttpReqLike, maxBytes: number): Promise<unknown> {
   if (req.body !== undefined) {
+    if (Buffer.isBuffer(req.body) || req.body instanceof Uint8Array) {
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body);
+      if (buf.byteLength > maxBytes) {
+        throw new McpHttpError(413, "payload_too_large", "Request body exceeds size limit.");
+      }
+      const text = buf.toString("utf8").trim();
+      return text ? JSON.parse(text) : undefined;
+    }
     const rawLength =
       typeof req.body === "string"
         ? Buffer.byteLength(req.body, "utf8")
@@ -156,6 +205,7 @@ function extractSubpath(req: HttpReqLike, prefixes: readonly string[]): string {
 }
 
 export async function handleHealthRequest(req: HttpReqLike, res: HttpResLike): Promise<void> {
+  applySecurityHeaders(res);
   applyMcpCors(res);
   if ((req.method ?? "GET").toUpperCase() === "OPTIONS") {
     sendEmpty(res, 204);
@@ -170,6 +220,7 @@ export async function handleHealthRequest(req: HttpReqLike, res: HttpResLike): P
 }
 
 export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): Promise<void> {
+  applySecurityHeaders(res);
   applyTokenCors(req, res);
   const method = (req.method ?? "GET").toUpperCase();
   if (method === "OPTIONS") {
@@ -178,6 +229,8 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
   }
 
   try {
+    ipRateLimiter.consume(`tokens-ip:${extractClientIp(req)}`, 1);
+
     const { auth: adminAuth, db } = getFirebaseAdmin();
     const tokenStore = new FirestoreTokenStore(db);
     const idToken = extractBearerToken(req.headers.authorization);
@@ -234,7 +287,7 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
 
     const revokeMatch = /^\/([^/]+)\/revoke$/.exec(path);
     if (method === "POST" && revokeMatch) {
-      const tokenId = decodeURIComponent(revokeMatch[1]);
+      const tokenId = decodeSafePathId(revokeMatch[1], "tokenId");
       const record = await tokenStore.revokeForUser(decoded.uid, tokenId);
       sendJson(res, 200, { record });
       return;
@@ -242,7 +295,7 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
 
     const itemMatch = /^\/([^/]+)$/.exec(path);
     if (itemMatch) {
-      const tokenId = decodeURIComponent(itemMatch[1]);
+      const tokenId = decodeSafePathId(itemMatch[1], "tokenId");
       if (method === "PATCH") {
         if (body.action !== "revoke") {
           sendJson(res, 400, { error: "invalid_action" });
@@ -262,6 +315,9 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
     sendJson(res, 404, { error: "not_found" });
   } catch (error) {
     if (error instanceof McpHttpError) {
+      if (error.statusCode === 429) {
+        res.setHeader("Retry-After", "60");
+      }
       sendJson(res, error.statusCode, {
         error: error.code,
         message: error.message,
@@ -269,10 +325,14 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
       });
       return;
     }
-    const code =
-      error && typeof error === "object" && "code" in error
-        ? String(error.code)
-        : "internal_error";
+    if (error instanceof SyntaxError) {
+      sendJson(res, 400, {
+        error: "invalid_json",
+        message: "Invalid JSON payload.",
+      });
+      return;
+    }
+    const code = safeErrorCode(error);
     console.error("mcpTokens request failed:", code);
     sendJson(res, code.startsWith("auth/") ? 401 : 500, {
       error: code.startsWith("auth/") ? "invalid_auth_token" : "mcp_tokens_error",
@@ -281,6 +341,7 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
 }
 
 export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise<void> {
+  applySecurityHeaders(res);
   applyMcpCors(res);
   const method = (req.method ?? "GET").toUpperCase();
   if (method === "OPTIONS") {
@@ -289,6 +350,8 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
   }
 
   try {
+    ipRateLimiter.consume(`mcp-ip:${extractClientIp(req)}`, 1);
+
     const { db } = getFirebaseAdmin();
     const tokenStore = new FirestoreTokenStore(db);
     const walletGateway = new FirestoreWalletGateway(db);
@@ -304,13 +367,14 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
       req.headers.authorization,
       requiredScope,
     );
-    enforceTokenRateLimit(tokenRecord.id);
+    tokenRateLimiter.consume(tokenRecord.id, 1);
 
     if (isRestRoute) {
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       const query: Record<string, unknown> = {};
       for (const [k, v] of parsedUrl.searchParams.entries()) {
-        if (k !== "__path") query[k] = v;
+        if (k === "__path" || DANGEROUS_KEYS.has(k)) continue;
+        query[k] = v;
       }
       const body =
         method === "GET" || method === "DELETE"
@@ -364,11 +428,16 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
         });
         return;
       }
-      const results = await Promise.all(
-        payload.map((item) =>
-          handleJsonRpcMessage(item, walletGateway, { token: tokenRecord }),
-        ),
-      );
+      if (payload.length > 1) {
+        tokenRateLimiter.consume(tokenRecord.id, payload.length - 1);
+      }
+      // Execute sequentially to avoid parallel write conflicts/retry storms.
+      const results: Array<Record<string, unknown> | null> = [];
+      for (const item of payload) {
+        results.push(
+          await handleJsonRpcMessage(item, walletGateway, { token: tokenRecord }),
+        );
+      }
       const nonNull = results.filter(
         (item): item is Record<string, unknown> => item !== null,
       );
@@ -396,10 +465,7 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
         res.setHeader("Retry-After", "60");
       }
       if (error.statusCode === 401) {
-        res.setHeader(
-          "WWW-Authenticate",
-          `Bearer realm="1wallet-mcp", error="${error.code}", error_description="${error.message.replace(/"/g, "'")}"`,
-        );
+        setWwwAuthenticate(res, error);
       }
       sendJson(res, error.statusCode, {
         jsonrpc: "2.0",
@@ -420,7 +486,7 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
       });
       return;
     }
-    console.error("MCP request failed:", error instanceof Error ? error.message : "unknown");
+    console.error("MCP request failed:", safeErrorCode(error));
     sendJson(res, 500, {
       jsonrpc: "2.0",
       id: null,

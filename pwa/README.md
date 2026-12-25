@@ -96,7 +96,7 @@ security rules in `../firebase/firestore.rules`):
   context value changes) — and any effect, including `useLayoutEffect`, still
   runs *after* the render that first sees the new uid. That render, on its
   own, could carry `snapshot` still holding user A's data. The actual fix is
-  in `App.tsx`'s `Workspace` component: `<WalletDataProvider key={user?.uid}>`
+  in `Workspace.tsx`'s `Workspace` component: `<WalletDataProvider key={user?.uid}>`
   forces React to fully **unmount** the old provider instance (destroying its
   state entirely) and **mount a brand-new one** — whose initial `snapshot`
   state is always `emptyLedgerSnapshot()` — synchronously as part of the
@@ -110,7 +110,7 @@ security rules in `../firebase/firestore.rules`):
   themselves can't be imported outside Vite, see the test's header comment),
   proves the unkeyed version *can* render the new uid paired with the old
   user's data, proves the keyed version never does, and additionally asserts
-  `App.tsx`'s source still contains the `key={user?.uid}` guard so removing
+  `Workspace.tsx`'s source still contains the `key={user?.uid}` guard so removing
   it there also fails the test.
 - Every mutation (`addTransaction`, `updateAccount`, …) spreads the original
   record rather than rebuilding it from a narrow object, so fields this web
@@ -155,7 +155,7 @@ unchanged.
 ```bash
 npm install      # install dependencies
 npm run dev      # local dev server
-npm run build    # tsc -b && vite build -> dist/
+npm run build    # tsc -b && vite build -> pwa/dist/ (distinct from Flutter's build/web/)
 npm run lint     # oxlint
 npm run test     # node --test src/lib/*.test.ts (mostly pure unit regressions, no
                  # Firebase/emulator needed; one test uses jsdom to render real React —
@@ -175,13 +175,15 @@ pwa/
 ├── public/
 │   ├── manifest.webmanifest   # PWA install manifest
 │   └── sw.js                  # app-shell-only service worker
-└── src/
-    ├── lib/                   # firebase.ts, walletSync.ts, ledgerTypes.ts,
-    │                          # ledgerSelectors.ts, deviceId.ts, id.ts, money.ts,
-    │                          # pendingSaveGuard.ts (+ .test.ts)
-    ├── context/               # AuthContext, WalletDataContext (data + CRUD)
-    ├── components/            # AccountModal, TransactionModal (shared forms)
-    └── pages/                 # HomePage, HistoryPage, CalendarPage,
-                                 # PlannerPage, AccountsPage
+├── src/
+│   ├── Workspace.tsx          # Signed-in shell, sidebar, mobile nav, ConflictBanner
+│   ├── lib/                   # firebase.ts, firestore.ts, walletSync.ts,
+│   │                          # walletSyncGuards.ts, ledgerCodec.ts, ledgerTypes.ts,
+│   │                          # ledgerSelectors.ts, deviceId.ts, id.ts, money.ts,
+│   │                          # pendingSaveGuard.ts (+ .test.ts)
+│   ├── context/               # AuthContext, WalletDataContext (data + CRUD)
+│   ├── components/            # AccountModal, TransactionModal (shared forms)
+│   └── pages/                 # HomePage, HistoryPage, CalendarPage,
+│                              # PlannerPage, AccountsPage, SettingsPage
 ```
 

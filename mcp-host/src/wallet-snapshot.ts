@@ -4,8 +4,10 @@ import { gunzipSync, gzipSync } from "node:zlib";
 export const CHUNK_SIZE = 900 * 1024;
 export const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 export const FIRESTORE_COMMIT_BYTE_LIMIT = 9 * 1024 * 1024;
+export const MAX_UNCOMPRESSED_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 export const MAX_CLOUD_REVISION = 2147483647;
 export const MCP_DEVICE_ID = "1wallet-mcp-server";
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export type Extra = Record<string, unknown>;
 
@@ -44,7 +46,7 @@ export interface Account extends Extra {
   cardLast4?: string | null;
   accountLast4?: string | null;
   loanDetails?: AccountLoanDetails | null;
-  encryptedDetails?: Record<string, string> | null;
+  encryptedDetails?: Record<string, unknown> | null;
   includeInTotals: boolean;
   includeInReports: boolean;
   includeInNetWorth: boolean;
@@ -152,6 +154,7 @@ export interface CloudMeta {
   lastWriterDeviceId: string | null;
   cloudRevision: number | null;
   chunkCount: number;
+  existingChunkIds?: string[];
 }
 
 export class WalletValidationError extends Error {
@@ -289,6 +292,27 @@ export function assertFitsInOneCommit(args: {
   }
 }
 
+function isValidCreatedAtValue(value: unknown): boolean {
+  if (value instanceof Date) return Number.isFinite(value.getTime());
+  if (value && typeof value === "object") {
+    const maybeTs = value as {
+      toMillis?: unknown;
+      seconds?: unknown;
+      nanoseconds?: unknown;
+    };
+    if (typeof maybeTs.toMillis === "function") return true;
+    if (
+      typeof maybeTs.seconds === "number" &&
+      Number.isFinite(maybeTs.seconds) &&
+      typeof maybeTs.nanoseconds === "number" &&
+      Number.isFinite(maybeTs.nanoseconds)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildSanitizedUserDocument(args: {
   liveData: Record<string, unknown> | undefined;
   updatedAt: unknown;
@@ -302,12 +326,12 @@ export function buildSanitizedUserDocument(args: {
       typeof live.displayName === "string" || live.displayName === null
         ? live.displayName
         : null,
-    authProvider: typeof live.authProvider === "string" ? live.authProvider : "google",
+    authProvider: live.authProvider === "google" ? "google" : "google",
     updatedAt: args.updatedAt,
     lastWriterDeviceId: args.deviceId,
     cloudRevision: args.cloudRevision,
   };
-  if (live.createdAt !== undefined) {
+  if (isValidCreatedAtValue(live.createdAt)) {
     nextDoc.createdAt = live.createdAt;
   }
   if (
@@ -330,7 +354,24 @@ export function encodeChunkedSnapshot(snapshot: LedgerSnapshot): Uint8Array[] {
 
 export function decodeChunkedSnapshot(chunks: Uint8Array[]): LedgerSnapshot {
   const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-  const jsonBytes = gunzipSync(merged);
+  let jsonBytes: Buffer;
+  try {
+    jsonBytes = gunzipSync(merged, {
+      maxOutputLength: MAX_UNCOMPRESSED_SNAPSHOT_BYTES,
+    });
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "ERR_BUFFER_TOO_LARGE") {
+      throw new WalletValidationError(
+        "snapshot_too_large",
+        "Compressed wallet snapshot exceeds the maximum allowed uncompressed size.",
+      );
+    }
+    throw error;
+  }
   const parsed: unknown = JSON.parse(jsonBytes.toString("utf8"));
   return decodeSnapshot(parsed);
 }
@@ -398,7 +439,8 @@ function extraKeys(obj: Record<string, unknown>, known: readonly string[]): Extr
   const knownSet = new Set(known);
   const out: Extra = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (!knownSet.has(k)) out[k] = v;
+    if (DANGEROUS_KEYS.has(k) || knownSet.has(k)) continue;
+    out[k] = v;
   }
   return out;
 }
@@ -455,7 +497,7 @@ function loanDetailsFromJson(json: unknown): AccountLoanDetails | null {
       json.recurrenceEndDate != null ? isoDate(json.recurrenceEndDate) : null,
     recurrenceLimit:
       json.recurrenceLimit != null ? int(json.recurrenceLimit, 0) : null,
-    hideInterestInLedger: bool(json.hideInterestInLedger, false),
+    hideInterestInLedger: bool(json.hideInterestInLedger, true),
   };
 }
 
@@ -489,11 +531,12 @@ export function accountFromJson(json: unknown): Account {
     "notifyDaysBeforeDue",
     "lastPaidBillMonth",
   ];
-  let encryptedDetails: Record<string, string> | null = null;
+  let encryptedDetails: Record<string, unknown> | null = null;
   if (isPlainObject(value.encryptedDetails)) {
     encryptedDetails = {};
     for (const [k, v] of Object.entries(value.encryptedDetails)) {
-      if (typeof v === "string") encryptedDetails[k] = v;
+      if (DANGEROUS_KEYS.has(k)) continue;
+      encryptedDetails[k] = v;
     }
   }
   return {
@@ -658,6 +701,7 @@ export function preferencesFromJson(json: unknown): LedgerPreferences {
     if (!isPlainObject(raw)) return {};
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(k)) continue;
       if (typeof v === "string") out[k] = v;
     }
     return out;
@@ -758,7 +802,13 @@ export function isHiddenInterest(
   if (tx.type !== "interest_in" && tx.type !== "interest_out") return false;
   const account = snapshot.accounts.find((a) => a.id === tx.accountId);
   if (account && account.type === "loan") {
-    return account.loanDetails?.hideInterestInLedger ?? true;
+    if (account.loanDetails?.hideInterestInLedger ?? true) return true;
+  }
+  if (tx.counterAccountId) {
+    const counterAccount = snapshot.accounts.find((a) => a.id === tx.counterAccountId);
+    if (counterAccount && counterAccount.type === "loan") {
+      if (counterAccount.loanDetails?.hideInterestInLedger ?? true) return true;
+    }
   }
   return false;
 }
@@ -1132,13 +1182,31 @@ export function existingLoanEmi(
   loanId: string,
   includeHidden = false,
 ): TransactionRecord | null {
-  for (const tx of snapshot.transactions) {
-    if (tx.type !== "loan_repayment" || tx.counterAccountId !== loanId) continue;
-    if (tx.status === "scheduled" || (includeHidden && tx.status === "paused")) {
-      return tx;
+  const candidates = includeHidden
+    ? snapshot.transactions.filter(
+        (tx) =>
+          tx.type === "loan_repayment" &&
+          tx.counterAccountId === loanId &&
+          (tx.status === "scheduled" || tx.status === "paused"),
+      )
+    : scheduledTransactions(snapshot).filter(
+        (tx) => tx.type === "loan_repayment" && tx.counterAccountId === loanId,
+      );
+  let earliest: TransactionRecord | null = null;
+  for (const tx of candidates) {
+    if (earliest === null) {
+      earliest = tx;
+      continue;
     }
+    const txMs = Date.parse(tx.occurredAt);
+    const earliestMs = Date.parse(earliest.occurredAt);
+    const isEarlier =
+      Number.isFinite(txMs) && Number.isFinite(earliestMs)
+        ? txMs < earliestMs
+        : tx.occurredAt.localeCompare(earliest.occurredAt) < 0;
+    if (isEarlier) earliest = tx;
   }
-  return null;
+  return earliest;
 }
 
 export function scheduledTransactions(snapshot: LedgerSnapshot): TransactionRecord[] {
@@ -1321,6 +1389,42 @@ const MAX_NAME_LENGTH = 120;
 const MAX_NOTES_LENGTH = 1000;
 const MAX_LOCATION_LENGTH = 120;
 const MAX_INSTITUTION_LENGTH = 80;
+const MAX_MERGE_TRANSACTIONS = 50;
+const ALLOWED_CREATE_TX_FIELDS = new Set([
+  "type",
+  "status",
+  "accountId",
+  "counterAccountId",
+  "amountMinor",
+  "counterAmountMinor",
+  "currency",
+  "categoryId",
+  "occurredAt",
+  "idempotencyKey",
+  "externalRef",
+  "name",
+  "notes",
+  "locationLabel",
+  "tags",
+  "isReimbursable",
+  "isTaxDeductible",
+  "isExcludedFromReports",
+]);
+
+function assertOptionalBoolean(
+  value: unknown,
+  field: string,
+  fallback: boolean,
+): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new WalletValidationError(
+      "invalid_boolean",
+      `${field} must be a boolean.`,
+    );
+  }
+  return value;
+}
 
 function assertPositiveInt(value: unknown, field: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
@@ -1675,27 +1779,30 @@ export function applyCreateTransaction(
   now: Date = new Date(),
 ): { nextSnapshot: LedgerSnapshot; created: TransactionRecord; duplicate: boolean } {
   const idempotencyKey = normalizeIdempotencyKey(input);
-  if (idempotencyKey) {
-    const existing = snapshot.transactions.find(
-      (tx) => tx.externalRef === idempotencyKey,
-    );
-    if (existing) {
-      return {
-        nextSnapshot: snapshot,
-        created: existing,
-        duplicate: true,
-      };
-    }
-  }
 
-  const type = typeof input.type === "string" ? input.type.trim() : "";
+  if (typeof input.type !== "string") {
+    throw new WalletValidationError(
+      "invalid_type",
+      'type must be one of "expense", "income", "transfer", "adjustment", "card_payment".',
+    );
+  }
+  const type = input.type.trim();
   if (!ALLOWED_CREATE_TX_TYPES.has(type)) {
     throw new WalletValidationError(
       "invalid_type",
       'type must be one of "expense", "income", "transfer", "adjustment", "card_payment".',
     );
   }
-  const status = typeof input.status === "string" ? input.status.trim() : "cleared";
+  let status = "cleared";
+  if (input.status !== undefined) {
+    if (typeof input.status !== "string") {
+      throw new WalletValidationError(
+        "invalid_status",
+        'status must be "cleared" or "pending". Use create_planned_payment for recurring plans.',
+      );
+    }
+    status = input.status.trim();
+  }
   if (status !== "cleared" && status !== "pending") {
     throw new WalletValidationError(
       "invalid_status",
@@ -1714,6 +1821,30 @@ export function applyCreateTransaction(
     input.currency !== undefined && input.currency !== null && input.currency !== ""
       ? assertCurrencyCode(input.currency, "currency")
       : account.currency.toUpperCase();
+
+  if (idempotencyKey) {
+    const existing = snapshot.transactions.find(
+      (tx) => tx.externalRef === idempotencyKey && tx.status !== "void",
+    );
+    if (existing) {
+      if (
+        existing.type !== type ||
+        existing.accountId !== account.id ||
+        existing.amount.amountMinor !== amountMinor ||
+        existing.amount.currency.toUpperCase() !== currency
+      ) {
+        throw new WalletValidationError(
+          "idempotency_conflict",
+          `idempotencyKey "${idempotencyKey}" is already used by a different transaction (${existing.id}).`,
+        );
+      }
+      return {
+        nextSnapshot: snapshot,
+        created: existing,
+        duplicate: true,
+      };
+    }
+  }
 
   if (account.type !== "cash" && currency !== account.currency.toUpperCase()) {
     throw new WalletValidationError(
@@ -1820,9 +1951,13 @@ export function applyCreateTransaction(
     recurrenceLimit: null,
     attachments: [],
     tags,
-    isReimbursable: Boolean(input.isReimbursable),
-    isTaxDeductible: Boolean(input.isTaxDeductible),
-    isExcludedFromReports: Boolean(input.isExcludedFromReports),
+    isReimbursable: assertOptionalBoolean(input.isReimbursable, "isReimbursable", false),
+    isTaxDeductible: assertOptionalBoolean(input.isTaxDeductible, "isTaxDeductible", false),
+    isExcludedFromReports: assertOptionalBoolean(
+      input.isExcludedFromReports,
+      "isExcludedFromReports",
+      false,
+    ),
     sourceConfidence: null,
     externalRef: idempotencyKey,
     originalTransactionId: null,
@@ -2039,6 +2174,12 @@ export function applyMergeTransactions(
       "transactionIds must be an array of at least 2 transaction IDs.",
     );
   }
+  if (input.transactionIds.length > MAX_MERGE_TRANSACTIONS) {
+    throw new WalletValidationError(
+      "too_many_transactions",
+      `merge_transactions accepts at most ${MAX_MERGE_TRANSACTIONS} transaction IDs per call.`,
+    );
+  }
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const raw of input.transactionIds) {
@@ -2079,10 +2220,10 @@ export function applyMergeTransactions(
         `Transaction "${tx.id}" has type "${tx.type}", which cannot be merged.`,
       );
     }
-    if (tx.status === "scheduled" || tx.status === "paused") {
+    if (INACTIVE_TX_STATUSES.has(tx.status)) {
       throw new WalletValidationError(
         "merge_status_not_allowed",
-        `Transaction "${tx.id}" is a "${tx.status}" planned payment and cannot be merged.`,
+        `Transaction "${tx.id}" has status "${tx.status}" and cannot be merged.`,
       );
     }
   }
@@ -2192,6 +2333,14 @@ export function applyMergeTransactions(
     }
   }
 
+  const uniqueNonNull = (values: Array<string | null | undefined>): string | null => {
+    const set = new Set<string>();
+    for (const v of values) {
+      if (typeof v === "string" && v.trim()) set.add(v);
+    }
+    return set.size === 1 ? Array.from(set)[0] : null;
+  };
+
   const merged: TransactionRecord = {
     id: `tx_mcp_${randomUUID()}`,
     type: mergedType,
@@ -2227,8 +2376,8 @@ export function applyMergeTransactions(
     isTaxDeductible: targets.some((t) => t.isTaxDeductible),
     isExcludedFromReports: targets.every((t) => t.isExcludedFromReports),
     sourceConfidence: null,
-    externalRef: null,
-    originalTransactionId: null,
+    externalRef: uniqueNonNull(targets.map((t) => t.externalRef)),
+    originalTransactionId: uniqueNonNull(targets.map((t) => t.originalTransactionId)),
     postMode: null,
   };
 
@@ -2248,6 +2397,12 @@ export function applyCreatePlannedPayment(
   input: Record<string, unknown>,
   now: Date = new Date(),
 ): { nextSnapshot: LedgerSnapshot; created: TransactionRecord } {
+  if (input.recurrenceFrequency !== undefined && typeof input.recurrenceFrequency !== "string") {
+    throw new WalletValidationError(
+      "invalid_frequency",
+      'recurrenceFrequency must be "daily", "weekly", "monthly", or "yearly".',
+    );
+  }
   const frequency =
     typeof input.recurrenceFrequency === "string"
       ? input.recurrenceFrequency.trim()
@@ -2403,7 +2558,13 @@ export function applyCreateAccount(
       "Account name must be 1 to 60 characters.",
     );
   }
-  const type = typeof input.type === "string" ? input.type.trim() : "bank";
+  if (typeof input.type !== "string") {
+    throw new WalletValidationError(
+      "invalid_account_type",
+      `Account type is required and must be one of: ${Array.from(ALLOWED_ACCOUNT_TYPES).join(", ")}.`,
+    );
+  }
+  const type = input.type.trim();
   if (!ALLOWED_ACCOUNT_TYPES.has(type)) {
     throw new WalletValidationError("invalid_account_type", `Unsupported account type "${type}".`);
   }
@@ -2489,10 +2650,14 @@ export function applyCreateAccount(
           recurrenceInterval: 1,
         }
       : null,
-    includeInTotals: input.includeInTotals !== false,
-    includeInReports: input.includeInReports !== false,
-    includeInNetWorth: input.includeInNetWorth !== false,
-    showOnHome: input.showOnHome !== false,
+    includeInTotals: assertOptionalBoolean(input.includeInTotals, "includeInTotals", true),
+    includeInReports: assertOptionalBoolean(input.includeInReports, "includeInReports", true),
+    includeInNetWorth: assertOptionalBoolean(
+      input.includeInNetWorth,
+      "includeInNetWorth",
+      true,
+    ),
+    showOnHome: assertOptionalBoolean(input.showOnHome, "showOnHome", true),
     isArchived: false,
     isDeleted: false,
     sortOrder: snapshot.accounts.length,
@@ -2543,16 +2708,38 @@ export function applyUpdateAccount(
           ),
         }
       : {}),
-    ...(typeof input.showOnHome === "boolean" ? { showOnHome: input.showOnHome } : {}),
-    ...(typeof input.isArchived === "boolean" ? { isArchived: input.isArchived } : {}),
-    ...(typeof input.includeInTotals === "boolean"
-      ? { includeInTotals: input.includeInTotals }
+    ...(input.showOnHome !== undefined
+      ? { showOnHome: assertOptionalBoolean(input.showOnHome, "showOnHome", existing.showOnHome) }
       : {}),
-    ...(typeof input.includeInReports === "boolean"
-      ? { includeInReports: input.includeInReports }
+    ...(input.isArchived !== undefined
+      ? { isArchived: assertOptionalBoolean(input.isArchived, "isArchived", existing.isArchived) }
       : {}),
-    ...(typeof input.includeInNetWorth === "boolean"
-      ? { includeInNetWorth: input.includeInNetWorth }
+    ...(input.includeInTotals !== undefined
+      ? {
+          includeInTotals: assertOptionalBoolean(
+            input.includeInTotals,
+            "includeInTotals",
+            existing.includeInTotals,
+          ),
+        }
+      : {}),
+    ...(input.includeInReports !== undefined
+      ? {
+          includeInReports: assertOptionalBoolean(
+            input.includeInReports,
+            "includeInReports",
+            existing.includeInReports,
+          ),
+        }
+      : {}),
+    ...(input.includeInNetWorth !== undefined
+      ? {
+          includeInNetWorth: assertOptionalBoolean(
+            input.includeInNetWorth,
+            "includeInNetWorth",
+            existing.includeInNetWorth,
+          ),
+        }
       : {}),
   };
   const accounts = [...snapshot.accounts];
@@ -2631,10 +2818,26 @@ export function applyRecordPlannedPaymentOccurrence(
   const idempotencyKey =
     normalizeIdempotencyKey(input) ?? `plan:${plan.id}:${cycleDay}`;
 
+  const amountMinor =
+    input.amountMinor !== undefined && input.amountMinor !== null
+      ? assertPositiveInt(input.amountMinor, "amountMinor")
+      : plan.amount.amountMinor;
+
   const existing = snapshot.transactions.find(
-    (tx) => tx.externalRef === idempotencyKey,
+    (tx) => tx.externalRef === idempotencyKey && tx.status !== "void",
   );
   if (existing) {
+    if (
+      existing.originalTransactionId !== plan.id ||
+      existing.type !== plan.type ||
+      existing.accountId !== plan.accountId ||
+      existing.amount.amountMinor !== amountMinor
+    ) {
+      throw new WalletValidationError(
+        "idempotency_conflict",
+        `idempotencyKey "${idempotencyKey}" is already used by a different transaction (${existing.id}).`,
+      );
+    }
     return {
       nextSnapshot: snapshot,
       occurrence: existing,
@@ -2643,20 +2846,72 @@ export function applyRecordPlannedPaymentOccurrence(
     };
   }
 
-  const amountMinor =
-    input.amountMinor !== undefined && input.amountMinor !== null
-      ? assertPositiveInt(input.amountMinor, "amountMinor")
-      : plan.amount.amountMinor;
+  const sourceAccount = assertActiveAccount(snapshot, plan.accountId, "account");
+  const isTwoLegged =
+    TRANSFER_TYPES.has(plan.type) ||
+    plan.type === CARD_PAYMENT_TYPE ||
+    plan.type === "loan_repayment";
+  let counterAccount: Account | null = null;
+  if (plan.counterAccountId) {
+    const counterRole = plan.type === "loan_repayment" ? "loan" : "counter_account";
+    counterAccount = assertActiveAccount(snapshot, plan.counterAccountId, counterRole);
+    if (counterAccount.id === sourceAccount.id) {
+      throw new WalletValidationError(
+        "same_account_transfer",
+        "Source and destination accounts must be different.",
+      );
+    }
+  }
+  assertCategoryForType(snapshot, plan.categoryId, plan.type);
+
+  const hasCounterOverride =
+    input.counterAmountMinor !== undefined && input.counterAmountMinor !== null;
+  const counterCurrency = (
+    counterAccount?.currency ??
+    plan.counterAmount?.currency ??
+    plan.amount.currency
+  ).toUpperCase();
+  const sameCurrency = plan.amount.currency.toUpperCase() === counterCurrency;
+
+  if (
+    hasCounterOverride &&
+    (!isTwoLegged || !counterAccount || (plan.counterAmount == null && sameCurrency))
+  ) {
+    throw new WalletValidationError(
+      "counter_amount_not_allowed",
+      `counterAmountMinor is not allowed for this planned payment ("${plan.type}").`,
+    );
+  }
+
+  const amountOverridden =
+    input.amountMinor !== undefined &&
+    input.amountMinor !== null &&
+    amountMinor !== plan.amount.amountMinor;
+  if (isTwoLegged && !sameCurrency && amountOverridden && !hasCounterOverride) {
+    throw new WalletValidationError(
+      "counter_amount_required",
+      "amountMinor was overridden on a cross-currency planned payment. Provide counterAmountMinor explicitly so fxRate stays accurate.",
+    );
+  }
+
   const amount: Money = { amountMinor, currency: plan.amount.currency };
-  const counterAmount: Money | null = plan.counterAmount
-    ? {
+  let counterAmount: Money | null = null;
+  if (isTwoLegged && counterAccount) {
+    if (hasCounterOverride) {
+      counterAmount = {
+        amountMinor: assertPositiveInt(input.counterAmountMinor, "counterAmountMinor"),
+        currency: counterCurrency,
+      };
+    } else if (plan.counterAmount != null) {
+      counterAmount = {
         amountMinor:
-          input.counterAmountMinor !== undefined && input.counterAmountMinor !== null
-            ? assertPositiveInt(input.counterAmountMinor, "counterAmountMinor")
+          sameCurrency && amountOverridden
+            ? amountMinor
             : plan.counterAmount.amountMinor,
         currency: plan.counterAmount.currency,
-      }
-    : null;
+      };
+    }
+  }
 
   const occurrence: TransactionRecord = {
     id: `tx_plan_${randomUUID()}`,
@@ -2705,7 +2960,11 @@ export function applyRecordPlannedPaymentOccurrence(
     postMode: null,
   };
 
-  const advanceSchedule = input.advanceSchedule !== false;
+  const advanceSchedule = assertOptionalBoolean(
+    input.advanceSchedule,
+    "advanceSchedule",
+    true,
+  );
   let updatedPlan = plan;
   if (advanceSchedule) {
     const nextDue = advanceRecurrenceIsoDate(
@@ -2717,8 +2976,11 @@ export function applyRecordPlannedPaymentOccurrence(
       plan.recurrenceEndDate != null &&
       Date.parse(nextDue) > Date.parse(plan.recurrenceEndDate);
     const priorOccurrences =
-      snapshot.transactions.filter((tx) => tx.originalTransactionId === plan.id)
-        .length + 1;
+      snapshot.transactions.filter(
+        (tx) =>
+          tx.originalTransactionId === plan.id &&
+          !INACTIVE_TX_STATUSES.has(tx.status),
+      ).length + 1;
     const hitLimit =
       plan.recurrenceLimit != null && priorOccurrences >= plan.recurrenceLimit;
 
@@ -2772,7 +3034,7 @@ export function applyCreateTransactionsBulk(
       "create_transactions accepts at most 100 items per batch.",
     );
   }
-  const atomic = Boolean(input.atomic);
+  const atomic = assertOptionalBoolean(input.atomic, "atomic", false);
   let working = snapshot;
   const results: BulkCreateItemResult[] = [];
   let createdCount = 0;
@@ -2791,10 +3053,24 @@ export function applyCreateTransactionsBulk(
       results.push({ index: i, status: "error", error: err.code, message: err.message });
       continue;
     }
+    const itemRecord = rawItem as Record<string, unknown>;
+    const unknownKeys = Object.keys(itemRecord).filter(
+      (k) => DANGEROUS_KEYS.has(k) || !ALLOWED_CREATE_TX_FIELDS.has(k),
+    );
+    if (unknownKeys.length > 0) {
+      const err = new WalletValidationError(
+        "unknown_fields",
+        `Unknown or disallowed field(s) in items[${i}]: ${unknownKeys.join(", ")}.`,
+      );
+      if (atomic) throw err;
+      errorCount++;
+      results.push({ index: i, status: "error", error: err.code, message: err.message });
+      continue;
+    }
     try {
       const { nextSnapshot, created, duplicate } = applyCreateTransaction(
         working,
-        rawItem as Record<string, unknown>,
+        itemRecord,
         now,
       );
       working = nextSnapshot;

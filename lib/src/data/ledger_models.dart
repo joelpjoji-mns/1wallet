@@ -676,6 +676,7 @@ class LedgerPreferences {
     this.showExcludedAccounts = true,
     this.showArchivedAccounts = false,
     this.automationRules = const [],
+    this.savedTags = const [],
   });
 
   final String baseCurrency;
@@ -723,6 +724,9 @@ class LedgerPreferences {
 
   /// Workflows: keyword automations applied to new records.
   final List<AutomationRule> automationRules;
+
+  /// Standalone and user-managed tags persisted independently of transactions.
+  final List<String> savedTags;
 
   /// Retrieves the active optical configuration for a specific target component.
   GlassComponentOptics opticsFor(GlassComponentTarget target) {
@@ -873,6 +877,7 @@ class LedgerPreferences {
     bool? showExcludedAccounts,
     bool? showArchivedAccounts,
     List<AutomationRule>? automationRules,
+    List<String>? savedTags,
   }) {
     return LedgerPreferences(
       baseCurrency: baseCurrency ?? this.baseCurrency,
@@ -934,6 +939,7 @@ class LedgerPreferences {
       showExcludedAccounts: showExcludedAccounts ?? this.showExcludedAccounts,
       showArchivedAccounts: showArchivedAccounts ?? this.showArchivedAccounts,
       automationRules: automationRules ?? this.automationRules,
+      savedTags: savedTags ?? this.savedTags,
     );
   }
 }

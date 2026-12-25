@@ -115,6 +115,8 @@ void main() {
       '/notification-capture/apps',
       '/device-permissions',
       '/permissions-setup',
+      '/guides',
+      '/guides/notification-capture',
     ];
 
     for (final route in routes) {

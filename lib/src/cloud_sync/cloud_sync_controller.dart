@@ -616,6 +616,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }
 
   Future<void> fullSync({required String reason}) async {
+    if (state.accountDeletionPending) return;
     final user = _ref.read(authControllerProvider).user;
     if (user == null) return;
     final epoch = _syncEpoch;
@@ -765,6 +766,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   /// baseline again inside its Firestore transaction so a write racing this
   /// read is still reported as a conflict instead of being overwritten.
   Future<CloudWriteResult> overwriteCloudWithLocal() async {
+    if (state.accountDeletionPending) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: 'Account deletion is in progress.',
+      );
+    }
     if (isReadOnlyClient) {
       return const CloudWriteResult(
         CloudWriteOutcome.unavailable,
@@ -796,12 +803,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final live = _cloudWriteStateFromDocData(doc.data());
       final metadata = state.metadata ?? await CloudSyncMetadata.load();
       _ensureCurrent(user.id, epoch);
+      final previousMetadata = state.metadata;
       final adopted = metadata.copyWith(
         lastCloudRevision: live.cloudRevision,
         lastObservedCloudUpdatedAt: live.updatedAt?.toUtc().toIso8601String(),
       );
-      await adopted.save();
-      _ensureCurrent(user.id, epoch);
       // Keep the local replacement protected if the transactional write
       // discovers that another device wrote after the fresh server read.
       final prefs = await SharedPreferences.getInstance();
@@ -809,7 +815,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       await prefs.setBool('has_unsynced_changes', true);
       _ensureCurrent(user.id, epoch);
       state = state.copyWith(metadata: adopted, phase: CloudSyncPhase.idle);
-      return await uploadSnapshot(reason: 'user-overwrite');
+      final result = await uploadSnapshot(reason: 'user-overwrite');
+      if (result.outcome == CloudWriteOutcome.uploaded) {
+        await adopted.save();
+      } else if (_isCurrent(user.id, epoch)) {
+        state = state.copyWith(metadata: previousMetadata ?? metadata);
+      }
+      return result;
     } catch (error) {
       if (!_isCurrent(user.id, epoch)) {
         return const CloudWriteResult(
@@ -829,6 +841,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   /// Merge the latest version-consistent cloud wallet with unsynced local edits
   /// so no records from either side are lost, then upload the merged snapshot.
   Future<CloudWriteResult> mergeWithCloud() async {
+    if (state.accountDeletionPending) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: 'Account deletion is in progress.',
+      );
+    }
     if (isReadOnlyClient) {
       return const CloudWriteResult(
         CloudWriteOutcome.unavailable,
@@ -931,8 +949,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         );
         break;
       } on StateError catch (e) {
-        if (attempt == 2 ||
-            !e.message.contains('local wallet changed')) {
+        if (attempt == 2 || !e.message.contains('local wallet changed')) {
           rethrow;
         }
         debugPrint(
@@ -987,6 +1004,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   /// Explicitly discard local unsynced changes and restore the current cloud
   /// snapshot. The caller must obtain confirmation before invoking this.
   Future<void> useCloudCopy() async {
+    if (state.accountDeletionPending) return;
     final user = _ref.read(authControllerProvider).user;
     if (user == null || state.phase == CloudSyncPhase.disabled) return;
     final epoch = _syncEpoch;
@@ -1094,22 +1112,36 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final sortedDocs = chunksSnap.docs.toList()
         ..sort((a, b) {
-          final idxA = a.data()['index'] as int? ?? 0;
-          final idxB = b.data()['index'] as int? ?? 0;
+          final idxA = a.data()['index'] as int? ?? -1;
+          final idxB = b.data()['index'] as int? ?? -1;
           return idxA.compareTo(idxB);
         });
 
       final compressedBytes = <int>[];
-      for (final doc in sortedDocs) {
-        final blob = doc.data()['data'] as Blob?;
-        if (blob != null) {
-          compressedBytes.addAll(blob.bytes);
+      for (
+        var expectedIndex = 0;
+        expectedIndex < sortedDocs.length;
+        expectedIndex++
+      ) {
+        final doc = sortedDocs[expectedIndex];
+        final data = doc.data();
+        final idx = data['index'];
+        final blob = data['data'];
+        if (idx is! int ||
+            idx != expectedIndex ||
+            blob is! Blob ||
+            blob.bytes.isEmpty) {
+          throw FormatException(
+            'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
+          );
         }
+        compressedBytes.addAll(blob.bytes);
       }
 
       final decompressedBytes = const GZipDecoder().decodeBytes(
         compressedBytes,
       );
+      _ensureCurrent(user.id, epoch);
       final jsonPayload = utf8.decode(decompressedBytes);
       final data = jsonDecode(jsonPayload) as Map<String, dynamic>;
 
@@ -1508,7 +1540,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
     }
     final running = _uploadTask;
-    if (running != null) return running;
+    if (running != null) {
+      if (reason != 'user-overwrite') return running;
+      return running.then((_) {
+        if (!mounted || state.accountDeletionPending) {
+          return const CloudWriteResult(CloudWriteOutcome.unavailable);
+        }
+        return uploadSnapshot(reason: reason);
+      });
+    }
     final task = _uploadSnapshot(reason: reason);
     _uploadTask = task;
     return task.whenComplete(() {
@@ -1956,10 +1996,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         debugPrint(
           '_resolveUploadConflict: auto-merging local and cloud changes (attempt $_autoMergeAttemptCount)',
         );
-        // Wait for the enclosing uploadSnapshot task to finish setting phase
-        // before running the automatic merge + upload cycle.
+        // Wait for the enclosing uploadSnapshot task to finish and clear
+        // `_uploadTask` before running the automatic merge + upload cycle.
+        final enclosing = _uploadTask;
         unawaited(
-          Future<void>.delayed(const Duration(milliseconds: 120), () async {
+          Future<void>(() async {
+            if (enclosing != null) {
+              try {
+                await enclosing;
+              } catch (_) {}
+            } else {
+              await Future<void>.microtask(() {});
+            }
             if (!_isCurrent(userId, epoch)) return;
             await mergeWithCloud();
           }),
@@ -2438,11 +2486,24 @@ Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(
     int processedChunks = 0;
     final totalChunks = backupQuery.docs.length;
 
-    for (final doc in backupQuery.docs) {
-      final blob = doc.data()['data'] as Blob?;
-      if (blob != null) {
-        compressedBytes.addAll(blob.bytes);
+    for (
+      var expectedIndex = 0;
+      expectedIndex < backupQuery.docs.length;
+      expectedIndex++
+    ) {
+      final doc = backupQuery.docs[expectedIndex];
+      final data = doc.data();
+      final idx = data['index'];
+      final blob = data['data'];
+      if (idx is! int ||
+          idx != expectedIndex ||
+          blob is! Blob ||
+          blob.bytes.isEmpty) {
+        throw FormatException(
+          'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
+        );
       }
+      compressedBytes.addAll(blob.bytes);
       processedChunks++;
       onProgress?.call(
         'Downloading chunk $processedChunks of $totalChunks...',

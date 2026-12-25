@@ -33,6 +33,42 @@ import {
 
 const MAX_READ_STABILITY_ATTEMPTS = 3;
 const MAX_WRITE_CONFLICT_RETRIES = 3;
+const DELETE_BATCH_SIZE = 450;
+
+export function computeStaleChunkIds(
+  meta: Pick<CloudMeta, "chunkCount" | "existingChunkIds">,
+  newChunkCount: number,
+): string[] {
+  if (meta.existingChunkIds !== undefined) {
+    const stale = new Set<string>();
+    for (const id of meta.existingChunkIds) {
+      const m = /^chunk_(\d+)$/.exec(id);
+      if (!m) continue;
+      const idx = Number(m[1]);
+      if (!Number.isSafeInteger(idx) || idx >= newChunkCount || id !== `chunk_${idx}`) {
+        stale.add(id);
+      }
+    }
+    return Array.from(stale);
+  }
+  const stale: string[] = [];
+  for (let i = newChunkCount; i < meta.chunkCount; i++) {
+    stale.push(`chunk_${i}`);
+  }
+  return stale;
+}
+
+function assertValidTokenId(tokenId: string): void {
+  if (
+    !tokenId ||
+    tokenId.includes("/") ||
+    tokenId.includes("\\") ||
+    tokenId.includes("..") ||
+    tokenId.includes("\0")
+  ) {
+    throw new McpHttpError(400, "invalid_path_param", "Invalid tokenId path segment.");
+  }
+}
 
 function toStoredTokenRecord(
   id: string,
@@ -63,6 +99,7 @@ function toStoredTokenRecord(
 function cloudMetaFromUserDoc(
   data: Record<string, unknown> | undefined,
   chunkCount: number,
+  existingChunkIds?: string[],
 ): CloudMeta {
   const updatedAtRaw = data?.updatedAt;
   const updatedAtToken =
@@ -85,6 +122,7 @@ function cloudMetaFromUserDoc(
     lastWriterDeviceId,
     cloudRevision,
     chunkCount,
+    ...(existingChunkIds !== undefined ? { existingChunkIds } : {}),
   };
 }
 
@@ -113,52 +151,60 @@ export class FirestoreTokenStore {
     input: CreateTokenInput,
     nowMs = Date.now(),
   ): Promise<{ token: string; record: PublicMcpTokenRecord }> {
-    if (await this.hasDeletionTombstone(uid)) {
-      throw new McpHttpError(
-        403,
-        "account_deletion_in_progress",
-        "Cannot create MCP tokens while account deletion is in progress.",
-      );
-    }
-
-    const existingSnap = await this.collection().where("uid", "==", uid).get();
-    const existingRecords = existingSnap.docs.map((d) =>
-      toStoredTokenRecord(d.id, d.data()),
-    );
-    const validated = validateTokenCreation(input, nowMs, existingRecords);
     const generated = generateMcpToken();
+    const tombstoneRef = this.db.collection("accountDeletionJobs").doc(uid);
+    const userTokensQuery = this.collection().where("uid", "==", uid);
+    const tokenRef = this.collection().doc(generated.tokenId);
 
-    const docPayload = {
-      uid,
-      name: validated.name,
-      tokenHash: generated.tokenHash,
-      tokenPrefix: generated.tokenPrefix,
-      scope: validated.scope,
-      createdAt: Timestamp.fromMillis(nowMs),
-      expiresAt:
-        validated.expiresAtMs != null
-          ? Timestamp.fromMillis(validated.expiresAtMs)
-          : null,
-      revokedAt: null,
-      lastUsedAt: null,
-      usageCount: 0,
-    };
+    const stored = await this.db.runTransaction(async (tx) => {
+      const tombstoneSnap = await tx.get(tombstoneRef);
+      if (tombstoneSnap.exists) {
+        throw new McpHttpError(
+          403,
+          "account_deletion_in_progress",
+          "Cannot create MCP tokens while account deletion is in progress.",
+        );
+      }
 
-    await this.collection().doc(generated.tokenId).set(docPayload);
+      const existingSnap = await tx.get(userTokensQuery);
+      const existingRecords = existingSnap.docs.map((d) =>
+        toStoredTokenRecord(d.id, d.data()),
+      );
+      const validated = validateTokenCreation(input, nowMs, existingRecords);
 
-    const stored: StoredMcpTokenRecord = {
-      id: generated.tokenId,
-      uid,
-      name: validated.name,
-      tokenHash: generated.tokenHash,
-      tokenPrefix: generated.tokenPrefix,
-      scope: validated.scope,
-      createdAtMs: nowMs,
-      expiresAtMs: validated.expiresAtMs,
-      revokedAtMs: null,
-      lastUsedAtMs: null,
-      usageCount: 0,
-    };
+      const docPayload = {
+        uid,
+        name: validated.name,
+        tokenHash: generated.tokenHash,
+        tokenPrefix: generated.tokenPrefix,
+        scope: validated.scope,
+        createdAt: Timestamp.fromMillis(nowMs),
+        expiresAt:
+          validated.expiresAtMs != null
+            ? Timestamp.fromMillis(validated.expiresAtMs)
+            : null,
+        revokedAt: null,
+        lastUsedAt: null,
+        usageCount: 0,
+      };
+
+      tx.create(tokenRef, docPayload);
+
+      return {
+        id: generated.tokenId,
+        uid,
+        name: validated.name,
+        tokenHash: generated.tokenHash,
+        tokenPrefix: generated.tokenPrefix,
+        scope: validated.scope,
+        createdAtMs: nowMs,
+        expiresAtMs: validated.expiresAtMs,
+        revokedAtMs: null,
+        lastUsedAtMs: null,
+        usageCount: 0,
+      } satisfies StoredMcpTokenRecord;
+    });
+
     return {
       token: generated.rawToken,
       record: toPublicTokenRecord(stored, nowMs),
@@ -170,6 +216,7 @@ export class FirestoreTokenStore {
     tokenId: string,
     nowMs = Date.now(),
   ): Promise<PublicMcpTokenRecord> {
+    assertValidTokenId(tokenId);
     const ref = this.collection().doc(tokenId);
     const snap = await ref.get();
     if (!snap.exists || snap.get("uid") !== uid) {
@@ -184,6 +231,7 @@ export class FirestoreTokenStore {
   }
 
   async deleteForUser(uid: string, tokenId: string): Promise<void> {
+    assertValidTokenId(tokenId);
     const ref = this.collection().doc(tokenId);
     const snap = await ref.get();
     if (!snap.exists || snap.get("uid") !== uid) {
@@ -194,28 +242,33 @@ export class FirestoreTokenStore {
 
   async cleanupInactiveForUser(uid: string, nowMs = Date.now()): Promise<number> {
     const snap = await this.collection().where("uid", "==", uid).get();
-    const batch = this.db.batch();
-    let removed = 0;
-    for (const doc of snap.docs) {
-      const record = toStoredTokenRecord(doc.id, doc.data());
-      const expired = record.expiresAtMs != null && nowMs >= record.expiresAtMs;
-      if (record.revokedAtMs != null || expired) {
-        batch.delete(doc.ref);
-        removed++;
+    const toDelete = snap.docs
+      .filter((doc) => {
+        const record = toStoredTokenRecord(doc.id, doc.data());
+        const expired = record.expiresAtMs != null && nowMs >= record.expiresAtMs;
+        return record.revokedAtMs != null || expired;
+      })
+      .map((doc) => doc.ref);
+    for (let i = 0; i < toDelete.length; i += DELETE_BATCH_SIZE) {
+      const batch = this.db.batch();
+      for (const ref of toDelete.slice(i, i + DELETE_BATCH_SIZE)) {
+        batch.delete(ref);
       }
+      await batch.commit();
     }
-    if (removed > 0) await batch.commit();
-    return removed;
+    return toDelete.length;
   }
 
   async deleteAllForUser(uid: string): Promise<void> {
     const snap = await this.collection().where("uid", "==", uid).get();
     if (snap.empty) return;
-    const batch = this.db.batch();
-    for (const doc of snap.docs) {
-      batch.delete(doc.ref);
+    for (let i = 0; i < snap.docs.length; i += DELETE_BATCH_SIZE) {
+      const batch = this.db.batch();
+      for (const doc of snap.docs.slice(i, i + DELETE_BATCH_SIZE)) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
     }
-    await batch.commit();
   }
 
   async authenticateBearer(
@@ -256,8 +309,8 @@ export class FirestoreTokenStore {
       nowMs,
     });
 
-    // Best-effort usage telemetry without blocking request completion.
-    void docRef
+    // Await best-effort usage telemetry (non-fatal) so serverless runtimes do not drop it.
+    await docRef
       .update({
         lastUsedAt: Timestamp.fromMillis(nowMs),
         usageCount: FieldValue.increment(1),
@@ -287,10 +340,14 @@ export class FirestoreWalletGateway implements WalletGateway {
       const chunksSnap = await this.backupsCollection(uid).orderBy("index").get();
       let snapshot: LedgerSnapshot | null = null;
       let hasCloudBackup = false;
+      const existingChunkIds: string[] = [];
 
       if (!chunksSnap.empty) {
         const parts: Uint8Array[] = [];
         for (const chunkDoc of chunksSnap.docs) {
+          if (/^chunk_\d+$/.test(chunkDoc.id)) {
+            existingChunkIds.push(chunkDoc.id);
+          }
           const raw = chunkDoc.get("data");
           if (raw instanceof Uint8Array || Buffer.isBuffer(raw)) {
             parts.push(raw);
@@ -313,7 +370,11 @@ export class FirestoreWalletGateway implements WalletGateway {
       }
 
       const afterDoc = await this.userRef(uid).get();
-      const afterMeta = cloudMetaFromUserDoc(afterDoc.data(), chunksSnap.size);
+      const afterMeta = cloudMetaFromUserDoc(
+        afterDoc.data(),
+        chunksSnap.size,
+        existingChunkIds,
+      );
       if (isVersionStable(beforeMeta, afterMeta)) {
         return {
           hasCloudBackup,
@@ -377,11 +438,11 @@ export class FirestoreWalletGateway implements WalletGateway {
       const { nextSnapshot, result } = mutator(read.snapshot);
       const chunks = encodeChunkedSnapshot(nextSnapshot);
       const totalBytes = chunks.reduce((sum, c) => sum + c.length, 0);
-      const staleChunkCount = Math.max(0, read.meta.chunkCount - chunks.length);
+      const staleChunkIds = computeStaleChunkIds(read.meta, chunks.length);
 
       assertFitsInOneCommit({
         newChunkCount: chunks.length,
-        staleChunkCount,
+        staleChunkCount: staleChunkIds.length,
         totalBytes,
       });
 
@@ -426,8 +487,8 @@ export class FirestoreWalletGateway implements WalletGateway {
             });
           }
 
-          for (let i = chunks.length; i < read.meta.chunkCount; i++) {
-            tx.delete(this.backupsCollection(uid).doc(`chunk_${i}`));
+          for (const staleId of staleChunkIds) {
+            tx.delete(this.backupsCollection(uid).doc(staleId));
           }
 
           return {
@@ -435,6 +496,7 @@ export class FirestoreWalletGateway implements WalletGateway {
             lastWriterDeviceId: MCP_DEVICE_ID,
             cloudRevision: nextRevision,
             chunkCount: chunks.length,
+            existingChunkIds: chunks.map((_, i) => `chunk_${i}`),
           } satisfies CloudMeta;
         });
 

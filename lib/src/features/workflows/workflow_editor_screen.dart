@@ -401,6 +401,7 @@ class _WorkflowEditorScreenState extends ConsumerState<WorkflowEditorScreen> {
     final byKey = <String, String>{};
     for (final tag in [
       ...current,
+      ...state.preferences.savedTags,
       ...state.transactions.expand((t) => t.tags),
     ]) {
       final clean = tag.trim();

@@ -292,6 +292,7 @@ Map<String, Object?> _preferencesToJson(LedgerPreferences preferences) {
       'automationRules': [
         for (final rule in preferences.automationRules) rule.toJson(),
       ],
+    if (preferences.savedTags.isNotEmpty) 'savedTags': preferences.savedTags,
   };
 }
 
@@ -502,6 +503,7 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
         for (final raw in json['automationRules'] as List)
           ?AutomationRule.fromJson(raw),
     ],
+    savedTags: _stringList(json['savedTags'], fallback: fallback.savedTags),
   );
 }
 

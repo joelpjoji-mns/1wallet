@@ -1225,3 +1225,798 @@ test("BDD: idempotency, bulk create, planned occurrences, exists check, match_ac
   assert.equal(pendingCaps.structuredContent.count, 1);
   assert.equal(pendingCaps.structuredContent.captureCandidates[0].id, "cap-1");
 });
+
+test("BDD: ALL mutating REST routes reject read-only tokens with HTTP 403 insufficient_scope", async () => {
+  const gateway = createMemoryGateway(sampleSnapshot());
+  const readAuth = {
+    token: {
+      id: "tok-read",
+      uid: "u1",
+      name: "Read Only",
+      tokenHash: "0".repeat(64),
+      tokenPrefix: "1w_mcp_read...",
+      scope: "read",
+      createdAtMs: Date.now(),
+      expiresAtMs: null,
+      revokedAtMs: null,
+      lastUsedAtMs: null,
+      usageCount: 0,
+    },
+  };
+  const mutatingRoutes = [
+    { method: "POST", path: "/v1/accounts", body: { name: "X", type: "bank" } },
+    { method: "PATCH", path: "/v1/accounts/acc-bank", body: { name: "Y" } },
+    { method: "POST", path: "/v1/transactions/bulk", body: { items: [] } },
+    { method: "POST", path: "/v1/plans/tx-emi/record", body: {} },
+    { method: "POST", path: "/v1/transactions", body: { type: "expense", accountId: "acc-bank", amountMinor: 100 } },
+    { method: "POST", path: "/v1/transactions/merge", body: { transactionIds: ["a", "b"] } },
+    { method: "PATCH", path: "/v1/transactions/tx-1", body: { name: "Edit" } },
+    { method: "DELETE", path: "/v1/transactions/tx-1" },
+    { method: "POST", path: "/v1/plans", body: { type: "expense", accountId: "acc-bank", amountMinor: 100, recurrenceFrequency: "monthly" } },
+    { method: "POST", path: "/v1/loans/acc-loan/repayments", body: { amountMinor: 100 } },
+  ];
+  for (const route of mutatingRoutes) {
+    const res = await handleRestApiRequest(
+      { method: route.method, path: route.path, query: {}, body: route.body },
+      gateway,
+      readAuth,
+    );
+    assert.equal(res.status, 403, `${route.method} ${route.path} must return 403 for read-only token`);
+    assert.equal(res.body.error, "insufficient_scope");
+  }
+});
+
+test("BDD: GET /v1/accounts/match, Flutter CaptureCandidate schema, hideInterestInLedger default, isHiddenInterest, existingLoanEmi, and encryptedDetails preservation", async () => {
+  const {
+    MAX_UNCOMPRESSED_SNAPSHOT_BYTES,
+    buildSanitizedUserDocument,
+    existingLoanEmi,
+    isHiddenInterest,
+  } = await import("../lib/wallet-snapshot.js");
+  const { gzipSync } = await import("node:zlib");
+
+  const snap = decodeSnapshot({
+    preferences: {
+      baseCurrency: "USD",
+      displayCurrency: "USD",
+      homeWidgetSizes: JSON.parse('{"w1":"large","__proto__":"evil"}'),
+      ...JSON.parse('{"constructor":"bad","prototype":"bad"}'),
+    },
+    accounts: [
+      {
+        id: "acc-bank",
+        name: "Checking",
+        type: "bank",
+        currency: "USD",
+        accountLast4: "4321",
+        openingBalance: { amountMinor: 100000, currency: "USD" },
+        encryptedDetails: {
+          accountNumber: "cipher-1",
+          version: 2,
+          active: true,
+          nested: { iv: "abc" },
+        },
+        includeInTotals: true,
+        includeInReports: true,
+        includeInNetWorth: true,
+        showOnHome: true,
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 0,
+      },
+      {
+        id: "acc-loan-default",
+        name: "Default Hide Loan",
+        type: "loan",
+        currency: "USD",
+        openingBalance: { amountMinor: -50000, currency: "USD" },
+        loanDetails: {
+          loanKind: "borrowed",
+          principal: { amountMinor: 50000, currency: "USD" },
+          // hideInterestInLedger omitted -> must default to true!
+        },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 1,
+      },
+      {
+        id: "acc-loan-visible",
+        name: "Visible Interest Loan",
+        type: "loan",
+        currency: "USD",
+        openingBalance: { amountMinor: -50000, currency: "USD" },
+        loanDetails: {
+          loanKind: "borrowed",
+          principal: { amountMinor: 50000, currency: "USD" },
+          hideInterestInLedger: false,
+        },
+        isArchived: false,
+        isDeleted: false,
+        sortOrder: 2,
+      },
+      {
+        id: "acc-deleted-src",
+        name: "Deleted Source",
+        type: "bank",
+        currency: "USD",
+        openingBalance: { amountMinor: 0, currency: "USD" },
+        isArchived: false,
+        isDeleted: true,
+        sortOrder: 3,
+      },
+    ],
+    transactions: [
+      {
+        id: "tx-int-counter-default",
+        type: "interest_out",
+        status: "cleared",
+        accountId: "acc-bank",
+        counterAccountId: "acc-loan-default",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "tx-int-counter-visible",
+        type: "interest_out",
+        status: "cleared",
+        accountId: "acc-bank",
+        counterAccountId: "acc-loan-visible",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+      },
+      // Later EMI listed BEFORE earlier EMI, plus an earlier EMI tied to a deleted account (hidden).
+      {
+        id: "emi-later",
+        type: "loan_repayment",
+        status: "scheduled",
+        accountId: "acc-bank",
+        counterAccountId: "acc-loan-default",
+        amount: { amountMinor: 1000, currency: "USD" },
+        occurredAt: "2027-03-01T00:00:00.000Z",
+      },
+      {
+        id: "emi-hidden-earliest",
+        type: "loan_repayment",
+        status: "paused",
+        accountId: "acc-deleted-src",
+        counterAccountId: "acc-loan-default",
+        amount: { amountMinor: 1000, currency: "USD" },
+        occurredAt: "2027-01-01T00:00:00.000Z",
+      },
+      {
+        id: "emi-scheduled-earlier",
+        type: "loan_repayment",
+        status: "scheduled",
+        accountId: "acc-bank",
+        counterAccountId: "acc-loan-default",
+        amount: { amountMinor: 1000, currency: "USD" },
+        occurredAt: "2027-02-01T00:00:00.000Z",
+      },
+    ],
+    captureCandidates: [
+      {
+        id: "cap-flutter",
+        source: "notification",
+        status: "pending",
+        createdAt: "2026-12-24T08:30:00.000Z",
+        rawText: "Paid $42.50 at Whole Foods",
+        parsedAmount: { amountMinor: 4250, currency: "USD" },
+        amountMinor: 9999, // legacy flat value should lose to canonical parsedAmount
+        currency: "EUR",
+        merchant: "Whole Foods",
+        transactionType: "expense",
+        type: "income", // legacy flat value should lose to canonical transactionType
+        suggestedAccountId: "acc-bank",
+        accountId: "acc-wrong",
+        suggestedCounterAccountId: null,
+        pairedCandidateId: "cap-pair-1",
+        suggestedCategoryId: "cat-food",
+        suggestedCategoryConfidence: 0.92,
+        suggestedCategoryReason: "merchant_history",
+      },
+    ],
+  });
+
+  // Prototype safety
+  assert.equal(({}).polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(snap.preferences.homeWidgetSizes, "__proto__"), false);
+
+  // encryptedDetails preserves non-string values verbatim across roundtrip
+  const rt = decodeChunkedSnapshot(encodeChunkedSnapshot(snap));
+  assert.deepEqual(rt.accounts[0].encryptedDetails, {
+    accountNumber: "cipher-1",
+    version: 2,
+    active: true,
+    nested: { iv: "abc" },
+  });
+
+  // hideInterestInLedger defaults to true
+  assert.equal(rt.accounts[1].loanDetails.hideInterestInLedger, true);
+  assert.equal(isHiddenInterest(rt, rt.transactions[0]), true);
+  assert.equal(isHiddenInterest(rt, rt.transactions[1]), false);
+
+  // existingLoanEmi returns earliest occurredAt and honors includeHidden (matches Dart ledger_selectors.dart)
+  assert.equal(existingLoanEmi(rt, "acc-loan-default", false)?.id, "emi-scheduled-earlier");
+  assert.equal(existingLoanEmi(rt, "acc-loan-default", true)?.id, "emi-hidden-earliest");
+
+  // GET /v1/accounts/match not shadowed
+  const gateway = createMemoryGateway(rt);
+  const readAuth = {
+    token: {
+      id: "tok-read",
+      uid: "u1",
+      name: "R",
+      tokenHash: "0".repeat(64),
+      tokenPrefix: "1w_mcp_...",
+      scope: "read",
+      createdAtMs: 0,
+      expiresAtMs: null,
+      revokedAtMs: null,
+      lastUsedAtMs: null,
+      usageCount: 0,
+    },
+  };
+  const matchRes = await handleRestApiRequest(
+    { method: "GET", path: "/v1/accounts/match", query: { last4: "4321" }, body: undefined },
+    gateway,
+    readAuth,
+  );
+  assert.equal(matchRes.status, 200);
+  assert.equal(matchRes.body.matched, true);
+  assert.equal(matchRes.body.matches[0].id, "acc-bank");
+
+  // CaptureCandidate Flutter canonical schema takes priority over legacy fields
+  const capRes = await handleRestApiRequest(
+    { method: "GET", path: "/v1/capture-candidates", query: {}, body: undefined },
+    gateway,
+    readAuth,
+  );
+  assert.equal(capRes.status, 200);
+  const cap = capRes.body.captureCandidates[0];
+  assert.equal(cap.id, "cap-flutter");
+  assert.deepEqual(cap.parsedAmount, { amountMinor: 4250, currency: "USD" });
+  assert.equal(cap.amountMinor, 4250);
+  assert.equal(cap.currency, "USD");
+  assert.equal(cap.transactionType, "expense");
+  assert.equal(cap.suggestedAccountId, "acc-bank");
+  assert.equal(cap.pairedCandidateId, "cap-pair-1");
+  assert.equal(cap.suggestedCategoryId, "cat-food");
+  assert.equal(cap.suggestedCategoryConfidence, 0.92);
+  assert.equal(cap.suggestedCategoryReason, "merchant_history");
+  assert.equal(cap.createdAt, "2026-12-24T08:30:00.000Z");
+  assert.equal(cap.rawText, "Paid $42.50 at Whole Foods");
+
+  // buildSanitizedUserDocument validates createdAt and forces authProvider='google'
+  const badMetaDoc = buildSanitizedUserDocument({
+    liveData: { email: "a@b.test", authProvider: "password", createdAt: "not-a-timestamp" },
+    updatedAt: { seconds: 100, nanoseconds: 0 },
+    deviceId: "dev",
+    cloudRevision: 2,
+  });
+  assert.equal(badMetaDoc.authProvider, "google");
+  assert.equal("createdAt" in badMetaDoc, false);
+
+  const goodTs = { toMillis: () => 1000, seconds: 1, nanoseconds: 0 };
+  const goodMetaDoc = buildSanitizedUserDocument({
+    liveData: { email: "a@b.test", authProvider: "google", createdAt: goodTs },
+    updatedAt: { seconds: 100, nanoseconds: 0 },
+    deviceId: "dev",
+    cloudRevision: 3,
+  });
+  assert.equal(goodMetaDoc.createdAt, goodTs);
+
+  // gunzip maxOutputLength defense-in-depth rejects oversized payload cleanly
+  const hugeCompressed = gzipSync(Buffer.alloc(MAX_UNCOMPRESSED_SNAPSHOT_BYTES + 1024));
+  assert.throws(
+    () => decodeChunkedSnapshot([hugeCompressed]),
+    (err) => err.code === "snapshot_too_large",
+  );
+});
+
+test("BDD: bulk unknown fields, planned payment edge cases, merge void/finished/maxItems, idempotency conflicts, check_transaction_exists, query params & strict booleans", async () => {
+  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
+  const snap = decodeSnapshot({
+    preferences: { baseCurrency: "USD", displayCurrency: "USD" },
+    accounts: [
+      { id: "acc-usd", name: "USD Bank", type: "bank", currency: "USD", openingBalance: { amountMinor: 100000, currency: "USD" } },
+      { id: "acc-usd2", name: "USD Savings", type: "bank", currency: "USD", openingBalance: { amountMinor: 50000, currency: "USD" } },
+      { id: "acc-eur", name: "EUR Bank", type: "bank", currency: "EUR", openingBalance: { amountMinor: 50000, currency: "EUR" } },
+      { id: "acc-arch", name: "Archived Bank", type: "bank", currency: "USD", isArchived: true, openingBalance: { amountMinor: 0, currency: "USD" } },
+      { id: "acc-del", name: "Deleted Bank", type: "bank", currency: "USD", isDeleted: true, openingBalance: { amountMinor: 0, currency: "USD" } },
+    ],
+    categories: [
+      { id: "cat-exp", name: "Food", kind: "expense", isArchived: false },
+      { id: "cat-arch", name: "Old Cat", kind: "expense", isArchived: true },
+    ],
+    transactions: [
+      {
+        id: "plan-fx",
+        type: "transfer",
+        status: "scheduled",
+        accountId: "acc-usd",
+        counterAccountId: "acc-eur",
+        amount: { amountMinor: 1000, currency: "USD" },
+        counterAmount: { amountMinor: 900, currency: "EUR" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+      },
+      {
+        id: "plan-same-no-counter",
+        type: "transfer",
+        status: "scheduled",
+        accountId: "acc-usd",
+        counterAccountId: "acc-usd2",
+        amount: { amountMinor: 1000, currency: "USD" },
+        counterAmount: null,
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+      },
+      {
+        id: "plan-exp",
+        type: "expense",
+        status: "scheduled",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+        recurrenceLimit: 2,
+      },
+      // Inactive linked transactions must NOT count toward recurrenceLimit!
+      {
+        id: "plan-exp-void",
+        type: "expense",
+        status: "void",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-11-01T00:00:00.000Z",
+        originalTransactionId: "plan-exp",
+        externalRef: "plan:plan-exp:2026-11-01",
+      },
+      {
+        id: "plan-exp-sched",
+        type: "expense",
+        status: "scheduled",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-11-15T00:00:00.000Z",
+        originalTransactionId: "plan-exp",
+      },
+      {
+        id: "plan-bad-acc",
+        type: "expense",
+        status: "scheduled",
+        accountId: "acc-arch",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+      },
+      {
+        id: "plan-bad-counter",
+        type: "transfer",
+        status: "scheduled",
+        accountId: "acc-usd",
+        counterAccountId: "acc-del",
+        amount: { amountMinor: 500, currency: "USD" },
+        counterAmount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+      },
+      {
+        id: "plan-bad-cat",
+        type: "expense",
+        status: "scheduled",
+        accountId: "acc-usd",
+        categoryId: "cat-arch",
+        amount: { amountMinor: 500, currency: "USD" },
+        occurredAt: "2026-12-01T00:00:00.000Z",
+        recurrenceFrequency: "monthly",
+        recurrenceInterval: 1,
+      },
+      {
+        id: "tx-finished",
+        type: "expense",
+        status: "finished",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 777, currency: "USD" },
+        occurredAt: "2026-12-10T00:00:00.000Z",
+      },
+      {
+        id: "tx-void",
+        type: "expense",
+        status: "void",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 888, currency: "USD" },
+        occurredAt: "2026-12-10T00:00:00.000Z",
+        externalRef: "reusable-void-key",
+      },
+      {
+        id: "tx-xfer-null-counter",
+        type: "transfer",
+        status: "cleared",
+        accountId: "acc-usd",
+        counterAccountId: "acc-usd2",
+        amount: { amountMinor: 3333, currency: "USD" },
+        counterAmount: null,
+        occurredAt: "2026-12-12T00:00:00.000Z",
+      },
+      {
+        id: "tx-merge-1",
+        type: "expense",
+        status: "cleared",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 400, currency: "USD" },
+        occurredAt: "2026-12-13T00:00:00.000Z",
+        externalRef: "ref-shared",
+        originalTransactionId: "orig-a",
+      },
+      {
+        id: "tx-merge-2",
+        type: "expense",
+        status: "cleared",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amount: { amountMinor: 600, currency: "USD" },
+        occurredAt: "2026-12-14T00:00:00.000Z",
+        externalRef: "ref-shared",
+        originalTransactionId: "orig-b",
+      },
+    ],
+  });
+  const gateway = createMemoryGateway(snap);
+  const auth = {
+    token: {
+      id: "tok-write",
+      uid: "u1",
+      name: "W",
+      tokenHash: "b".repeat(64),
+      tokenPrefix: "1w_mcp_...",
+      scope: "write",
+      createdAtMs: 0,
+      expiresAtMs: null,
+      revokedAtMs: null,
+      lastUsedAtMs: null,
+      usageCount: 0,
+    },
+  };
+  const call = (name, args) =>
+    handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      gateway,
+      auth,
+    ).then((r) => r.result);
+
+  // 1. Bulk create_transactions rejects unknown & dangerous fields (non-atomic and atomic)
+  const dangerousItem = JSON.parse(
+    '{"type":"expense","accountId":"acc-usd","categoryId":"cat-exp","amountMinor":100,"__proto__":{"polluted":true}}',
+  );
+  const bulkNonAtomic = await call("create_transactions", {
+    items: [
+      { type: "expense", accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 100, bogusField: 1 },
+      dangerousItem,
+    ],
+  });
+  assert.equal(bulkNonAtomic.structuredContent.createdCount, 0);
+  assert.equal(bulkNonAtomic.structuredContent.errorCount, 2);
+  assert.equal(bulkNonAtomic.structuredContent.results[0].error, "unknown_fields");
+  assert.equal(bulkNonAtomic.structuredContent.results[1].error, "unknown_fields");
+
+  const bulkAtomic = await call("create_transactions", {
+    atomic: true,
+    items: [
+      { type: "expense", accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 100 },
+      { type: "expense", accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 200, extra: true },
+    ],
+  });
+  assert.equal(bulkAtomic.isError, true);
+  assert.equal(bulkAtomic.structuredContent.error, "unknown_fields");
+
+  const bulkBadBool = await call("create_transactions", {
+    atomic: "false",
+    items: [{ type: "expense", accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 100 }],
+  });
+  assert.equal(bulkBadBool.isError, true);
+  assert.equal(bulkBadBool.structuredContent.error, "invalid_boolean");
+
+  // 2. create_transaction idempotency ignores void, rejects incompatible reuse, strict types
+  const reuseVoid = await call("create_transaction", {
+    type: "expense",
+    accountId: "acc-usd",
+    categoryId: "cat-exp",
+    amountMinor: 888,
+    idempotencyKey: "reusable-void-key",
+  });
+  assert.equal(reuseVoid.isError, undefined);
+  assert.equal(reuseVoid.structuredContent.duplicate, false);
+
+  const conflictRest = await handleRestApiRequest(
+    {
+      method: "POST",
+      path: "/v1/transactions",
+      query: {},
+      body: {
+        type: "expense",
+        accountId: "acc-usd",
+        categoryId: "cat-exp",
+        amountMinor: 999, // differs from 888!
+        idempotencyKey: "reusable-void-key",
+      },
+    },
+    gateway,
+    auth,
+  );
+  assert.equal(conflictRest.status, 409);
+  assert.equal(conflictRest.body.error, "idempotency_conflict");
+
+  assert.equal(
+    (await call("create_transaction", { type: "expense", status: 123, accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 100 })).structuredContent.error,
+    "invalid_status",
+  );
+  assert.equal(
+    (await call("create_transaction", { type: "expense", accountId: "acc-usd", categoryId: "cat-exp", amountMinor: 100, isReimbursable: "false" })).structuredContent.error,
+    "invalid_boolean",
+  );
+
+  // 3. record_planned_payment_occurrence edge cases
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-bad-acc" })).structuredContent.error, "account_archived");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-bad-counter" })).structuredContent.error, "counter_account_not_found");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-bad-cat" })).structuredContent.error, "category_archived");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-exp", counterAmountMinor: 500 })).structuredContent.error, "counter_amount_not_allowed");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-same-no-counter", counterAmountMinor: 1000 })).structuredContent.error, "counter_amount_not_allowed");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-fx", amountMinor: 2000 })).structuredContent.error, "counter_amount_required");
+  assert.equal((await call("record_planned_payment_occurrence", { planId: "plan-exp", advanceSchedule: "false" })).structuredContent.error, "invalid_boolean");
+
+  const fxOverrideOk = await call("record_planned_payment_occurrence", {
+    planId: "plan-fx",
+    amountMinor: 2000,
+    counterAmountMinor: 1840,
+  });
+  assert.equal(fxOverrideOk.isError, undefined);
+  assert.equal(fxOverrideOk.structuredContent.occurrence.fxRate, 0.92);
+
+  // recurrenceLimit=2 ignores void & scheduled linked txs: first real occurrence keeps plan scheduled!
+  const occ1 = await call("record_planned_payment_occurrence", { planId: "plan-exp" });
+  assert.equal(occ1.structuredContent.plan.status, "scheduled");
+  assert.equal(occ1.structuredContent.plan.occurredAt.slice(0, 10), "2027-01-01");
+  // Conflicting idempotencyKey reuse throws idempotency_conflict
+  const occConflict = await call("record_planned_payment_occurrence", {
+    planId: "plan-exp",
+    occurredAt: "2026-12-01T00:00:00.000Z",
+    amountMinor: 999,
+  });
+  assert.equal(occConflict.structuredContent.error, "idempotency_conflict");
+  // Second real occurrence finishes the plan!
+  const occ2 = await call("record_planned_payment_occurrence", { planId: "plan-exp" });
+  assert.equal(occ2.structuredContent.plan.status, "finished");
+
+  // 4. merge_transactions rejects void/finished, enforces maxItems=50, preserves unambiguous refs
+  const mergeTool = MCP_TOOLS.find((t) => t.name === "merge_transactions");
+  assert.equal(mergeTool.inputSchema.properties.transactionIds.maxItems, 50);
+  assert.equal(
+    (await call("merge_transactions", { transactionIds: ["tx-merge-1", "tx-void"] })).structuredContent.error,
+    "merge_status_not_allowed",
+  );
+  assert.equal(
+    (await call("merge_transactions", { transactionIds: ["tx-merge-1", "tx-finished"] })).structuredContent.error,
+    "merge_status_not_allowed",
+  );
+  assert.equal(
+    (await call("merge_transactions", { transactionIds: Array.from({ length: 51 }, (_, i) => `t${i}`) })).structuredContent.error,
+    "too_many_transactions",
+  );
+  const mergeOk = await call("merge_transactions", { transactionIds: ["tx-merge-1", "tx-merge-2"] });
+  assert.equal(mergeOk.isError, undefined);
+  assert.equal(mergeOk.structuredContent.transaction.externalRef, "ref-shared");
+  assert.equal(mergeOk.structuredContent.transaction.originalTransactionId, null);
+
+  // 5. check_transaction_exists excludes finished, rejects negative amount, matches counterAccountId with null counterAmount
+  assert.equal((await call("check_transaction_exists", { accountId: "acc-usd", amountMinor: 777 })).structuredContent.exists, false);
+  assert.equal((await call("check_transaction_exists", { accountId: "acc-usd", amountMinor: -100 })).structuredContent.error, "invalid_amount");
+  assert.equal((await call("check_transaction_exists", { accountId: "acc-usd", amountMinor: 100, startDate: "bad-date" })).structuredContent.error, "invalid_date");
+  assert.equal((await call("check_transaction_exists", { accountId: "acc-usd2", amountMinor: 3333 })).structuredContent.exists, true);
+
+  // 6. REST query validation & malformed/traversal path IDs return 400
+  const badQueries = [
+    { method: "GET", path: "/v1/summary", query: { days: "NaN" } },
+    { method: "GET", path: "/v1/summary", query: { days: "0" } },
+    { method: "GET", path: "/v1/transactions", query: { limit: "abc" } },
+    { method: "GET", path: "/v1/transactions", query: { offset: "-1" } },
+    { method: "GET", path: "/v1/transactions", query: { startDate: "not-a-date" } },
+    { method: "GET", path: "/v1/accounts", query: { includeArchived: "maybe" } },
+    { method: "GET", path: "/v1/plans", query: { includePaused: "1" } },
+    { method: "GET", path: "/v1/loans", query: { includeClosed: "yes" } },
+    { method: "GET", path: "/v1/categories", query: { includeArchived: "nope" } },
+    { method: "GET", path: "/v1/capture-candidates", query: { limit: "abc" } },
+    { method: "GET", path: "/v1/accounts/acc-usd", query: { recentLimit: "abc" } },
+    { method: "GET", path: "/v1/accounts/%ZZ", query: {} },
+    { method: "GET", path: "/v1/accounts/a%2Fb", query: {} },
+    { method: "DELETE", path: "/v1/transactions/..%2Fx", query: {} },
+    { method: "POST", path: "/v1/plans/%ZZ/record", query: {} },
+    { method: "POST", path: "/v1/loans/%ZZ/repayments", query: {} },
+  ];
+  for (const q of badQueries) {
+    const r = await handleRestApiRequest({ ...q, body: undefined }, gateway, auth);
+    assert.equal(r.status, 400, `Expected 400 for ${q.method} ${q.path} ${JSON.stringify(q.query)}, got ${r.status}`);
+  }
+
+  // Direct tool strict boolean checks
+  assert.equal((await call("list_accounts", { includeArchived: "false" })).structuredContent.error, "invalid_boolean");
+  assert.equal((await call("update_account", { id: "acc-usd", isArchived: "false" })).structuredContent.error, "invalid_boolean");
+  assert.equal((await call("create_account", { name: "X", type: "bank", showOnHome: "false" })).structuredContent.error, "invalid_boolean");
+});
+
+test("BDD: FirestoreTokenStore uses transactions, chunks >500 deletes, awaits telemetry, and FirestoreWalletGateway prunes non-contiguous orphan chunks", async () => {
+  const {
+    FirestoreTokenStore,
+    FirestoreWalletGateway,
+    computeStaleChunkIds,
+  } = await import("../lib/mcp-firestore.js");
+  const { Timestamp } = await import("firebase-admin/firestore");
+
+  assert.deepEqual(
+    computeStaleChunkIds({ chunkCount: 2, existingChunkIds: ["chunk_0", "chunk_5"] }, 1),
+    ["chunk_5"],
+  );
+  assert.deepEqual(
+    computeStaleChunkIds({ chunkCount: 3, existingChunkIds: ["chunk_0", "chunk_05", "chunk_1", "chunk_9"] }, 2),
+    ["chunk_05", "chunk_9"],
+  );
+
+  // Minimal in-memory fake Firestore for unit testing transaction/batch/chunk logic.
+  const store = new Map();
+  let txCount = 0;
+  let maxBatchOps = 0;
+  let telemetryResolved = false;
+
+  const makeSnap = (path) => {
+    const data = store.get(path);
+    return {
+      id: path.split("/").pop(),
+      exists: data !== undefined,
+      ref: makeDocRef(path),
+      data: () => data,
+      get: (field) => (data ? data[field] : undefined),
+    };
+  };
+  const makeDocRef = (path) => ({
+    path,
+    async get() {
+      return makeSnap(path);
+    },
+    async set(val) {
+      store.set(path, val);
+    },
+    async update(patch) {
+      if (path.startsWith("mcpTokens/")) {
+        await new Promise((r) => setTimeout(r, 10));
+        telemetryResolved = true;
+      }
+      store.set(path, { ...(store.get(path) ?? {}), ...patch });
+    },
+    async delete() {
+      store.delete(path);
+    },
+    collection(sub) {
+      return makeColRef(`${path}/${sub}`);
+    },
+  });
+  const makeColRef = (prefix) => ({
+    doc: (id) => makeDocRef(`${prefix}/${id}`),
+    where: (field, op, value) => ({
+      async get() {
+        const docs = [];
+        for (const [k, v] of store.entries()) {
+          if (k.startsWith(`${prefix}/`) && k.slice(prefix.length + 1).indexOf("/") === -1) {
+            if (op === "==" && v[field] === value) docs.push(makeSnap(k));
+          }
+        }
+        return { docs, empty: docs.length === 0, size: docs.length };
+      },
+    }),
+    orderBy: (field) => ({
+      async get() {
+        const docs = [];
+        for (const [k] of store.entries()) {
+          if (k.startsWith(`${prefix}/`) && k.slice(prefix.length + 1).indexOf("/") === -1) {
+            docs.push(makeSnap(k));
+          }
+        }
+        docs.sort((a, b) => Number(a.get(field) ?? 0) - Number(b.get(field) ?? 0));
+        return { docs, empty: docs.length === 0, size: docs.length };
+      },
+    }),
+  });
+  const fakeDb = {
+    collection: (name) => makeColRef(name),
+    batch() {
+      const ops = [];
+      return {
+        delete(ref) {
+          ops.push(() => store.delete(ref.path));
+        },
+        async commit() {
+          maxBatchOps = Math.max(maxBatchOps, ops.length);
+          for (const op of ops) op();
+        },
+      };
+    },
+    async runTransaction(fn) {
+      txCount += 1;
+      const writes = [];
+      const tx = {
+        async get(target) {
+          return target.get();
+        },
+        create(ref, data) {
+          if (store.has(ref.path)) throw new Error("already_exists");
+          writes.push(() => store.set(ref.path, data));
+        },
+        set(ref, data) {
+          writes.push(() => store.set(ref.path, data));
+        },
+        delete(ref) {
+          writes.push(() => store.delete(ref.path));
+        },
+      };
+      const result = await fn(tx);
+      for (const w of writes) w();
+      return result;
+    },
+  };
+
+  // 1. createForUser runs inside runTransaction and checks tombstone atomically
+  const tokenStore = new FirestoreTokenStore(fakeDb);
+  store.set("accountDeletionJobs/u-del", { status: "queued" });
+  await assert.rejects(
+    tokenStore.createForUser("u-del", { name: "Nope", scope: "read" }),
+    (err) => err.statusCode === 403 && err.code === "account_deletion_in_progress",
+  );
+  assert.equal(txCount, 1);
+
+  const created = await tokenStore.createForUser("u-ok", { name: "Cli", scope: "read" });
+  assert.equal(txCount, 2);
+
+  // 2. authenticateBearer awaits telemetry update before returning
+  telemetryResolved = false;
+  await tokenStore.authenticateBearer(`Bearer ${created.token}`, "read");
+  assert.equal(telemetryResolved, true);
+
+  // 3. deleteAllForUser chunks >500 docs at <=450 per batch
+  for (let i = 0; i < 520; i++) {
+    store.set(`mcpTokens/tok_${i}`, { uid: "u-bulk", scope: "read", createdAt: Timestamp.fromMillis(i) });
+  }
+  maxBatchOps = 0;
+  await tokenStore.deleteAllForUser("u-bulk");
+  assert.ok(maxBatchOps > 0 && maxBatchOps <= 450, `Expected batch size <= 450, got ${maxBatchOps}`);
+  assert.equal((await tokenStore.listForUser("u-bulk")).length, 0);
+
+  // 4. mutateWallet prunes non-contiguous orphan chunk_5 (and leaves no chunk_1 phantom delete)
+  const snap = sampleSnapshot();
+  const compressed = Buffer.concat(encodeChunkedSnapshot(snap).map((c) => Buffer.from(c)));
+  const half = Math.floor(compressed.length / 2);
+  store.set("users/u-chunk", {
+    email: "u@example.test",
+    authProvider: "google",
+    updatedAt: Timestamp.fromMillis(1_700_000_000_000),
+    cloudRevision: 1,
+    lastWriterDeviceId: "phone",
+  });
+  store.set("users/u-chunk/wallet_backups/chunk_0", { index: 0, data: compressed.subarray(0, half) });
+  store.set("users/u-chunk/wallet_backups/chunk_5", { index: 5, data: compressed.subarray(half) });
+
+  const gw = new FirestoreWalletGateway(fakeDb);
+  await gw.mutateWallet("u-chunk", (current) => ({ nextSnapshot: current, result: true }));
+  assert.equal(store.has("users/u-chunk/wallet_backups/chunk_0"), true);
+  assert.equal(store.has("users/u-chunk/wallet_backups/chunk_5"), false);
+});

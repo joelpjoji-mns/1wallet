@@ -145,6 +145,17 @@ Future<void> showAttachmentPreviewDialog(
                           final uri =
                               Uri.tryParse(attachment.uri) ??
                               Uri.file(attachment.uri);
+                          const allowedSchemes = {
+                            'file',
+                            'content',
+                            'https',
+                            'http',
+                          };
+                          if (!allowedSchemes.contains(
+                            uri.scheme.toLowerCase(),
+                          )) {
+                            return;
+                          }
                           await launchUrl(
                             uri,
                             mode: LaunchMode.externalApplication,

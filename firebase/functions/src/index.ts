@@ -13,16 +13,83 @@ import {
   MAX_ACTIVE_TOKENS_PER_USER,
   MAX_TOTAL_TOKENS_PER_USER,
   McpHttpError,
+  SlidingWindowRateLimiter,
+  decodeSafePathId,
   extractBearerToken,
+  extractClientIp,
 } from "./mcp-tokens.js";
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://wallet-1a5af.web.app",
+  "https://wallet-1a5af.firebaseapp.com",
+];
+
+const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
+const MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS = 120;
+const MCP_IP_RATE_LIMIT_MAX_REQUESTS = 240;
+
+const tokenRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: MCP_RATE_LIMIT_WINDOW_MS,
+  maxRequests: MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS,
+  maxBuckets: 5000,
+  errorMessage: `Rate limit exceeded (${MCP_TOKEN_RATE_LIMIT_MAX_REQUESTS} requests per minute per token). Please slow down and retry.`,
+});
+
+const ipRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: MCP_RATE_LIMIT_WINDOW_MS,
+  maxRequests: MCP_IP_RATE_LIMIT_MAX_REQUESTS,
+  maxBuckets: 5000,
+  errorMessage: `Rate limit exceeded (${MCP_IP_RATE_LIMIT_MAX_REQUESTS} requests per minute per IP). Please slow down and retry.`,
+});
+
+function applySecurityHeaders(response: {
+  setHeader(name: string, value: string): unknown;
+}): void {
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("X-Frame-Options", "DENY");
+  response.setHeader("Referrer-Policy", "no-referrer");
+}
+
+function safeErrorCode(error: unknown): string {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    return (error as { code: string }).code;
+  }
+  if (error instanceof Error && error.name) return error.name;
+  return "internal_error";
+}
+
+function setWwwAuthenticate(
+  response: { setHeader(name: string, value: string): unknown },
+  error: McpHttpError,
+): void {
+  const safeCode = error.code.replace(/[\r\n"]/g, "");
+  const safeDescription = error.message.replace(/[\r\n]+/g, " ").replace(/"/g, "'");
+  response.setHeader(
+    "WWW-Authenticate",
+    `Bearer realm="1wallet-mcp", error="${safeCode}", error_description="${safeDescription}"`,
+  );
+}
 
 initializeApp();
 const db = getFirestore();
 const region = process.env.FUNCTIONS_REGION ||
   (process.env.FUNCTIONS_EMULATOR === "true" ? "us-central1" : undefined);
 if (!region) throw new Error("FUNCTIONS_REGION must be configured before deployment.");
+const configuredOrigins = (process.env.APP_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 const cors = process.env.FUNCTIONS_EMULATOR === "true"
-  ? true : (process.env.APP_ORIGINS ?? "").split(",").filter(Boolean);
+  ? true
+  : configuredOrigins.length > 0
+    ? configuredOrigins
+    : DEFAULT_ALLOWED_ORIGINS;
 function serviceIdentity(key: string): string | undefined {
   const identity = process.env[key];
   const isolated = process.env.FUNCTIONS_EMULATOR === "true" &&
@@ -38,15 +105,22 @@ const jobs = db.collection("accountDeletionJobs");
 const tokenStore = new FirestoreTokenStore(db);
 const walletGateway = new FirestoreWalletGateway(db);
 const allowedUid = (uid: unknown): uid is string =>
-  typeof uid === "string" && uid.length > 0 && uid.length <= 128 && !uid.includes("/");
+  typeof uid === "string" &&
+  uid.length > 0 &&
+  uid.length <= 128 &&
+  !uid.includes("/") &&
+  !uid.includes("\\") &&
+  !uid.includes("..") &&
+  !uid.includes("\0");
 
 export const requestAccountDeletion = onRequest(
   { region, cors, maxInstances: 5, serviceAccount: requestIdentity },
   async (request, response) => {
+    applySecurityHeaders(response);
     if (request.method !== "POST") { response.sendStatus(405); return; }
-    if (request.rawBody.length > 4096) { response.sendStatus(413); return; }
+    if ((request.rawBody?.length ?? 0) > 4096) { response.sendStatus(413); return; }
     try {
-      const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+      const token = extractBearerToken(request.headers.authorization);
       if (!token) { response.status(401).json({ error: "authentication-required" }); return; }
       const auth = await getAuth().verifyIdToken(token, true);
       if (!allowedUid(auth.uid) || Date.now() / 1000 - auth.auth_time > 300) {
@@ -98,8 +172,9 @@ export const requestAccountDeletion = onRequest(
 export const accountDeletionStatus = onRequest(
   { region, cors, maxInstances: 5, serviceAccount: statusIdentity },
   async (request, response) => {
+    applySecurityHeaders(response);
     if (request.method !== "POST") { response.sendStatus(405); return; }
-    if (request.rawBody.length > 4096) { response.sendStatus(413); return; }
+    if ((request.rawBody?.length ?? 0) > 4096) { response.sendStatus(413); return; }
     try {
       const hash = receiptHash(request.body?.receipt);
       const matches = await jobs.where("receiptHash", "==", hash).limit(1).get();
@@ -110,7 +185,7 @@ export const accountDeletionStatus = onRequest(
       response.json({ status: job.get("status"), remoteComplete: job.get("status") === "complete" });
     } catch (error) {
       logger.warn("Deletion status unavailable", {
-        code: error instanceof Error ? error.message : "status-failed",
+        code: safeErrorCode(error),
       });
       response.status(400).json({ error: "status-unavailable" });
     }
@@ -165,8 +240,7 @@ export const deleteAccountWorker = onTaskDispatched(
       await ref.update({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: null });
     } catch (error) {
       logger.error("Account deletion task failed", {
-        code: error && typeof error === "object" && "code" in error
-          ? String(error.code) : "worker-failed",
+        code: safeErrorCode(error),
       });
       await stage("failed");
       await ref.update({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: "worker-failed" });
@@ -186,11 +260,14 @@ function normalizeFunctionPath(rawPath: string | undefined, fnName: string): str
 export const mcpTokens = onRequest(
   { region, cors, maxInstances: 10, serviceAccount: mcpIdentity },
   async (request, response) => {
+    applySecurityHeaders(response);
     if ((request.rawBody?.length ?? 0) > 32_768) {
       response.status(413).json({ error: "payload_too_large" });
       return;
     }
     try {
+      ipRateLimiter.consume(`tokens-ip:${extractClientIp(request)}`, 1);
+
       const idToken = extractBearerToken(request.headers.authorization);
       if (!idToken) {
         response.status(401).json({
@@ -239,7 +316,7 @@ export const mcpTokens = onRequest(
 
       const revokeMatch = /^\/([^/]+)\/revoke$/.exec(path);
       if (method === "POST" && revokeMatch) {
-        const tokenId = decodeURIComponent(revokeMatch[1]);
+        const tokenId = decodeSafePathId(revokeMatch[1], "tokenId");
         const record = await tokenStore.revokeForUser(auth.uid, tokenId);
         response.json({ record });
         return;
@@ -247,7 +324,7 @@ export const mcpTokens = onRequest(
 
       const itemMatch = /^\/([^/]+)$/.exec(path);
       if (itemMatch) {
-        const tokenId = decodeURIComponent(itemMatch[1]);
+        const tokenId = decodeSafePathId(itemMatch[1], "tokenId");
         if (method === "PATCH") {
           const action = request.body?.action;
           if (action !== "revoke") {
@@ -268,6 +345,9 @@ export const mcpTokens = onRequest(
       response.status(404).json({ error: "not_found" });
     } catch (error) {
       if (error instanceof McpHttpError) {
+        if (error.statusCode === 429) {
+          response.setHeader("Retry-After", "60");
+        }
         response.status(error.statusCode).json({
           error: error.code,
           message: error.message,
@@ -275,10 +355,7 @@ export const mcpTokens = onRequest(
         });
         return;
       }
-      const code =
-        error && typeof error === "object" && "code" in error
-          ? String(error.code)
-          : "internal_error";
+      const code = safeErrorCode(error);
       logger.error("mcpTokens request failed", { code });
       response.status(code.startsWith("auth/") ? 401 : 500).json({
         error: code.startsWith("auth/") ? "invalid_auth_token" : "mcp_tokens_error",
@@ -290,6 +367,7 @@ export const mcpTokens = onRequest(
 export const mcp = onRequest(
   { region, cors: true, maxInstances: 20, serviceAccount: mcpIdentity },
   async (request, response) => {
+    applySecurityHeaders(response);
     if ((request.rawBody?.length ?? 0) > 1_048_576) {
       response.status(413).json({ error: "payload_too_large" });
       return;
@@ -298,6 +376,8 @@ export const mcp = onRequest(
     const path = normalizeFunctionPath(request.path, "mcp");
 
     try {
+      ipRateLimiter.consume(`mcp-ip:${extractClientIp(request)}`, 1);
+
       const isRestRoute = path === "/v1" || path.startsWith("/v1/");
       const requiredScope =
         isRestRoute && ["POST", "PATCH", "PUT", "DELETE"].includes(method)
@@ -307,6 +387,7 @@ export const mcp = onRequest(
         request.headers.authorization,
         requiredScope,
       );
+      tokenRateLimiter.consume(tokenRecord.id, 1);
 
       if (isRestRoute) {
         const result = await handleRestApiRequest(
@@ -362,11 +443,16 @@ export const mcp = onRequest(
           });
           return;
         }
-        const results = await Promise.all(
-          payload.map((item) =>
-            handleJsonRpcMessage(item, walletGateway, { token: tokenRecord }),
-          ),
-        );
+        if (payload.length > 1) {
+          tokenRateLimiter.consume(tokenRecord.id, payload.length - 1);
+        }
+        // Execute sequentially to avoid parallel write conflicts/retry storms.
+        const results: Array<Record<string, unknown> | null> = [];
+        for (const item of payload) {
+          results.push(
+            await handleJsonRpcMessage(item, walletGateway, { token: tokenRecord }),
+          );
+        }
         const nonNull = results.filter(
           (item): item is Record<string, unknown> => item !== null,
         );
@@ -390,11 +476,11 @@ export const mcp = onRequest(
       response.status(200).json(rpcResponse);
     } catch (error) {
       if (error instanceof McpHttpError) {
+        if (error.statusCode === 429) {
+          response.setHeader("Retry-After", "60");
+        }
         if (error.statusCode === 401) {
-          response.setHeader(
-            "WWW-Authenticate",
-            `Bearer realm="1wallet-mcp", error="${error.code}", error_description="${error.message.replace(/"/g, "'")}"`,
-          );
+          setWwwAuthenticate(response, error);
         }
         response.status(error.statusCode).json({
           jsonrpc: "2.0",
@@ -411,11 +497,7 @@ export const mcp = onRequest(
         return;
       }
 
-      const code =
-        error && typeof error === "object" && "code" in error
-          ? String(error.code)
-          : "internal_error";
-      logger.error("MCP request failed", { code });
+      logger.error("MCP request failed", { code: safeErrorCode(error) });
       response.status(500).json({
         jsonrpc: "2.0",
         id: null,

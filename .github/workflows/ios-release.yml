@@ -8,9 +8,38 @@ on:
         required: false
         type: string
 
+permissions:
+  contents: read
+
 jobs:
+  verify:
+    name: Verify Analyze & Critical Guards
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter dependencies
+        run: flutter pub get
+
+      - name: Create placeholder config.env
+        run: touch config.env
+
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Critical tests
+        run: flutter test test/bdd_suite_test.dart test/cloud_sync_write_guard_test.dart test/ui_design_system_guard_test.dart
+
   release-ios:
     name: Build & Publish iOS
+    needs: verify
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -46,19 +75,35 @@ jobs:
         run: flutter pub get
 
       - name: Write mobile environment
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY || secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN || secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET || secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID || secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID || secrets.FIREBASE_APP_ID || secrets.EXPO_PUBLIC_FIREBASE_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID || secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID || secrets.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
+          FUNCTIONS_BASE_URL: ${{ secrets.FUNCTIONS_BASE_URL }}
+          MCP_BASE_URL: ${{ secrets.MCP_BASE_URL }}
+          ACCOUNT_DELETION_BASE_URL: ${{ secrets.ACCOUNT_DELETION_BASE_URL }}
         run: |
           {
-            echo "EXPO_PUBLIC_FIREBASE_API_KEY=${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}"
-            echo "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=${{ secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}"
-            echo "EXPO_PUBLIC_FIREBASE_PROJECT_ID=${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}"
-            echo "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=${{ secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET }}"
-            echo "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}"
-            echo "EXPO_PUBLIC_FIREBASE_APP_ID=${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID }}"
-            echo "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=${{ secrets.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}"
-            echo "EXPO_PUBLIC_FIREBASE_USE_EMULATOR=false"
+            echo "FIREBASE_API_KEY=${FIREBASE_API_KEY}"
+            echo "FIREBASE_AUTH_DOMAIN=${FIREBASE_AUTH_DOMAIN}"
+            echo "FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}"
+            echo "FIREBASE_STORAGE_BUCKET=${FIREBASE_STORAGE_BUCKET}"
+            echo "FIREBASE_MESSAGING_SENDER_ID=${FIREBASE_MESSAGING_SENDER_ID}"
+            echo "FIREBASE_APP_ID=${FIREBASE_APP_ID}"
+            echo "GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID}"
+            echo "GOOGLE_IOS_CLIENT_ID=${GOOGLE_IOS_CLIENT_ID}"
+            echo "FUNCTIONS_BASE_URL=${FUNCTIONS_BASE_URL}"
+            echo "MCP_BASE_URL=${MCP_BASE_URL}"
+            echo "ACCOUNT_DELETION_BASE_URL=${ACCOUNT_DELETION_BASE_URL}"
+            echo "FIREBASE_USE_EMULATOR=false"
             echo "ONEWALLET_ENABLE_EMAIL_PASSWORD_AUTH=false"
-          } > .env
-          cp .env config.env
+          } > config.env
+          cp config.env .env
 
       - name: Import signing certificate
         # Headless CI has no signed-in Apple ID session, so Xcode's automatic

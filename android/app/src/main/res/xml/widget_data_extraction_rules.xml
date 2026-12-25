@@ -1,10 +1,26 @@
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
         <exclude domain="sharedpref" path="wallet_widget_config.xml" />
+        <exclude domain="sharedpref" path="capture_notification_tracker.xml" />
+        <exclude domain="database" path="capture_queue.db" />
+        <exclude domain="database" path="capture_queue.db-journal" />
+        <exclude domain="database" path="capture_queue.db-wal" />
+        <exclude domain="database" path="capture_queue.db-shm" />
+        <exclude domain="file" path="1wallet_ledger_state.json" />
+        <exclude domain="root" path="app_flutter/1wallet_ledger_state.json" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
         <exclude domain="sharedpref" path="wallet_widget_config.xml" />
+        <exclude domain="sharedpref" path="capture_notification_tracker.xml" />
+        <exclude domain="database" path="capture_queue.db" />
+        <exclude domain="database" path="capture_queue.db-journal" />
+        <exclude domain="database" path="capture_queue.db-wal" />
+        <exclude domain="database" path="capture_queue.db-shm" />
+        <exclude domain="file" path="1wallet_ledger_state.json" />
+        <exclude domain="root" path="app_flutter/1wallet_ledger_state.json" />
     </device-transfer>
 </data-extraction-rules>

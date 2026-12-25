@@ -255,6 +255,30 @@ export function splitIntoChunks(compressed: Uint8Array): Uint8Array[] {
   return chunks;
 }
 
+/** Parses the numeric index from a `wallet_backups` chunk document id (`chunk_<index>`). */
+export function parseChunkIndex(docId: string): number | null {
+  const match = /^chunk_(\d+)$/.exec(docId);
+  if (!match) return null;
+  const idx = Number(match[1]);
+  return Number.isSafeInteger(idx) && idx >= 0 ? idx : null;
+}
+
+/**
+ * Returns every existing `wallet_backups` document id whose parsed chunk index
+ * is `>= newChunkCount`. Handles non-contiguous leftovers (e.g. `chunk_0` and
+ * `chunk_3` with `chunk_1`/`chunk_2` missing) that a count-only loop misses.
+ */
+export function computeStaleChunkIds(existingChunkIds: string[], newChunkCount: number): string[] {
+  const stale = new Set<string>();
+  for (const id of existingChunkIds) {
+    const idx = parseChunkIndex(id);
+    if (idx !== null && idx >= newChunkCount) {
+      stale.add(id);
+    }
+  }
+  return [...stale].sort((a, b) => (parseChunkIndex(a) ?? 0) - (parseChunkIndex(b) ?? 0));
+}
+
 // ---------------------------------------------------------------------------
 // Version-consistent bulk reads
 // ---------------------------------------------------------------------------
@@ -471,14 +495,42 @@ export function shouldRetryPendingSaveOnReconnect({
   hasPendingLocalChanges: boolean;
   phase: 'idle' | 'loading' | 'saving' | 'error' | 'conflict';
 }): boolean {
-  return hasPendingLocalChanges && phase !== 'conflict' && phase !== 'saving';
+  return hasPendingLocalChanges && phase !== 'conflict' && phase !== 'saving' && phase !== 'loading';
+}
+
+/**
+ * Blocks local mutations while initial cloud load is still in flight so a
+ * 1-item edit cannot overwrite an account's legacy collections before they
+ * have been downloaded.
+ */
+export function canMutateInPhase(
+  phase: 'idle' | 'loading' | 'saving' | 'error' | 'conflict',
+): boolean {
+  return phase !== 'loading';
 }
 
 export function friendlyWebSyncError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? '');
   const lower = message.toLowerCase();
+  if (
+    lower.includes('unauthenticated') ||
+    lower.includes('auth/id-token-expired') ||
+    lower.includes('token expired')
+  ) {
+    return 'Your sign-in session expired. Please sign out and sign back in.';
+  }
   if (lower.includes('permission-denied') || lower.includes('permission denied')) {
     return 'Cloud sync permission was denied. Try signing out and signing back in.';
+  }
+  if (
+    lower.includes('resource-exhausted') ||
+    lower.includes('quota-exceeded') ||
+    lower.includes('quota exceeded')
+  ) {
+    return 'Cloud sync quota was temporarily exceeded. Please wait a moment and try again.';
+  }
+  if (lower.includes('failed-precondition')) {
+    return 'Cloud sync could not complete due to a server precondition. Please refresh and try again.';
   }
   if (
     lower.includes('unavailable') ||

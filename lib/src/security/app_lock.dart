@@ -155,21 +155,48 @@ class AppLockController extends StateNotifier<AppLockState> {
   }
 
   Future<void> disable() async {
-    if (!mounted) return;
-    final generation = ++_authenticationGeneration;
-    _activeAttempt = null;
-    state = state.copyWith(busy: false);
-    if (!await _preferences.setBool(_key, false)) {
-      throw StateError('Could not disable app lock.');
+    if (!mounted || state.busy) return;
+    if (state.locked) {
+      state = state.copyWith(
+        message: 'Unlock 1Wallet before disabling app lock.',
+      );
+      return;
     }
-    if (!mounted || generation != _authenticationGeneration) return;
-    _launchAttempted = false;
-    state = state.copyWith(
-      enabled: false,
-      locked: false,
-      busy: false,
-      clearMessage: true,
-    );
+    final generation = ++_authenticationGeneration;
+    _activeAttempt = generation;
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      if (state.enabled && await _auth.isDeviceSupported()) {
+        final ok = await _auth.authenticate();
+        if (!mounted || generation != _authenticationGeneration) return;
+        if (!ok) {
+          state = state.copyWith(
+            busy: false,
+            message: 'Authentication was cancelled. App lock remains on.',
+          );
+          return;
+        }
+      }
+      if (!await _preferences.setBool(_key, false)) {
+        throw StateError('Could not disable app lock.');
+      }
+      if (!mounted || generation != _authenticationGeneration) return;
+      _launchAttempted = false;
+      state = state.copyWith(
+        enabled: false,
+        locked: false,
+        busy: false,
+        clearMessage: true,
+      );
+    } catch (_) {
+      if (!mounted || generation != _authenticationGeneration) return;
+      state = state.copyWith(
+        busy: false,
+        message: 'Could not verify identity to disable app lock.',
+      );
+    } finally {
+      _finishAttempt(generation);
+    }
   }
 
   Future<void> unlockAtLaunch() async {

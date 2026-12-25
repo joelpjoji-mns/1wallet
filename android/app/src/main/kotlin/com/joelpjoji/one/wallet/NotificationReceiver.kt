@@ -255,6 +255,7 @@ class NotificationReceiver : NotificationListenerService() {
         val ignores = CaptureQueue.words(captureConfiguration.settings, "notificationIgnoreWords", DEFAULT_IGNORES)
         val lowerText = combinedText.lowercase()
 
+        val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
         val builtInBillIgnores = listOf(
             "bill generated", "statement generated", "bill is generated", "statement is generated",
             "bill has been generated", "statement has been generated", "bill has generated",
@@ -278,14 +279,14 @@ class NotificationReceiver : NotificationListenerService() {
                 packageName = packageName,
                 appName = appName
             )
-            val notificationShown = showBillStatementNotification(context, amount, extractLast4(combinedText))
+            val notificationShown = showBillStatementNotification(context, amount, extractLast4(combinedText), privacyMode)
             appendDiagnostic(
                 context,
                 source = "notification",
                 stage = "native-notification",
                 decision = "bill-statement-notice",
                 reason = "detected card bill/statement notice and spooled for card account update",
-                rawText = combinedText,
+                rawText = null,
                 amount = amount,
                 matchedIgnoreWord = matchedBillNotice,
                 notificationShown = notificationShown,
@@ -312,7 +313,7 @@ class NotificationReceiver : NotificationListenerService() {
                 packageName = packageName,
                 appName = appName
             )
-            val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4) else false
+            val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4, privacyMode) else false
             appendDiagnostic(
                 context,
                 source = "notification",
@@ -326,14 +327,16 @@ class NotificationReceiver : NotificationListenerService() {
                 nativeAccepted = spooled
             )
         } else if (amount != null || matchedTrigger != null || matchedIgnore != null) {
+            // Never persist rawText for ignored notifications so OTPs and private messages
+            // are not written to plaintext SharedPreferences diagnostics.
             appendDiagnostic(
                 context,
                 source = "notification",
                 stage = "native-notification",
                 decision = "ignored",
                 reason = nativeIgnoreReason(amount, matchedTrigger, matchedIgnore),
-                rawText = combinedText,
-                amount = amount,
+                rawText = null,
+                amount = if (matchedIgnore != null) null else amount,
                 matchedTriggerWord = matchedTrigger,
                 matchedIgnoreWord = matchedIgnore
             )
@@ -346,8 +349,7 @@ class NotificationReceiver : NotificationListenerService() {
             if (word.isEmpty()) continue
             val matched = when {
                 word.contains(" ") -> lowerText.contains(word)
-                word.length <= 3 -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerText)
-                else -> lowerText.contains(word)
+                else -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerText)
             }
             if (matched) return raw
         }
@@ -405,7 +407,12 @@ class NotificationReceiver : NotificationListenerService() {
         return CaptureQueue.append(context, "notification", payload, expectedOwner, expectedRevision)
     }
 
-    private fun showBillStatementNotification(context: Context, amount: String?, last4: String?): Boolean {
+    private fun showBillStatementNotification(
+        context: Context,
+        amount: String?,
+        last4: String?,
+        privacyMode: Boolean = false
+    ): Boolean {
         return try {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channelId = "one_wallet_capture"
@@ -417,14 +424,15 @@ class NotificationReceiver : NotificationListenerService() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Notifications for detected bank transactions and statements"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 }
                 notificationManager.createNotificationChannel(channel)
             }
 
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                putExtra("flutter_route", "/sync")
+                putExtra("flutter_route", "/review")
                 addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                data = android.net.Uri.parse("onewallet://sync?ts=${System.currentTimeMillis()}")
+                data = android.net.Uri.parse("onewallet://review?ts=${System.currentTimeMillis()}")
             }
             val reqCode = (System.currentTimeMillis() % 100000).toInt() + 2000
             val pendingIntent = PendingIntent.getActivity(
@@ -440,8 +448,8 @@ class NotificationReceiver : NotificationListenerService() {
                 Notification.Builder(context)
             }
 
-            val title = if (amount != null) "Statement notice: $amount" else "Bill statement detected"
-            val text = if (last4 != null) {
+            val title = if (privacyMode || amount == null) "Bill statement detected" else "Statement notice: $amount"
+            val text = if (!privacyMode && last4 != null) {
                 "Card ••$last4 · Tap to view upcoming statement."
             } else {
                 "Tap to review detected statement notice."
@@ -450,6 +458,7 @@ class NotificationReceiver : NotificationListenerService() {
             applyNotificationIcons(context, builder)
             builder.setContentTitle(title)
                 .setContentText(text)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 
@@ -461,7 +470,12 @@ class NotificationReceiver : NotificationListenerService() {
         }
     }
 
-    private fun showNotification(context: Context, amount: String?, last4: String?): Boolean {
+    private fun showNotification(
+        context: Context,
+        amount: String?,
+        last4: String?,
+        privacyMode: Boolean = false
+    ): Boolean {
         return try {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channelId = "one_wallet_capture"
@@ -473,6 +487,7 @@ class NotificationReceiver : NotificationListenerService() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Notifications for detected bank transactions and statements"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -496,8 +511,8 @@ class NotificationReceiver : NotificationListenerService() {
                 Notification.Builder(context)
             }
 
-            val title = if (amount != null) "Transaction detected: $amount" else "Transaction detected"
-            val text = if (last4 != null) {
+            val title = if (privacyMode || amount == null) "Transaction detected" else "Transaction detected: $amount"
+            val text = if (!privacyMode && last4 != null) {
                 "Account ••$last4 · Tap to review and save."
             } else {
                 "Tap to review and save."
@@ -506,6 +521,7 @@ class NotificationReceiver : NotificationListenerService() {
             applyNotificationIcons(context, builder)
             builder.setContentTitle(title)
                 .setContentText(text)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 
