@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.57] - 2026-12-25
+
+### Fixed
+- **Release blockers, security and data-corruption fixes** across the Flutter app, PWA and backend services, with permanent BDD regression suites.
+- **CI**: mcp-host guard no longer requires unbuilt firebase/functions output; formatted test files.
+
+---
+
 ## [1.0.56] - 2026-12-25
 
 ### Fixed
