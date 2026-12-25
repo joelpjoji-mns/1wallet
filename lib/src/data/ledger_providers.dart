@@ -1744,6 +1744,9 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<void> updatePreferences(LedgerPreferences preferences) =>
       updatePreferencesWith((_) => preferences);
 
+  // Local-only UI preferences (privacy mode, show-archived, home-widget
+  // layout/filters) deliberately do not count: they are per-device and
+  // must not mark the ledger dirty or trigger a cloud upload.
   static bool _hasSyncablePreferencesChange(
     LedgerPreferences before,
     LedgerPreferences after,
@@ -1756,16 +1759,6 @@ class LedgerController extends StateNotifier<LedgerState> {
         ) ||
         before.locale != after.locale ||
         before.startDayOfMonth != after.startDayOfMonth ||
-        !foundation.listEquals(before.homeWidgetOrder, after.homeWidgetOrder) ||
-        !foundation.listEquals(
-          before.homeWidgetHidden,
-          after.homeWidgetHidden,
-        ) ||
-        !foundation.mapEquals(before.homeWidgetSizes, after.homeWidgetSizes) ||
-        !foundation.mapEquals(
-          before.homeWidgetFilters,
-          after.homeWidgetFilters,
-        ) ||
         !foundation.listEquals(
           before.futureGenerationRules,
           after.futureGenerationRules,
@@ -1795,7 +1788,6 @@ class LedgerController extends StateNotifier<LedgerState> {
           before.dismissedNotificationIds,
           after.dismissedNotificationIds,
         ) ||
-        before.privacyModeEnabled != after.privacyModeEnabled ||
         before.smsCaptureEnabled != after.smsCaptureEnabled ||
         !foundation.listEquals(before.smsTriggerWords, after.smsTriggerWords) ||
         !foundation.listEquals(before.smsIgnoreWords, after.smsIgnoreWords) ||
@@ -1822,7 +1814,6 @@ class LedgerController extends StateNotifier<LedgerState> {
         ) ||
         before.hideSkippedInHistory != after.hideSkippedInHistory ||
         before.showExcludedAccounts != after.showExcludedAccounts ||
-        before.showArchivedAccounts != after.showArchivedAccounts ||
         !foundation.listEquals(before.automationRules, after.automationRules) ||
         !foundation.listEquals(before.savedTags, after.savedTags) ||
         !foundation.listEquals(before.loanPriorityIds, after.loanPriorityIds) ||
