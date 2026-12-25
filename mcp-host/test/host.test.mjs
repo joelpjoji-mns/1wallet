@@ -429,9 +429,18 @@ test("BDD: Both mcp-host and firebase/functions enforce engines.node >=24, CJS-s
     assert.ok(major >= 24, `${label} engines.node '${engine}' must be >=24`);
     assert.ok(!/^22(\.|$|x)/i.test(engine), `${label} engines.node must not pin Node 22.x`);
     assert.equal(pkg.overrides?.["jwks-rsa"], "3.2.2", `${label} must pin jwks-rsa override to 3.2.2`);
+    // lib/ is gitignored build output. mcp-host builds itself before its
+    // tests, but firebase/functions may not be built yet when this runs
+    // (CI runs this suite first), so accept the TypeScript source that
+    // compiles to the main target: lib/index.js <- src/index.ts,
+    // lib/src/cli.js <- src/cli.ts.
+    const mainSource = pkg.main
+      .replace(/^lib\//, "src/")
+      .replace(/^src\/src\//, "src/")
+      .replace(/\.js$/, ".ts");
     assert.ok(
-      existsSync(join(dir, pkg.main)),
-      `${label}/package.json main target '${pkg.main}' must exist after tsc build`,
+      existsSync(join(dir, pkg.main)) || existsSync(join(dir, mainSource)),
+      `${label}/package.json main target '${pkg.main}' (or its source '${mainSource}') must exist`,
     );
 
     const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8"));

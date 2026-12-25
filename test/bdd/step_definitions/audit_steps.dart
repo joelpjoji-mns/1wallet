@@ -131,7 +131,9 @@ void registerAuditSteps(BddContext context) {
   );
 
   context.then(
-    RegExp(r'^MainActivity validates internal routes and configures FLAG_SECURE$'),
+    RegExp(
+      r'^MainActivity validates internal routes and configures FLAG_SECURE$',
+    ),
     (_) async {
       final src = File(
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/MainActivity.kt',

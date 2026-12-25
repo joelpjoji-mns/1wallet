@@ -371,9 +371,7 @@ void main() {
     test(
       'restoreLedgerState blocks unmerged cloud restore when unsynced changes exist, but allows allowUnsyncedMerge',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'has_unsynced_changes': true,
-        });
+        SharedPreferences.setMockInitialValues({'has_unsynced_changes': true});
         final prefs = await SharedPreferences.getInstance();
         final repo = MemoryLedgerRepository(_cloudWallet());
         final container = ProviderContainer(
@@ -381,10 +379,7 @@ void main() {
             sharedPreferencesProvider.overrideWithValue(prefs),
             authRepositoryProvider.overrideWithValue(
               FakeAuthRepository(
-                currentUser: const AuthUser(
-                  id: _uid,
-                  email: 'cloud@test.com',
-                ),
+                currentUser: const AuthUser(id: _uid, email: 'cloud@test.com'),
               ),
             ),
             ledgerRepositoryProvider.overrideWithValue(repo),
@@ -396,10 +391,8 @@ void main() {
         await notifier.restoreLedgerState(_cloudWallet());
 
         await expectLater(
-          () => notifier.restoreLedgerState(
-            _cloudWallet(),
-            expectedUserId: _uid,
-          ),
+          () =>
+              notifier.restoreLedgerState(_cloudWallet(), expectedUserId: _uid),
           throwsA(
             isA<StateError>().having(
               (e) => e.message,

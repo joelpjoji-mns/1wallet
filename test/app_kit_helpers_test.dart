@@ -960,9 +960,7 @@ void main() {
     (tester) async {
       await tester.pumpWidget(
         _host(
-          const Center(
-            child: AppInlineSpinner(size: 22, color: Colors.white),
-          ),
+          const Center(child: AppInlineSpinner(size: 22, color: Colors.white)),
         ),
       );
       await tester.pump();

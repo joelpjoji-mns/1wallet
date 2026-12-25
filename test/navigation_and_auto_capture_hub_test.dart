@@ -80,55 +80,54 @@ void main() {
     },
   );
 
-  testWidgets(
-    'SettingsScreen exposes Categories and Dashboard widgets',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(430, 932));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets('SettingsScreen exposes Categories and Dashboard widgets', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final prefs = await SharedPreferences.getInstance();
-      final container = ProviderContainer(
-        overrides: authenticatedSampleOverrides(prefs: prefs),
-      );
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: authenticatedSampleOverrides(prefs: prefs),
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            theme: AppTheme.light(),
-            routerConfig: router,
-          ),
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
         ),
+      ),
+    );
+    await _pumpSettleFrames(tester);
+    router.go('/settings');
+    await _pumpSettleFrames(tester);
+
+    Future<void> verifyRouteTap(String label, String expectedPath) async {
+      final item = find.text(label);
+      await tester.scrollUntilVisible(
+        item,
+        300,
+        scrollable: find.byType(Scrollable).first,
       );
       await _pumpSettleFrames(tester);
-      router.go('/settings');
+      expect(item, findsOneWidget);
+      await tester.tap(item);
       await _pumpSettleFrames(tester);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        expectedPath,
+      );
+      router.pop();
+      await _pumpSettleFrames(tester);
+    }
 
-      Future<void> verifyRouteTap(String label, String expectedPath) async {
-        final item = find.text(label);
-        await tester.scrollUntilVisible(
-          item,
-          300,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await _pumpSettleFrames(tester);
-        expect(item, findsOneWidget);
-        await tester.tap(item);
-        await _pumpSettleFrames(tester);
-        expect(
-          router.routerDelegate.currentConfiguration.last.matchedLocation,
-          expectedPath,
-        );
-        router.pop();
-        await _pumpSettleFrames(tester);
-      }
-
-      await verifyRouteTap('Categories', '/categories');
-      await verifyRouteTap('Dashboard widgets', '/widgets');
-    },
-  );
+    await verifyRouteTap('Categories', '/categories');
+    await verifyRouteTap('Dashboard widgets', '/widgets');
+  });
 
   testWidgets(
     'Auto Capture hub links cleanly to SMS capture and Notification capture pages',
