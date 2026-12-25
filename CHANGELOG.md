@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.59] - 2026-12-25
+
+### Fixed
+- **Release signing & metadata parity**: Fail fast on unsigned `bundleRelease` AAB builds (`ONEWALLET_REQUIRE_RELEASE_SIGNING=true`), added `ITSAppUsesNonExemptEncryption` to iOS `Info.plist`, aligned `.release-please-manifest.json`, `mcp-host/package.json`, `kBuiltInReleaseHistory`, and Play Store/Fastlane changelogs to `1.0.59+59`.
+- **Regression guard**: Added automated parity test verifying `pubspec.yaml`, `mcp-host/package.json`, `.release-please-manifest.json`, and `kBuiltInReleaseHistory` versions stay synchronized.
+
+---
+
 ## [1.0.58] - 2026-12-25
 
 ### Fixed

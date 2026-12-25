@@ -192,6 +192,38 @@ void main() {
         expect(src, isNot(contains('2.2.89')));
       },
     );
+
+    test(
+      'release metadata versions stay synchronized across pubspec, mcp-host, release-please, and app_update_provider',
+      () {
+        final pubspec = File('pubspec.yaml').readAsStringSync();
+        final versionMatch = RegExp(
+          r'^version:\s*([^\s+]+)\+(\d+)',
+          multiLine: true,
+        ).firstMatch(pubspec);
+        expect(versionMatch, isNotNull);
+        final versionName = versionMatch!.group(1)!;
+        final versionCode = versionMatch.group(2)!;
+
+        final mcpPkg = File('mcp-host/package.json').readAsStringSync();
+        expect(mcpPkg, contains('"version": "$versionName"'));
+
+        final manifest = File(
+          '.release-please-manifest.json',
+        ).readAsStringSync();
+        expect(manifest, contains('".": "$versionName"'));
+
+        final updateProvider = File(
+          'lib/src/features/updates/app_update_provider.dart',
+        ).readAsStringSync();
+        expect(updateProvider, contains("versionName: '$versionName'"));
+        expect(updateProvider, contains('versionCode: $versionCode'));
+
+        final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+        expect(gradle, contains('ONEWALLET_REQUIRE_RELEASE_SIGNING'));
+        expect(gradle, contains('GradleException'));
+      },
+    );
   });
 
   group('Auth isolation regressions', () {

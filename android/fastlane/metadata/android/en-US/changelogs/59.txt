@@ -1,0 +1,3 @@
+- Fail fast on unsigned release AAB builds and enforce ONEWALLET_REQUIRE_RELEASE_SIGNING in Play Store publish CI
+- Aligned release-please manifest, mcp-host version, built-in release history, and Play Store changelogs to 1.0.59
+- Added ITSAppUsesNonExemptEncryption to iOS Info.plist and automated release-metadata parity regression test

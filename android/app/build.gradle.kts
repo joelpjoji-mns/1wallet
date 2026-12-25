@@ -78,7 +78,24 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // TODO: Add your own signing config for the release build.
+            val isBundleReleaseTask = gradle.startParameter.taskNames.any {
+                it.contains("bundle", ignoreCase = true) && it.contains("release", ignoreCase = true)
+            }
+            val requireReleaseSigning =
+                isBundleReleaseTask ||
+                    releaseProperty("ONEWALLET_REQUIRE_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true
+            if (!releaseSigningReady) {
+                if (requireReleaseSigning) {
+                    throw GradleException(
+                        "Release signing credentials are missing. Provide release-signing.properties.local " +
+                            "or ONEWALLET_RELEASE_* environment variables for release bundle builds.",
+                    )
+                }
+                logger.warn(
+                    "WARNING: ONEWALLET_RELEASE_* signing credentials not configured; " +
+                        "falling back to debug signing for non-bundle release verification build.",
+                )
+            }
             signingConfig = signingConfigs.getByName(
                 if (releaseSigningReady) "oneWalletRelease" else "debug",
             )
