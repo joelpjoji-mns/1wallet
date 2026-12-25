@@ -728,8 +728,19 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       if (shouldPull) {
         await _restoreFromCloud(user.id, metadata);
-      } else {
+      } else if (hasUnsyncedChanges ||
+          !userDoc.exists ||
+          reason.startsWith('manual')) {
         await uploadSnapshot(reason: reason);
+      } else {
+        // Nothing unsynced locally and cloud is not ahead — avoid a redundant
+        // upload (and unnecessary cloudRevision bump / "Syncing..." churn)
+        // when opening the Sync screen or resuming the app.
+        state = state.copyWith(
+          phase: CloudSyncPhase.idle,
+          error: null,
+          pendingUpload: false,
+        );
       }
       if (_pendingRemotePull &&
           _isCurrent(user.id, epoch) &&
@@ -891,27 +902,44 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     required Map<String, dynamic> restoreData,
     int? expectedLocalRevision,
   }) async {
-    final localRevision =
-        expectedLocalRevision ?? _ref.read(ledgerProvider).localRevision;
-    final localLedger = _ref.read(ledgerProvider);
-    final alignedLocal = localLedger.userId == userId
-        ? localLedger
-        : localLedger.copyWith(userId: userId);
-    final alignedCloud = cloudLedger.userId == userId
-        ? cloudLedger
-        : cloudLedger.copyWith(userId: userId);
+    // Retry up to 3 times if a background notification/SMS capture updates
+    // the local wallet while we are merging with the cloud snapshot.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final localLedger = _ref.read(ledgerProvider);
+      final localRevision = attempt == 0 && expectedLocalRevision != null
+          ? expectedLocalRevision
+          : localLedger.localRevision;
+      final alignedLocal = localLedger.userId == userId
+          ? localLedger
+          : localLedger.copyWith(userId: userId);
+      final alignedCloud = cloudLedger.userId == userId
+          ? cloudLedger
+          : cloudLedger.copyWith(userId: userId);
 
-    final mergedLedger = normalizeLedgerState(
-      mergeLedgerStates(cloud: alignedCloud, local: alignedLocal),
-      forceFullCategoryReferenceScan: true,
-    );
-    _ensureCurrent(userId, epoch);
+      final mergedLedger = normalizeLedgerState(
+        mergeLedgerStates(cloud: alignedCloud, local: alignedLocal),
+        forceFullCategoryReferenceScan: true,
+      );
+      _ensureCurrent(userId, epoch);
 
-    await _ledger.restoreLedgerState(
-      mergedLedger,
-      expectedUserId: userId,
-      expectedLocalRevision: localRevision,
-    );
+      try {
+        await _ledger.restoreLedgerState(
+          mergedLedger,
+          expectedUserId: userId,
+          expectedLocalRevision: localRevision,
+          allowUnsyncedMerge: true,
+        );
+        break;
+      } on StateError catch (e) {
+        if (attempt == 2 ||
+            !e.message.contains('local wallet changed')) {
+          rethrow;
+        }
+        debugPrint(
+          '_applyMergeWithCloud: local wallet changed mid-merge (attempt ${attempt + 1}), re-merging live state',
+        );
+      }
+    }
     _ensureCurrent(userId, epoch);
 
     final prefs = await SharedPreferences.getInstance();
@@ -1928,10 +1956,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         debugPrint(
           '_resolveUploadConflict: auto-merging local and cloud changes (attempt $_autoMergeAttemptCount)',
         );
-        // Wait for the enclosing uploadSnapshot task to clear `_uploadTask`
-        // before running the merge + upload cycle.
+        // Wait for the enclosing uploadSnapshot task to finish setting phase
+        // before running the automatic merge + upload cycle.
         unawaited(
-          Future<void>.delayed(Duration.zero, () async {
+          Future<void>.delayed(const Duration(milliseconds: 120), () async {
             if (!_isCurrent(userId, epoch)) return;
             await mergeWithCloud();
           }),

@@ -7,7 +7,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
-import '../../cloud_sync/cloud_sync_write_guard.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
@@ -58,15 +57,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             sync.error?.toLowerCase().contains('wallet changed') == true ||
             sync.error?.toLowerCase().contains('changed on another device') ==
                 true);
-    final localLatest = getLatestTransactionDate(state);
-    final cloudLatest = sync.cloudLatestTransactionAt;
-    final isCloudOlder =
-        localLatest != null &&
-        cloudLatest != null &&
-        cloudLatest.isBefore(localLatest);
-    final isCloudFewer =
-        sync.cloudTransactionCount != null &&
-        sync.cloudTransactionCount! < state.transactions.length;
 
     return AppScreen(
       title: 'Data & Sync',
@@ -212,40 +202,22 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: (isCloudOlder || isCloudFewer)
-                        ? AppSurfaces.panel(
-                            context,
-                            color: theme.colorScheme.errorContainer.withValues(
-                              alpha: 0.25,
-                            ),
-                          ).copyWith(
-                            border: Border.all(color: theme.colorScheme.error),
-                          )
-                        : AppSurfaces.panel(context),
+                    decoration: AppSurfaces.panel(context),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
                             Icon(
-                              (isCloudOlder || isCloudFewer)
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.compare_arrows_rounded,
-                              color: (isCloudOlder || isCloudFewer)
-                                  ? theme.colorScheme.error
-                                  : theme.colorScheme.primary,
+                              Icons.merge_rounded,
+                              color: theme.colorScheme.primary,
                             ),
                             const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: Text(
-                                (isCloudOlder || isCloudFewer)
-                                    ? 'Potential Data Downgrade Detected'
-                                    : 'Sync Conflict Detected',
+                                'Changes waiting to merge',
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.bold,
-                                  color: (isCloudOlder || isCloudFewer)
-                                      ? theme.colorScheme.error
-                                      : null,
                                 ),
                               ),
                             ),
@@ -253,142 +225,21 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
-                          (isCloudOlder || isCloudFewer)
-                              ? 'The cloud copy appears to be older or has fewer transactions than this device. Keeping this device will safely update the cloud.'
-                              : 'Choose which complete wallet copy to keep. This replaces the other copy.',
+                          '1Wallet always merges changes from this device, web, and MCP so nothing is overwritten. Tap below to retry merging now.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
-                        Table(
-                          columnWidths: const {
-                            0: FlexColumnWidth(2),
-                            1: FlexColumnWidth(2.5),
-                            2: FlexColumnWidth(2.5),
-                          },
-                          children: [
-                            TableRow(
-                              children: [
-                                const SizedBox.shrink(),
-                                Text(
-                                  'This Device',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'Cloud Copy',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const TableRow(
-                              children: [
-                                SizedBox(height: AppSpacing.xs),
-                                SizedBox(height: AppSpacing.xs),
-                                SizedBox(height: AppSpacing.xs),
-                              ],
-                            ),
-                            TableRow(
-                              children: [
-                                Text(
-                                  'Latest Record',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                Text(
-                                  localLatest != null
-                                      ? DateFormat.yMMMd().format(localLatest)
-                                      : 'None',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  cloudLatest != null
-                                      ? DateFormat.yMMMd().format(cloudLatest)
-                                      : 'Unknown',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: isCloudOlder
-                                        ? theme.colorScheme.error
-                                        : null,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const TableRow(
-                              children: [
-                                SizedBox(height: AppSpacing.xxs),
-                                SizedBox(height: AppSpacing.xxs),
-                                SizedBox(height: AppSpacing.xxs),
-                              ],
-                            ),
-                            TableRow(
-                              children: [
-                                Text(
-                                  'Transactions',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                Text(
-                                  '${state.transactions.length}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  sync.cloudTransactionCount != null
-                                      ? '${sync.cloudTransactionCount}'
-                                      : 'Unknown',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: isCloudFewer
-                                        ? theme.colorScheme.error
-                                        : null,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: [
-                            AppActionButton(
-                              prominent: true,
-                              onPressed: isWorking
-                                  ? null
-                                  : () => ref
-                                        .read(
-                                          cloudSyncControllerProvider.notifier,
-                                        )
-                                        .mergeWithCloud(),
-                              icon: Icons.merge_rounded,
-                              label: 'Merge both copies',
-                            ),
-                            AppActionButton(
-                              onPressed: isWorking
-                                  ? null
-                                  : _confirmOverwriteCloud,
-                              icon: Icons.cloud_upload_outlined,
-                              label: (isCloudOlder || isCloudFewer)
-                                  ? 'Keep this device & update cloud'
-                                  : 'Overwrite cloud with this device',
-                            ),
-                            AppActionButton(
-                              onPressed: isWorking
-                                  ? null
-                                  : () => _confirmUseCloudCopy(
-                                      isCloudOlder: isCloudOlder,
-                                    ),
-                              icon: Icons.cloud_download_outlined,
-                              label: 'Use cloud copy',
-                            ),
-                          ],
+                        AppActionButton(
+                          prominent: true,
+                          onPressed: isWorking
+                              ? null
+                              : () => ref
+                                    .read(cloudSyncControllerProvider.notifier)
+                                    .mergeWithCloud(),
+                          icon: Icons.merge_rounded,
+                          label: 'Merge & sync now',
                         ),
                       ],
                     ),
@@ -657,66 +508,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
       ),
     );
   }
-
-  Future<void> _confirmUseCloudCopy({bool isCloudOlder = false}) async {
-    final localLatest = getLatestTransactionDate(ref.read(ledgerProvider));
-    final cloudLatest = ref
-        .read(cloudSyncControllerProvider)
-        .cloudLatestTransactionAt;
-
-    final String message;
-    final String title;
-    final String action;
-
-    if (isCloudOlder) {
-      title = 'Replace with older cloud copy?';
-      message =
-          'WARNING: The cloud copy is older than your device records!\n\n'
-          '• Local latest record: ${localLatest != null ? DateFormat.yMMMd().format(localLatest) : 'None'}\n'
-          '• Cloud latest record: ${cloudLatest != null ? DateFormat.yMMMd().format(cloudLatest) : 'Older'}\n\n'
-          'Using the cloud copy will replace your device data with older records and you may lose recent transactions. Are you sure you want to proceed?';
-      action = 'Discard local & use cloud';
-    } else {
-      title = 'Use cloud wallet?';
-      message =
-          'This replaces the wallet on this device with the cloud copy. Unsynced local changes will be discarded.';
-      action = 'Use cloud copy';
-    }
-
-    final confirmed = await _confirmReplacement(
-      title: title,
-      message: message,
-      action: action,
-    );
-    if (!confirmed || !mounted) return;
-    await ref.read(cloudSyncControllerProvider.notifier).useCloudCopy();
-  }
-
-  Future<void> _confirmOverwriteCloud() async {
-    final confirmed = await _confirmReplacement(
-      title: 'Overwrite cloud wallet?',
-      message:
-          'This replaces the cloud wallet on your other devices with this device’s complete wallet.',
-      action: 'Overwrite cloud',
-    );
-    if (!confirmed || !mounted) return;
-    await ref
-        .read(cloudSyncControllerProvider.notifier)
-        .overwriteCloudWithLocal();
-  }
-
-  Future<bool> _confirmReplacement({
-    required String title,
-    required String message,
-    required String action,
-  }) => showAppConfirmDialog(
-    context,
-    title: title,
-    message: message,
-    confirmLabel: action,
-    destructive: true,
-    barrierDismissible: true,
-  );
 
   String _phaseLabel(CloudSyncState sync) {
     switch (sync.phase) {

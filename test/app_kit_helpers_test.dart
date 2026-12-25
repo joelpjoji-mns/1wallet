@@ -954,4 +954,26 @@ void main() {
       expect(size.width, closeTo(20, 0.01));
     },
   );
+
+  testWidgets(
+    'AppInlineSpinner always renders a square rounded-cap ring with visible track',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          const Center(
+            child: AppInlineSpinner(size: 22, color: Colors.white),
+          ),
+        ),
+      );
+      await tester.pump();
+      final finder = find.byType(CircularProgressIndicator);
+      final indicator = tester.widget<CircularProgressIndicator>(finder);
+      final size = tester.getSize(finder);
+      expect(size.width, closeTo(22, 0.01));
+      expect(size.height, closeTo(22, 0.01));
+      expect(indicator.strokeWidth, greaterThanOrEqualTo(2.5));
+      expect(indicator.strokeCap, StrokeCap.round);
+      expect(indicator.backgroundColor, isNotNull);
+    },
+  );
 }

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.56] - 2026-12-25
+
+### Fixed
+- **Cloud auto-merge & manual Merge failing with `"Local changes are waiting to be uploaded."`**: Added `allowUnsyncedMerge: true` on `LedgerController.restoreLedgerState()` used exclusively by `_applyMergeWithCloud()` (normal unmerged restores keep the safety guard intact), added a 3-attempt live retry if a notification/SMS capture arrives mid-merge, and delayed post-conflict auto-merge so `uploadSnapshot()` finishes settling before `mergeWithCloud()` runs.
+- **Simplified Sync conflict UX**: Removed the destructive **Overwrite cloud with this device** and **Use cloud copy** override buttons and conflict table from `Data & Sync`; 1Wallet now always merges changes with a single **Merge & sync now** retry action if offline.
+- **`AppInlineSpinner` tiny-dot glitch**: Added `strokeCap: StrokeCap.round`, `strokeWidth: 2.5`, and a subtle translucent `backgroundColor` track ring so inline spinners across `Data & Sync` and the rest of the app always read clearly as a circular progress ring at every animation frame.
+- **Redundant cloud uploads on Sync screen open / resume**: Updated `CloudSyncController.fullSync` to skip `uploadSnapshot()` when there are no unsynced local changes, the user doc already exists, and the sync was not manually triggered.
+
+---
+
 ## [1.0.55] - 2026-12-24
 
 ### Fixed

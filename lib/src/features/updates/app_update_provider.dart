@@ -180,6 +180,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.56',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.56',
+    versionCode: 56,
+    runtimeVersion: '1.0.56',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-25T09:35:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Fixed automatic and manual cloud Merge failing with "Local changes are waiting to be uploaded." by adding allowUnsyncedMerge and retrying if a notification arrives mid-merge',
+        'Removed destructive Overwrite cloud / Use cloud copy override buttons so Data & Sync always merges changes',
+        'Fixed AppInlineSpinner rendering as a tiny dot inside the Data & Sync status badge by adding a visible track ring and rounded stroke cap',
+        'Skipped redundant cloud uploads in fullSync when opening Data & Sync or resuming with no unsynced local changes',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.55',
     platform: 'android',
     channel: 'stable',

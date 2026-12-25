@@ -3915,9 +3915,15 @@ class AppInlineSpinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveColor = color ?? Theme.of(context).colorScheme.primary;
     return SizedBox.square(
       dimension: size,
-      child: CircularProgressIndicator(strokeWidth: 2, color: color),
+      child: CircularProgressIndicator(
+        strokeWidth: 2.5,
+        strokeCap: StrokeCap.round,
+        color: effectiveColor,
+        backgroundColor: effectiveColor.withValues(alpha: 0.2),
+      ),
     );
   }
 }

@@ -367,5 +367,55 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test(
+      'restoreLedgerState blocks unmerged cloud restore when unsynced changes exist, but allows allowUnsyncedMerge',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'has_unsynced_changes': true,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final repo = MemoryLedgerRepository(_cloudWallet());
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            authRepositoryProvider.overrideWithValue(
+              FakeAuthRepository(
+                currentUser: const AuthUser(
+                  id: _uid,
+                  email: 'cloud@test.com',
+                ),
+              ),
+            ),
+            ledgerRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(ledgerProvider.notifier);
+        await notifier.restoreLedgerState(_cloudWallet());
+
+        await expectLater(
+          () => notifier.restoreLedgerState(
+            _cloudWallet(),
+            expectedUserId: _uid,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('Local changes are waiting to be uploaded.'),
+            ),
+          ),
+        );
+
+        final mergedRevision = await notifier.restoreLedgerState(
+          _cloudWallet(),
+          expectedUserId: _uid,
+          allowUnsyncedMerge: true,
+        );
+        expect(mergedRevision, greaterThan(0));
+      },
+    );
   });
 }

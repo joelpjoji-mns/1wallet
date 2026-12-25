@@ -1648,6 +1648,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     LedgerState next, {
     String? expectedUserId,
     int? expectedLocalRevision,
+    bool allowUnsyncedMerge = false,
   }) => _runMutation(() async {
     if (expectedUserId != null && _activeUser?.userId != expectedUserId) {
       throw const StaleLedgerSessionException();
@@ -1658,7 +1659,8 @@ class LedgerController extends StateNotifier<LedgerState> {
     }
     final prefs = await SharedPreferences.getInstance();
     _checkSession();
-    if (expectedUserId != null &&
+    if (!allowUnsyncedMerge &&
+        expectedUserId != null &&
         (prefs.getBool('has_unsynced_changes') ?? false)) {
       throw StateError('Local changes are waiting to be uploaded.');
     }
