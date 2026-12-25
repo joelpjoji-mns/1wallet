@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.58] - 2026-12-25
+
+### Fixed
+- **Local UI preferences no longer trigger cloud sync**: privacy mode, show-archived and home-widget layout/filter changes are per-device and no longer mark the ledger dirty.
+
+---
+
 ## [1.0.57] - 2026-12-25
 
 ### Fixed
