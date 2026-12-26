@@ -301,10 +301,70 @@ class _WorkflowsHero extends StatelessWidget {
                     ),
                   ),
                 ],
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const _WorkflowMiniStep(number: '1', label: 'Match'),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const _WorkflowMiniStep(number: '2', label: 'Change'),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const _WorkflowMiniStep(number: '3', label: 'Automatic'),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                TextButton(
+                  style: AppButtonStyles.compact(context),
+                  onPressed: () => context.push('/guides/workflows'),
+                  child: AppButtonLabel(
+                    icon: Icons.play_circle_outline_rounded,
+                    label: 'Watch walkthrough',
+                  ),
+                ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _WorkflowMiniStep extends StatelessWidget {
+  const _WorkflowMiniStep({required this.number, required this.label});
+
+  final String number;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: AppSpacing.xxxs,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        '$number. $label',
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: scheme.primary,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }

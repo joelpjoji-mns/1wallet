@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:developer' as developer;
+
 import 'package:crypto/crypto.dart';
 import 'package:firebase_core/firebase_core.dart';
 
@@ -179,6 +180,31 @@ class AppUpdateRelease {
 enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
+  AppUpdateRelease(
+    id: '1.0.63',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.63',
+    versionCode: 63,
+    runtimeVersion: '1.0.63',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-26T13:10:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Redesigned Feature Guides & Workflows with live real-screen walkthroughs, animated cursor hover/click ripples, real account filtering, drawer reveals, and floating tooltips',
+        'Added real BottomIslandNavBar + floating + FAB in walkthroughs with GlobalKey-accurate targeting',
+      ],
+      bugFixes: const [
+        'Made Accounts cards more compact with balanced spacing and fixed overlapping drag handle and chevron',
+        'Fixed Reduce Motion auto-skipping Step 1 in Feature Guides',
+      ],
+      notes: const [],
+    ),
+  ),
   AppUpdateRelease(
     id: '1.0.62',
     platform: 'android',
@@ -2794,8 +2820,7 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
         );
         if (!mounted) return;
         state = state.copyWith(
-          notificationWarning:
-              'The update notification could not be shown. You can still download and install the update here.',
+          notificationWarning: 'The update notification could not be shown. You can still download and install the update here.',
         );
       }
     }

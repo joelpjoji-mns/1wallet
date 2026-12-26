@@ -1,2 +1,4 @@
-- MCP can now dismiss pending capture candidates after recording a transaction elsewhere
-- Paired candidates dismiss together; approved items are never touched
+- Redesigned Feature Guides & Workflows with live real-screen walkthroughs, animated cursor hover/click ripples, real account filtering, drawer reveals, and floating tooltips
+- Added real BottomIslandNavBar + floating + FAB in walkthroughs with GlobalKey-accurate targeting
+- Made Accounts cards more compact with balanced spacing and fixed overlapping drag handle and chevron
+- Fixed Reduce Motion auto-skipping Step 1 in Feature Guides

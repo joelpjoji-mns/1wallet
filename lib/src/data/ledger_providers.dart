@@ -688,19 +688,31 @@ class LedgerController extends StateNotifier<LedgerState> {
     LedgerState? initialState,
     LedgerUserIdentity? initialUser,
     this.preloadedFromPrefs = false,
+    this.isPreview = false,
   }) : _setLoadState = setLoadState ?? _ignoreLoadState,
        _activeUser = initialUser,
        super(
          initialState ??
              emptyLedgerState(userId: initialUser?.userId ?? 'local-user'),
        ) {
-    unawaited(_loadPersistedLedger());
+    if (isPreview) {
+      _setLoadState(
+        LedgerLoadState.ready(hasPersistedLedger: _hasWalletData(state)),
+      );
+    } else {
+      unawaited(_loadPersistedLedger());
+    }
   }
 
   final LedgerRepository _repository;
   final void Function(LedgerLoadState) _setLoadState;
   LedgerUserIdentity? _activeUser;
   final bool preloadedFromPrefs;
+
+  /// When true, this controller serves static in-memory sample data (e.g.
+  /// inside Feature Guides) and never loads from disk, starts SMS/notification
+  /// spool polling, or runs startup maintenance.
+  final bool isPreview;
   int _sessionEpoch = 0;
   int? _runningEpoch;
   Future<void> _writeTail = Future<void>.value();

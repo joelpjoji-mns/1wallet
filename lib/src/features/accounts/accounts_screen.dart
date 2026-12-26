@@ -156,6 +156,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     )
                   : AppResponsiveLayout(
                       mobile: ReorderableListView.builder(
+                        buildDefaultDragHandles: false,
                         header: _buildListHeader(context, state, rows),
                         padding: EdgeInsets.only(
                           bottom:
@@ -195,7 +196,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                             padding: const EdgeInsets.only(
                               bottom: AppSpacing.xs,
                             ),
-                            child: _AccountRow(state: state, account: account),
+                            child: _AccountRow(
+                              state: state,
+                              account: account,
+                              dragIndex: index,
+                            ),
                           );
                         },
                       ),
@@ -266,9 +271,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               child: Text(
                 'Accounts\n${rows.length} in current order',
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w900),
               ),
             ),
           ],
@@ -357,10 +361,15 @@ class _CurrencySummaryHeader extends StatelessWidget {
 }
 
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.state, required this.account});
+  const _AccountRow({
+    required this.state,
+    required this.account,
+    this.dragIndex,
+  });
 
   final LedgerState state;
   final Account account;
+  final int? dragIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -405,6 +414,7 @@ class _AccountRow extends StatelessWidget {
     }
 
     return PremiumRow(
+      compact: true,
       icon: accountIcon(account),
       title: account.name,
       subtitle: [
@@ -418,6 +428,23 @@ class _AccountRow extends StatelessWidget {
       meta: metaText,
       metaSubtitle: metaSubtitleText,
       iconColor: accountDisplayColor(account),
+      showDisclosure: dragIndex == null,
+      endTrailing: dragIndex == null
+          ? null
+          : ReorderableDragStartListener(
+              index: dragIndex!,
+              child: Tooltip(
+                message: 'Drag to reorder',
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
       onTap: () => context.push('/account/${account.id}'),
     );
   }

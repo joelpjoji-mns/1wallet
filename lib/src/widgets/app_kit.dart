@@ -667,9 +667,7 @@ class AppScreen extends StatelessWidget {
                     constraints: BoxConstraints(maxWidth: maxWidth),
                     child: AppHeader(
                       title: title,
-                      onMenuPressed: isDesktop
-                          ? null
-                          : onMenuPressed, // Hide menu button on desktop since drawer is persistent
+                      onMenuPressed: isDesktop ? null : onMenuPressed, // Hide menu button on desktop since drawer is persistent
                       menuIndicator: menuIndicator,
                       actions: actions,
                     ),
@@ -841,9 +839,8 @@ class AppHeader extends StatelessWidget {
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(fontWeight: FontWeight.w800),
       ),
       leading: onMenuPressed != null
           ? AppMenuAction(
@@ -1348,18 +1345,16 @@ class SectionCard extends StatelessWidget {
       children: [
         Text(
           title,
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w900),
         ),
         if (subtitle != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xxxs),
             child: Text(
               subtitle!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
       ],
@@ -1492,9 +1487,8 @@ class MetricTile extends StatelessWidget {
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                   ],
@@ -1504,9 +1498,8 @@ class MetricTile extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   label,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
               const SizedBox(height: AppSpacing.xxxs),
@@ -1519,9 +1512,8 @@ class MetricTile extends StatelessWidget {
                   child: Text(
                     value,
                     maxLines: 1,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w900),
                   ),
                 )
               else
@@ -1531,9 +1523,8 @@ class MetricTile extends StatelessWidget {
                   overflow: valueMaxLines == null
                       ? null
                       : TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w900),
                 ),
             ],
           ),
@@ -2143,6 +2134,9 @@ class PremiumRow extends StatelessWidget {
     this.iconColor,
     this.selected = false,
     this.trailing,
+    this.endTrailing,
+    this.showDisclosure = true,
+    this.compact = false,
     this.onLongPress,
     this.glass = false,
   });
@@ -2156,6 +2150,17 @@ class PremiumRow extends StatelessWidget {
   final Color? iconColor;
   final bool selected;
   final Widget? trailing;
+
+  /// Optional widget rendered inline on the trailing (right) edge next to the
+  /// disclosure icon, instead of stacked beneath the subtitle.
+  final Widget? endTrailing;
+
+  /// Whether to render the default chevron/check disclosure icon on the right.
+  final bool showDisclosure;
+
+  /// Uses tighter vertical padding and smaller leading badge for dense lists.
+  final bool compact;
+
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -2175,37 +2180,46 @@ class PremiumRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final badgeSize = compact ? 36.0 : 40.0;
     final leading = Container(
-      width: 40,
-      height: 40,
+      width: badgeSize,
+      height: badgeSize,
       decoration: BoxDecoration(
         color: iconColor ?? scheme.surfaceContainerHighest,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: iconWidget ?? Icon(icon, color: scheme.onSurface, size: 20),
+      child:
+          iconWidget ??
+          Icon(icon, color: scheme.onSurface, size: compact ? 18 : 20),
     );
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: scheme.onSurface,
-          ),
+          style:
+              (compact
+                      ? Theme.of(context).textTheme.titleSmall
+                      : Theme.of(context).textTheme.titleMedium)
+                  ?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                    height: compact ? 1.15 : null,
+                  ),
         ),
         if (subtitle != null) ...[
           const SizedBox(height: AppSpacing.xxxs),
           Text(
             subtitle!,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: compact ? 1.25 : null,
+            ),
           ),
         ],
         if (meta != null || metaSubtitle != null) ...[
-          const SizedBox(height: AppSpacing.xs),
+          SizedBox(height: compact ? AppSpacing.xxs : AppSpacing.xs),
           Wrap(
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xxxs,
@@ -2216,6 +2230,7 @@ class PremiumRow extends StatelessWidget {
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: selected ? scheme.primary : scheme.onSurfaceVariant,
                     fontWeight: FontWeight.w700,
+                    height: compact ? 1.15 : null,
                   ),
                 ),
               if (metaSubtitle != null)
@@ -2223,6 +2238,7 @@ class PremiumRow extends StatelessWidget {
                   metaSubtitle!,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant.withAlphaFactor(0.8),
+                    height: compact ? 1.15 : null,
                   ),
                 ),
             ],
@@ -2234,9 +2250,22 @@ class PremiumRow extends StatelessWidget {
         ],
       ],
     );
-    final disclosure = selected
+    final disclosureIcon = selected
         ? Icon(Icons.check_circle_rounded, color: scheme.primary)
         : Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant);
+    final Widget? disclosure = switch ((endTrailing, showDisclosure)) {
+      (final Widget end, true) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          end,
+          const SizedBox(width: AppSpacing.xxs),
+          disclosureIcon,
+        ],
+      ),
+      (final Widget end, false) => end,
+      (null, true) => disclosureIcon,
+      (null, false) => null,
+    };
     final stack = MediaQuery.textScalerOf(context).scale(14) > 20;
 
     final content = Material(
@@ -2246,15 +2275,20 @@ class PremiumRow extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.md,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? AppSpacing.sm + 2 : AppSpacing.md,
+            vertical: compact ? AppSpacing.xs + 2 : AppSpacing.md,
           ),
           child: stack
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(children: [leading, const Spacer(), disclosure]),
+                    Row(
+                      children: [
+                        leading,
+                        if (disclosure != null) ...[const Spacer(), disclosure],
+                      ],
+                    ),
                     const SizedBox(height: AppSpacing.xs),
                     details,
                   ],
@@ -2262,10 +2296,12 @@ class PremiumRow extends StatelessWidget {
               : Row(
                   children: [
                     leading,
-                    const SizedBox(width: AppSpacing.md),
+                    SizedBox(width: compact ? AppSpacing.sm : AppSpacing.md),
                     Expanded(child: details),
-                    const SizedBox(width: AppSpacing.xs),
-                    disclosure,
+                    if (disclosure != null) ...[
+                      SizedBox(width: compact ? AppSpacing.xxs : AppSpacing.xs),
+                      disclosure,
+                    ],
                   ],
                 ),
         ),
@@ -2324,13 +2360,11 @@ class InfoRow extends StatelessWidget {
     final color = tone.resolve(scheme, standard: scheme.onSurface);
     final labelText = Text(
       label,
-      style: Theme.of(
-        context,
-      ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(color: scheme.onSurfaceVariant),
     );
-    final valueStyle = Theme.of(
-      context,
-    ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: color);
+    final valueStyle = Theme.of(context).textTheme.titleSmall
+        ?.copyWith(fontWeight: FontWeight.w800, color: color);
     final stack = MediaQuery.textScalerOf(context).scale(14) > 20;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -2614,9 +2648,8 @@ class EmptyState extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
@@ -3845,9 +3878,8 @@ class AppSheetHandle extends StatelessWidget {
         width: 36,
         height: 4,
         decoration: BoxDecoration(
-          color: Theme.of(
-            context,
-          ).colorScheme.onSurfaceVariant.withValues(alpha: 0.24),
+          color: Theme.of(context).colorScheme.onSurfaceVariant
+              .withValues(alpha: 0.24),
           borderRadius: BorderRadius.circular(AppRadii.pill),
         ),
       ),
