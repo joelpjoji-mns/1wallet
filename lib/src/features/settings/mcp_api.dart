@@ -769,8 +769,11 @@ class McpTokensController extends StateNotifier<McpTokensState> {
       final removed = await _api.cleanupInactiveTokens(idToken);
       final refreshed = await _api.listTokens(idToken);
       state = state.copyWith(
-        tokens: refreshed,
+        tokens: refreshed.tokens,
+        maxActiveTokens: refreshed.maxActiveTokens,
+        maxTotalTokens: refreshed.maxTotalTokens,
         submitting: false,
+        loaded: true,
         clearError: true,
       );
       return removed;

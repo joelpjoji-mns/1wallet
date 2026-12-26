@@ -82,13 +82,13 @@ void main() {
         final sampleTx = base.transactions.first;
         final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Trip']);
         final tx2 = sampleTx.copyWith(id: 'tx-2', tags: ['work', 'Personal']);
-        final rule = AutomationRule(
+        const rule = AutomationRule(
           id: 'rule-1',
           name: 'Auto tag work',
-          anyTags: const ['Work'],
-          excludeTags: const ['Personal'],
-          addTags: const ['work'],
-          removeTags: const ['Trip'],
+          anyTags: ['Work'],
+          excludeTags: ['Personal'],
+          addTags: ['work'],
+          removeTags: ['Trip'],
         );
         final initial = base.copyWith(
           transactions: [...base.transactions, tx1, tx2],
@@ -137,11 +137,11 @@ void main() {
         final base = sampleLedgerState();
         final sampleTx = base.transactions.first;
         final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Keep']);
-        final rule = AutomationRule(
+        const rule = AutomationRule(
           id: 'rule-1',
           name: 'Auto tag work',
-          anyTags: const ['Work', 'Keep'],
-          addTags: const ['work'],
+          anyTags: ['Work', 'Keep'],
+          addTags: ['work'],
         );
         final initial = base.copyWith(
           transactions: [...base.transactions, tx1],

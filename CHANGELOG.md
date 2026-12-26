@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.61] - 2026-12-26
+
+### Fixed
+- **MCP token cleanup compile error**: Fixed `McpTokensController.cleanupInactive()` passing `McpTokenListResult` instead of `refreshed.tokens` (and synced `maxActiveTokens`, `maxTotalTokens`, and `loaded`), backed by a behavioral unit test.
+- **Code health & SDK alignment**: Wrapped single-line guard in curly braces in `cloud_sync_controller.dart`, removed orphaned `DrawerMetricCard` / `DrawerInfoChip` from `main_drawer_components.dart`, aligned root `pubspec.yaml` Dart SDK constraint to `^3.13.0` (matching vendored `g1455`), and cleaned up `const` lints in `test/ledger_merge_conflict_test.dart` and `test/tags_management_test.dart`.
+
+---
+
 ## [1.0.60] - 2026-12-25
 
 ### Fixed

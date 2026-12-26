@@ -1,10 +1,53 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:one_wallet_flutter/src/data/ledger_merge.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/features/settings/mcp_api.dart';
+
+class _FakeMcpTokensApi implements McpTokensApi {
+  _FakeMcpTokensApi({required this.removedCount, required this.listResult});
+
+  final int removedCount;
+  final McpTokenListResult listResult;
+  int listCalls = 0;
+
+  @override
+  String? get mcpServerUrl => 'https://example.invalid/mcp';
+
+  @override
+  String? get configErrorMessage => null;
+
+  @override
+  Future<int> cleanupInactiveTokens(String idToken) async => removedCount;
+
+  @override
+  Future<McpTokenListResult> listTokens(String idToken) async {
+    listCalls += 1;
+    return listResult;
+  }
+
+  @override
+  Future<CreatedMcpToken> createToken({
+    required String idToken,
+    required String name,
+    required McpTokenScope scope,
+    int? expiresInMinutes,
+    int? expiresInDays,
+    DateTime? expiresAt,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteToken(String idToken, String tokenId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<McpTokenRecord> revokeToken(String idToken, String tokenId) =>
+      throw UnimplementedError();
+}
 
 LedgerState _baseState({
   List<Account> accounts = const [],
@@ -23,12 +66,12 @@ LedgerState _baseState({
 
 void main() {
   test('detectLedgerMergeConflicts returns empty for additive-only merges', () {
-    final acc1 = Account(
+    const acc1 = Account(
       id: 'acc-1',
       name: 'Bank',
       type: 'bank',
       currency: 'USD',
-      openingBalance: const Money(amountMinor: 1000, currency: 'USD'),
+      openingBalance: Money(amountMinor: 1000, currency: 'USD'),
     );
     final txCloud = TransactionRecord(
       id: 'tx-cloud',
@@ -61,16 +104,16 @@ void main() {
   test(
     'detectLedgerMergeConflicts flags concurrent edits to existing records and merchant rules',
     () {
-      final accCloud = Account(
+      const accCloud = Account(
         id: 'acc-1',
         name: 'Bank Cloud',
         type: 'bank',
         currency: 'USD',
-        openingBalance: const Money(amountMinor: 1000, currency: 'USD'),
+        openingBalance: Money(amountMinor: 1000, currency: 'USD'),
       );
       final accLocal = accCloud.copyWith(name: 'Bank Local');
 
-      final catCloud = const Category(
+      const catCloud = Category(
         id: 'cat-1',
         name: 'Food',
         kind: 'expense',
@@ -146,14 +189,50 @@ void main() {
 
   test(
     'McpTokensController.cleanupInactive refreshes from listTokens instead of local clock filter',
-    () {
-      final src = File(
-        'lib/src/features/settings/mcp_api.dart',
-      ).readAsStringSync();
-      expect(
-        src,
-        contains('final refreshed = await _api.listTokens(idToken);'),
+    () async {
+      final serverToken = McpTokenRecord(
+        id: 'tok-active',
+        name: 'Server active token',
+        tokenPrefix: '1w_test',
+        scope: McpTokenScope.read,
+        status: McpTokenStatus.active,
+        createdAt: DateTime.utc(2026, 6, 1),
+        // Intentionally in the past relative to local clock to prove the
+        // controller trusts the server listTokens() response rather than
+        // filtering locally with DateTime.now().
+        expiresAt: DateTime.utc(2020, 1, 1),
+        revokedAt: null,
+        lastUsedAt: null,
       );
+      final fakeApi = _FakeMcpTokensApi(
+        removedCount: 2,
+        listResult: McpTokenListResult(
+          tokens: [serverToken],
+          maxActiveTokens: 7,
+          maxTotalTokens: 25,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          mcpTokensApiProvider.overrideWithValue(fakeApi),
+          mcpPreviewConnectedProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final removed = await container
+          .read(mcpTokensControllerProvider.notifier)
+          .cleanupInactive();
+      final state = container.read(mcpTokensControllerProvider);
+
+      expect(removed, 2);
+      expect(fakeApi.listCalls, 1);
+      expect(state.tokens, [serverToken]);
+      expect(state.maxActiveTokens, 7);
+      expect(state.maxTotalTokens, 25);
+      expect(state.loaded, isTrue);
+      expect(state.submitting, isFalse);
+      expect(state.error, isNull);
     },
   );
 

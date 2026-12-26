@@ -2303,8 +2303,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     // which refuses to overwrite unsynced local edits regardless of what
     // triggered the call.
     final cloudState = _cloudWriteStateFromDocData(snapshot.data());
-    if (cloudState.updatedAt == null && cloudState.cloudRevision == null)
+    if (cloudState.updatedAt == null && cloudState.cloudRevision == null) {
       return;
+    }
 
     final metadata = state.metadata ?? await CloudSyncMetadata.load();
     if (!_isCurrent(user.id, epoch)) return;
