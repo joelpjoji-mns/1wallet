@@ -1055,6 +1055,22 @@ test("BDD: idempotency, bulk create, planned occurrences, exists check, match_ac
         currency: "INR",
         accountHint: "4321",
         rawText: "Spent Rs 450 at Swiggy on XX4321",
+        pairedCandidateId: "cap-3",
+      },
+      {
+        id: "cap-3",
+        status: "pending",
+        source: "notification",
+        merchant: "Swiggy credit leg",
+        amountMinor: 45000,
+        pairedCandidateId: "cap-1",
+      },
+      {
+        id: "cap-4",
+        status: "rejected",
+        source: "sms",
+        merchant: "Already dismissed",
+        amountMinor: 2000,
       },
       {
         id: "cap-2",
@@ -1226,8 +1242,43 @@ test("BDD: idempotency, bulk create, planned occurrences, exists check, match_ac
 
   // 8. list_capture_candidates returns open pending notifications by default
   const pendingCaps = await callAs(readAuth, "list_capture_candidates", {});
-  assert.equal(pendingCaps.structuredContent.count, 1);
+  assert.equal(pendingCaps.structuredContent.count, 2);
   assert.equal(pendingCaps.structuredContent.captureCandidates[0].id, "cap-1");
+
+  // 9. dismiss_capture_candidates rejects pending + paired, is idempotent,
+  //    never touches approved, and reports unknown IDs per item
+  const dismissed = await callAs(writeAuth, "dismiss_capture_candidates", {
+    candidateIds: ["cap-1", "cap-2", "cap-4", "cap-missing"],
+  });
+  assert.equal(dismissed.isError, undefined);
+  assert.equal(dismissed.structuredContent.dismissedCount, 2); // cap-1 + paired cap-3
+  assert.equal(dismissed.structuredContent.alreadyDismissedCount, 1); // cap-4
+  const byId = Object.fromEntries(
+    dismissed.structuredContent.results.map((r) => [r.id, r.status]),
+  );
+  assert.equal(byId["cap-1"], "dismissed");
+  assert.equal(byId["cap-3"], "dismissed");
+  assert.equal(byId["cap-2"], "not_pending");
+  assert.equal(byId["cap-4"], "already_dismissed");
+  assert.equal(byId["cap-missing"], "not_found");
+  const afterDismiss = await callAs(readAuth, "list_capture_candidates", {});
+  assert.equal(afterDismiss.structuredContent.count, 0);
+  const allCaps = await callAs(readAuth, "list_capture_candidates", { status: "all" });
+  const statusById = Object.fromEntries(
+    allCaps.structuredContent.captureCandidates.map((c) => [c.id, c.status]),
+  );
+  assert.equal(statusById["cap-1"], "rejected");
+  assert.equal(statusById["cap-3"], "rejected");
+  assert.equal(statusById["cap-2"], "approved");
+  const dismissedAgain = await callAs(writeAuth, "dismiss_capture_candidates", {
+    candidateIds: ["cap-1"],
+  });
+  assert.equal(dismissedAgain.structuredContent.dismissedCount, 0);
+  assert.equal(dismissedAgain.structuredContent.alreadyDismissedCount, 2); // cap-1 + paired cap-3
+  const emptyDismiss = await callAs(writeAuth, "dismiss_capture_candidates", {
+    candidateIds: [],
+  });
+  assert.equal(emptyDismiss.isError, true);
 });
 
 test("BDD: ALL mutating REST routes reject read-only tokens with HTTP 403 insufficient_scope", async () => {
@@ -1254,6 +1305,7 @@ test("BDD: ALL mutating REST routes reject read-only tokens with HTTP 403 insuff
     { method: "POST", path: "/v1/plans/tx-emi/record", body: {} },
     { method: "POST", path: "/v1/transactions", body: { type: "expense", accountId: "acc-bank", amountMinor: 100 } },
     { method: "POST", path: "/v1/transactions/merge", body: { transactionIds: ["a", "b"] } },
+    { method: "POST", path: "/v1/capture-candidates/dismiss", body: { candidateIds: ["cap-1"] } },
     { method: "PATCH", path: "/v1/transactions/tx-1", body: { name: "Edit" } },
     { method: "DELETE", path: "/v1/transactions/tx-1" },
     { method: "POST", path: "/v1/plans", body: { type: "expense", accountId: "acc-bank", amountMinor: 100, recurrenceFrequency: "monthly" } },

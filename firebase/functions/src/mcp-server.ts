@@ -17,6 +17,7 @@ import {
   applyCreateTransaction,
   applyCreateTransactionsBulk,
   applyDeleteTransaction,
+  applyDismissCaptureCandidates,
   applyMergeTransactions,
   applyRecordLoanRepayment,
   applyRecordPlannedPaymentOccurrence,
@@ -341,6 +342,27 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "dismiss_capture_candidates",
+    description:
+      "[Write] Dismiss (reject) pending captured SMS / notification review items by ID, e.g. after recording the transaction through another channel so the candidate does not linger in the review queue. Paired candidates are dismissed together, mirroring the app. Idempotent: already-rejected IDs return already_dismissed, approved candidates are never touched, unknown IDs return not_found per item. Requires a Read & Write token.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        candidateIds: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          maxItems: 200,
+          description: "Capture candidate IDs from list_capture_candidates.",
+        },
+      },
+      required: ["candidateIds"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
     name: "record_planned_payment_occurrence",
@@ -1412,6 +1434,19 @@ export async function executeToolCall(
             },
           };
         }
+        case "dismiss_capture_candidates": {
+          const { nextSnapshot, results, dismissedCount, alreadyDismissedCount } =
+            applyDismissCaptureCandidates(snapshot, args);
+          return {
+            nextSnapshot,
+            result: {
+              ok: true,
+              dismissedCount,
+              alreadyDismissedCount,
+              results,
+            },
+          };
+        }
         case "record_planned_payment_occurrence": {
           const { nextSnapshot, occurrence, plan, duplicate } =
             applyRecordPlannedPaymentOccurrence(snapshot, args);
@@ -1837,6 +1872,9 @@ export async function handleRestApiRequest(
         status: parseOptionalQueryString(req.query.status, "status"),
         limit: parseOptionalQueryInt(req.query.limit, "limit"),
       });
+    }
+    if (method === "POST" && cleanPath === "/v1/capture-candidates/dismiss") {
+      return runTool("dismiss_capture_candidates", isPlainObjectRecord(req.body), 200);
     }
     const planRecordMatch = /^\/v1\/plans\/([^/]+)\/record$/.exec(cleanPath);
     if (planRecordMatch && method === "POST") {

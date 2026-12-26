@@ -1,3 +1,2 @@
-- Fixed MCP token cleanup refresh passing the wrapper result instead of the token list
-- Removed unused drawer components and aligned root Dart SDK constraint to ^3.13.0
-- Added behavioral unit test coverage for McpTokensController.cleanupInactive()
+- MCP can now dismiss pending capture candidates after recording a transaction elsewhere
+- Paired candidates dismiss together; approved items are never touched

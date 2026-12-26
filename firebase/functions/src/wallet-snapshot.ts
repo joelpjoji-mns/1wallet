@@ -2164,6 +2164,103 @@ export function applyDeleteTransaction(
   };
 }
 
+export interface DismissCaptureCandidateResult {
+  id: string;
+  status: "dismissed" | "already_dismissed" | "not_pending" | "not_found";
+  previousStatus: string | null;
+  pairedCandidateId: string | null;
+}
+
+export function applyDismissCaptureCandidates(
+  snapshot: LedgerSnapshot,
+  input: Record<string, unknown>,
+): {
+  nextSnapshot: LedgerSnapshot;
+  results: DismissCaptureCandidateResult[];
+  dismissedCount: number;
+  alreadyDismissedCount: number;
+} {
+  if (!Array.isArray(input.candidateIds) || input.candidateIds.length === 0) {
+    throw new WalletValidationError(
+      "invalid_candidate_ids",
+      "candidateIds must be a non-empty array of capture candidate IDs.",
+    );
+  }
+  if (input.candidateIds.length > 200) {
+    throw new WalletValidationError(
+      "too_many_candidates",
+      "dismiss_capture_candidates accepts at most 200 candidate IDs per call.",
+    );
+  }
+  const requestedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of input.candidateIds) {
+    const id = assertNonEmptyId(raw, "candidateIds[]");
+    if (!seen.has(id)) {
+      seen.add(id);
+      requestedIds.push(id);
+    }
+  }
+  const byId = new Map<string, Extra>();
+  for (const candidate of snapshot.captureCandidates) {
+    if (typeof candidate.id === "string") byId.set(candidate.id, candidate);
+  }
+  // Expand to paired candidates, mirroring the app: rejecting one leg of a
+  // paired transfer rejects both.
+  const targetIds = new Set<string>();
+  for (const id of requestedIds) {
+    targetIds.add(id);
+    const paired = byId.get(id)?.pairedCandidateId;
+    if (typeof paired === "string" && paired) targetIds.add(paired);
+  }
+  const dismissedIds = new Set<string>();
+  const results: DismissCaptureCandidateResult[] = [];
+  for (const id of targetIds) {
+    const candidate = byId.get(id);
+    if (!candidate) {
+      // Only report not_found for IDs the caller actually asked for; a
+      // dangling pairedCandidateId is not the caller's error.
+      if (seen.has(id)) {
+        results.push({ id, status: "not_found", previousStatus: null, pairedCandidateId: null });
+      }
+      continue;
+    }
+    const previousStatus =
+      typeof candidate.status === "string" && candidate.status
+        ? candidate.status.toLowerCase()
+        : "pending";
+    const pairedCandidateId =
+      typeof candidate.pairedCandidateId === "string" && candidate.pairedCandidateId
+        ? candidate.pairedCandidateId
+        : null;
+    if (previousStatus === "rejected") {
+      results.push({ id, status: "already_dismissed", previousStatus, pairedCandidateId });
+    } else if (previousStatus === "pending") {
+      dismissedIds.add(id);
+      results.push({ id, status: "dismissed", previousStatus, pairedCandidateId });
+    } else {
+      // Approved (or any other terminal) candidates are never touched.
+      results.push({ id, status: "not_pending", previousStatus, pairedCandidateId });
+    }
+  }
+  // Match the app exactly: dismissal is only the status change to
+  // "rejected" (the app model has no dismissedAt/reason fields to preserve).
+  const captureCandidates =
+    dismissedIds.size === 0
+      ? snapshot.captureCandidates
+      : snapshot.captureCandidates.map((candidate) =>
+          typeof candidate.id === "string" && dismissedIds.has(candidate.id)
+            ? { ...candidate, status: "rejected" }
+            : candidate,
+        );
+  return {
+    nextSnapshot: { ...snapshot, captureCandidates },
+    results,
+    dismissedCount: results.filter((r) => r.status === "dismissed").length,
+    alreadyDismissedCount: results.filter((r) => r.status === "already_dismissed").length,
+  };
+}
+
 export function applyMergeTransactions(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,

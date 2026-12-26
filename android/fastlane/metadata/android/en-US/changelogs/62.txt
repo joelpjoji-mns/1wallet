@@ -1,0 +1,2 @@
+- MCP can now dismiss pending capture candidates after recording a transaction elsewhere
+- Paired candidates dismiss together; approved items are never touched

@@ -180,6 +180,27 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.62',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.62',
+    versionCode: 62,
+    runtimeVersion: '1.0.62',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-26T11:35:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'MCP dismiss_capture_candidates tool to clear pending capture review items after recording elsewhere',
+      ],
+      bugFixes: const [],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.61',
     platform: 'android',
     channel: 'stable',

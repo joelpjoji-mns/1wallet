@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.62] - 2026-12-26
+
+### Added
+- **MCP dismiss capture candidates**: Added `dismiss_capture_candidates` write tool (and `POST /v1/capture-candidates/dismiss`) so AI clients can reject pending SMS/notification review items after recording the transaction through another channel. Paired candidates are dismissed together like the app, already-rejected IDs are idempotent, approved candidates are never touched, and unknown IDs are reported per item. Mirrored in `mcp-host/` and `firebase/functions/` with BDD coverage.
+
+---
+
 ## [1.0.61] - 2026-12-26
 
 ### Fixed
