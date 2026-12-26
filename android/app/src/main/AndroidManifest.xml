@@ -254,18 +254,6 @@
         </receiver>
 
         <receiver
-            android:name=".CashBurnRunwayWidgetProvider"
-            android:label="@string/widget_title_runway"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_cash_burn_runway_info" />
-        </receiver>
-
-        <receiver
             android:name=".NoSpendStreakWidgetProvider"
             android:label="@string/widget_title_streak"
             android:exported="false">

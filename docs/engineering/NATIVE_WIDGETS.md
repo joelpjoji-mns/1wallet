@@ -54,14 +54,13 @@ Raster exports were 400 × 220 logical pixels, except Recent/Upcoming
 | Credit utilization / CreditUtilizationWidgetProvider | /accounts | Actual utilization (including over-limit), used amount and configured limit |
 | Savings rate / SavingsRateWidgetProvider | /home | Unclamped savings percentage, net saved, income and spending |
 | Tags / TagCloudWidgetProvider | /records (not a registered route) | Ranked tags, converted totals and working History links |
-| Cash runway / CashBurnRunwayWidgetProvider | /home | Months at current-month spending, liquid reserves and recorded spending |
 | No-spend streak / NoSpendStreakWidgetProvider | /home | Completed no-spend days and best observed streak, without invented history |
 | Weekend vs weekday / WeekendWeekdayWidgetProvider | /home | 30-day average ratio and both daily averages |
 | Review inbox / PendingReviewWidgetProvider | /review | Pending capture count and inbox action |
 
 ## Responsive contract
 
-All 18 providers use the same responsive native renderer. Minimum resize is
+All 17 active providers use the same responsive native renderer. Minimum resize is
 160 × 80dp; maximum remains 600 × 600dp. The 80dp minimum permits a genuine
 single-row compact widget in Pixel Launcher, whose padded cell can be less than
 100dp high. The existing default cell requests

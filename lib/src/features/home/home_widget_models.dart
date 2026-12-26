@@ -18,7 +18,6 @@ enum HomeDashboardWidgetId {
   savingsRate('savingsRate'),
   tagCloud('tagCloud'),
   safeToSpend('safeToSpend'),
-  cashBurnRunway('cashBurnRunway'),
   noSpendStreak('noSpendStreak'),
   weekendWeekdayRatio('weekendWeekdayRatio'),
   paydayCountdown('paydayCountdown'),
@@ -44,7 +43,6 @@ const defaultHomeWidgetOrder = [
   HomeDashboardWidgetId.savingsRate,
   HomeDashboardWidgetId.tagCloud,
   HomeDashboardWidgetId.safeToSpend,
-  HomeDashboardWidgetId.cashBurnRunway,
   HomeDashboardWidgetId.noSpendStreak,
   HomeDashboardWidgetId.weekendWeekdayRatio,
   HomeDashboardWidgetId.paydayCountdown,
@@ -257,6 +255,33 @@ DateTime homeWidgetFutureLimit(String period) {
     default:
       return DateTime(now.year, now.month + 1);
   }
+}
+
+bool hasMultipleEnabledCurrencies({
+  required String baseCurrency,
+  required Iterable<String> enabledCurrencies,
+}) {
+  final normalizedBase = baseCurrency.trim().toUpperCase();
+  return enabledCurrencies.any((currency) {
+    final normalized = currency.trim().toUpperCase();
+    return normalized.isNotEmpty && normalized != normalizedBase;
+  });
+}
+
+List<HomeDashboardWidgetId> resolveVisibleHomeWidgetOrder({
+  required List<String> persisted,
+  List<String> hidden = const [],
+  required String baseCurrency,
+  required Iterable<String> enabledCurrencies,
+}) {
+  final hasExtraCurrencies = hasMultipleEnabledCurrencies(
+    baseCurrency: baseCurrency,
+    enabledCurrencies: enabledCurrencies,
+  );
+  final effectiveHidden = hasExtraCurrencies
+      ? hidden
+      : [...hidden, HomeDashboardWidgetId.currencyValues.storageKey];
+  return resolveHomeWidgetOrder(persisted, hidden: effectiveHidden);
 }
 
 List<HomeDashboardWidgetId> resolveHomeWidgetOrder(

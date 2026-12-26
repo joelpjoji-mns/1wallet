@@ -35,9 +35,8 @@ void main() {
         overrides: authenticatedSampleOverrides(),
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
             child: child!,
           ),
           home: const WidgetsManagerScreen(),
@@ -46,10 +45,12 @@ void main() {
     );
     await tester.pump();
     final summary = find.text(
-      '${HomeDashboardWidgetId.values.length} active on Home',
+      '${HomeDashboardWidgetId.values.length - 1} active on Home',
     );
+    final available = find.text('0 available to add');
     final reset = find.widgetWithText(FilledButton, 'Reset order');
     expect(summary, findsOneWidget);
+    expect(available, findsOneWidget);
     expect(reset, findsOneWidget);
     expect(
       tester.getRect(reset).top,
@@ -87,7 +88,7 @@ void main() {
     // Every preview renders an `AppSwitchListTile` header (`Added to Home` /
     // `Hidden`), making it a reliable proxy for every built preview (including
     // undated widgets near the bottom such as `Payday`).
-    final totalWidgetCount = HomeDashboardWidgetId.values.length;
+    final totalWidgetCount = HomeDashboardWidgetId.values.length - 1;
     final initialElements = find.byType(AppSwitchListTile).evaluate().toSet();
     final builtInitially = initialElements.length;
 

@@ -453,7 +453,7 @@ const List<FeatureGuideEntry> featureGuideCatalog = [
         scene: FeatureGuideScene.widgetsCustomize,
         screenTitle: 'Widgets Gallery',
         whereToGo: 'Settings › Dashboard widgets › Widgets Gallery',
-        explanation: 'Open Dashboard widgets in Settings to reach Widgets Gallery. Turn cards on or off — such as Balance, All accounts, Upcoming due, Top categories, Savings rate, or Cash runway.',
+        explanation: 'Open Dashboard widgets in Settings to reach Widgets Gallery. Turn cards on or off — such as Balance, All accounts, Upcoming due, Top categories, or Savings rate.',
         whatToDo: [
           'Toggle off any card you don’t need to keep Home uncluttered.',
           'Drag cards into the order you want to see them.',

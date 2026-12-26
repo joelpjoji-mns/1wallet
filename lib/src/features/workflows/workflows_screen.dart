@@ -328,7 +328,7 @@ class _WorkflowsHero extends StatelessWidget {
                   onPressed: () => context.push('/guides/workflows'),
                   child: AppButtonLabel(
                     icon: Icons.play_circle_outline_rounded,
-                    label: 'Watch walkthrough',
+                    label: 'Watch guide',
                   ),
                 ),
               ],

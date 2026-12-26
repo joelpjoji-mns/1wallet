@@ -19,6 +19,7 @@ void main() {
     expect(storageKeys, isNot(contains('cardDebt')));
     expect(storageKeys, isNot(contains('cardPaymentPlan')));
     expect(storageKeys, isNot(contains('cardGracePeriod')));
+    expect(storageKeys, isNot(contains('cashBurnRunway')));
   });
 
   testWidgets(

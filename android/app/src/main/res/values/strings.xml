@@ -15,7 +15,6 @@
     <string name="widget_credit_utilization_description">1Wallet Credit Limit Utilization</string>
     <string name="widget_savings_rate_description">1Wallet Monthly Savings Rate</string>
     <string name="widget_tag_cloud_description">1Wallet Top Spending Tags</string>
-    <string name="widget_cash_burn_runway_description">1Wallet Cash Burn &amp; Runway</string>
     <string name="widget_no_spend_streak_description">1Wallet No-Spend Days Streak</string>
     <string name="widget_weekend_weekday_description">1Wallet Weekend vs Weekday Spending</string>
     <string name="widget_pending_review_description">1Wallet Pending Review Items</string>

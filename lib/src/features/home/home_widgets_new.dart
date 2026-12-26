@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,8 +44,7 @@ class PendingReviewHomeWidget extends ConsumerWidget {
           ? const EmptyState(
               icon: Icons.check_circle_outline_rounded,
               title: 'All caught up',
-              body:
-                  'No pending SMS or notification transactions waiting for review.',
+              body: 'No pending SMS or notification transactions waiting for review.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,8 +424,7 @@ class TagCloudHomeWidget extends ConsumerWidget {
           ? const EmptyState(
               icon: Icons.label_off_outlined,
               title: 'No tagged records',
-              body:
-                  'Tag your transactions with #dining, #work, etc. to see the net amount per tag here.',
+              body: 'Tag your transactions with #dining, #work, etc. to see the net amount per tag here.',
             )
           : Wrap(
               spacing: AppSpacing.xs,
@@ -669,265 +668,7 @@ class SafeToSpendHomeWidget extends ConsumerWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 7. Cash Runway & Burn Rate Widget
-// ─────────────────────────────────────────────────────────────────────────────
-class CashBurnRunwayHomeWidget extends ConsumerWidget {
-  const CashBurnRunwayHomeWidget({required this.state, super.key});
-
-  final LedgerState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final displayCurrency = state.preferences.displayCurrency.toUpperCase();
-    final balances = accountBalanceMap(state);
-
-    // Sum liquid accounts
-    int totalLiquidMinor = 0;
-    for (final acc in state.accounts) {
-      if (acc.type == 'cash' ||
-          acc.type == 'bank' ||
-          acc.type == 'checking' ||
-          acc.type == 'savings') {
-        final bal = accountBalanceFromMap(balances, acc);
-        final converted = convertMoneyForDisplay(state, bal, displayCurrency);
-        if (converted.amountMinor > 0) {
-          totalLiquidMinor += converted.amountMinor;
-        }
-      }
-    }
-
-    // 30-day moving expense burn
-    final now = DateTime.now();
-    final thirtyDaysAgo = now.subtract(const Duration(days: 30));
-    int past30DaysExpenseMinor = 0;
-
-    for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
-      if (!expenseTypes.contains(t.type)) continue;
-      if (t.occurredAt.isBefore(thirtyDaysAgo) || t.occurredAt.isAfter(now)) {
-        continue;
-      }
-      final converted = convertMoneyForDisplay(
-        state,
-        t.amount,
-        displayCurrency,
-      );
-      past30DaysExpenseMinor += converted.amountMinor;
-    }
-
-    final dailyBurnMinor = (past30DaysExpenseMinor / 30).round();
-    final monthlyBurnMinor = (dailyBurnMinor * 30.4).round();
-    final runwayDays = dailyBurnMinor > 0
-        ? (totalLiquidMinor / dailyBurnMinor).round()
-        : (totalLiquidMinor > 0 ? 999 : 0);
-    final runwayMonths = dailyBurnMinor > 0
-        ? (runwayDays / 30.4).toStringAsFixed(1)
-        : (totalLiquidMinor > 0 ? '∞' : '0.0');
-
-    // Visual gauge progress towards a healthy 6-month buffer (180 days)
-    final progress = totalLiquidMinor <= 0
-        ? 0.0
-        : (dailyBurnMinor <= 0 ? 1.0 : (runwayDays / 180.0).clamp(0.0, 1.0));
-
-    final MetricTone runwayTone;
-    if (runwayDays >= 180 || (dailyBurnMinor == 0 && totalLiquidMinor > 0)) {
-      runwayTone = MetricTone.positive;
-    } else if (runwayDays >= 60) {
-      runwayTone = MetricTone.positive;
-    } else if (runwayDays >= 30) {
-      runwayTone = MetricTone.warning;
-    } else {
-      runwayTone = MetricTone.danger;
-    }
-
-    final statusText =
-        runwayDays >= 180 || (dailyBurnMinor == 0 && totalLiquidMinor > 0)
-        ? 'Excellent emergency cushion (6+ months)'
-        : runwayDays >= 90
-        ? 'Healthy cushion (3–6 months)'
-        : runwayDays >= 30
-        ? 'Moderate buffer (< 3 months)'
-        : 'Low cash buffer (< 1 month)';
-
-    return HomeWidgetCard(
-      title: 'Cash runway',
-      subtitle: 'Emergency liquidity margin',
-      icon: Icons.hourglass_bottom_rounded,
-      iconColor: scheme.primary,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Survival Runway',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxxs),
-                    Text(
-                      dailyBurnMinor == 0 && totalLiquidMinor > 0
-                          ? 'Indefinite'
-                          : '$runwayMonths Months',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.5,
-                            color: runwayTone.resolve(scheme),
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: runwayTone.resolve(scheme).withAlphaFactor(0.12),
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  border: Border.all(
-                    color: runwayTone.resolve(scheme).withAlphaFactor(0.3),
-                  ),
-                ),
-                child: Text(
-                  dailyBurnMinor == 0 && totalLiquidMinor > 0
-                      ? 'No burn'
-                      : '$runwayDays days',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: runwayTone.resolve(scheme),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          // Buffer health progress bar
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xxs,
-                children: [
-                  Text(
-                    statusText,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: runwayTone.resolve(scheme),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    '${(progress * 100).round()}% of 6mo goal',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xxs),
-              HomeLiveProgressBar(
-                progress: progress,
-                color: runwayTone.resolve(scheme),
-                height: 8,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: HomeMetricTile(
-                    label: 'Daily burn rate',
-                    value: maskMoneyIfPrivate(
-                      state,
-                      formatMoney(
-                        Money(
-                          amountMinor: dailyBurnMinor,
-                          currency: displayCurrency,
-                        ),
-                        state.preferences.locale,
-                      ),
-                    ),
-                    icon: Icons.local_fire_department_outlined,
-                    tone: MetricTone.danger,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: HomeMetricTile(
-                    label: 'Liquid cash',
-                    value: maskMoneyIfPrivate(
-                      state,
-                      formatMoney(
-                        Money(
-                          amountMinor: totalLiquidMinor,
-                          currency: displayCurrency,
-                        ),
-                        state.preferences.locale,
-                      ),
-                    ),
-                    icon: Icons.account_balance_wallet_outlined,
-                    tone: MetricTone.positive,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xxs,
-            children: [
-              Text(
-                'Est. monthly burn',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-              PrivacyText(
-                formatMoney(
-                  Money(
-                    amountMinor: monthlyBurnMinor,
-                    currency: displayCurrency,
-                  ),
-                  state.preferences.locale,
-                ),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 8. No-Spend Days Streak Widget
+// 7. No-Spend Days Streak Widget
 // ─────────────────────────────────────────────────────────────────────────────
 class NoSpendStreakHomeWidget extends ConsumerWidget {
   const NoSpendStreakHomeWidget({required this.state, super.key});
@@ -1208,8 +949,7 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
           ? const EmptyState(
               icon: Icons.weekend_outlined,
               title: 'No expense records',
-              body:
-                  'Expenses recorded in this timeframe will show your lifestyle spending split.',
+              body: 'Expenses recorded in this timeframe will show your lifestyle spending split.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

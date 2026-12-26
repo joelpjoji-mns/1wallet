@@ -10,9 +10,8 @@ void main() {
   final now = DateTime(2026, 11, 30, 12);
   const usd = Money(amountMinor: 10000, currency: 'USD');
   final empty = emptyLedgerState(userId: 'test-user').copyWith(
-    preferences: emptyLedgerState(
-      userId: 'test-user',
-    ).preferences.copyWith(displayCurrency: 'USD'),
+    preferences: emptyLedgerState(userId: 'test-user').preferences
+        .copyWith(displayCurrency: 'USD'),
   );
   const account = Account(
     id: 'bank',
@@ -46,11 +45,11 @@ void main() {
 
   test('empty wallet and undefined metrics never fabricate financial data', () {
     final data = widgets(empty);
-    expect(data.length, 18);
+    expect(data.length, 17);
     expect(data['balance']['value'], 'No accounts');
     expect(data['balance']['status'], 'empty');
     expect(data['safe']['value'], 'Not available');
-    expect(data['cash_burn_runway']['value'], 'Not available');
+    expect(data.containsKey('cash_burn_runway'), isFalse);
     expect(data['credit_utilization']['value'], 'No limit set');
     expect(data['credit_utilization']['rows'][1]['value'], 'Not set');
     expect(data['savings_rate']['value'], 'Not available');
@@ -138,65 +137,59 @@ void main() {
     },
   );
 
-  test(
-    'negative savings, large balances and non-two-decimal currencies stay exact',
-    () {
-      final state = empty.copyWith(
-        accounts: [
-          account.copyWith(
-            openingBalance: const Money(
-              amountMinor: -123456789012345,
-              currency: 'USD',
-            ),
+  test('negative savings, large balances and non-two-decimal currencies stay exact', () {
+    final state = empty.copyWith(
+      accounts: [
+        account.copyWith(
+          openingBalance: const Money(
+            amountMinor: -123456789012345,
+            currency: 'USD',
           ),
-        ],
-        transactions: [
-          transaction(
-            'income',
-            type: 'income',
-            value: const Money(amountMinor: 100, currency: 'USD'),
-          ),
-          transaction(
-            'spend',
-            value: const Money(amountMinor: 200, currency: 'USD'),
-          ),
-        ],
-      );
-      final data = widgets(state);
-      expect(
-        data['balance']['value'],
-        formatMoney(totalBalance(state), state.preferences.locale),
-      );
-      expect(data['balance']['tone'], 'negative');
-      expect(data['savings_rate']['value'], '-100%');
-      expect(
-        data['savings_rate']['rows'][0]['value'],
-        formatMoney(
-          const Money(amountMinor: -100, currency: 'USD'),
-          state.preferences.locale,
         ),
-      );
-      final jpy = empty.copyWith(
-        preferences: empty.preferences.copyWith(displayCurrency: 'JPY'),
-        accounts: [
-          account.copyWith(
-            currency: 'JPY',
-            openingBalance: const Money(
-              amountMinor: 123456789,
-              currency: 'JPY',
-            ),
-          ),
-        ],
-      );
-      expect(
-        widgets(jpy)['balance']['value'],
-        formatMoney(
-          const Money(amountMinor: 123456789, currency: 'JPY'),
-          jpy.preferences.locale,
+      ],
+      transactions: [
+        transaction(
+          'income',
+          type: 'income',
+          value: const Money(amountMinor: 100, currency: 'USD'),
         ),
-      );
-    },
-  );
+        transaction(
+          'spend',
+          value: const Money(amountMinor: 200, currency: 'USD'),
+        ),
+      ],
+    );
+    final data = widgets(state);
+    expect(
+      data['balance']['value'],
+      formatMoney(totalBalance(state), state.preferences.locale),
+    );
+    expect(data['balance']['tone'], 'negative');
+    expect(data['savings_rate']['value'], '-100%');
+    expect(
+      data['savings_rate']['rows'][0]['value'],
+      formatMoney(
+        const Money(amountMinor: -100, currency: 'USD'),
+        state.preferences.locale,
+      ),
+    );
+    final jpy = empty.copyWith(
+      preferences: empty.preferences.copyWith(displayCurrency: 'JPY'),
+      accounts: [
+        account.copyWith(
+          currency: 'JPY',
+          openingBalance: const Money(amountMinor: 123456789, currency: 'JPY'),
+        ),
+      ],
+    );
+    expect(
+      widgets(jpy)['balance']['value'],
+      formatMoney(
+        const Money(amountMinor: 123456789, currency: 'JPY'),
+        jpy.preferences.locale,
+      ),
+    );
+  });
 
   test(
     'plans do not inflate spending and transfers do not alter net worth trend',
@@ -293,9 +286,9 @@ void main() {
         ],
       );
 
-      final data =
-          jsonDecode(jsonEncode(buildNativeWidgetSnapshot(state, now: date)))
-              as Map<String, dynamic>;
+      final data = jsonDecode(
+        jsonEncode(buildNativeWidgetSnapshot(state, now: date)),
+      ) as Map<String, dynamic>;
       expect(
         data['widgets']['safe']['value'],
         formatMoney(usd, state.preferences.locale),

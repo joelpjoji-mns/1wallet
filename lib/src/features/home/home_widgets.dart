@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:intl/intl.dart';
 
 import 'package:flutter/material.dart';
@@ -26,8 +27,10 @@ import 'home_components.dart';
 import 'home_history_link.dart';
 import 'home_widget_card.dart';
 import 'home_widget_models.dart';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../widgets/date_range_popup.dart';
 
 final _homeScheduledTransactionsProvider =
@@ -102,9 +105,6 @@ Widget buildHomeDashboardWidget({
       onTabSelected: onTabSelected,
     ),
     HomeDashboardWidgetId.safeToSpend => SafeToSpendHomeWidget(state: state),
-    HomeDashboardWidgetId.cashBurnRunway => CashBurnRunwayHomeWidget(
-      state: state,
-    ),
     HomeDashboardWidgetId.noSpendStreak => NoSpendStreakHomeWidget(
       state: state,
     ),
@@ -1601,12 +1601,13 @@ class _BalanceTrendHomeWidgetState
                                                       .locale,
                                                 ),
                                               ),
-                                              Theme.of(
-                                                context,
-                                              ).textTheme.labelMedium!.copyWith(
-                                                color: scheme.surface,
-                                                fontWeight: FontWeight.bold,
-                                              ),
+                                              Theme.of(context)
+                                                  .textTheme
+                                                  .labelMedium!
+                                                  .copyWith(
+                                                    color: scheme.surface,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
                                             ),
                                           )
                                           .toList();
@@ -1638,9 +1639,8 @@ class _BalanceTrendHomeWidgetState
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
                       'Actual',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     _LegendDot(
@@ -1650,9 +1650,8 @@ class _BalanceTrendHomeWidgetState
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
                       'Projected',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -1967,15 +1966,7 @@ class _CurrencyValuesHomeWidgetState
     final scheme = Theme.of(context).colorScheme;
 
     if (enabled.isEmpty) {
-      return const HomeWidgetCard(
-        title: 'Currency calculator',
-        icon: Icons.calculate_outlined,
-        child: EmptyState(
-          icon: Icons.currency_exchange_outlined,
-          title: 'No currencies enabled',
-          body: 'Add currencies in the Rates page to calculate them here.',
-        ),
-      );
+      return const SizedBox.shrink();
     }
 
     return HomeWidgetCard(
@@ -2120,17 +2111,15 @@ class _CalculatorRow extends StatelessWidget {
                 if (isBase)
                   Text(
                     'Base Currency',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.labelSmall?.copyWith(color: scheme.tertiary),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: scheme.tertiary),
                     textAlign: TextAlign.right,
                   )
                 else if (rateSubtitle != null && rateSubtitle!.isNotEmpty)
                   Text(
                     rateSubtitle!,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
                     textAlign: TextAlign.right,
                   ),
               ],
@@ -2356,18 +2345,16 @@ class _UpcomingTransactionRow extends StatelessWidget {
       transaction.amount,
       state.preferences.locale,
     );
-    final titleStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700);
+    final titleStyle = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(fontWeight: FontWeight.w700);
     final badgeStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
       fontSize: 10, // ui-guard: allow compact badge font
       fontWeight: FontWeight.w800,
       letterSpacing: 0.5,
       color: badgeTextColor,
     );
-    final accountStyle = Theme.of(
-      context,
-    ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant);
+    final accountStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(color: scheme.onSurfaceVariant);
     final amountStyle = Theme.of(context).textTheme.titleSmall?.copyWith(
       fontWeight: FontWeight.w800,
       color: expenseTypes.contains(transaction.type)
@@ -2840,9 +2827,8 @@ class _CategoryItemWidget extends StatelessWidget {
                         item.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
@@ -2851,9 +2837,8 @@ class _CategoryItemWidget extends StatelessWidget {
                         _displayBaseMoney(state, item.amountMinor),
                         state.preferences.locale,
                       ),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontWeight: FontWeight.w900),
                     ),
                     if (hasChildren) ...[
                       const SizedBox(width: AppSpacing.xxs),

@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.64',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.64',
+    versionCode: 64,
+    runtimeVersion: '1.0.64',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-26T13:52:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Automatically hides the Currency calculator widget on Home and in Widgets Gallery when only one currency is enabled',
+      ],
+      bugFixes: const [
+        'Removed the Cash runway widget from Home, Widgets Gallery, and Android home-screen widgets',
+      ],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.63',
     platform: 'android',
     channel: 'stable',

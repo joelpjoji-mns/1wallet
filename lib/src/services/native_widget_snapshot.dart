@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:intl/intl.dart';
 
@@ -233,9 +234,9 @@ Map<String, Object?> buildNativeWidgetSnapshot(
       status: income > 0 ? 'ready' : 'empty',
     );
     final plans =
-        scheduledTransactions(
-            state,
-          ).where((t) => t.status != 'void' && t.status != 'paused').toList()
+        scheduledTransactions(state)
+            .where((t) => t.status != 'void' && t.status != 'paused')
+            .toList()
           ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
     var dueExpense = 0;
     var overdue = 0;
@@ -331,16 +332,20 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     }
     final sorted = totals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    widgets['top_categories'] =
-        content(amount(expense), 'Spending this month', [
-          for (final entry in sorted.take(6))
-            row(
-              categories[entry.key]?.name ?? 'Uncategorized',
-              amount(entry.value),
-              progress: expense > 0 ? entry.value / expense : null,
-              route: '/categories',
-            ),
-        ], status: sorted.isEmpty ? 'empty' : 'ready');
+    widgets['top_categories'] = content(
+      amount(expense),
+      'Spending this month',
+      [
+        for (final entry in sorted.take(6))
+          row(
+            categories[entry.key]?.name ?? 'Uncategorized',
+            amount(entry.value),
+            progress: expense > 0 ? entry.value / expense : null,
+            route: '/categories',
+          ),
+      ],
+      status: sorted.isEmpty ? 'empty' : 'ready',
+    );
     final rates = <Map<String, Object?>>[];
     for (final cur in availableCurrencies(
       state,
@@ -473,26 +478,6 @@ Map<String, Object?> buildNativeWidgetSnapshot(
       ],
       status: tags.isEmpty ? 'empty' : 'ready',
     );
-    final liquid = accounts
-        .where(
-          (a) => const ['cash', 'bank', 'checking', 'savings'].contains(a.type),
-        )
-        .fold(
-          0,
-          (sum, a) =>
-              sum + math.max(0, converted(accountBalanceFromMap(balances, a))),
-        );
-    widgets['cash_burn_runway'] = content(
-      expense > 0
-          ? '${(liquid / expense).toStringAsFixed(1)} mo'
-          : 'Not available',
-      'Runway · current month spending',
-      [
-        row('Liquid reserves', amount(liquid)),
-        row('Monthly spending', amount(expense)),
-      ],
-      status: expense > 0 ? 'ready' : 'empty',
-    );
     final expenseDates = expenses.map((t) {
       final date = t.occurredAt.toLocal();
       return DateTime(date.year, date.month, date.day);
@@ -525,11 +510,15 @@ Map<String, Object?> buildNativeWidgetSnapshot(
         }
       }
     }
-    widgets['no_spend_streak'] =
-        content('${math.max(0, streak)} days', 'Completed no-spend days', [
-          row('Best recorded streak', '$best days'),
-          row('Spent today', amount(todayExpense)),
-        ], status: records.isEmpty ? 'empty' : 'ready');
+    widgets['no_spend_streak'] = content(
+      '${math.max(0, streak)} days',
+      'Completed no-spend days',
+      [
+        row('Best recorded streak', '$best days'),
+        row('Spent today', amount(todayExpense)),
+      ],
+      status: records.isEmpty ? 'empty' : 'ready',
+    );
     var weekday = 0;
     var weekend = 0;
     var weekdayDays = 0;
@@ -591,7 +580,6 @@ const nativeFinancialWidgetIds = [
   'credit_utilization',
   'savings_rate',
   'tag_cloud',
-  'cash_burn_runway',
   'no_spend_streak',
   'weekend_weekday',
 ];

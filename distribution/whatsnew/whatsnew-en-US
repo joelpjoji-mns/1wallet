@@ -1,4 +1,2 @@
-- Redesigned Feature Guides & Workflows with live real-screen walkthroughs, animated cursor hover/click ripples, real account filtering, drawer reveals, and floating tooltips
-- Added real BottomIslandNavBar + floating + FAB in walkthroughs with GlobalKey-accurate targeting
-- Made Accounts cards more compact with balanced spacing and fixed overlapping drag handle and chevron
-- Fixed Reduce Motion auto-skipping Step 1 in Feature Guides
+- Automatically hides the Currency calculator widget on Home and in Widgets Gallery when only one currency is enabled
+- Removed the Cash runway widget from Home, Widgets Gallery, and Android home-screen widgets

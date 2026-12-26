@@ -44,9 +44,11 @@ final _homeWidgetOrderProvider =
       final preferences = ref.watch(
         ledgerProvider.select((state) => state.preferences),
       );
-      return resolveHomeWidgetOrder(
-        preferences.homeWidgetOrder,
+      return resolveVisibleHomeWidgetOrder(
+        persisted: preferences.homeWidgetOrder,
         hidden: preferences.homeWidgetHidden,
+        baseCurrency: preferences.baseCurrency,
+        enabledCurrencies: preferences.enabledCurrencies,
       );
     });
 
@@ -361,7 +363,6 @@ String _homeWidgetLabel(HomeDashboardWidgetId id) {
     HomeDashboardWidgetId.savingsRate => 'Savings Rate',
     HomeDashboardWidgetId.tagCloud => 'Tag Breakdown',
     HomeDashboardWidgetId.safeToSpend => 'Daily Safe-to-Spend',
-    HomeDashboardWidgetId.cashBurnRunway => 'Cash Runway',
     HomeDashboardWidgetId.noSpendStreak => 'No-Spend Days',
     HomeDashboardWidgetId.weekendWeekdayRatio => 'Weekend vs Weekday',
     HomeDashboardWidgetId.paydayCountdown => 'Payday',

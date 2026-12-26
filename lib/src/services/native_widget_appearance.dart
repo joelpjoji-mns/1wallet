@@ -49,7 +49,6 @@ Map<String, Object> buildNativeWidgetAppearance({
     'credit_utilization': Icons.credit_card_rounded,
     'savings_rate': Icons.savings_outlined,
     'tag_cloud': Icons.label_outline_rounded,
-    'cash_burn_runway': Icons.local_fire_department_outlined,
     'no_spend_streak': Icons.eco_outlined,
     'weekend_weekday': Icons.date_range_rounded,
     'pending_review': Icons.inbox_outlined,

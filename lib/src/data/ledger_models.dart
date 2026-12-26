@@ -42,7 +42,6 @@ const kRnDefaultHomeWidgetOrder = <String>[
   'savingsRate',
   'tagCloud',
   'safeToSpend',
-  'cashBurnRunway',
   'noSpendStreak',
   'weekendWeekdayRatio',
   'paydayCountdown',

@@ -22,7 +22,6 @@
     <string name="widget_title_credit">Credit utilization</string>
     <string name="widget_title_savings">Savings rate</string>
     <string name="widget_title_tags">Tags</string>
-    <string name="widget_title_runway">Cash runway</string>
     <string name="widget_title_streak">No-spend streak</string>
     <string name="widget_title_weekend">Weekend vs weekday</string>
     <string name="widget_title_review">Review inbox</string>

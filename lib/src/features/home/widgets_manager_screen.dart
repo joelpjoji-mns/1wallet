@@ -19,9 +19,15 @@ class WidgetsManagerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(ledgerProvider);
     final theme = Theme.of(context);
-    final activeOrder = resolveHomeWidgetOrder(
-      state.preferences.homeWidgetOrder,
+    final hasExtraCurrencies = hasMultipleEnabledCurrencies(
+      baseCurrency: state.preferences.baseCurrency,
+      enabledCurrencies: state.preferences.enabledCurrencies,
+    );
+    final activeOrder = resolveVisibleHomeWidgetOrder(
+      persisted: state.preferences.homeWidgetOrder,
       hidden: state.preferences.homeWidgetHidden,
+      baseCurrency: state.preferences.baseCurrency,
+      enabledCurrencies: state.preferences.enabledCurrencies,
     );
     final visibleOrder = activeOrder.map((item) => item.storageKey).toList();
 
@@ -35,6 +41,10 @@ class WidgetsManagerScreen extends ConsumerWidget {
       ...defaultHomeWidgetOrder,
       ...HomeDashboardWidgetId.values,
     ]) {
+      if (!hasExtraCurrencies &&
+          widgetId == HomeDashboardWidgetId.currencyValues) {
+        continue;
+      }
       if (gallerySeen.add(widgetId)) galleryOrder.add(widgetId);
     }
 
@@ -59,7 +69,7 @@ class WidgetsManagerScreen extends ConsumerWidget {
                 ),
               ),
               Text(
-                '${HomeDashboardWidgetId.values.length - visibleOrder.length} available to add',
+                '${galleryOrder.length - visibleOrder.length} available to add',
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
             ],

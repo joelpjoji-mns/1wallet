@@ -52,7 +52,6 @@ object WalletWidgets {
         "CreditUtilizationWidgetProvider" to WalletWidgetSpec("credit_utilization", R.string.widget_title_credit, "/accounts"),
         "SavingsRateWidgetProvider" to WalletWidgetSpec("savings_rate", R.string.widget_title_savings, "/home"),
         "TagCloudWidgetProvider" to WalletWidgetSpec("tag_cloud", R.string.widget_title_tags, "/?tab=1"),
-        "CashBurnRunwayWidgetProvider" to WalletWidgetSpec("cash_burn_runway", R.string.widget_title_runway, "/home"),
         "NoSpendStreakWidgetProvider" to WalletWidgetSpec("no_spend_streak", R.string.widget_title_streak, "/home"),
         "WeekendWeekdayWidgetProvider" to WalletWidgetSpec("weekend_weekday", R.string.widget_title_weekend, "/home"),
         "PendingReviewWidgetProvider" to WalletWidgetSpec("pending_review", R.string.widget_title_review, "/review"),
@@ -454,7 +453,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.wallet_summary, summary)
             if (tone == "negative") textColor(views, R.id.wallet_value, "#A72D29", "#FFB4AB")
             else if (tone == "positive") views.setTextColor(R.id.wallet_value, positive)
-            else if (spec.id in listOf("safe", "savings_rate", "cash_burn_runway", "no_spend_streak"))
+            else if (spec.id in listOf("safe", "savings_rate", "no_spend_streak"))
                 views.setTextColor(R.id.wallet_value, accent)
             views.setTextViewText(R.id.wallet_footer, footerText)
             if (stale) {

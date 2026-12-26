@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/features/home/home_widget_card.dart';
+import 'package:one_wallet_flutter/src/features/home/home_widget_models.dart';
 import 'package:one_wallet_flutter/src/features/home/home_widgets.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
@@ -22,7 +24,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('shows empty state when no extra currencies are enabled', (
+  testWidgets('hides widget when no extra currencies are enabled', (
     tester,
   ) async {
     final state = _ledger(enabledCurrencies: const ['INR']);
@@ -30,7 +32,40 @@ void main() {
     await tester.pumpWidget(_wrap(state));
     await tester.pumpAndSettle();
 
-    expect(find.text('No currencies enabled'), findsOneWidget);
+    expect(find.text('Currency calculator'), findsNothing);
+    expect(find.text('No currencies enabled'), findsNothing);
+    expect(find.byType(HomeWidgetCard), findsNothing);
+  });
+
+  test('resolveVisibleHomeWidgetOrder hides currency calculator for one '
+      'currency and restores it when multiple are enabled', () {
+    final singleCurrency = resolveVisibleHomeWidgetOrder(
+      persisted: const ['balanceHero', 'currencyValues', 'recentRecords'],
+      baseCurrency: 'INR',
+      enabledCurrencies: const ['INR'],
+    );
+    expect(
+      singleCurrency,
+      isNot(contains(HomeDashboardWidgetId.currencyValues)),
+    );
+
+    final singleCurrencyWithEmptyAndDup = resolveVisibleHomeWidgetOrder(
+      persisted: const ['balanceHero', 'currencyValues', 'recentRecords'],
+      baseCurrency: 'INR',
+      enabledCurrencies: const ['inr', '  ', 'INR'],
+    );
+    expect(
+      singleCurrencyWithEmptyAndDup,
+      isNot(contains(HomeDashboardWidgetId.currencyValues)),
+    );
+
+    final multiCurrency = resolveVisibleHomeWidgetOrder(
+      persisted: const ['balanceHero', 'currencyValues', 'recentRecords'],
+      baseCurrency: 'INR',
+      enabledCurrencies: const ['INR', 'USD'],
+    );
+    expect(multiCurrency, contains(HomeDashboardWidgetId.currencyValues));
+    expect(multiCurrency.indexOf(HomeDashboardWidgetId.currencyValues), 1);
   });
 
   testWidgets(

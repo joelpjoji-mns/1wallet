@@ -1,0 +1,2 @@
+- Automatically hides the Currency calculator widget on Home and in Widgets Gallery when only one currency is enabled
+- Removed the Cash runway widget from Home, Widgets Gallery, and Android home-screen widgets

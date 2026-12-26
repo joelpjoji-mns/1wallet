@@ -54,9 +54,8 @@ void main() {
             child: MaterialApp(
               theme: AppTheme.light(),
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
                 child: child!,
               ),
               home: Scaffold(
@@ -96,47 +95,6 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       }
-    });
-
-    testWidgets('cash runway metrics remain readable and equal at large text', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final state = sampleLedgerState();
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            theme: AppTheme.light(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: CashBurnRunwayHomeWidget(state: state),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final metrics = find.byType(HomeMetricTile);
-      expect(metrics, findsNWidgets(2));
-      expect(
-        tester.getSize(metrics.first).height,
-        tester.getSize(metrics.last).height,
-      );
-      for (final label in ['Daily burn rate', 'Liquid cash']) {
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.text(label),
-        );
-        expect(paragraph.didExceedMaxLines, isFalse);
-      }
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
@@ -356,51 +314,6 @@ void main() {
       );
     });
 
-    testWidgets(
-      '7. CashBurnRunwayHomeWidget calculates survival margin from liquid accounts',
-      (tester) async {
-        final now = DateTime.now();
-        final base = sampleLedgerState();
-        final sampleTx = base.transactions.first;
-
-        final liquidBank = Account(
-          id: 'acc-liquid',
-          name: 'Liquid Checking',
-          type: 'bank',
-          currency: 'USD',
-          openingBalance: usd(600000), // $6000
-        );
-
-        final expenseTx = sampleTx.copyWith(
-          id: 'tx-burn',
-          type: 'expense',
-          status: 'cleared',
-          accountId: 'acc-liquid',
-          amount: usd(300000), // $3000 over last 30 days -> $100/day
-          occurredAt: now.subtract(const Duration(days: 5)),
-        );
-
-        final state = base.copyWith(
-          accounts: [liquidBank],
-          transactions: [expenseTx],
-          preferences: base.preferences.copyWith(
-            displayCurrency: 'USD',
-            locale: 'en_US',
-          ),
-        );
-
-        await tester.pumpWidget(
-          buildTestApp(CashBurnRunwayHomeWidget(state: state)),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Cash runway'), findsOneWidget);
-        expect(find.text('Survival Runway'), findsOneWidget);
-        expect(find.text('Daily burn rate'), findsOneWidget);
-        expect(find.text('Liquid cash'), findsOneWidget);
-      },
-    );
-
     testWidgets('8. NoSpendStreakHomeWidget tracks habit and zero-spend days', (
       tester,
     ) async {
@@ -484,7 +397,6 @@ void main() {
           HomeDashboardWidgetId.savingsRate,
           HomeDashboardWidgetId.tagCloud,
           HomeDashboardWidgetId.safeToSpend,
-          HomeDashboardWidgetId.cashBurnRunway,
           HomeDashboardWidgetId.noSpendStreak,
           HomeDashboardWidgetId.weekendWeekdayRatio,
         ];
