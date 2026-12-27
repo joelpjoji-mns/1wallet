@@ -1,3 +1,2 @@
-• New 1Wallet app icon with the refreshed flared 1W ligature design
-• Updated adaptive icon foreground and background (#0A0B0E) for crisp home-screen framing across all launcher shapes
-• Refreshed Google Play, iOS, Android, and web icon assets
+• Updated app display name from 1wallet to 1Wallet across Android, iOS, and web
+• Consistent 1Wallet branding across launcher labels, notification listener, permission prompts, and web manifest

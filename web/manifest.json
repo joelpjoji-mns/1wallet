@@ -1,11 +1,11 @@
 {
-    "name": "1wallet",
-    "short_name": "1wallet",
+    "name": "1Wallet",
+    "short_name": "1Wallet",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0A0B0E",
     "theme_color": "#0A0B0E",
-    "description": "1wallet - Personal Finance Manager",
+    "description": "1Wallet - Personal Finance Manager",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

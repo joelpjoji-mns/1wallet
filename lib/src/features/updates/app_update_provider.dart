@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.66',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.66',
+    versionCode: 66,
+    runtimeVersion: '1.0.66',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T01:26:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Updated the displayed app name from 1wallet to 1Wallet across Android, iOS, and web',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Consistent 1Wallet branding across launcher labels, notification listener, iOS permission prompts, and web title.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.65',
     platform: 'android',
     channel: 'stable',
