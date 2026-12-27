@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 Map<String, Object> buildNativeWidgetAppearance({
   required ThemeData light,
   required ThemeData dark,
+  ThemeMode themeMode = ThemeMode.system,
 }) {
   Map<String, Object> palette(ThemeData theme) {
     final scheme = theme.colorScheme;
@@ -35,25 +36,30 @@ Map<String, Object> buildNativeWidgetAppearance({
   }
 
   const icons = {
-    'balance': Icons.account_balance_wallet_rounded,
+    'balance': Icons.account_balance_wallet_outlined,
     'quick_actions': Icons.bolt_rounded,
-    'recent': Icons.receipt_long_rounded,
+    'recent': Icons.format_list_bulleted_rounded,
     'safe': Icons.speed_outlined,
-    'upcoming': Icons.event_available_rounded,
+    'upcoming': Icons.event_available_outlined,
     'calendar': Icons.calendar_month_rounded,
-    'accounts': Icons.account_balance_wallet_rounded,
-    'balance_trend': Icons.show_chart_rounded,
-    'top_categories': Icons.pie_chart_outline_rounded,
+    'accounts': Icons.grid_view_rounded,
+    'balance_trend': Icons.bar_chart_rounded,
+    'top_categories': Icons.category_outlined,
     'currency_values': Icons.currency_exchange_rounded,
-    'account_groups': Icons.folder_outlined,
+    'account_groups': Icons.account_tree_outlined,
     'credit_utilization': Icons.credit_card_rounded,
-    'savings_rate': Icons.savings_outlined,
+    'savings_rate': Icons.trending_up_rounded,
     'tag_cloud': Icons.label_outline_rounded,
-    'no_spend_streak': Icons.eco_outlined,
+    'no_spend_streak': Icons.local_fire_department_outlined,
     'weekend_weekday': Icons.date_range_rounded,
-    'pending_review': Icons.inbox_outlined,
+    'pending_review': Icons.mark_email_unread_outlined,
   };
   return {
+    'themeMode': switch (themeMode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    },
     'light': palette(light),
     'dark': palette(dark),
     'icons': {

@@ -3,28 +3,42 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:gravity="center_vertical"
+    android:padding="14dp"
     android:background="@drawable/wallet_widget_system">
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/widget_title_safe"
         android:textColor="@color/wallet_widget_secondary"
         android:textSize="14sp"
-        android:fontFamily="@font/wallet_inter_bold" />
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="@string/widget_open_app"
-        android:textColor="@color/wallet_widget_foreground"
-        android:textSize="22sp"
-        android:fontFamily="@font/wallet_inter_bold" />
+        android:fontFamily="@font/wallet_inter_bold"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:text="@string/widget_loading"
+        android:textColor="@color/wallet_widget_foreground"
+        android:textSize="22sp"
+        android:fontFamily="@font/wallet_inter_bold"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:text="@string/widget_snapshot_hint"
         android:textColor="@color/wallet_widget_secondary"
-        android:textSize="14sp" />
+        android:textSize="12sp"
+        android:fontFamily="@font/wallet_inter_regular"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
 </LinearLayout>

@@ -294,4 +294,160 @@ class WalletWidgetTest {
         assertEquals("onewallet://app/accounts",
             Shadows.shadowOf(context as android.app.Application).nextStartedActivity.data.toString())
     }
+
+    @Test @Config(sdk = [31])
+    fun richModulesRenderCleanlyAcrossAmoledDarkAndLightAndClearOnPrivacy() {
+        publish()
+        val snapshot = JSONObject(HomeWidgetPlugin.getData(context).getString("native_widgets_v2", null)!!)
+        val w = snapshot.getJSONObject("widgets")
+        w.getJSONObject("balance")
+            .put("period", "This month")
+            .put("pair", JSONArray()
+                .put(JSONObject().put("label", "Income").put("value", "+₹1,42,000").put("tone", "positive"))
+                .put(JSONObject().put("label", "Expense").put("value", "₹58,420").put("tone", "negative")))
+        w.getJSONObject("safe")
+            .put("period", "Day 27/30")
+            .put("badge", "34% used")
+            .put("progress", 0.34)
+        w.getJSONObject("no_spend_streak")
+            .put("period", "Last 7 days")
+            .put("badge", "Best 9 d")
+            .put("days", JSONArray()
+                .put(JSONObject().put("label", "M").put("spent", false).put("today", false))
+                .put(JSONObject().put("label", "T").put("spent", true).put("today", false))
+                .put(JSONObject().put("label", "W").put("spent", false).put("today", false))
+                .put(JSONObject().put("label", "T").put("spent", false).put("today", false))
+                .put(JSONObject().put("label", "F").put("spent", false).put("today", false))
+                .put(JSONObject().put("label", "S").put("spent", false).put("today", false))
+                .put(JSONObject().put("label", "S").put("spent", false).put("today", true)))
+        w.getJSONObject("top_categories").getJSONArray("rows").getJSONObject(0)
+            .put("color", 0xFF10B981L)
+            .put("tone", "positive")
+            .put("value", "+₹1,25,000")
+        HomeWidgetPlugin.getData(context).edit().putString("native_widgets_v2", snapshot.toString()).commit()
+
+        val balance = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 320)
+        for (theme in listOf("amoled", "dark", "light")) {
+            context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
+                .edit().putString("theme_42", theme).commit()
+            val balance = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 260)
+            assertEquals(View.GONE, balance.findViewById<View>(R.id.wallet_footer).visibility)
+            val b = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 320)
+            assertEquals(
+                "theme=$theme balance value=${b.findViewById<TextView>(R.id.wallet_value).text} summary=${b.findViewById<TextView>(R.id.wallet_summary).text} h=${b.height} pair=${b.findViewById<View>(R.id.wallet_pair).visibility} titleVis=${b.findViewById<View>(R.id.wallet_title).visibility} footerVis=${b.findViewById<View>(R.id.wallet_footer).visibility}",
+                View.VISIBLE,
+                b.findViewById<View>(R.id.wallet_pair).visibility,
+            )
+            val safe = render(WalletWidgets.specs["SafeSpendWidgetProvider"]!!, 360, 220)
+            assertEquals(View.VISIBLE, safe.findViewById<View>(R.id.wallet_hero_progress).visibility)
+            val streak = render(WalletWidgets.specs["NoSpendStreakWidgetProvider"]!!, 360, 260)
+            assertEquals(View.VISIBLE, streak.findViewById<View>(R.id.wallet_chart).visibility)
+        }
+        balance.hashCode()
+
+        // Switching to privacy clears every rich module on reapply().
+        val balanceView = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 260)
+        publish("private")
+        WalletWidgetProvider.render(
+            context, WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 42, 360f, 260f, 1f,
+        ).reapply(context, balanceView)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_pair).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_hero_progress).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_progress_meta).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_chips_img).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_kicker).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_subtitle).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_period_pill).visibility)
+        assertEquals(View.GONE, balanceView.findViewById<View>(R.id.wallet_badge).visibility)
+    }
+
+    @Test @Config(sdk = [31])
+    fun chartAxesBarsAndProgressMetaRenderCleanlyWithoutOverflow() {
+        publish()
+        val snapshot = JSONObject(HomeWidgetPlugin.getData(context).getString("native_widgets_v2", null)!!)
+        val w = snapshot.getJSONObject("widgets")
+        w.getJSONObject("balance_trend")
+            .put("kicker", "Net worth")
+            .put("subtitle", "27 Nov · 27 Dec")
+            .put("chartMeta", JSONObject()
+                .put("points", JSONArray("[0.1,0.5,0.4,0.9]"))
+                .put("zeroPos", 0.5)
+                .put("yTicks", JSONArray()
+                    .put(JSONObject().put("label", "-10K").put("pos", 0.0))
+                    .put(JSONObject().put("label", "0").put("pos", 0.5))
+                    .put(JSONObject().put("label", "10K").put("pos", 1.0)))
+                .put("xTicks", JSONArray()
+                    .put(JSONObject().put("label", "27 Nov").put("pos", 0.0).put("today", false))
+                    .put(JSONObject().put("label", "Now").put("pos", 1.0).put("today", true))))
+        w.getJSONObject("calendar")
+            .put("barsMaxLabel", "500")
+            .put("bars", JSONArray()
+                .put(JSONObject().put("label", "M").put("ratio", 0.4).put("today", false))
+                .put(JSONObject().put("label", "T").put("ratio", 0.8).put("today", false))
+                .put(JSONObject().put("label", "W").put("ratio", 0.0).put("today", false))
+                .put(JSONObject().put("label", "T").put("ratio", 0.3).put("today", false))
+                .put(JSONObject().put("label", "F").put("ratio", 0.6).put("today", false))
+                .put(JSONObject().put("label", "S").put("ratio", 1.0).put("today", false))
+                .put(JSONObject().put("label", "S").put("ratio", 0.2).put("today", true)))
+        w.getJSONObject("safe")
+            .put("kicker", "Today's allowance")
+            .put("subtitle", "5 days remaining in this month")
+            .put("progress", 0.34)
+            .put("progressMeta", JSONObject()
+                .put("left", "Spent today: £0.00")
+                .put("right", "0% used")
+                .put("tone", "positive"))
+        w.getJSONObject("weekend_weekday")
+            .put("splitPct", 0.72)
+            .put("progressMeta", JSONObject()
+                .put("left", "Weekdays 72%")
+                .put("right", "Weekends 28%"))
+        w.getJSONObject("balance")
+            .put("chips", JSONArray().put("USD $1,200").put("INR ₹98,400"))
+        HomeWidgetPlugin.getData(context).edit().putString("native_widgets_v2", snapshot.toString()).commit()
+
+        val trend = render(WalletWidgets.specs["BalanceTrendWidgetProvider"]!!, 360, 260)
+        assertEquals(
+            "trend chart hidden at 360x260: rootH=${trend.height} val=${trend.findViewById<TextView>(R.id.wallet_value).text} valH=${trend.findViewById<View>(R.id.wallet_value).height} headH=${trend.findViewById<View>(R.id.wallet_heading).height} subVis=${trend.findViewById<View>(R.id.wallet_subtitle).visibility} sumVis=${trend.findViewById<View>(R.id.wallet_summary).visibility}",
+            View.VISIBLE,
+            trend.findViewById<View>(R.id.wallet_chart).visibility,
+        )
+        val trendTall = render(WalletWidgets.specs["BalanceTrendWidgetProvider"]!!, 360, 320)
+        assertEquals(View.VISIBLE, trendTall.findViewById<View>(R.id.wallet_subtitle).visibility)
+        assertEquals(View.VISIBLE, trendTall.findViewById<View>(R.id.wallet_chart).visibility)
+
+        val cal = render(WalletWidgets.specs["CalendarWidgetProvider"]!!, 360, 260)
+        assertEquals(View.VISIBLE, cal.findViewById<View>(R.id.wallet_chart).visibility)
+
+        val safe = render(WalletWidgets.specs["SafeSpendWidgetProvider"]!!, 360, 260)
+        assertEquals(View.VISIBLE, safe.findViewById<View>(R.id.wallet_progress_meta).visibility)
+        assertEquals(View.VISIBLE, safe.findViewById<View>(R.id.wallet_hero_progress).visibility)
+
+        val bal = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 260)
+        assertEquals(View.VISIBLE, bal.findViewById<View>(R.id.wallet_chips_img).visibility)
+    }
+
+    @Test fun allWidgetInfoXmlUseMatchingLightAndNightPickerPreviewsWithoutStaleLayoutOverride() {
+        val resRoot = java.io.File("src/main/res")
+        val xmlFiles = java.io.File(resRoot, "xml").listFiles { f ->
+            f.name.startsWith("widget_") && f.name.endsWith("_info.xml")
+        } ?: emptyArray()
+        assertEquals(17, xmlFiles.size)
+        for (file in xmlFiles) {
+            val content = file.readText()
+            assertFalse("${file.name} must not launch a configuration prompt on drop",
+                content.contains("android:configure="))
+            assertFalse("${file.name} must not advertise reconfigurable prompt",
+                content.contains("android:widgetFeatures="))
+            assertFalse("${file.name} must not override previewImage with placeholder previewLayout",
+                content.contains("android:previewLayout="))
+            val match = Regex("""android:previewImage="@drawable/(widget_preview_[^"]+)"""").find(content)
+            assertNotNull("${file.name} must declare android:previewImage", match)
+            val drawableName = match!!.groupValues[1]
+            val lightFile = java.io.File(resRoot, "drawable-nodpi/$drawableName.png")
+            val nightFile = java.io.File(resRoot, "drawable-night-nodpi/$drawableName.png")
+            assertTrue("Missing light preview: $lightFile", lightFile.isFile && lightFile.length() > 10_000)
+            assertTrue("Missing night preview: $nightFile", nightFile.isFile && nightFile.length() > 10_000)
+        }
+    }
 }

@@ -64,8 +64,12 @@ class WalletWidgetConfigActivity : Activity() {
         body.addView(previewHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, (240 * dp).toInt()))
         body.addView(text(R.string.widget_config_appearance, 20f))
-        val choices = listOf("system" to R.string.widget_config_system,
-            "light" to R.string.widget_config_light, "dark" to R.string.widget_config_dark)
+        val choices = listOf(
+            "system" to R.string.widget_config_system,
+            "light" to R.string.widget_config_light,
+            "dark" to R.string.widget_config_dark,
+            "amoled" to R.string.widget_config_amoled,
+        )
         val radios = RadioGroup(this)
         var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "system")!!
         selectedTheme = theme

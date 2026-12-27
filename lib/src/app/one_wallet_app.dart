@@ -373,6 +373,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           final appearance = buildNativeWidgetAppearance(
             light: lightTheme,
             dark: darkTheme,
+            themeMode: themeState.themeMode,
           );
           final signature = jsonEncode(appearance);
           if (_nativeAppearanceSignature != signature) {

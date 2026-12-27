@@ -1,0 +1,5 @@
+• Rebuilt all 17 Android widgets to match Flutter HomeWidgetCard design, math, and full supporting details
+• Added left Y-axis, bottom X-axis date labels, dashed gridlines, and zero line to Net worth trend
+• Added 7-day bar chart with axes to Daily spending, gradient & split bars, header subtitles, and currency pill chips
+• Removed drop config prompt and fresh footer text; widgets follow your active app theme
+• Added exact Light + AMOLED picker thumbnails with crisp margins

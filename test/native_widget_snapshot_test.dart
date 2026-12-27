@@ -315,4 +315,173 @@ void main() {
       );
     },
   );
+
+  test('top_categories uses signed net amounts sorted by abs and rolls up subcategories', () {
+    const salary = Category(id: 'cat-sal', name: 'Salary', kind: 'income');
+    const home = Category(
+      id: 'cat-home',
+      name: 'Home & bills',
+      kind: 'expense',
+    );
+    const rent = Category(
+      id: 'cat-rent',
+      name: 'Rent',
+      kind: 'expense',
+      parentId: 'cat-home',
+    );
+    final state = empty.copyWith(
+      accounts: [account],
+      categories: [salary, home, rent],
+      transactions: [
+        transaction(
+          'sal-in',
+          type: 'income',
+          value: const Money(amountMinor: 50000, currency: 'USD'),
+        ).copyWith(categoryId: 'cat-sal'),
+        transaction(
+          'rent-out',
+          type: 'expense',
+          value: const Money(amountMinor: 30000, currency: 'USD'),
+        ).copyWith(categoryId: 'cat-rent'),
+        transaction(
+          'home-refund',
+          type: 'income',
+          value: const Money(amountMinor: 5000, currency: 'USD'),
+        ).copyWith(categoryId: 'cat-home'),
+        transaction(
+          'food-out',
+          type: 'expense',
+          value: const Money(amountMinor: 10000, currency: 'USD'),
+        ),
+      ],
+    );
+    final data = widgets(state);
+    final top = data['top_categories'] as Map<String, dynamic>;
+    final rows = top['rows'] as List<dynamic>;
+    expect(top['summary'], 'Net this month');
+    expect(top['period'], 'This month');
+    // Salary (+500), Home & bills (-250 net), Uncategorized (-100) => net +150
+    expect(top['value'], startsWith('+'));
+    expect(top['tone'], 'positive');
+    expect(rows.length, 3);
+    expect(rows[0]['label'], 'Salary');
+    expect(rows[0]['value'], startsWith('+'));
+    expect(rows[0]['tone'], 'positive');
+    expect(rows[1]['label'], 'Home & bills');
+    expect(rows[1]['value'], startsWith('-'));
+    expect(rows[1]['tone'], 'negative');
+    expect(rows[2]['label'], 'Uncategorized');
+    expect(rows[2]['value'], startsWith('-'));
+    expect(rows[2]['tone'], 'negative');
+    // progress sums to ~1.0 across abs values (500 + 250 + 100 = 850)
+    final progressSum = rows.fold<double>(
+      0.0,
+      (sum, r) =>
+          sum + ((r as Map<String, dynamic>)['progress'] as num).toDouble(),
+    );
+    expect(progressSum, closeTo(1.0, 0.001));
+  });
+
+  test(
+    'account_groups groups by account.type sorted by abs with singular count',
+    () {
+      const savings = Account(
+        id: 'sav',
+        name: 'Emergency',
+        type: 'savings',
+        currency: 'USD',
+        openingBalance: Money(amountMinor: 50000, currency: 'USD'),
+      );
+      final data = widgets(empty.copyWith(accounts: [account, savings]));
+      final groups = data['account_groups'] as Map<String, dynamic>;
+      final rows = groups['rows'] as List<dynamic>;
+      expect(rows.length, 2);
+      expect(rows[0]['detail'], '1 account');
+      expect(groups['summary'], contains('2 accounts in 2 groups'));
+    },
+  );
+
+  test('tag_cloud uses signed net amounts sorted by abs with # prefix', () {
+    final state = empty.copyWith(
+      accounts: [account],
+      transactions: [
+        transaction(
+          't1',
+          type: 'income',
+          value: const Money(amountMinor: 25000, currency: 'USD'),
+        ).copyWith(tags: ['side']),
+        transaction(
+          't2',
+          type: 'expense',
+          value: const Money(amountMinor: 10000, currency: 'USD'),
+        ).copyWith(tags: ['side']),
+        transaction(
+          't3',
+          type: 'expense',
+          value: const Money(amountMinor: 40000, currency: 'USD'),
+        ).copyWith(tags: ['travel']),
+      ],
+    );
+    final rows =
+        (widgets(state)['tag_cloud'] as Map<String, dynamic>)['rows']
+            as List<dynamic>;
+    expect(rows[0]['label'], '#travel');
+    expect(rows[0]['tone'], 'negative');
+    expect(rows[1]['label'], '#side');
+    expect(rows[1]['tone'], 'positive');
+    expect(rows[1]['value'], startsWith('+'));
+  });
+
+  test(
+    'rich chart axes, bars, progress meta, and headers are exported for parity',
+    () {
+      final state = empty.copyWith(
+        accounts: [account],
+        transactions: [
+          transaction(
+            'inc',
+            type: 'income',
+            date: DateTime(2026, 11, 5),
+            value: const Money(amountMinor: 100000, currency: 'USD'),
+          ),
+          transaction(
+            'exp',
+            type: 'expense',
+            date: DateTime(2026, 11, 28),
+            value: const Money(amountMinor: 40000, currency: 'USD'),
+          ),
+        ],
+      );
+      final data = widgets(state);
+      final trend = data['balance_trend'] as Map<String, dynamic>;
+      final chartMeta = trend['chartMeta'] as Map<String, dynamic>;
+      expect(
+        (chartMeta['yTicks'] as List<dynamic>).length,
+        greaterThanOrEqualTo(2),
+      );
+      expect(
+        (chartMeta['xTicks'] as List<dynamic>).length,
+        greaterThanOrEqualTo(2),
+      );
+      expect((chartMeta['xTicks'] as List<dynamic>).last['label'], 'Now');
+      expect((chartMeta['points'] as List<dynamic>).length, 31);
+      expect(trend['kicker'], 'Net worth');
+      expect(trend['subtitle'], isNotEmpty);
+
+      final safe = data['safe'] as Map<String, dynamic>;
+      expect(safe['kicker'], "Today's allowance");
+      expect(
+        (safe['progressMeta'] as Map<String, dynamic>)['left'],
+        startsWith('Spent today:'),
+      );
+      expect(
+        (safe['progressMeta'] as Map<String, dynamic>)['right'],
+        endsWith('% used'),
+      );
+
+      final calendar = data['calendar'] as Map<String, dynamic>;
+      expect((calendar['bars'] as List<dynamic>).length, 7);
+      expect(calendar['barsMaxLabel'], isNotEmpty);
+    },
+  );
 }

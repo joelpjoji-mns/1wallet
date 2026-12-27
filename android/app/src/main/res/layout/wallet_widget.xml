@@ -3,133 +3,421 @@
     android:id="@+id/wallet_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
+
     <ImageView
         android:id="@+id/wallet_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="fitXY"
         android:importantForAccessibility="no" />
-<LinearLayout
-    android:id="@+id/wallet_content"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="12dp">
+
     <LinearLayout
-        android:id="@+id/wallet_heading"
+        android:id="@+id/wallet_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-    <ImageView
-        android:id="@+id/wallet_icon"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:layout_marginEnd="8dp"
-        android:importantForAccessibility="no" />
-    <TextView
-        android:id="@+id/wallet_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/widget_title_balance"
-        android:textColor="#526368"
-        android:textSize="14sp"
-        android:fontFamily="@font/wallet_inter_bold"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:includeFontPadding="false" />
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="top"
+        android:padding="12dp">
+
+        <!-- Header: icon badge + title + subtitle + optional period pill -->
+        <LinearLayout
+            android:id="@+id/wallet_heading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/wallet_icon"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_marginEnd="8dp"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/wallet_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/widget_title_balance"
+                    android:textColor="#64748B"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/wallet_inter_bold"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/wallet_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="#64748B"
+                    android:textSize="11sp"
+                    android:fontFamily="@font/wallet_inter_regular"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/wallet_period_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:background="@drawable/wallet_widget_pill"
+                android:textColor="#64748B"
+                android:textSize="11sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Subtle hero eyebrow label mirroring Flutter (e.g. Today's allowance, Net worth) -->
+        <TextView
+            android:id="@+id/wallet_kicker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:fontFamily="@font/wallet_inter_bold"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:visibility="gone" />
+
+        <!-- Primary KPI row with optional pill badge -->
+        <LinearLayout
+            android:id="@+id/wallet_hero_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/wallet_value"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/widget_open_app"
+                android:textColor="#0F172A"
+                android:textSize="28sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:fontFeatureSettings="tnum"
+                android:letterSpacing="-0.025"
+                android:maxLines="1"
+                android:breakStrategy="simple"
+                android:hyphenationFrequency="none"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/wallet_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:background="@drawable/wallet_widget_pill"
+                android:textColor="#FA233B"
+                android:textSize="11sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/wallet_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/widget_snapshot_hint"
+            android:textColor="#64748B"
+            android:textSize="12sp"
+            android:fontFamily="@font/wallet_inter_regular"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false" />
+
+        <!-- Multi-currency rounded pill chips mirroring BalanceHomeWidget -->
+        <ImageView
+            android:id="@+id/wallet_chips_img"
+            android:layout_width="match_parent"
+            android:layout_height="22dp"
+            android:layout_marginTop="6dp"
+            android:scaleType="fitStart"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <!-- Fallback text line for screen readers / compact layouts -->
+        <TextView
+            android:id="@+id/wallet_chips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:fontFamily="@font/wallet_inter_bold"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:visibility="gone" />
+
+        <!-- Metadata row above hero progress bar (e.g. Spent today: £0.00 | 0% used) -->
+        <LinearLayout
+            android:id="@+id/wallet_progress_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/wallet_progress_left"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#64748B"
+                android:textSize="11sp"
+                android:fontFamily="@font/wallet_inter_regular"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/wallet_progress_right"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="#137A3A"
+                android:textSize="11sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <!-- Hero capsule progress bar (safe-to-spend, savings, credit, wknd) -->
+        <ImageView
+            android:id="@+id/wallet_hero_progress"
+            android:layout_width="match_parent"
+            android:layout_height="10dp"
+            android:layout_marginTop="5dp"
+            android:scaleType="fitXY"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <!-- Side-by-side flow mini-panels mirroring Flutter HomeFlowPanel -->
+        <LinearLayout
+            android:id="@+id/wallet_pair"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/wallet_pair_left_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:id="@+id/wallet_pair_left"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/wallet_pair_left_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="11sp"
+                        android:fontFamily="@font/wallet_inter_bold"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/wallet_pair_left_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:textSize="14sp"
+                        android:fontFamily="@font/wallet_inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp">
+
+                <ImageView
+                    android:id="@+id/wallet_pair_right_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:id="@+id/wallet_pair_right"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/wallet_pair_right_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="11sp"
+                        android:fontFamily="@font/wallet_inter_bold"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/wallet_pair_right_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:textSize="14sp"
+                        android:fontFamily="@font/wallet_inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false" />
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- High-res Canvas sparkline (with X/Y axes), bar chart, or 7-day no-spend streak strip -->
+        <ImageView
+            android:id="@+id/wallet_chart"
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginTop="8dp"
+            android:scaleType="fitXY"
+            android:visibility="gone"
+            android:contentDescription="@string/widget_title_trend" />
+
+        <!-- Dynamic rows -->
+        <LinearLayout
+            android:id="@+id/wallet_rows"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
+
+        <!-- Quick actions bar -->
+        <LinearLayout
+            android:id="@+id/wallet_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/wallet_add"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:background="@drawable/wallet_widget_action_negative"
+                android:text="@string/widget_add"
+                android:textSize="13sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/wallet_income"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:background="@drawable/wallet_widget_action_positive"
+                android:text="@string/widget_income"
+                android:textSize="13sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/wallet_scan"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:background="@drawable/wallet_widget_action"
+                android:text="@string/widget_scan"
+                android:textSize="13sp"
+                android:fontFamily="@font/wallet_inter_bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <!-- Footer timestamp (hidden when snapshot is fresh) -->
+        <TextView
+            android:id="@+id/wallet_footer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:fontFamily="@font/wallet_inter_regular"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:visibility="gone" />
     </LinearLayout>
-    <TextView
-        android:id="@+id/wallet_value"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/widget_open_app"
-        android:textColor="#182528"
-        android:textSize="28sp"
-        android:fontFamily="@font/wallet_inter_bold"
-        android:maxLines="2"
-        android:breakStrategy="simple"
-        android:hyphenationFrequency="none"
-        android:includeFontPadding="false" />
-    <TextView
-        android:id="@+id/wallet_summary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="@string/widget_snapshot_hint"
-        android:textColor="#526368"
-        android:textSize="14sp"
-        android:fontFamily="@font/wallet_inter_regular"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:includeFontPadding="false" />
-    <ImageView
-        android:id="@+id/wallet_chart"
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginTop="10dp"
-        android:scaleType="fitXY"
-        android:visibility="gone"
-        android:contentDescription="@string/widget_title_trend" />
-    <LinearLayout
-        android:id="@+id/wallet_rows"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-    <LinearLayout
-        android:id="@+id/wallet_actions"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal"
-        android:visibility="gone">
-        <TextView
-            android:id="@+id/wallet_add"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:minHeight="48dp"
-            android:gravity="center"
-            android:background="@drawable/wallet_widget_action"
-            android:text="@string/widget_add"
-            android:textSize="14sp"
-            android:fontFamily="@font/wallet_inter_bold" />
-        <TextView
-            android:id="@+id/wallet_income"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:minHeight="48dp"
-            android:gravity="center"
-            android:background="@drawable/wallet_widget_action"
-            android:text="@string/widget_income"
-            android:textSize="14sp"
-            android:fontFamily="@font/wallet_inter_bold" />
-        <TextView
-            android:id="@+id/wallet_scan"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:minHeight="48dp"
-            android:gravity="center"
-            android:background="@drawable/wallet_widget_action"
-            android:text="@string/widget_scan"
-            android:textSize="14sp"
-            android:fontFamily="@font/wallet_inter_bold" />
-    </LinearLayout>
-    <TextView
-        android:id="@+id/wallet_footer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textColor="#526368"
-        android:textSize="12sp"
-        android:fontFamily="@font/wallet_inter_regular"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:includeFontPadding="false" />
-</LinearLayout>
 </FrameLayout>

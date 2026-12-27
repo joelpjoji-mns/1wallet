@@ -26,5 +26,20 @@ void main() {
     final icons = appearance['icons']! as Map<String, int>;
     expect(icons['safe'], Icons.speed_outlined.codePoint);
     expect(icons['tag_cloud'], Icons.label_outline_rounded.codePoint);
+    expect(appearance['themeMode'], 'system');
+
+    final lightMode = buildNativeWidgetAppearance(
+      light: light,
+      dark: dark,
+      themeMode: ThemeMode.light,
+    );
+    expect(lightMode['themeMode'], 'light');
+
+    final darkMode = buildNativeWidgetAppearance(
+      light: light,
+      dark: dark,
+      themeMode: ThemeMode.dark,
+    );
+    expect(darkMode['themeMode'], 'dark');
   });
 }

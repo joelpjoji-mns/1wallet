@@ -181,6 +181,39 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.77',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.77',
+    versionCode: 77,
+    runtimeVersion: '1.0.77',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T18:15:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Redesigned all 17 Android home-screen widgets to match in-app Flutter HomeWidgetCard styling, typography, colors, and data math',
+        'Removed widget configuration prompt on drop so every widget automatically follows the active app theme (Light, Dark/AMOLED, or System)',
+        'Added dual Light and AMOLED Dark picker thumbnails at exact cell aspect ratios with realistic sample data',
+        'Synced Top categories and Tag breakdown to signed net amounts sorted by absolute value, Account groups by account type sorted by balance, and full Pending review, Upcoming, and Credit utilization card rows',
+        'Added left Y-axis labels, bottom X-axis date ticks (highlighting Now), dashed gridlines, zero baseline, and 30d high/low rows to Net worth trend',
+        'Added 7-day spending bar chart with Y/X axes to Daily spending, header subtitles, eyebrow kickers, rounded currency pill chips, gradient capsule progress bars, dual-segment Weekend/Weekday split bars, and 7-day check/X no-spend streak circles',
+      ],
+      bugFixes: const [
+        'Removed cluttering "Updated · tap for details" footer from fresh widgets and tightened row spacing to eliminate dead bottom margin',
+        'Fixed Net worth trend headline coloring so negative net worth renders red while positive 30-day change badges stay green',
+        'Fixed stale drawable-night-nodpi picker previews overriding custom widget thumbnails in dark mode',
+        'Fixed tabular numeric right-edge clipping in compact and narrow home-screen widgets',
+      ],
+      notes: const [
+        'All 17 widget layouts scale cleanly across Compact, Medium, Wide, and Large sizes while preserving privacy masking and deep links.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.76',
     platform: 'android',
     channel: 'stable',

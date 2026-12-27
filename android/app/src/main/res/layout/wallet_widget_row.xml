@@ -3,40 +3,53 @@
     android:id="@+id/wallet_row_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="48dp"
+    android:minHeight="28dp"
     android:orientation="vertical"
-    android:paddingTop="8dp"
+    android:paddingTop="4dp"
     android:paddingBottom="4dp">
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/wallet_row_dot"
+            android:layout_width="9dp"
+            android:layout_height="9dp"
+            android:layout_marginEnd="8dp"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical">
+
             <TextView
                 android:id="@+id/wallet_row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textSize="14sp"
-                android:fontFamily="@font/wallet_inter_regular"
+                android:textSize="13sp"
+                android:fontFamily="@font/wallet_inter_bold"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:includeFontPadding="false" />
+
             <TextView
                 android:id="@+id/wallet_row_detail"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:textSize="12sp"
+                android:layout_marginTop="2dp"
+                android:textSize="11sp"
                 android:fontFamily="@font/wallet_inter_regular"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:includeFontPadding="false" />
         </LinearLayout>
+
         <TextView
             android:id="@+id/wallet_row_value"
             android:layout_width="0dp"
@@ -44,20 +57,25 @@
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:gravity="end"
-            android:textSize="16sp"
+            android:textSize="14sp"
             android:fontFamily="@font/wallet_inter_bold"
+            android:fontFeatureSettings="tnum"
             android:maxLines="2"
             android:breakStrategy="simple"
             android:hyphenationFrequency="none"
             android:includeFontPadding="false" />
     </LinearLayout>
+
     <ProgressBar
         android:id="@+id/wallet_row_progress"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_marginTop="6dp"
-        android:progressTint="#BA1A36"
-        android:progressBackgroundTint="#29FA233B"
+        android:layout_height="7dp"
+        android:minHeight="7dp"
+        android:maxHeight="7dp"
+        android:layout_marginTop="5dp"
+        android:progressDrawable="@drawable/wallet_widget_progress"
+        android:progressTint="#FA233B"
+        android:progressBackgroundTint="#268B929E"
         android:visibility="gone" />
 </LinearLayout>
