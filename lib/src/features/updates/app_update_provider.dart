@@ -181,6 +181,33 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.78',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.78',
+    versionCode: 78,
+    runtimeVersion: '1.0.78',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T18:52:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Matched Account groups and Categories positive numbers and horizontal progress bars to the exact Savings rate Net Saved green (positiveTone) in both Flutter and Android widgets',
+      ],
+      bugFixes: const [
+        'Fixed Account groups using scheme.primary for positive bars/icons and scheme.tertiary for positive balances instead of positiveTone',
+        'Fixed Categories using scheme.tertiary for positive net values and custom category colors for horizontal progress bars instead of positiveTone / error',
+        'Fixed Android Top categories horizontal progress bars overriding semantic green/red with explicit category colors',
+      ],
+      notes: const [
+        'Includes all 1.0.77 Android AppWidget parity upgrades, X/Y chart axes, 7-day bar chart, header subtitles, and picker previews.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.77',
     platform: 'android',
     channel: 'stable',

@@ -1,0 +1,4 @@
+• Matched Account groups and Categories positive numbers and horizontal bars to the Savings rate Net Saved green
+• Fixed Account groups icons, bars, and balances using primary/tertiary instead of semantic positive green
+• Fixed Categories net values and horizontal bars (including Android widgets) to use green/red semantic tones
+• Includes all 1.0.77 Android AppWidget parity upgrades, X/Y chart axes, and 7-day bar chart

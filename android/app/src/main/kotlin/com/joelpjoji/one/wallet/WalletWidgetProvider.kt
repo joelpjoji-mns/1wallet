@@ -1094,9 +1094,12 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                         false,
                     )
                     if (Build.VERSION.SDK_INT >= 31) {
-                        val barColor = if (explicitColor != 0) explicitColor else when (rowTone) {
-                            "positive" -> positive
-                            "negative" -> negative
+                        val barColor = when {
+                            spec.id in listOf("top_categories", "account_groups") && rowTone == "positive" -> positive
+                            spec.id in listOf("top_categories", "account_groups") && rowTone == "negative" -> negative
+                            explicitColor != 0 -> explicitColor
+                            rowTone == "positive" -> positive
+                            rowTone == "negative" -> negative
                             else -> accent
                         }
                         child.setColorStateList(

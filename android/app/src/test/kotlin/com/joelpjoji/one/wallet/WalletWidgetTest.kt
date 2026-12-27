@@ -425,6 +425,34 @@ class WalletWidgetTest {
 
         val bal = render(WalletWidgets.specs["WalletBalanceWidgetProvider"]!!, 360, 260)
         assertEquals(View.VISIBLE, bal.findViewById<View>(R.id.wallet_chips_img).visibility)
+
+        // Top categories & Account groups horizontal bars use positive/negative semantic tones
+        // matching Savings rate (ignoring custom category colors for the bar itself).
+        context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
+            .edit().putString("theme_42", "light").commit()
+        val topCatJson = JSONObject(HomeWidgetPlugin.getData(context).getString("native_widgets_v2", null)!!)
+        topCatJson.getJSONObject("widgets").getJSONObject("top_categories")
+            .getJSONArray("rows").getJSONObject(0)
+            .put("color", 0xFF8B5CF6L)
+            .put("tone", "positive")
+            .put("progress", 0.5)
+        HomeWidgetPlugin.getData(context).edit().putString("native_widgets_v2", topCatJson.toString()).commit()
+        val topCat = render(WalletWidgets.specs["TopCategoriesWidgetProvider"]!!, 360, 320)
+        val firstRowBar = topCat.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
+            .findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
+        assertEquals(
+            android.graphics.Color.parseColor("#137A3A"),
+            firstRowBar.progressTintList?.defaultColor,
+        )
+        context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
+            .edit().putString("theme_42", "dark").commit()
+        val topCatDark = render(WalletWidgets.specs["TopCategoriesWidgetProvider"]!!, 360, 320)
+        val firstRowBarDark = topCatDark.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
+            .findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
+        assertEquals(
+            android.graphics.Color.parseColor("#8ED99F"),
+            firstRowBarDark.progressTintList?.defaultColor,
+        )
     }
 
     @Test fun allWidgetInfoXmlUseMatchingLightAndNightPickerPreviewsWithoutStaleLayoutOverride() {

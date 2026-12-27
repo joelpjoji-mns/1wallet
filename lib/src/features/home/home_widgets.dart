@@ -2561,7 +2561,7 @@ class _AccountGroupRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final negative = group.balance.amountMinor < 0;
-    final tone = negative ? scheme.error : scheme.primary;
+    final tone = negative ? scheme.error : positiveTone(context);
     return Row(
       children: [
         Container(
@@ -2600,7 +2600,7 @@ class _AccountGroupRow extends StatelessWidget {
                         maxLines: 1,
                         style: textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w900,
-                          color: negative ? scheme.error : scheme.tertiary,
+                          color: tone,
                         ),
                       ),
                     ),
@@ -2798,6 +2798,7 @@ class _CategoryItemWidget extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final hasChildren = item.subcategories.isNotEmpty;
     final color = item.color ?? scheme.error;
+    final netTone = item.amountMinor > 0 ? positiveTone(context) : scheme.error;
     final progress = totalSpend == 0
         ? 0.0
         : (item.amountMinor.abs() / totalSpend.abs()).clamp(0.0, 1.0);
@@ -2845,9 +2846,7 @@ class _CategoryItemWidget extends StatelessWidget {
                             ),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w900,
-                        color: item.amountMinor > 0
-                            ? scheme.tertiary
-                            : scheme.error,
+                        color: netTone,
                       ),
                     ),
                     if (hasChildren) ...[
@@ -2872,7 +2871,7 @@ class _CategoryItemWidget extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xxs),
                 HomeLiveProgressBar(
                   progress: progress,
-                  color: color,
+                  color: netTone,
                   height: 8,
                 ),
               ],
@@ -2966,7 +2965,12 @@ class _CategoryItemWidget extends StatelessWidget {
                                   state.preferences.locale,
                                 ),
                                 style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: sub.amountMinor > 0
+                                          ? positiveTone(context)
+                                          : scheme.error,
+                                    ),
                               ),
                               const SizedBox(width: AppSpacing.xxs),
                               Icon(
@@ -2986,7 +2990,11 @@ class _CategoryItemWidget extends StatelessWidget {
                                     0.0,
                                     1.0,
                                   ),
-                            color: (sub.color ?? color).withAlphaFactor(0.8),
+                            color:
+                                (sub.amountMinor > 0
+                                        ? positiveTone(context)
+                                        : scheme.error)
+                                    .withAlphaFactor(0.8),
                             height: 6,
                           ),
                         ],
