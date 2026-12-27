@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.65',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.65',
+    versionCode: 65,
+    runtimeVersion: '1.0.65',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T01:17:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Refreshed 1Wallet app icon with the new flared 1W ligature design across Android, iOS, web, and Google Play',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated adaptive icon foreground and background (#0A0B0E) for crisp home-screen framing across all launcher shapes.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.64',
     platform: 'android',
     channel: 'stable',
