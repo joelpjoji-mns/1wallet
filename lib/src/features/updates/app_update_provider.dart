@@ -181,6 +181,30 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.71',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.71',
+    versionCode: 71,
+    runtimeVersion: '1.0.71',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T15:42:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Refined app icon padding (-5%) so the 1W mark sits cleanly inside Android circular masks without touching edges',
+        'Fixed Android 12+ splash screen icon cropping with a dedicated safe-zone splash graphic',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated adaptive-icon.png (0.96 scale), splash-native.png (0.66 scale), and all platform assets.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.70',
     platform: 'android',
     channel: 'stable',

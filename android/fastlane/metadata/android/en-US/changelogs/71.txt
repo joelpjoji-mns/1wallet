@@ -1,0 +1,2 @@
+• Refined app icon padding (-5%) so the 1W mark clears Android circular masks cleanly
+• Fixed Android 12+ splash screen icon cropping with a dedicated safe-zone splash graphic

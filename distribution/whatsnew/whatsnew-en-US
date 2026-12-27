@@ -1,2 +1,2 @@
-• Fixed Android adaptive icon double-padding so the centered 1W mark appears full-size and balanced on home screens
-• Regenerated Android, iOS, web, and splash screen icon assets
+• Refined app icon padding (-5%) so the 1W mark clears Android circular masks cleanly
+• Fixed Android 12+ splash screen icon cropping with a dedicated safe-zone splash graphic

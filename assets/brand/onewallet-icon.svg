@@ -12,7 +12,7 @@
     </linearGradient>
     <mask id="mk107">
       <rect width="1024" height="1024" fill="#000"/>
-      <g transform="translate(512,512) scale(1.10) translate(-521,-512)">
+      <g transform="translate(512,512) scale(1.04) translate(-521,-512)">
         <path d="M 156 382 C 218 358, 256 312, 274 268 L 274 584 C 274 686, 326 734, 386 734 C 446 734, 480 662, 514 522 C 548 662, 582 734, 642 734 C 708 734, 758 664, 796 520 C 824 414, 846 312, 886 286" fill="none" stroke="#FFF" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
       </g>
     </mask>
