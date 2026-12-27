@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.67',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.67',
+    versionCode: 67,
+    runtimeVersion: '1.0.67',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T01:29:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Matched the native splash screen background to the new #0A0B0E 1Wallet icon across Android, iOS, and web',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Resolved repository-wide Dart formatting checks for the BDD CI suite.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.66',
     platform: 'android',
     channel: 'stable',

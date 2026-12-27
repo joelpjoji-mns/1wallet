@@ -1,2 +1,3 @@
-• Updated app display name from 1wallet to 1Wallet across Android, iOS, and web
-• Consistent 1Wallet branding across launcher labels, notification listener, permission prompts, and web manifest
+• Matched the native splash screen background to the new #0A0B0E 1Wallet icon across Android, iOS, and web
+• Includes the refreshed flared 1W ligature icon and 1Wallet display name
+• Resolved repository-wide Dart formatting checks
