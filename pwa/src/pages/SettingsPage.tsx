@@ -15,6 +15,7 @@ function formatSyncTime(iso: string | null): string {
 export function SettingsPage() {
   const { user } = useAuth();
   const {
+    snapshot,
     phase,
     error,
     lastSyncedAt,
@@ -34,24 +35,44 @@ export function SettingsPage() {
         ? 'Pending sync'
         : 'Synced';
 
+  const { preferences } = snapshot;
+
   return (
     <div className="section-panel">
       <header className="section-header">
         <div>
           <h1>Settings</h1>
-          <p>Account status and cloud synchronization for your wallet.</p>
+          <p>General preferences, wallet sync, and account details.</p>
         </div>
       </header>
 
       <div className="glass-card" style={{ marginBottom: 20 }}>
+        <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>General</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Base currency</div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{(preferences.baseCurrency || 'USD').toUpperCase()}</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Display currency</div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{(preferences.displayCurrency || 'USD').toUpperCase()}</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Locale</div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{preferences.locale || 'en-US'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="glass-card" style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div>
-            <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>Cloud Sync</h3>
+            <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>Cloud sync</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               {isFailed ? (
-                <AlertTriangle size={18} color="#f87171" />
+                <AlertTriangle size={18} color="var(--negative)" />
               ) : (
-                <CheckCircle2 size={18} color={isWorking ? 'var(--primary)' : '#4ade80'} />
+                <CheckCircle2 size={18} color={isWorking ? 'var(--primary)' : 'var(--positive)'} />
               )}
               <span style={{ fontWeight: 700 }}>{statusLabel}</span>
             </div>

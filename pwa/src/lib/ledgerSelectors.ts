@@ -2,7 +2,7 @@
 // so the PWA computes exactly the same real balances the Flutter app shows —
 // no fabricated numbers.
 
-import type { Account, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
+import type { Account, Category, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
 import { convertMinor, formatMoney } from './money.ts';
 
 export { formatMoney };
@@ -53,20 +53,69 @@ export function parseLocalDateKey(dateKey: string): Date {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
+export function accountTypeLabel(type: string): string {
+  return switchAccountType(type);
+}
+
+function switchAccountType(type: string): string {
+  switch (type) {
+    case 'bank':
+      return 'Bank';
+    case 'cash':
+      return 'Cash';
+    case 'card':
+    case 'credit_card':
+      return 'Credit card';
+    case 'savings':
+      return 'Savings';
+    case 'investment':
+    case 'investments':
+      return 'Investments';
+    case 'loan':
+      return 'Loan';
+    case 'overdraft':
+      return 'Overdraft';
+    case 'wallet':
+    case 'digital_wallet':
+      return 'Wallet';
+    default:
+      return type
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
+
+/** Cycle-safe root category lookup matching Flutter `rootCategoryFor`. */
+export function rootCategoryFor(
+  category: Category,
+  categoryById: Map<string, Category>,
+): Category {
+  const seen = new Set<string>([category.id]);
+  let current = category;
+  while (current.parentId) {
+    if (seen.has(current.parentId)) break;
+    const parent = categoryById.get(current.parentId);
+    if (!parent) break;
+    seen.add(parent.id);
+    current = parent;
+  }
+  return current;
+}
+
 export function transactionDisplayMeta(t: TransactionRecord): {
   sign: '+' | '-' | '';
   tone: 'income' | 'expense' | 'neutral';
   color: string;
 } {
   if (INCOME_TYPES.has(t.type)) {
-    return { sign: '+', tone: 'income', color: '#4ade80' };
+    return { sign: '+', tone: 'income', color: '#8ED99F' };
   }
   if (EXPENSE_TYPES.has(t.type)) {
-    return { sign: '-', tone: 'expense', color: '#f87171' };
+    return { sign: '-', tone: 'expense', color: '#FFB4AB' };
   }
   if (t.type === 'adjustment') {
-    if (t.amount.amountMinor > 0) return { sign: '+', tone: 'income', color: '#4ade80' };
-    if (t.amount.amountMinor < 0) return { sign: '-', tone: 'expense', color: '#f87171' };
+    if (t.amount.amountMinor > 0) return { sign: '+', tone: 'income', color: '#8ED99F' };
+    if (t.amount.amountMinor < 0) return { sign: '-', tone: 'expense', color: '#FFB4AB' };
     return { sign: '', tone: 'neutral', color: 'var(--text-main)' };
   }
   return { sign: '', tone: 'neutral', color: 'var(--text-muted)' };

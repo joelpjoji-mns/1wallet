@@ -5,11 +5,14 @@ import { normalizeLocale } from '../lib/money';
 import {
   accountBalance,
   accountBalanceMap,
+  accountTypeLabel,
   convertForDisplayWithFallback,
   EXPENSE_TYPES,
   formatMoney,
   formatTransactionAmount,
   INACTIVE_STATUSES,
+  INCOME_TYPES,
+  rootCategoryFor,
   shouldIncludeAccountInTotals,
   sortedTransactions,
   transactionDisplayMeta,
@@ -89,15 +92,18 @@ export function HomePage() {
   }, []);
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
 
-  const { topCategories, unconvertedSpendByCurrency } = useMemo(() => {
-    const spend = new Map<string, number>();
+  const { topCategories, unconvertedSpendByCurrency, monthIncomeMinor, monthExpenseMinor } = useMemo(() => {
+    const netTotals = new Map<string, number>();
     const unconverted = new Map<string, number>();
+    let incomeTotal = 0;
+    let expenseTotal = 0;
     for (const t of transactions) {
-      if (!EXPENSE_TYPES.has(t.type)) continue;
+      const isIncome = INCOME_TYPES.has(t.type);
+      const isExpense = EXPENSE_TYPES.has(t.type);
+      if (!isIncome && !isExpense) continue;
       if (INACTIVE_STATUSES.has(t.status) || t.isExcludedFromReports) continue;
       const time = Date.parse(t.occurredAt);
       if (Number.isNaN(time) || time < monthStart) continue;
-      if (!t.categoryId) continue;
 
       const rawAbs = Math.abs(t.amount.amountMinor);
       const baseAbs = t.baseAmount
@@ -115,20 +121,58 @@ export function HomePage() {
         unconverted.set(code, (unconverted.get(code) ?? 0) + rawAbs);
         continue;
       }
-      spend.set(t.categoryId, (spend.get(t.categoryId) ?? 0) + converted);
+      if (isIncome) {
+        incomeTotal += converted;
+      } else {
+        expenseTotal += converted;
+      }
+      const signed = isIncome ? converted : -converted;
+      const category = t.categoryId ? categoryById.get(t.categoryId) : undefined;
+      const rootId = category ? rootCategoryFor(category, categoryById).id : '__uncategorized__';
+      netTotals.set(rootId, (netTotals.get(rootId) ?? 0) + signed);
     }
-    const items = [...spend.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
+    const items = [...netTotals.entries()]
+      .filter(([, amountMinor]) => amountMinor !== 0)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 6)
       .map(([categoryId, amountMinor]) => ({
         categoryId,
-        category: categoryById.get(categoryId),
+        category: categoryId === '__uncategorized__' ? undefined : categoryById.get(categoryId),
         amountMinor,
       }));
-    return { topCategories: items, unconvertedSpendByCurrency: unconverted };
+    return {
+      topCategories: items,
+      unconvertedSpendByCurrency: unconverted,
+      monthIncomeMinor: incomeTotal,
+      monthExpenseMinor: expenseTotal,
+    };
   }, [transactions, monthStart, categoryById, displayCurrency, exchangeRates, baseCurrency]);
 
-  const maxCategorySpend = topCategories[0]?.amountMinor || 1;
+  const accountGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; amountMinor: number; count: number }>();
+    for (const account of accounts) {
+      if (account.isArchived || account.isDeleted) continue;
+      const label = accountTypeLabel(account.type);
+      const balance = accountBalance(balances, account);
+      const converted = convertForDisplayWithFallback(balance, displayCurrency, exchangeRates, baseCurrency);
+      if (converted === null) continue;
+      const existing = groups.get(label) ?? { label, amountMinor: 0, count: 0 };
+      existing.amountMinor += converted;
+      existing.count += 1;
+      groups.set(label, existing);
+    }
+    return [...groups.values()]
+      .sort((a, b) => {
+        const cmp = Math.abs(b.amountMinor) - Math.abs(a.amountMinor);
+        return cmp === 0 ? a.label.localeCompare(b.label) : cmp;
+      })
+      .slice(0, 6);
+  }, [accounts, balances, displayCurrency, exchangeRates, baseCurrency]);
+
+  const maxCategoryAbs = topCategories[0] ? Math.abs(topCategories[0].amountMinor) : 1;
+  const maxGroupAbs = accountGroups[0] ? Math.abs(accountGroups[0].amountMinor) : 1;
+  const netSavedMinor = monthIncomeMinor - monthExpenseMinor;
+  const savingsPct = monthIncomeMinor > 0 ? Math.round((netSavedMinor / monthIncomeMinor) * 100) : null;
   const isWorking = phase === 'loading' || phase === 'saving';
   const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
   const syncLabel = isWorking
@@ -201,6 +245,30 @@ export function HomePage() {
               </div>
             ))
           )}
+          {(monthIncomeMinor > 0 || monthExpenseMinor > 0) && (
+            <div style={{ display: 'flex', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
+              <div style={{ padding: '8px 14px', borderRadius: 12, background: 'rgba(142,217,159,0.12)', border: '1px solid rgba(142,217,159,0.28)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>Income (this month)</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--positive)' }}>
+                  +{formatMoney({ amountMinor: monthIncomeMinor, currency: displayCurrency }, locale)}
+                </div>
+              </div>
+              <div style={{ padding: '8px 14px', borderRadius: 12, background: 'rgba(255,180,171,0.12)', border: '1px solid rgba(255,180,171,0.28)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>Expense (this month)</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--negative)' }}>
+                  -{formatMoney({ amountMinor: monthExpenseMinor, currency: displayCurrency }, locale)}
+                </div>
+              </div>
+              {savingsPct !== null && (
+                <div style={{ padding: '8px 14px', borderRadius: 12, background: netSavedMinor < 0 ? 'rgba(255,180,171,0.12)' : 'rgba(142,217,159,0.12)', border: netSavedMinor < 0 ? '1px solid rgba(255,180,171,0.28)' : '1px solid rgba(142,217,159,0.28)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>Savings rate</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: netSavedMinor < 0 ? 'var(--negative)' : 'var(--positive)' }}>
+                    {savingsPct}% · {netSavedMinor > 0 ? '+' : ''}{formatMoney({ amountMinor: netSavedMinor, currency: displayCurrency }, locale)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="glass-card">
@@ -241,30 +309,41 @@ export function HomePage() {
 
         <div className="glass-card">
           <h3 style={{ color: 'var(--text-muted)', fontSize: '14px', fontWeight: 600, marginBottom: '16px' }}>
-            Top Categories (this month)
+            Categories (net this month)
           </h3>
           {topCategories.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No categorized spending yet this month.</p>
+            <p style={{ color: 'var(--text-muted)' }}>No categorized activity yet this month.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {topCategories.map(({ categoryId, category, amountMinor }) => (
-                <div key={category?.id ?? categoryId}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '14px' }}>
-                    <span>{category?.name ?? 'Uncategorized'}</span>
-                    <span style={{ fontWeight: 600 }}>{formatMoney({ amountMinor, currency: displayCurrency }, locale)}</span>
+              {topCategories.map(({ categoryId, category, amountMinor }) => {
+                const isPositive = amountMinor > 0;
+                const toneColor = isPositive ? 'var(--positive)' : 'var(--negative)';
+                const dotColor = category?.color || toneColor;
+                return (
+                  <div key={category?.id ?? categoryId}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', fontSize: '14px', gap: 8 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                        <span>{category?.name ?? 'Uncategorized'}</span>
+                      </span>
+                      <span style={{ fontWeight: 700, color: toneColor }}>
+                        {isPositive ? '+' : ''}
+                        {formatMoney({ amountMinor, currency: displayCurrency }, locale)}
+                      </span>
+                    </div>
+                    <div style={{ height: 8, background: 'var(--glass)', borderRadius: 999, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, (Math.abs(amountMinor) / maxCategoryAbs) * 100)}%`,
+                          height: '100%',
+                          background: toneColor,
+                          borderRadius: 999,
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div style={{ height: 6, background: 'var(--glass)', borderRadius: 3, overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        width: `${Math.min(100, (amountMinor / maxCategorySpend) * 100)}%`,
-                        height: '100%',
-                        background: 'var(--primary)',
-                        borderRadius: 3,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {unconvertedSpendByCurrency.size > 0 && (
@@ -274,6 +353,47 @@ export function HomePage() {
                 .map(([currency, amountMinor]) => formatMoney({ amountMinor, currency }, locale))
                 .join(', ')}
             </p>
+          )}
+        </div>
+
+        <div className="glass-card">
+          <h3 style={{ color: 'var(--text-muted)', fontSize: '14px', fontWeight: 600, marginBottom: '16px' }}>
+            Account groups
+          </h3>
+          {accountGroups.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)' }}>No active accounts yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {accountGroups.map((group) => {
+                const isNegative = group.amountMinor < 0;
+                const toneColor = isNegative ? 'var(--negative)' : 'var(--positive)';
+                return (
+                  <div key={group.label}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', fontSize: '14px', gap: 8 }}>
+                      <span>
+                        <strong>{group.label}</strong>{' '}
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          · {group.count === 1 ? '1 account' : `${group.count} accounts`}
+                        </span>
+                      </span>
+                      <span style={{ fontWeight: 700, color: toneColor }}>
+                        {formatMoney({ amountMinor: group.amountMinor, currency: displayCurrency }, locale)}
+                      </span>
+                    </div>
+                    <div style={{ height: 8, background: 'var(--glass)', borderRadius: 999, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, (Math.abs(group.amountMinor) / maxGroupAbs) * 100)}%`,
+                          height: '100%',
+                          background: toneColor,
+                          borderRadius: 999,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       </div>

@@ -3,6 +3,8 @@
   --bg-card: rgba(30, 41, 59, 0.7);
   --primary: #3b82f6;
   --primary-hover: #2563eb;
+  --positive: #8ed99f;
+  --negative: #ffb4ab;
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
   --border: rgba(255, 255, 255, 0.1);
@@ -565,11 +567,11 @@ textarea:focus {
 }
 
 .sync-badge--ok {
-  color: #4ade80;
+  color: var(--positive);
 }
 
 .sync-badge--error {
-  color: #f87171;
+  color: var(--negative);
 }
 
 .spin {
@@ -683,9 +685,9 @@ textarea:focus {
 }
 
 .dot--income {
-  background: #4ade80;
+  background: var(--positive);
 }
 
 .dot--expense {
-  background: #f87171;
+  background: var(--negative);
 }

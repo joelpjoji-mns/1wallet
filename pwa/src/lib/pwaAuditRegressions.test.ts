@@ -641,6 +641,11 @@ test('PWA source guards: HomePage, HistoryPage, PlannerPage, TransactionModal, A
   assert.match(home, /key=\{category\?\.id \?\? categoryId\}/);
   assert.match(home, /setMonthStart/);
   assert.match(home, /visibilitychange/);
+  assert.match(home, /INCOME_TYPES\.has/);
+  assert.match(home, /rootCategoryFor/);
+  assert.match(home, /Account groups/);
+  assert.match(home, /var\(--positive\)/);
+  assert.match(home, /var\(--negative\)/);
 
   const history = readSource('../pages/HistoryPage.tsx');
   assert.match(history, /hideSkippedInHistory/);
