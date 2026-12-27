@@ -2652,7 +2652,12 @@ class TopCategoriesHomeWidget extends ConsumerWidget {
       'topCategories',
     );
     final range = homeWidgetDateRange(period);
-    final items = _categoryTotals(state, income: false, range: range);
+    final items = _categoryTotals(
+      state,
+      income: false,
+      range: range,
+      net: true,
+    );
     return _CategoryListWidget(
       state: state,
       title: 'Categories',
@@ -2663,7 +2668,6 @@ class TopCategoriesHomeWidget extends ConsumerWidget {
         ref,
         onTabSelected,
         period: period,
-        type: 'expense',
         categoryIds: categoryIds,
       ),
       items: items,
@@ -2724,7 +2728,7 @@ class _CategoryListWidgetState extends ConsumerState<_CategoryListWidget> {
   Widget build(BuildContext context) {
     final total = widget.items.fold<int>(
       0,
-      (sum, item) => sum + item.amountMinor,
+      (sum, item) => sum + item.amountMinor.abs(),
     );
     return RepaintBoundary(
       child: HomeWidgetCard(
@@ -2796,7 +2800,7 @@ class _CategoryItemWidget extends StatelessWidget {
     final color = item.color ?? scheme.error;
     final progress = totalSpend == 0
         ? 0.0
-        : (item.amountMinor / totalSpend).clamp(0.0, 1.0);
+        : (item.amountMinor.abs() / totalSpend.abs()).clamp(0.0, 1.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2833,12 +2837,20 @@ class _CategoryItemWidget extends StatelessWidget {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     PrivacyText(
-                      formatMoney(
-                        _displayBaseMoney(state, item.amountMinor),
-                        state.preferences.locale,
+                      item.amountMinor > 0
+                          ? '+${formatMoney(_displayBaseMoney(state, item.amountMinor), state.preferences.locale)}'
+                          : formatMoney(
+                              _displayBaseMoney(state, item.amountMinor),
+                              state.preferences.locale,
+                            ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w900,
+                        color: item.amountMinor > 0
+                            ? scheme.primary
+                            : item.amountMinor < 0
+                            ? scheme.error
+                            : null,
                       ),
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w900),
                     ),
                     if (hasChildren) ...[
                       const SizedBox(width: AppSpacing.xxs),
@@ -3417,6 +3429,7 @@ List<_CategoryTotal> _categoryTotals(
   LedgerState state, {
   required bool income,
   DateTimeRange? range,
+  bool net = false,
 }) {
   final now = DateTime.now();
   final start = range?.start ?? DateTime(now.year, now.month);
@@ -3434,11 +3447,18 @@ List<_CategoryTotal> _categoryTotals(
         !transaction.occurredAt.isBefore(end)) {
       continue;
     }
-    if (income && !incomeTypes.contains(transaction.type)) continue;
-    if (!income && !expenseTypes.contains(transaction.type)) continue;
+    final isIncome = incomeTypes.contains(transaction.type);
+    final isExpense = expenseTypes.contains(transaction.type);
+    if (net) {
+      if (!isIncome && !isExpense) continue;
+    } else {
+      if (income && !isIncome) continue;
+      if (!income && !isExpense) continue;
+    }
 
     final category = categoryById(state, transaction.categoryId);
-    final amount = transaction.baseAmount.amountMinor;
+    final rawAmount = transaction.baseAmount.amountMinor;
+    final amount = net ? (isIncome ? rawAmount : -rawAmount) : rawAmount;
 
     if (category == null) {
       final bucket = rootBuckets.putIfAbsent(
@@ -3498,7 +3518,7 @@ List<_CategoryTotal> _categoryTotals(
           ),
         );
       }
-      if (b.directAmountMinor > 0) {
+      if (b.directAmountMinor != 0) {
         subList.add(
           _CategoryTotal(
             categoryId: b.id,
@@ -3509,7 +3529,9 @@ List<_CategoryTotal> _categoryTotals(
           ),
         );
       }
-      subList.sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
+      subList.sort(
+        (a, b) => b.amountMinor.abs().compareTo(a.amountMinor.abs()),
+      );
     }
 
     items.add(
@@ -3524,7 +3546,9 @@ List<_CategoryTotal> _categoryTotals(
     );
   }
 
-  items.sort((left, right) => right.amountMinor.compareTo(left.amountMinor));
+  items.sort(
+    (left, right) => right.amountMinor.abs().compareTo(left.amountMinor.abs()),
+  );
   return items;
 }
 

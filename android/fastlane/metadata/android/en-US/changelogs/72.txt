@@ -1,0 +1,3 @@
+• Updated the Categories Home widget to show true signed net amounts per category (income/refunds minus expenses)
+• Fixed negative category totals displaying as positive numbers
+• Tapping a category now opens all matching records in History

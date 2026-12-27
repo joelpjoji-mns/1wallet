@@ -181,6 +181,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.72',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.72',
+    versionCode: 72,
+    runtimeVersion: '1.0.72',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T16:12:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Updated the Categories Home widget to show true signed net amounts per category (income/refunds minus expenses)',
+      ],
+      bugFixes: const [
+        'Fixed negative category totals displaying as positive numbers and ensured tapping a category opens all matching records',
+      ],
+      notes: const [
+        'Sorted categories by absolute net amount with proportional bars and color-coded +/- signs.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.71',
     platform: 'android',
     channel: 'stable',
