@@ -23,7 +23,6 @@ import 'mcp_settings_screen.dart';
 import 'offline_mode_section.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
-import 'glass_effect_screen.dart';
 import 'tags_screen.dart';
 import 'theme_mode_screen.dart';
 import '../updates/app_update_provider.dart';
@@ -131,10 +130,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             AppThemePreference.light => 'Light',
                             AppThemePreference.amoled => 'Dark (AMOLED)',
                           };
-                          final colorInfo = themeState.useSystemColor
-                              ? 'System color'
-                              : '${(themeState.colorIntensity * 100).round()}% intensity';
-                          return '$mode · $colorInfo';
+                          final finish = state.preferences.glassFinish.label;
+                          return '$mode · Colors, surfaces, glass & lens ($finish)';
                         }()),
                         showChevron: true,
                         onTap: () {
@@ -151,63 +148,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const GlassDivider(),
                       AppGroupedTile(
-                        leading: const Icon(Icons.opacity_outlined),
-                        title: const Text('Glass effect'),
-                        subtitle: Text(
-                          '${state.preferences.glassFinish.label} · ${_glassIntensityLabel(state.preferences.glassIntensity)}',
-                        ),
-                        showChevron: true,
-                        onTap: () {
-                          if (GoRouter.maybeOf(context) != null) {
-                            context.push('/settings/glass');
-                          } else {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const GlassEffectScreen(),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      const GlassDivider(),
-                      GlassOpticsSliderTile(
-                        icon: Icons.lens_blur_rounded,
-                        title: 'Refraction Strength',
-                        subtitle:
-                            'Lens distortion curvature across glass surfaces',
-                        valueDisplay:
-                            '${state.preferences.opticsFor(GlassComponentTarget.islandBar).refractionLevel.toStringAsFixed(2)}x',
-                        value: state.preferences
-                            .opticsFor(GlassComponentTarget.islandBar)
-                            .refractionLevel,
-                        min: 0.0,
-                        max: 2.0,
-                        divisions: 40,
-                        onChanged: (val) =>
-                            _updateGlobalGlassOptics(refractionLevel: val),
-                        onChangeEnd: (val) =>
-                            _updateGlobalGlassOptics(refractionLevel: val),
-                      ),
-                      const GlassDivider(),
-                      GlassOpticsSliderTile(
-                        icon: Icons.auto_awesome_rounded,
-                        title: 'Rim Sheen / Specular',
-                        subtitle: 'Luminous highlights along outer glass edges',
-                        valueDisplay:
-                            '${(state.preferences.opticsFor(GlassComponentTarget.islandBar).specularOpacity * 100).toInt()}%',
-                        value: state.preferences
-                            .opticsFor(GlassComponentTarget.islandBar)
-                            .specularOpacity,
-                        min: 0.0,
-                        max: 1.0,
-                        divisions: 50,
-                        onChanged: (val) =>
-                            _updateGlobalGlassOptics(specularOpacity: val),
-                        onChangeEnd: (val) =>
-                            _updateGlobalGlassOptics(specularOpacity: val),
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
                         leading: const Icon(Icons.dashboard_customize_outlined),
                         title: const Text('Dashboard widgets'),
                         subtitle: const Text(
@@ -215,24 +155,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         showChevron: true,
                         onTap: () => context.push('/widgets'),
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
-                        key: const Key('settings-reset-theme-tile'),
-                        leading: const Icon(Icons.restart_alt_rounded),
-                        title: const Text('Reset theme to default'),
-                        subtitle: const Text(
-                          'Restore Dark (AMOLED), system colors, and default outlines.',
-                        ),
-                        trailing: TextButton(
-                          onPressed: () => ref
-                              .read(themeControllerProvider.notifier)
-                              .resetToDefaults(),
-                          child: const Text('Reset'),
-                        ),
-                        onTap: () => ref
-                            .read(themeControllerProvider.notifier)
-                            .resetToDefaults(),
                       ),
                     ],
                   ),
@@ -492,9 +414,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Data & backups ──
+                  // ── Backup & integrations ──
                   AppGroupedSection(
-                    header: 'Data & backups',
+                    header: 'Backup & integrations',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.backup_outlined),
@@ -505,14 +427,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         showChevron: true,
                         onTap: () => context.push('/data-backup'),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── Integrations ──
-                  AppGroupedSection(
-                    header: 'Integrations',
-                    children: [
+                      const GlassDivider(),
                       AppGroupedTile(
                         key: const Key('settings-mcp-server-tile'),
                         leading: const Icon(Icons.smart_toy_outlined),
@@ -543,9 +458,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const _AppUpdatesSection(),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Support ──
+                  // ── Help & support ──
                   AppGroupedSection(
-                    header: 'Support',
+                    header: 'Help & support',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.menu_book_outlined),
@@ -806,31 +721,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'en_US' => 'English (United States)',
       'en_GB' => 'English (United Kingdom)',
       _ => locale,
-    };
-  }
-
-  void _updateGlobalGlassOptics({
-    double? refractionLevel,
-    double? specularOpacity,
-  }) {
-    ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
-      var updated = live;
-      for (final target in GlassComponentTarget.values) {
-        updated = updated.withComponentOptics(
-          target,
-          refractionLevel: refractionLevel,
-          specularOpacity: specularOpacity,
-        );
-      }
-      return updated;
-    });
-  }
-
-  String _glassIntensityLabel(GlassIntensity intensity) {
-    return switch (intensity) {
-      GlassIntensity.light => 'Light',
-      GlassIntensity.medium => 'Medium',
-      GlassIntensity.heavy => 'Heavy',
     };
   }
 }

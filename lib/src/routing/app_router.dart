@@ -24,6 +24,7 @@ import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
 import '../features/settings/mcp_settings_screen.dart';
 import '../features/settings/theme_mode_screen.dart';
+import '../features/settings/theme_subpages.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
@@ -288,6 +289,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings/theme',
         builder: (context, state) =>
             const AppGlassPage(child: ThemeModeScreen()),
+      ),
+      GoRoute(
+        path: '/settings/theme/colors',
+        builder: (context, state) =>
+            const AppGlassPage(child: ThemeColorsScreen()),
+      ),
+      GoRoute(
+        path: '/settings/theme/surfaces',
+        builder: (context, state) =>
+            const AppGlassPage(child: ThemeSurfaceContrastScreen()),
+      ),
+      GoRoute(
+        path: '/settings/theme/outlines',
+        builder: (context, state) =>
+            const AppGlassPage(child: ThemeOutlinesScreen()),
+      ),
+      GoRoute(
+        path: '/settings/theme/lens',
+        builder: (context, state) =>
+            const AppGlassPage(child: ThemeLensScreen()),
       ),
       GoRoute(
         path: '/settings/feedback',

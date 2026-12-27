@@ -1,0 +1,3 @@
+• Cleaned up Settings into straightforward, slider-free categories (Appearance, General, Wallet, Privacy & security, Notifications, Backup & integrations, Help & support)
+• Turned Theme into a slider-free hub linking each config to its own page: Accent & colors, Surface contrast, Outlines & borders, Glass effect, and Lens & specular
+• Split Refraction Strength & Rim Sheen into Lens & specular with Apply to all surfaces and per-page Reset defaults

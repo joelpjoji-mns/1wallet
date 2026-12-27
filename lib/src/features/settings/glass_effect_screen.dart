@@ -14,6 +14,58 @@ import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
 
+/// Shared helper to construct the live [g1455.GlassFinish] from optics settings.
+g1455.GlassFinish buildResolvedGlassFinish({
+  required AppGlassFinish finish,
+  required bool isDark,
+  required double blur,
+  required double backgroundOpacity,
+  required double refractionLevel,
+  required double specularOpacity,
+}) {
+  final glassOptics = g1455.GlassOptics(
+    strength: -58.2 * refractionLevel,
+    thickness:
+        (21.0 * (refractionLevel <= 0 ? 0.0 : refractionLevel.clamp(0.2, 2.5))),
+  );
+
+  return switch (finish) {
+    AppGlassFinish.regular =>
+      g1455.GlassFinish.regular(
+        appearance: isDark ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        blurSigmaLogical: blur,
+        tint: isDark
+            ? Color.fromRGBO(255, 255, 255, backgroundOpacity.clamp(0.01, 0.90))
+            : Color.fromRGBO(
+                0,
+                0,
+                0,
+                (backgroundOpacity * 0.7).clamp(0.01, 0.90),
+              ),
+        rim: isDark
+            ? Color.fromRGBO(255, 255, 255, specularOpacity.clamp(0.01, 0.95))
+            : Color.fromRGBO(
+                0,
+                0,
+                0,
+                (specularOpacity * 0.5).clamp(0.01, 0.95),
+              ),
+        optics: glassOptics,
+      ),
+    AppGlassFinish.clear => g1455.GlassFinish.clear.copyWith(
+      blurSigmaLogical: blur,
+      tint: isDark
+          ? Color.fromRGBO(255, 255, 255, backgroundOpacity.clamp(0.0, 0.90))
+          : Color.fromRGBO(0, 0, 0, (backgroundOpacity * 0.7).clamp(0.0, 0.90)),
+      rim: isDark
+          ? Color.fromRGBO(255, 255, 255, specularOpacity.clamp(0.01, 0.95))
+          : Color.fromRGBO(0, 0, 0, (specularOpacity * 0.5).clamp(0.01, 0.95)),
+      optics: glassOptics,
+    ),
+  };
+}
+
 /// Screen allowing the user to customize liquid optics separately for each
 /// primary glass surface (Island Bar, Action Button (FAB), Dropdown & Menus,
 /// Toolbars & Buttons, and General Cards) with interactive sliders, Clear vs Regular
@@ -208,68 +260,14 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
       }
     }
 
-    final glassOptics = g1455.GlassOptics(
-      strength: -58.2 * _refractionLevel,
-      thickness:
-          (21.0 *
-          (_refractionLevel <= 0 ? 0.0 : _refractionLevel.clamp(0.2, 2.5))),
+    final resolvedFinish = buildResolvedGlassFinish(
+      finish: _currentFinish,
+      isDark: isDark,
+      blur: _blur,
+      backgroundOpacity: _backgroundOpacity,
+      refractionLevel: _refractionLevel,
+      specularOpacity: _specularOpacity,
     );
-
-    final resolvedFinish = switch (_currentFinish) {
-      AppGlassFinish.regular =>
-        g1455.GlassFinish.regular(
-          appearance: isDark ? Brightness.dark : Brightness.light,
-        ).copyWith(
-          blurSigmaLogical: _blur,
-          tint: isDark
-              ? Color.fromRGBO(
-                  255,
-                  255,
-                  255,
-                  _backgroundOpacity.clamp(0.01, 0.90),
-                )
-              : Color.fromRGBO(
-                  0,
-                  0,
-                  0,
-                  (_backgroundOpacity * 0.7).clamp(0.01, 0.90),
-                ),
-          rim: isDark
-              ? Color.fromRGBO(
-                  255,
-                  255,
-                  255,
-                  _specularOpacity.clamp(0.01, 0.95),
-                )
-              : Color.fromRGBO(
-                  0,
-                  0,
-                  0,
-                  (_specularOpacity * 0.5).clamp(0.01, 0.95),
-                ),
-          optics: glassOptics,
-        ),
-      AppGlassFinish.clear => g1455.GlassFinish.clear.copyWith(
-        blurSigmaLogical: _blur,
-        tint: isDark
-            ? Color.fromRGBO(255, 255, 255, _backgroundOpacity.clamp(0.0, 0.90))
-            : Color.fromRGBO(
-                0,
-                0,
-                0,
-                (_backgroundOpacity * 0.7).clamp(0.0, 0.90),
-              ),
-        rim: isDark
-            ? Color.fromRGBO(255, 255, 255, _specularOpacity.clamp(0.01, 0.95))
-            : Color.fromRGBO(
-                0,
-                0,
-                0,
-                (_specularOpacity * 0.5).clamp(0.01, 0.95),
-              ),
-        optics: glassOptics,
-      ),
-    };
 
     return RouteScaffold(
       title: 'Glass Effect',
@@ -280,14 +278,14 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // ── Component Target Selection Chips ──
-              _ComponentSelector(
+              GlassComponentSelector(
                 selectedTarget: _selectedTarget,
                 onSelected: _switchTarget,
               ),
               const SizedBox(height: AppSpacing.md),
 
               // ── Live Interactive Glass Preview ──
-              _LiveGlassPreview(
+              LiveGlassPreview(
                 target: _selectedTarget,
                 finish: resolvedFinish,
                 finishPref: _currentFinish,
@@ -368,7 +366,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                     leading: const Icon(Icons.restart_alt_rounded),
                     title: Text('Reset ${_selectedTarget.label} to Defaults'),
                     subtitle: Text(
-                      'Restore default ${_selectedTarget.label.toLowerCase()} optic values',
+                      'Restore default blur, opacity, finish & lens values for ${_selectedTarget.label.toLowerCase()}',
                     ),
                     trailing: TextButton(
                       onPressed: _resetToDefaults,
@@ -403,10 +401,11 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 }
 
 /// Horizontal segmented selector for choosing which UI component's liquid optics to customize.
-class _ComponentSelector extends StatelessWidget {
-  const _ComponentSelector({
+class GlassComponentSelector extends StatelessWidget {
+  const GlassComponentSelector({
     required this.selectedTarget,
     required this.onSelected,
+    super.key,
   });
 
   final GlassComponentTarget selectedTarget;
@@ -601,8 +600,8 @@ class GlassOpticsSliderTile extends StatelessWidget {
   }
 }
 
-class _LiveGlassPreview extends StatelessWidget {
-  const _LiveGlassPreview({
+class LiveGlassPreview extends StatelessWidget {
+  const LiveGlassPreview({
     required this.target,
     required this.finish,
     required this.finishPref,
@@ -612,6 +611,7 @@ class _LiveGlassPreview extends StatelessWidget {
     required this.specularOpacity,
     required this.isDark,
     required this.scheme,
+    super.key,
   });
 
   final GlassComponentTarget target;

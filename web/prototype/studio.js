@@ -62,8 +62,12 @@ export const screens = [
   ['Personalization', 'Guide: Workflows', '/guides/workflows', 'Step-by-step guide to building automation rules'],
   ['Personalization', 'Guide detail', '/guides/notification-capture', 'Step-by-step guide preview for notification and SMS capture'],
   ['Personalization', 'Update flow', '/settings?updatePreview=available', 'Settings update row demonstrating native Google Play update flow'],
-  ['Personalization', 'Glass effects', '/settings/glass', 'Actual glass styling and component controls'],
-  ['Personalization', 'Theme', '/settings/theme', 'Light, AMOLED and system appearance'],
+  ['Personalization', 'Glass effects', '/settings/glass', 'Finish, blur radius and background opacity per surface'],
+  ['Personalization', 'Theme', '/settings/theme', 'Light, AMOLED and system appearance hub linking each config page'],
+  ['Personalization', 'Accent & colors', '/settings/theme/colors', 'System wallpaper color, custom accent swatches and intensity'],
+  ['Personalization', 'Surface contrast', '/settings/theme/surfaces', 'Dark card elevation and contrast presets'],
+  ['Personalization', 'Outlines & borders', '/settings/theme/outlines', 'Card, island bar and FAB outline thickness and opacity'],
+  ['Personalization', 'Lens & specular', '/settings/theme/lens', 'Refraction strength and rim sheen highlights per surface'],
   ['Personalization', 'Feedback', '/settings/feedback', 'Feedback form; external submission is not part of the demo'],
   ['Personalization', 'Dashboard widgets', '/widgets', 'Choose and arrange dashboard content'],
   ['Personalization', 'Categories', '/categories', 'Income and expense category management'],
@@ -82,7 +86,7 @@ const flows = {
   transfer: ['/accounts', '/add?type=transfer&accountId=demo-bank&counterAccountId=demo-cash', '/?tab=1'],
   plan: ['/recurring', '/recurring/new', '/recurring/demo-rent'],
   review: ['/review', '/capture/demo-capture', '/?tab=1'],
-  appearance: ['/settings', '/settings/theme', '/settings/glass', '/widgets'],
+  appearance: ['/settings', '/settings/theme', '/settings/theme/colors', '/settings/theme/surfaces', '/settings/theme/outlines', '/settings/glass', '/settings/theme/lens', '/widgets'],
 };
 
 let selected = screens[5];

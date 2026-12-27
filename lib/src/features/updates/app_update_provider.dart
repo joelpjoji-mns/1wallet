@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.80',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.80',
+    versionCode: 80,
+    runtimeVersion: '1.0.80',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T22:23:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Rebuilt Settings with clean, slider-free categories: Appearance, General, Wallet, Privacy & security, Notifications, Backup & integrations, App updates & version, Help & support, and Danger zone',
+        'Converted Theme into a focused, slider-free hub where every configuration opens its own dedicated page: Accent & colors, Surface contrast, Outlines & borders, Glass effect, and Lens & specular',
+        'Split Refraction Strength and Rim Sheen / Specular into their own dedicated Lens & specular page under Theme with per-surface live preview and Apply to all surfaces action',
+      ],
+      bugFixes: const [
+        'Added Reset colors to default, Reset surface contrast, Reset outlines to default, and Reset glass & lens settings alongside Reset theme settings',
+        'Removed inline sliders and duplicate Theme/Glass controls from the top-level Settings screen',
+      ],
+      notes: const [
+        'Also includes PWA parity updates from the web companion.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.79',
     platform: 'android',
     channel: 'stable',

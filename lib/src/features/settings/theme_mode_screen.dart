@@ -1,331 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../data/ledger_models.dart';
+import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
-import '../../theme/app_theme.dart';
 import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
+import 'glass_effect_screen.dart';
+import 'theme_subpages.dart';
 
-/// Screen allowing the user to configure theme mode (Light, Dark AMOLED, System),
-/// choose between dynamic system wallpaper color or custom accent colors,
-/// and adjust color intensity with a live real-time preview.
-class ThemeModeScreen extends ConsumerStatefulWidget {
+/// Hub screen for all appearance & theme customization.
+///
+/// Keeps the top-level page focused and slider-free: choose the theme mode
+/// directly here, and jump into a dedicated page for each slider-based config
+/// (colors & intensity, surface contrast, outlines, glass blur/opacity, and
+/// lens refraction/specular).
+class ThemeModeScreen extends ConsumerWidget {
   const ThemeModeScreen({super.key});
 
-  @override
-  ConsumerState<ThemeModeScreen> createState() => _ThemeModeScreenState();
-}
-
-class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
-  late double _intensity;
-  late double _surfaceContrast;
-  late double _outlineThickness;
-  late double _outlineOpacity;
-  late double _islandOutlineThickness;
-  late double _islandOutlineOpacity;
-  late double _fabOutlineThickness;
-  late double _fabOutlineOpacity;
-  bool _sliderActive = false;
-  bool _contrastSliderActive = false;
-  bool _thicknessSliderActive = false;
-  bool _opacitySliderActive = false;
-  bool _islandThicknessSliderActive = false;
-  bool _islandOpacitySliderActive = false;
-  bool _fabThicknessSliderActive = false;
-  bool _fabOpacitySliderActive = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final theme = ref.read(themeControllerProvider);
-    _intensity = theme.colorIntensity;
-    _surfaceContrast = theme.surfaceContrast;
-    _outlineThickness = theme.outlineThickness;
-    _outlineOpacity = theme.outlineOpacity;
-    _islandOutlineThickness = theme.islandOutlineThickness;
-    _islandOutlineOpacity = theme.islandOutlineOpacity;
-    _fabOutlineThickness = theme.fabOutlineThickness;
-    _fabOutlineOpacity = theme.fabOutlineOpacity;
+  void _open(BuildContext context, String route, Widget fallback) {
+    if (GoRouter.maybeOf(context) != null) {
+      context.push(route);
+    } else {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => fallback));
+    }
   }
 
-  void _onIntensityChanged(double value) {
-    setState(() {
-      _intensity = value;
-      _sliderActive = true;
+  void _resetGlassAndLens(WidgetRef ref) {
+    HapticFeedback.mediumImpact();
+    ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
+      var updated = live;
+      for (final target in GlassComponentTarget.values) {
+        updated = updated.resetComponentOptics(target);
+      }
+      return updated;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setColorIntensity(value, persist: false);
-  }
-
-  void _onIntensityChangeEnd(double value) {
-    setState(() {
-      _intensity = value;
-      _sliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setColorIntensity(value, persist: true);
-  }
-
-  void _onContrastChanged(double value) {
-    setState(() {
-      _surfaceContrast = value;
-      _contrastSliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setSurfaceContrast(value, persist: false);
-  }
-
-  void _onContrastChangeEnd(double value) {
-    setState(() {
-      _surfaceContrast = value;
-      _contrastSliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setSurfaceContrast(value, persist: true);
-  }
-
-  void _onThicknessChanged(double value) {
-    setState(() {
-      _outlineThickness = value;
-      _thicknessSliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineThickness(value, persist: false);
-  }
-
-  void _onThicknessChangeEnd(double value) {
-    setState(() {
-      _outlineThickness = value;
-      _thicknessSliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineThickness(value, persist: true);
-  }
-
-  void _onOpacityChanged(double value) {
-    setState(() {
-      _outlineOpacity = value;
-      _opacitySliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineOpacity(value, persist: false);
-  }
-
-  void _onOpacityChangeEnd(double value) {
-    setState(() {
-      _outlineOpacity = value;
-      _opacitySliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineOpacity(value, persist: true);
-  }
-
-  void _onIslandThicknessChanged(double value) {
-    setState(() {
-      _islandOutlineThickness = value;
-      _islandThicknessSliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineThickness(value, persist: false);
-  }
-
-  void _onIslandThicknessChangeEnd(double value) {
-    setState(() {
-      _islandOutlineThickness = value;
-      _islandThicknessSliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineThickness(value, persist: true);
-  }
-
-  void _onIslandOpacityChanged(double value) {
-    setState(() {
-      _islandOutlineOpacity = value;
-      _islandOpacitySliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineOpacity(value, persist: false);
-  }
-
-  void _onIslandOpacityChangeEnd(double value) {
-    setState(() {
-      _islandOutlineOpacity = value;
-      _islandOpacitySliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineOpacity(value, persist: true);
-  }
-
-  void _onFabThicknessChanged(double value) {
-    setState(() {
-      _fabOutlineThickness = value;
-      _fabThicknessSliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineThickness(value, persist: false);
-  }
-
-  void _onFabThicknessChangeEnd(double value) {
-    setState(() {
-      _fabOutlineThickness = value;
-      _fabThicknessSliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineThickness(value, persist: true);
-  }
-
-  void _onFabOpacityChanged(double value) {
-    setState(() {
-      _fabOutlineOpacity = value;
-      _fabOpacitySliderActive = true;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineOpacity(value, persist: false);
-  }
-
-  void _onFabOpacityChangeEnd(double value) {
-    setState(() {
-      _fabOutlineOpacity = value;
-      _fabOpacitySliderActive = false;
-    });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineOpacity(value, persist: true);
-  }
-
-  Future<void> _resetTheme() async {
-    HapticFeedback.selectionClick();
-    await ref.read(themeControllerProvider.notifier).resetToDefaults();
-  }
-
-  Future<void> _showCustomColorDialog() async {
-    final controller = TextEditingController();
-    String? errorText;
-
-    final color = await showDialog<Color>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          return AlertDialog(
-            title: const Text('Custom accent color'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  maxLength: 7,
-                  decoration: InputDecoration(
-                    prefixText: '#',
-                    hintText: 'FA233B',
-                    errorText: errorText,
-                  ),
-                  onChanged: (val) {
-                    final clean = val.replaceAll('#', '').trim();
-                    if (clean.length == 6) {
-                      final parsed = int.tryParse(clean, radix: 16);
-                      if (parsed == null) {
-                        setDialogState(() => errorText = 'Invalid hex color');
-                      } else {
-                        setDialogState(() => errorText = null);
-                      }
-                    }
-                  },
-                ),
-              ],
-            ),
-            actions: appDialogActions([
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final clean = controller.text.replaceAll('#', '').trim();
-                  final parsed = int.tryParse(clean, radix: 16);
-                  if (clean.length == 6 && parsed != null) {
-                    final r = (parsed >> 16) & 0xFF;
-                    final g = (parsed >> 8) & 0xFF;
-                    final b = parsed & 0xFF;
-                    Navigator.of(ctx).pop(Color.fromARGB(255, r, g, b));
-                  } else {
-                    setDialogState(() => errorText = 'Enter 6 hex characters');
-                  }
-                },
-                child: const Text('Apply'),
-              ),
-            ]),
-          );
-        },
-      ),
-    );
-
-    if (color == null || !mounted) return;
-    HapticFeedback.selectionClick();
-    await ref
-        .read(themeControllerProvider.notifier)
-        .setCustomAccentColor(color);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final themeState = ref.watch(themeControllerProvider);
-    final scheme = Theme.of(context).colorScheme;
-
-    if (!_sliderActive && _intensity != themeState.colorIntensity) {
-      _intensity = themeState.colorIntensity;
-    }
-    if (!_contrastSliderActive &&
-        _surfaceContrast != themeState.surfaceContrast) {
-      _surfaceContrast = themeState.surfaceContrast;
-    }
-    if (!_thicknessSliderActive &&
-        _outlineThickness != themeState.outlineThickness) {
-      _outlineThickness = themeState.outlineThickness;
-    }
-    if (!_opacitySliderActive && _outlineOpacity != themeState.outlineOpacity) {
-      _outlineOpacity = themeState.outlineOpacity;
-    }
-    if (!_islandThicknessSliderActive &&
-        _islandOutlineThickness != themeState.islandOutlineThickness) {
-      _islandOutlineThickness = themeState.islandOutlineThickness;
-    }
-    if (!_islandOpacitySliderActive &&
-        _islandOutlineOpacity != themeState.islandOutlineOpacity) {
-      _islandOutlineOpacity = themeState.islandOutlineOpacity;
-    }
-    if (!_fabThicknessSliderActive &&
-        _fabOutlineThickness != themeState.fabOutlineThickness) {
-      _fabOutlineThickness = themeState.fabOutlineThickness;
-    }
-    if (!_fabOpacitySliderActive &&
-        _fabOutlineOpacity != themeState.fabOutlineOpacity) {
-      _fabOutlineOpacity = themeState.fabOutlineOpacity;
-    }
+    final prefs = ref.watch(ledgerProvider).preferences;
 
     final modeLabel = switch (themeState.preference) {
       AppThemePreference.system => 'System',
@@ -333,29 +52,24 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
       AppThemePreference.amoled => 'Dark (AMOLED)',
     };
 
-    final intensityPercent = (_intensity * 100).round();
-    final contrastPercent = (_surfaceContrast * 100).round();
-    final opacityPercent = (_outlineOpacity * 100).round();
-    final islandOpacityPercent = (_islandOutlineOpacity * 100).round();
-    final fabOpacityPercent = (_fabOutlineOpacity * 100).round();
+    final intensityPercent = (themeState.colorIntensity * 100).round();
+    final contrastPercent = (themeState.surfaceContrast * 100).round();
+    final islandOptics = prefs.opticsFor(GlassComponentTarget.islandBar);
 
     return RouteScaffold(
-      title: 'Theme & Appearance',
+      title: 'Theme',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Real-time Interactive Live Preview ──
-          _ThemeLivePreview(
+          ThemeLivePreview(
             modeLabel: modeLabel,
-            intensityPercent: intensityPercent,
-            useSystemColor: themeState.useSystemColor,
             contrastPercent: contrastPercent,
-            outlineThickness: _outlineThickness,
-            outlineOpacity: _outlineOpacity,
-            islandOutlineThickness: _islandOutlineThickness,
-            islandOutlineOpacity: _islandOutlineOpacity,
-            fabOutlineThickness: _fabOutlineThickness,
-            fabOutlineOpacity: _fabOutlineOpacity,
+            outlineThickness: themeState.outlineThickness,
+            outlineOpacity: themeState.outlineOpacity,
+            islandOutlineThickness: themeState.islandOutlineThickness,
+            islandOutlineOpacity: themeState.islandOutlineOpacity,
+            fabOutlineThickness: themeState.fabOutlineThickness,
+            fabOutlineOpacity: themeState.fabOutlineOpacity,
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -406,837 +120,132 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // ── Color Source & Accent Color ──
+          // ── Customize (one page per config) ──
           AppGroupedSection(
-            header: 'Accent color',
+            header: 'Customize',
             children: [
-              AppGroupedTile.toggle(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('Match system wallpaper'),
-                subtitle: const Text(
-                  'Extract dynamic colors from your device (Material You)',
+              AppGroupedTile(
+                key: const Key('theme-colors-tile'),
+                leading: const Icon(Icons.color_lens_outlined),
+                title: const Text('Accent & colors'),
+                subtitle: Text(
+                  themeState.useSystemColor
+                      ? 'System wallpaper · $intensityPercent% intensity'
+                      : 'Custom accent · $intensityPercent% intensity',
                 ),
-                value: themeState.useSystemColor,
-                onChanged: (value) {
-                  HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setUseSystemColor(value);
-                },
-              ),
-              const GlassDivider(),
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      themeState.useSystemColor
-                          ? 'Choose a custom swatch below to override system wallpaper colors:'
-                          : 'Select an accent color palette:',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        for (final option in AppThemeAccents.options)
-                          _AccentSwatch(
-                            color: option.color,
-                            name: option.name,
-                            selected:
-                                !themeState.useSystemColor &&
-                                (themeState.customAccentColor?.toARGB32() ==
-                                        option.color.toARGB32() ||
-                                    (themeState.customAccentColor == null &&
-                                        option.color ==
-                                            AppThemeAccents.crimson)),
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              ref
-                                  .read(themeControllerProvider.notifier)
-                                  .setCustomAccentColor(option.color);
-                            },
-                          ),
-                        _CustomColorButton(onTap: _showCustomColorDialog),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Color Intensity Slider ──
-          AppGroupedSection(
-            header: 'Color intensity',
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.tonality_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Vibrancy & Saturation',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            '$intensityPercent%',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Control the punch and saturation of accent surfaces and highlights.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _intensity.clamp(0.0, 1.8),
-                        min: 0.0,
-                        max: 1.8,
-                        divisions: 18,
-                        onChanged: _onIntensityChanged,
-                        onChangeEnd: _onIntensityChangeEnd,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Wrap(
-                      alignment: WrapAlignment.spaceEvenly,
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        _IntensityPresetChip(
-                          label: 'Subtle (50%)',
-                          selected: (_intensity - 0.5).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onIntensityChangeEnd(0.5);
-                          },
-                        ),
-                        _IntensityPresetChip(
-                          label: 'Default (100%)',
-                          selected: (_intensity - 1.0).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onIntensityChangeEnd(1.0);
-                          },
-                        ),
-                        _IntensityPresetChip(
-                          label: 'Vibrant (150%)',
-                          selected: (_intensity - 1.5).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onIntensityChangeEnd(1.5);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Dark Surface & Card Contrast Slider ──
-          AppGroupedSection(
-            header: 'Dark surface contrast',
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.contrast_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Card & Surface Elevation',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            '$contrastPercent%',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        _surfaceContrast == 0.0
-                            ? 'Pure black (0%) · Cards match background seamlessly'
-                            : 'Adjusts grey elevation of cards and widgets in dark mode.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _surfaceContrast.clamp(0.0, 1.8),
-                        min: 0.0,
-                        max: 1.8,
-                        divisions: 18,
-                        onChanged: _onContrastChanged,
-                        onChangeEnd: _onContrastChangeEnd,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Wrap(
-                      alignment: WrapAlignment.spaceEvenly,
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        _IntensityPresetChip(
-                          label: 'Pure black (0%)',
-                          selected: _surfaceContrast == 0.0,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onContrastChangeEnd(0.0);
-                          },
-                        ),
-                        _IntensityPresetChip(
-                          label: 'Subtle (60%)',
-                          selected: (_surfaceContrast - 0.6).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onContrastChangeEnd(0.6);
-                          },
-                        ),
-                        _IntensityPresetChip(
-                          label: 'Default (100%)',
-                          selected: (_surfaceContrast - 1.0).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onContrastChangeEnd(1.0);
-                          },
-                        ),
-                        _IntensityPresetChip(
-                          label: 'High (150%)',
-                          selected: (_surfaceContrast - 1.5).abs() < 0.05,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            _onContrastChangeEnd(1.5);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Outline & Borders Customization ──
-          AppGroupedSection(
-            header: 'Card & surface outlines',
-            children: [
-              // 1. Thickness
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.line_weight_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Card outline thickness',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            _outlineThickness == 0.0
-                                ? 'Off'
-                                : '${_outlineThickness.toStringAsFixed(1)} px',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border thickness for cards, list items, and surface containers.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _outlineThickness.clamp(0.0, 2.0),
-                        min: 0.0,
-                        max: 2.0,
-                        divisions: 20,
-                        onChanged: _onThicknessChanged,
-                        onChangeEnd: _onThicknessChangeEnd,
-                      ),
-                    ),
-                  ],
+                showChevron: true,
+                onTap: () => _open(
+                  context,
+                  '/settings/theme/colors',
+                  const ThemeColorsScreen(),
                 ),
               ),
               const GlassDivider(),
-
-              // 2. Opacity / Transparency
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
+              AppGroupedTile(
+                key: const Key('theme-surfaces-tile'),
+                leading: const Icon(Icons.contrast_rounded),
+                title: const Text('Surface contrast'),
+                subtitle: Text(
+                  contrastPercent == 0
+                      ? 'Pure black · Cards match background'
+                      : '$contrastPercent% dark card elevation',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.opacity_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Card outline opacity & transparency',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            '$opacityPercent%',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border visibility and transparency for cards and widgets.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _outlineOpacity.clamp(0.0, 1.0),
-                        min: 0.0,
-                        max: 1.0,
-                        divisions: 20,
-                        onChanged: _onOpacityChanged,
-                        onChangeEnd: _onOpacityChangeEnd,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Island Bar Outline Customization ──
-          AppGroupedSection(
-            header: 'Island bar outline',
-            children: [
-              // 1. Thickness
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.dock_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Island bar outline thickness',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            _islandOutlineThickness == 0.0
-                                ? 'Off'
-                                : '${_islandOutlineThickness.toStringAsFixed(1)} px',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border thickness for the bottom floating island navigation capsule.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _islandOutlineThickness.clamp(0.0, 2.0),
-                        min: 0.0,
-                        max: 2.0,
-                        divisions: 20,
-                        onChanged: _onIslandThicknessChanged,
-                        onChangeEnd: _onIslandThicknessChangeEnd,
-                      ),
-                    ),
-                  ],
+                showChevron: true,
+                onTap: () => _open(
+                  context,
+                  '/settings/theme/surfaces',
+                  const ThemeSurfaceContrastScreen(),
                 ),
               ),
               const GlassDivider(),
-
-              // 2. Opacity / Transparency
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
+              AppGroupedTile(
+                key: const Key('theme-outlines-tile'),
+                leading: const Icon(Icons.border_outer_rounded),
+                title: const Text('Outlines & borders'),
+                subtitle: Text(
+                  'Cards ${themeState.outlineThickness == 0 ? 'off' : '${themeState.outlineThickness.toStringAsFixed(1)} px'}'
+                  ' · Island ${themeState.islandOutlineThickness == 0 ? 'off' : '${themeState.islandOutlineThickness.toStringAsFixed(1)} px'}'
+                  ' · FAB ${themeState.fabOutlineThickness == 0 ? 'off' : '${themeState.fabOutlineThickness.toStringAsFixed(1)} px'}',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.opacity_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'Island bar outline opacity',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            '$islandOpacityPercent%',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border visibility and transparency for the bottom island navigation bar.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _islandOutlineOpacity.clamp(0.0, 1.0),
-                        min: 0.0,
-                        max: 1.0,
-                        divisions: 20,
-                        onChanged: _onIslandOpacityChanged,
-                        onChangeEnd: _onIslandOpacityChangeEnd,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Floating Button (FAB) Outline Customization ──
-          AppGroupedSection(
-            header: 'Floating button (FAB) outline',
-            children: [
-              // 1. Thickness
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.add_circle_outline_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'FAB outline thickness',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            _fabOutlineThickness == 0.0
-                                ? 'Off'
-                                : '${_fabOutlineThickness.toStringAsFixed(1)} px',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border thickness for the primary floating action button.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _fabOutlineThickness.clamp(0.0, 2.0),
-                        min: 0.0,
-                        max: 2.0,
-                        divisions: 20,
-                        onChanged: _onFabThicknessChanged,
-                        onChangeEnd: _onFabThicknessChangeEnd,
-                      ),
-                    ),
-                  ],
+                showChevron: true,
+                onTap: () => _open(
+                  context,
+                  '/settings/theme/outlines',
+                  const ThemeOutlinesScreen(),
                 ),
               ),
               const GlassDivider(),
-
-              // 2. Opacity / Transparency
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
+              AppGroupedTile(
+                key: const Key('theme-glass-tile'),
+                leading: const Icon(Icons.opacity_outlined),
+                title: const Text('Glass effect'),
+                subtitle: Text(
+                  '${islandOptics.finish.label} · ${islandOptics.blur.toStringAsFixed(0)} px blur · ${(islandOptics.backgroundOpacity * 100).round()}% opacity',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.opacity_rounded,
-                          size: 20,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'FAB outline opacity',
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xxxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withAlphaFactor(0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(
-                              color: scheme.primary.withAlphaFactor(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            '$fabOpacityPercent%',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 28),
-                      child: Text(
-                        'Border visibility and transparency for the primary floating action button.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: scheme.primary,
-                        inactiveTrackColor: scheme.primary.withAlphaFactor(
-                          0.20,
-                        ),
-                        thumbColor: scheme.primary,
-                        overlayColor: scheme.primary.withAlphaFactor(0.15),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: _fabOutlineOpacity.clamp(0.0, 1.0),
-                        min: 0.0,
-                        max: 1.0,
-                        divisions: 20,
-                        onChanged: _onFabOpacityChanged,
-                        onChangeEnd: _onFabOpacityChangeEnd,
-                      ),
-                    ),
-                  ],
+                showChevron: true,
+                onTap: () => _open(
+                  context,
+                  '/settings/glass',
+                  const GlassEffectScreen(),
+                ),
+              ),
+              const GlassDivider(),
+              AppGroupedTile(
+                key: const Key('theme-lens-tile'),
+                leading: const Icon(Icons.lens_blur_rounded),
+                title: const Text('Lens & specular'),
+                subtitle: Text(
+                  '${islandOptics.refractionLevel.toStringAsFixed(2)}x refraction · ${(islandOptics.specularOpacity * 100).round()}% rim sheen',
+                ),
+                showChevron: true,
+                onTap: () => _open(
+                  context,
+                  '/settings/theme/lens',
+                  const ThemeLensScreen(),
                 ),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // ── Reset to Defaults ──
+          // ── Defaults ──
           AppGroupedSection(
             header: 'Defaults',
             children: [
               AppGroupedTile(
+                key: const Key('theme-reset-defaults-tile'),
                 leading: const Icon(Icons.restart_alt_rounded),
                 title: const Text('Reset theme settings'),
                 subtitle: const Text(
                   'Restore Dark (AMOLED), system colors, 100% intensity, and default outlines',
                 ),
-                onTap: _resetTheme,
+                trailing: TextButton(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    ref
+                        .read(themeControllerProvider.notifier)
+                        .resetToDefaults();
+                  },
+                  child: const Text('Reset'),
+                ),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  ref.read(themeControllerProvider.notifier).resetToDefaults();
+                },
+              ),
+              const GlassDivider(),
+              AppGroupedTile(
+                key: const Key('theme-reset-glass-tile'),
+                leading: const Icon(Icons.refresh_rounded),
+                title: const Text('Reset glass & lens settings'),
+                subtitle: const Text(
+                  'Restore default finish, blur, opacity, refraction, and rim sheen',
+                ),
+                trailing: TextButton(
+                  onPressed: () => _resetGlassAndLens(ref),
+                  child: const Text('Reset'),
+                ),
+                onTap: () => _resetGlassAndLens(ref),
               ),
             ],
           ),
@@ -1286,141 +295,11 @@ class _ModeTile extends StatelessWidget {
   }
 }
 
-class _AccentSwatch extends StatelessWidget {
-  const _AccentSwatch({
-    required this.color,
-    required this.name,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Color color;
-  final String name;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: name,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? Colors.white : Colors.transparent,
-              width: selected ? 3.0 : 1.0,
-            ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: color.withAlphaFactor(0.40),
-                      blurRadius: 8,
-                      spreadRadius: 2,
-                    ),
-                  ]
-                : null,
-          ),
-          child: selected
-              ? const Icon(Icons.check_rounded, color: Colors.white, size: 22)
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomColorButton extends StatelessWidget {
-  const _CustomColorButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Tooltip(
-      message: 'Custom hex color',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: scheme.surfaceContainerHighest,
-            border: Border.all(color: scheme.outlineVariant, width: 1.5),
-          ),
-          child: Icon(
-            Icons.colorize_rounded,
-            size: 20,
-            color: scheme.onSurface,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IntensityPresetChip extends StatelessWidget {
-  const _IntensityPresetChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadii.pill),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withAlphaFactor(0.18)
-              : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(
-            color: selected
-                ? scheme.primary
-                : scheme.outlineVariant.withAlphaFactor(0.5),
-            width: selected ? 1.4 : 1.0,
-          ),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeLivePreview extends StatelessWidget {
-  const _ThemeLivePreview({
+/// Shared live preview card showing active theme mode, contrast, outlines,
+/// mini island bar, and floating action button.
+class ThemeLivePreview extends StatelessWidget {
+  const ThemeLivePreview({
     required this.modeLabel,
-    required this.intensityPercent,
-    required this.useSystemColor,
     required this.contrastPercent,
     required this.outlineThickness,
     required this.outlineOpacity,
@@ -1428,11 +307,10 @@ class _ThemeLivePreview extends StatelessWidget {
     required this.islandOutlineOpacity,
     required this.fabOutlineThickness,
     required this.fabOutlineOpacity,
+    super.key,
   });
 
   final String modeLabel;
-  final int intensityPercent;
-  final bool useSystemColor;
   final int contrastPercent;
   final double outlineThickness;
   final double outlineOpacity;
@@ -1452,10 +330,9 @@ class _ThemeLivePreview extends StatelessWidget {
         .withAlphaFactor(
           (islandOutlineOpacity * (isDark ? 0.20 : 1.0)).clamp(0.0, 1.0),
         );
-    final fabBorderColor = (isDark ? scheme.primary : scheme.primary)
-        .withAlphaFactor(
-          (fabOutlineOpacity * (isDark ? 0.40 : 0.80)).clamp(0.0, 1.0),
-        );
+    final fabBorderColor = scheme.primary.withAlphaFactor(
+      (fabOutlineOpacity * (isDark ? 0.40 : 0.80)).clamp(0.0, 1.0),
+    );
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -1583,11 +460,12 @@ class _ThemeLivePreview extends StatelessWidget {
           // Component & Island Bar live preview strip
           Row(
             children: [
-              // Mini Island Bar Capsule
               Expanded(
                 child: Container(
                   height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainerHigh.withAlphaFactor(
                       isDark ? 0.35 : 0.65,
@@ -1625,8 +503,6 @@ class _ThemeLivePreview extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-
-              // Mini Action Button (FAB)
               Container(
                 width: 44,
                 height: 44,

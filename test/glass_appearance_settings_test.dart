@@ -13,6 +13,8 @@ import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/settings/glass_effect_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
+import 'package:one_wallet_flutter/src/features/settings/theme_mode_screen.dart';
+import 'package:one_wallet_flutter/src/features/settings/theme_subpages.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 
 import 'test_harness.dart';
@@ -291,7 +293,7 @@ void main() {
     }
 
     testWidgets(
-      'shows glass effect tile and navigates to optics customization screen with per-component selector and no frosted',
+      'Settings has no sliders and navigates through Theme to Glass effect and Lens & specular',
       (tester) async {
         final prefs = await SharedPreferences.getInstance();
         final container = ProviderContainer(
@@ -313,28 +315,39 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Finish/blur/opacity stay inside Glass effect; refraction & rim sheen live under Appearance.
+        // Top-level Settings page must NEVER contain sliders or inline lens controls.
+        expect(find.byType(Slider), findsNothing);
         expect(find.text('Blur Radius'), findsNothing);
         expect(find.text('Background Opacity'), findsNothing);
+        expect(find.text('Refraction Strength'), findsNothing);
+        expect(find.text('Rim Sheen / Specular'), findsNothing);
 
-        // Scroll until the Appearance section is visible
+        // Scroll until Appearance is visible
         await tester.scrollUntilVisible(
-          find.text('Glass effect'),
+          find.text('Theme'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
 
-        // Section and tiles should exist under Appearance
+        // Clean Appearance category only exposes Theme and Dashboard widgets
         expect(find.text('Appearance'), findsOneWidget);
         expect(find.text('Theme'), findsOneWidget);
-        expect(find.text('Glass effect'), findsOneWidget);
-        expect(find.textContaining('Regular'), findsOneWidget);
-        expect(find.text('Refraction Strength'), findsOneWidget);
-        expect(find.text('Rim Sheen / Specular'), findsOneWidget);
-        expect(find.text('Reset theme to default'), findsOneWidget);
+        expect(find.text('Dashboard widgets'), findsOneWidget);
+        expect(find.text('Glass effect'), findsNothing);
+        expect(find.text('Reset theme to default'), findsNothing);
 
-        // Tap to open glass effect options and live preview screen
+        // Open Theme hub (also slider-free)
+        await tester.tap(find.text('Theme'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ThemeModeScreen), findsOneWidget);
+        expect(find.byType(Slider), findsNothing);
+        expect(find.text('Glass effect'), findsOneWidget);
+        expect(find.text('Lens & specular'), findsOneWidget);
+
+        // Open Glass effect from Theme hub
+        await tester.ensureVisible(find.text('Glass effect'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Glass effect'));
         await tester.pumpAndSettle();
 
@@ -350,7 +363,7 @@ void main() {
         expect(find.text('Regular'), findsWidgets);
         expect(find.text('Frosted'), findsNothing);
 
-        // Blur & Opacity stay in Glass Effect; Refraction & Rim Sheen were elevated to Appearance
+        // Blur & Opacity stay in Glass Effect; Refraction & Rim Sheen live on Lens & specular
         expect(find.text('Blur Radius'), findsOneWidget);
         expect(find.text('Background Opacity'), findsOneWidget);
         expect(find.text('Refraction Strength'), findsNothing);
@@ -429,6 +442,21 @@ void main() {
               .finish,
           AppGlassFinish.clear,
         );
+
+        // Navigate back to Theme hub and open dedicated Lens & specular page
+        Navigator.of(tester.element(find.byType(GlassEffectScreen))).pop();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Lens & specular'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lens & specular'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ThemeLensScreen), findsOneWidget);
+        expect(find.text('Refraction Strength'), findsOneWidget);
+        expect(find.text('Rim Sheen / Specular'), findsOneWidget);
+        expect(find.text('Blur Radius'), findsNothing);
+        expect(find.text('Background Opacity'), findsNothing);
+        expect(find.text('Apply to all surfaces'), findsOneWidget);
 
         // Allow auto-backup debounce timer to finish
         await tester.pump(const Duration(milliseconds: 600));

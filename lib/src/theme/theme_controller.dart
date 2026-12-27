@@ -338,6 +338,56 @@ class ThemeController extends StateNotifier<AppThemeState> {
     }
   }
 
+  Future<void> resetColorsToDefaults() async {
+    final previousState = state;
+    state = state.copyWith(
+      useSystemColor: true,
+      clearCustomAccentColor: true,
+      colorIntensity: 1.0,
+      isLoaded: true,
+    );
+    if (_preferences == null) return;
+    try {
+      await _preferences.setBool(_useSystemColorKey, true);
+      await _preferences.remove(_accentColorKey);
+      await _preferences.setDouble(_colorIntensityKey, 1.0);
+    } catch (error) {
+      state = previousState;
+      debugPrint(
+        'ThemeController.resetColorsToDefaults failed to persist: $error',
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> resetOutlinesToDefaults() async {
+    final previousState = state;
+    state = state.copyWith(
+      outlineThickness: 0.4,
+      outlineOpacity: 0.15,
+      islandOutlineThickness: 0.0,
+      islandOutlineOpacity: 0.0,
+      fabOutlineThickness: 0.0,
+      fabOutlineOpacity: 0.0,
+      isLoaded: true,
+    );
+    if (_preferences == null) return;
+    try {
+      await _preferences.setDouble(_outlineThicknessKey, 0.4);
+      await _preferences.setDouble(_outlineOpacityKey, 0.15);
+      await _preferences.setDouble(_islandOutlineThicknessKey, 0.0);
+      await _preferences.setDouble(_islandOutlineOpacityKey, 0.0);
+      await _preferences.setDouble(_fabOutlineThicknessKey, 0.0);
+      await _preferences.setDouble(_fabOutlineOpacityKey, 0.0);
+    } catch (error) {
+      state = previousState;
+      debugPrint(
+        'ThemeController.resetOutlinesToDefaults failed to persist: $error',
+      );
+      rethrow;
+    }
+  }
+
   Future<void> resetToDefaults() async {
     final previousState = state;
     state = const AppThemeState(
