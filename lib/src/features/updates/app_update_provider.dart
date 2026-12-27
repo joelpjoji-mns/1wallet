@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.68',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.68',
+    versionCode: 68,
+    runtimeVersion: '1.0.68',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T12:33:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Scaled the inner 1W ligature icon mark up by 15% for bolder home-screen visibility across Android, iOS, web, and splash screens',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated adaptive foreground safe-zone scale (0.782) and Google Play 512x512 icon asset to match.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.67',
     platform: 'android',
     channel: 'stable',

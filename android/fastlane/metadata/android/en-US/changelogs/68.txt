@@ -1,0 +1,2 @@
+• Scaled the inner 1W ligature icon mark up by 15% for bolder home-screen visibility
+• Updated adaptive icon foreground, splash assets, and Google Play 512x512 icon to match
