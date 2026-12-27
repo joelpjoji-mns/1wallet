@@ -144,7 +144,10 @@ void main() {
 
         // Verify What's New sheet is open
         expect(find.text("What's New in 1Wallet"), findsOneWidget);
-        expect(find.text('Recent releases & improvements'), findsOneWidget);
+        expect(
+          find.text('Full release history & improvements'),
+          findsOneWidget,
+        );
       },
     );
   });

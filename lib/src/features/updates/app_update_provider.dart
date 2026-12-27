@@ -203,9 +203,7 @@ final List<AppUpdateRelease> kBuiltInReleaseHistory = [
         'Added Reset colors to default, Reset surface contrast, Reset outlines to default, and Reset glass & lens settings alongside Reset theme settings',
         'Removed inline sliders and duplicate Theme/Glass controls from the top-level Settings screen',
       ],
-      notes: const [
-        'Also includes PWA parity updates from the web companion.',
-      ],
+      notes: const ['Also includes PWA parity updates from the web companion.'],
     ),
   ),
   AppUpdateRelease(
