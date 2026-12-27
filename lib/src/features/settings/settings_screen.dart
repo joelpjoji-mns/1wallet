@@ -1114,7 +1114,7 @@ void _showWhatsNewSheet(BuildContext context) {
     context: context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
-      final releases = kBuiltInReleaseHistory.take(4).toList();
+      final releases = kBuiltInReleaseHistory;
 
       return AppSheetSurface(
         child: ListView(
@@ -1152,7 +1152,7 @@ void _showWhatsNewSheet(BuildContext context) {
                         ),
                       ),
                       Text(
-                        'Recent releases & improvements',
+                        'Full release history & improvements',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

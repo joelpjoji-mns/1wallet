@@ -1,0 +1,2 @@
+• Removed the 4-release cap in the in-app What's New sheet so the full release history is scrollable
+• Updated subtitle to "Full release history & improvements"

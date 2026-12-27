@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.74',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.74',
+    versionCode: 74,
+    runtimeVersion: '1.0.74',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T16:48:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        "Removed the 4-release limit in the in-app What's New sheet so you can scroll through the full release history",
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated subtitle to "Full release history & improvements".',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.73',
     platform: 'android',
     channel: 'stable',
