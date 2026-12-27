@@ -1,2 +1,2 @@
-• Centered the flared 1W app icon horizontally and adjusted its scale (-4%) for balanced margins
-• Updated adaptive icon foreground, splash assets, Google Play 512x512 icon, and feature graphic to match
+• Fixed Android adaptive icon double-padding so the centered 1W mark appears full-size and balanced on home screens
+• Regenerated Android, iOS, web, and splash screen icon assets

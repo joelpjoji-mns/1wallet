@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.70',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.70',
+    versionCode: 70,
+    runtimeVersion: '1.0.70',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T13:52:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Fixed double-padding on Android adaptive app icon so the centered 1W mark displays at full, balanced size on home screens',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated adaptive-icon.png scale to 1.06 to account for ic_launcher.xml inset="16%" and regenerated Android, iOS, web, and splash assets.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.69',
     platform: 'android',
     channel: 'stable',

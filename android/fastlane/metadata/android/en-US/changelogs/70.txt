@@ -1,0 +1,2 @@
+• Fixed Android adaptive icon double-padding so the centered 1W mark appears full-size and balanced on home screens
+• Regenerated Android, iOS, web, and splash screen icon assets
