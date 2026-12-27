@@ -313,13 +313,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Sliders for individual properties must NOT exist on main settings screen
+        // Finish/blur/opacity stay inside Glass effect; refraction & rim sheen live under Appearance.
         expect(find.text('Blur Radius'), findsNothing);
         expect(find.text('Background Opacity'), findsNothing);
-        expect(find.text('Refraction Strength'), findsNothing);
-        expect(find.text('Rim Sheen / Specular'), findsNothing);
 
-        // Scroll until the Glass appearance section is visible
+        // Scroll until the Appearance section is visible
         await tester.scrollUntilVisible(
           find.text('Glass effect'),
           200,
@@ -327,10 +325,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Section and tile should exist
+        // Section and tiles should exist under Appearance
         expect(find.text('Appearance'), findsOneWidget);
+        expect(find.text('Theme'), findsOneWidget);
         expect(find.text('Glass effect'), findsOneWidget);
         expect(find.textContaining('Regular'), findsOneWidget);
+        expect(find.text('Refraction Strength'), findsOneWidget);
+        expect(find.text('Rim Sheen / Specular'), findsOneWidget);
+        expect(find.text('Reset theme to default'), findsOneWidget);
 
         // Tap to open glass effect options and live preview screen
         await tester.tap(find.text('Glass effect'));
@@ -348,11 +350,11 @@ void main() {
         expect(find.text('Regular'), findsWidgets);
         expect(find.text('Frosted'), findsNothing);
 
-        // Optics customization options should be present
+        // Blur & Opacity stay in Glass Effect; Refraction & Rim Sheen were elevated to Appearance
         expect(find.text('Blur Radius'), findsOneWidget);
         expect(find.text('Background Opacity'), findsOneWidget);
-        expect(find.text('Refraction Strength'), findsOneWidget);
-        expect(find.text('Rim Sheen / Specular'), findsOneWidget);
+        expect(find.text('Refraction Strength'), findsNothing);
+        expect(find.text('Rim Sheen / Specular'), findsNothing);
 
         // Select 'Clear' finish first, then switch back to 'Regular'
         await tester.tap(find.text('Clear').first);

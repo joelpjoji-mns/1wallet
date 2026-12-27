@@ -329,7 +329,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                 header: '${_selectedTarget.label} Optics Customization',
                 children: [
                   // 1. Blur Radius Slider
-                  _GlassSliderTile(
+                  GlassOpticsSliderTile(
                     icon: Icons.blur_on_rounded,
                     title: 'Blur Radius',
                     subtitle: _blur == 0.0
@@ -348,7 +348,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                   const GlassDivider(),
 
                   // 2. Background Opacity Slider
-                  _GlassSliderTile(
+                  GlassOpticsSliderTile(
                     icon: Icons.opacity_rounded,
                     title: 'Background Opacity',
                     subtitle:
@@ -363,38 +363,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                   ),
                   const GlassDivider(),
 
-                  // 3. Refraction Strength Slider
-                  _GlassSliderTile(
-                    icon: Icons.lens_blur_rounded,
-                    title: 'Refraction Strength',
-                    subtitle:
-                        'Lens distortion curvature and refractive index scale',
-                    valueDisplay: '${_refractionLevel.toStringAsFixed(2)}x',
-                    value: _refractionLevel,
-                    min: 0.0,
-                    max: 2.0,
-                    divisions: 40,
-                    onChanged: (val) => _updateOptics(refraction: val),
-                    onChangeEnd: (_) => _commitOpticsImmediately(),
-                  ),
-                  const GlassDivider(),
-
-                  // 4. Rim Sheen / Specular Slider
-                  _GlassSliderTile(
-                    icon: Icons.auto_awesome_rounded,
-                    title: 'Rim Sheen / Specular',
-                    subtitle: 'Luminous caustic highlights along outer perimeter edges',
-                    valueDisplay: '${(_specularOpacity * 100).toInt()}%',
-                    value: _specularOpacity,
-                    min: 0.0,
-                    max: 1.0,
-                    divisions: 50,
-                    onChanged: (val) => _updateOptics(specular: val),
-                    onChangeEnd: (_) => _commitOpticsImmediately(),
-                  ),
-                  const GlassDivider(),
-
-                  // 5. Reset Current Target to Defaults Tile
+                  // 3. Reset Current Target to Defaults Tile
                   AppGroupedTile(
                     leading: const Icon(Icons.restart_alt_rounded),
                     title: Text('Reset ${_selectedTarget.label} to Defaults'),
@@ -528,8 +497,8 @@ class _ComponentSelector extends StatelessWidget {
   }
 }
 
-class _GlassSliderTile extends StatelessWidget {
-  const _GlassSliderTile({
+class GlassOpticsSliderTile extends StatelessWidget {
+  const GlassOpticsSliderTile({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -540,6 +509,7 @@ class _GlassSliderTile extends StatelessWidget {
     required this.divisions,
     required this.onChanged,
     this.onChangeEnd,
+    super.key,
   });
 
   final IconData icon;

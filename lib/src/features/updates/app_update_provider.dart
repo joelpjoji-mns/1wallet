@@ -181,6 +181,33 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.79',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.79',
+    versionCode: 79,
+    runtimeVersion: '1.0.79',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T19:08:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Reorganized Settings into clean, straightforward categories: Appearance, General, Wallet, Privacy & security, Notifications, Data & backups, Integrations, Support, and Danger zone',
+        'Moved Theme out of Preferences into Appearance and added a direct Reset theme to default option',
+        'Elevated Refraction Strength and Rim Sheen / Specular sliders out of Glass Effect directly into Appearance so they control all glass surfaces at once',
+      ],
+      bugFixes: const [
+        'Updated the Reset theme settings description to accurately reflect Dark (AMOLED) and system accent defaults',
+      ],
+      notes: const [
+        'Glass Effect keeps Finish presets (Regular/Clear), Blur Radius, Background Opacity, component selector, and live preview.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.78',
     platform: 'android',
     channel: 'stable',

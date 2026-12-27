@@ -6,7 +6,6 @@ import '../../auth/auth_user.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_models.dart';
 import '../../design/tokens.dart';
-import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/user_identity_widgets.dart';
 
@@ -189,26 +188,22 @@ class SettingsProfileSection extends StatelessWidget {
 class SettingsPreferencesSection extends StatelessWidget {
   const SettingsPreferencesSection({
     required this.preferences,
-    required this.themeState,
     required this.startDayController,
     required this.startDayValidationError,
     required this.onStartDayChanged,
     required this.onBaseCurrencyTap,
     required this.onLocaleTap,
-    required this.onThemeTap,
     required this.onHideSkippedChanged,
     required this.localeLabel,
     super.key,
   });
 
   final LedgerPreferences preferences;
-  final AppThemeState themeState;
   final TextEditingController startDayController;
   final String? startDayValidationError;
   final ValueChanged<String> onStartDayChanged;
   final VoidCallback onBaseCurrencyTap;
   final VoidCallback onLocaleTap;
-  final VoidCallback onThemeTap;
   final ValueChanged<bool> onHideSkippedChanged;
   final String localeLabel;
 
@@ -216,7 +211,7 @@ class SettingsPreferencesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AppGroupedSection(
-      header: 'Preferences',
+      header: 'General',
       children: [
         AppGroupedTile(
           leading: const Icon(Icons.currency_exchange_outlined),
@@ -265,24 +260,6 @@ class SettingsPreferencesSection extends StatelessWidget {
               ),
             ),
           ),
-        ),
-        const GlassDivider(),
-        AppGroupedTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: const Text('Theme mode'),
-          subtitle: Text(() {
-            final mode = switch (themeState.preference) {
-              AppThemePreference.system => 'System',
-              AppThemePreference.light => 'Light',
-              AppThemePreference.amoled => 'Dark',
-            };
-            final colorInfo = themeState.useSystemColor
-                ? 'System color'
-                : '${(themeState.colorIntensity * 100).round()}% intensity';
-            return '$mode · $colorInfo';
-          }()),
-          showChevron: true,
-          onTap: onThemeTap,
         ),
         const GlassDivider(),
         AppGroupedTile.toggle(

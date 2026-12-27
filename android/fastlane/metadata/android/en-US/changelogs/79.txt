@@ -1,0 +1,4 @@
+• Reorganized Settings into neat categories: Appearance, General, Wallet, Privacy & security, Notifications, Data & backups, Integrations, Support
+• Moved Theme into Appearance and added a direct Reset theme to default option
+• Moved Refraction Strength and Rim Sheen / Specular sliders out of Glass Effect into Appearance
+• Kept Glass Effect focused on Finish presets, Blur Radius, Background Opacity, and live preview

@@ -1234,7 +1234,7 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                 leading: const Icon(Icons.restart_alt_rounded),
                 title: const Text('Reset theme settings'),
                 subtitle: const Text(
-                  'Restore Dark AMOLED, Apple Music Red, and 100% intensity',
+                  'Restore Dark (AMOLED), system colors, 100% intensity, and default outlines',
                 ),
                 onTap: _resetTheme,
               ),

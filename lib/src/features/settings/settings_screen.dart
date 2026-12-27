@@ -117,75 +117,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const SizedBox(height: AppSpacing.md),
                   ],
 
-                  // ── AI & MCP ──
+                  // ── Appearance ──
                   AppGroupedSection(
-                    header: 'AI & integrations',
+                    header: 'Appearance',
                     children: [
                       AppGroupedTile(
-                        key: const Key('settings-mcp-server-tile'),
-                        leading: const Icon(Icons.smart_toy_outlined),
-                        title: const Text('MCP server'),
-                        subtitle: Text(
-                          auth.isLocalOnly || auth.user == null
-                              ? 'Sign in with Google to generate API tokens for AI clients.'
-                              : 'Manage expiring read & write tokens for AI assistants.',
-                        ),
+                        key: const Key('settings-theme-tile'),
+                        leading: const Icon(Icons.palette_outlined),
+                        title: const Text('Theme'),
+                        subtitle: Text(() {
+                          final mode = switch (themeState.preference) {
+                            AppThemePreference.system => 'System',
+                            AppThemePreference.light => 'Light',
+                            AppThemePreference.amoled => 'Dark (AMOLED)',
+                          };
+                          final colorInfo = themeState.useSystemColor
+                              ? 'System color'
+                              : '${(themeState.colorIntensity * 100).round()}% intensity';
+                          return '$mode · $colorInfo';
+                        }()),
                         showChevron: true,
                         onTap: () {
                           if (GoRouter.maybeOf(context) != null) {
-                            context.push('/settings/mcp');
+                            context.push('/settings/theme');
                           } else {
                             Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => const McpSettingsScreen(),
+                                builder: (_) => const ThemeModeScreen(),
                               ),
                             );
                           }
                         },
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── General & Appearance ──
-                  SettingsPreferencesSection(
-                    preferences: state.preferences,
-                    themeState: themeState,
-                    startDayController: _startDayController,
-                    startDayValidationError: _startDayValidationError,
-                    onStartDayChanged: (value) {
-                      _startDayTouched = true;
-                      _autoSaveStartDay(value);
-                    },
-                    onBaseCurrencyTap: () => context.push('/currencies'),
-                    onLocaleTap: () => _showLocalePicker(state),
-                    onThemeTap: () {
-                      if (GoRouter.maybeOf(context) != null) {
-                        context.push('/settings/theme');
-                      } else {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const ThemeModeScreen(),
-                          ),
-                        );
-                      }
-                    },
-                    onHideSkippedChanged: (value) {
-                      ref
-                          .read(ledgerProvider.notifier)
-                          .updatePreferencesWith(
-                            (livePreferences) => livePreferences.copyWith(
-                              hideSkippedInHistory: value,
-                            ),
-                          );
-                    },
-                    localeLabel: _localeLabel(state.preferences.locale),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  AppGroupedSection(
-                    header: 'Appearance',
-                    children: [
+                      const GlassDivider(),
                       AppGroupedTile(
                         leading: const Icon(Icons.opacity_outlined),
                         title: const Text('Glass effect'),
@@ -205,13 +169,102 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           }
                         },
                       ),
+                      const GlassDivider(),
+                      GlassOpticsSliderTile(
+                        icon: Icons.lens_blur_rounded,
+                        title: 'Refraction Strength',
+                        subtitle:
+                            'Lens distortion curvature across glass surfaces',
+                        valueDisplay:
+                            '${state.preferences.opticsFor(GlassComponentTarget.islandBar).refractionLevel.toStringAsFixed(2)}x',
+                        value: state.preferences
+                            .opticsFor(GlassComponentTarget.islandBar)
+                            .refractionLevel,
+                        min: 0.0,
+                        max: 2.0,
+                        divisions: 40,
+                        onChanged: (val) =>
+                            _updateGlobalGlassOptics(refractionLevel: val),
+                        onChangeEnd: (val) =>
+                            _updateGlobalGlassOptics(refractionLevel: val),
+                      ),
+                      const GlassDivider(),
+                      GlassOpticsSliderTile(
+                        icon: Icons.auto_awesome_rounded,
+                        title: 'Rim Sheen / Specular',
+                        subtitle: 'Luminous highlights along outer glass edges',
+                        valueDisplay:
+                            '${(state.preferences.opticsFor(GlassComponentTarget.islandBar).specularOpacity * 100).toInt()}%',
+                        value: state.preferences
+                            .opticsFor(GlassComponentTarget.islandBar)
+                            .specularOpacity,
+                        min: 0.0,
+                        max: 1.0,
+                        divisions: 50,
+                        onChanged: (val) =>
+                            _updateGlobalGlassOptics(specularOpacity: val),
+                        onChangeEnd: (val) =>
+                            _updateGlobalGlassOptics(specularOpacity: val),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        leading: const Icon(Icons.dashboard_customize_outlined),
+                        title: const Text('Dashboard widgets'),
+                        subtitle: const Text(
+                          'Choose and arrange home dashboard cards.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/widgets'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        key: const Key('settings-reset-theme-tile'),
+                        leading: const Icon(Icons.restart_alt_rounded),
+                        title: const Text('Reset theme to default'),
+                        subtitle: const Text(
+                          'Restore Dark (AMOLED), system colors, and default outlines.',
+                        ),
+                        trailing: TextButton(
+                          onPressed: () => ref
+                              .read(themeControllerProvider.notifier)
+                              .resetToDefaults(),
+                          child: const Text('Reset'),
+                        ),
+                        onTap: () => ref
+                            .read(themeControllerProvider.notifier)
+                            .resetToDefaults(),
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Accounts & Workspace ──
+                  // ── General ──
+                  SettingsPreferencesSection(
+                    preferences: state.preferences,
+                    startDayController: _startDayController,
+                    startDayValidationError: _startDayValidationError,
+                    onStartDayChanged: (value) {
+                      _startDayTouched = true;
+                      _autoSaveStartDay(value);
+                    },
+                    onBaseCurrencyTap: () => context.push('/currencies'),
+                    onLocaleTap: () => _showLocalePicker(state),
+                    onHideSkippedChanged: (value) {
+                      ref
+                          .read(ledgerProvider.notifier)
+                          .updatePreferencesWith(
+                            (livePreferences) => livePreferences.copyWith(
+                              hideSkippedInHistory: value,
+                            ),
+                          );
+                    },
+                    localeLabel: _localeLabel(state.preferences.locale),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
+                  // ── Wallet ──
                   AppGroupedSection(
-                    header: 'Accounts & workspace',
+                    header: 'Wallet',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.category_outlined),
@@ -242,16 +295,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             );
                           }
                         },
-                      ),
-                      const GlassDivider(),
-                      AppGroupedTile(
-                        leading: const Icon(Icons.dashboard_customize_outlined),
-                        title: const Text('Dashboard widgets'),
-                        subtitle: const Text(
-                          'Choose and arrange dashboard cards.',
-                        ),
-                        showChevron: true,
-                        onTap: () => context.push('/widgets'),
                       ),
                       const GlassDivider(),
                       AppGroupedTile.toggle(
@@ -328,7 +371,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Privacy & Security ──
+                  // ── Privacy & security ──
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: AppSpacing.xs,
+                      bottom: AppSpacing.xs,
+                    ),
+                    child: Text(
+                      'Privacy & security',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                   _PrivacyQuickCard(
                     enabled: state.preferences.privacyModeEnabled,
                     onChanged: (value) {
@@ -343,7 +400,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   AppGroupedSection(
-                    header: 'Security & permissions',
                     children: [
                       AppGroupedTile.toggle(
                         title: const Text('Biometric lock'),
@@ -436,7 +492,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Data & Backups ──
+                  // ── Data & backups ──
                   AppGroupedSection(
                     header: 'Data & backups',
                     children: [
@@ -453,13 +509,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Updates & Support ──
+                  // ── Integrations ──
+                  AppGroupedSection(
+                    header: 'Integrations',
+                    children: [
+                      AppGroupedTile(
+                        key: const Key('settings-mcp-server-tile'),
+                        leading: const Icon(Icons.smart_toy_outlined),
+                        title: const Text('MCP server'),
+                        subtitle: Text(
+                          auth.isLocalOnly || auth.user == null
+                              ? 'Sign in with Google to generate API tokens for AI clients.'
+                              : 'Manage expiring read & write tokens for AI assistants.',
+                        ),
+                        showChevron: true,
+                        onTap: () {
+                          if (GoRouter.maybeOf(context) != null) {
+                            context.push('/settings/mcp');
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const McpSettingsScreen(),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
+                  // ── Updates ──
                   const _AppUpdatesSection(),
                   const SizedBox(height: AppSpacing.md),
 
-                  // ── Feedback & Support ──
+                  // ── Support ──
                   AppGroupedSection(
-                    header: 'Feedback & Support',
+                    header: 'Support',
                     children: [
                       AppGroupedTile(
                         leading: const Icon(Icons.menu_book_outlined),
@@ -721,6 +807,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'en_GB' => 'English (United Kingdom)',
       _ => locale,
     };
+  }
+
+  void _updateGlobalGlassOptics({
+    double? refractionLevel,
+    double? specularOpacity,
+  }) {
+    ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
+      var updated = live;
+      for (final target in GlassComponentTarget.values) {
+        updated = updated.withComponentOptics(
+          target,
+          refractionLevel: refractionLevel,
+          specularOpacity: specularOpacity,
+        );
+      }
+      return updated;
+    });
   }
 
   String _glassIntensityLabel(GlassIntensity intensity) {
