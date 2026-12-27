@@ -1,0 +1,2 @@
+• Optically centered the 1W adaptive app icon (0.91 scale) for even spacing inside Android circle, squircle, and splash masks
+• Regenerated Android, iOS, web, and splash screen icon assets

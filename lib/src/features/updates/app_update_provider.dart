@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.73',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.73',
+    versionCode: 73,
+    runtimeVersion: '1.0.73',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T16:40:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Optically centered the 1W adaptive app icon (0.91 scale) for even breathing room inside Android circle, squircle, and splash masks',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Applied v2 optical nudge to adaptive-icon.png and regenerated Android, iOS, web, and splash assets.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.72',
     platform: 'android',
     channel: 'stable',
