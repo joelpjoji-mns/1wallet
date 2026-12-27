@@ -1,0 +1,3 @@
+• Connected remaining bottom navigation bar and shared badge/subtitle colors to the active theme
+• Dark mode selected tab icon now follows your theme accent color
+• Badges and muted labels now use semantic colorScheme tokens

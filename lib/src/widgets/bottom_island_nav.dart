@@ -502,10 +502,10 @@ class _IslandTabButton extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final unselectedColor = isDark
-        ? Colors.white.withAlphaFactor(0.78)
-        : Colors.black.withAlphaFactor(0.70);
+        ? scheme.onSurface.withAlphaFactor(0.78)
+        : scheme.onSurface.withAlphaFactor(0.70);
 
-    final selectedColor = isDark ? Colors.white : scheme.primary;
+    final selectedColor = scheme.primary;
 
     final color = isSelected ? selectedColor : unselectedColor;
     final iconData = isSelected ? item.activeIcon : item.icon;
@@ -516,13 +516,13 @@ class _IslandTabButton extends StatelessWidget {
       iconWidget = Badge(
         label: Text(
           '${item.badgeCount}',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: scheme.onError,
           ),
         ),
-        backgroundColor: const Color(0xFFFA233B),
+        backgroundColor: scheme.error,
         child: iconWidget,
       );
     }

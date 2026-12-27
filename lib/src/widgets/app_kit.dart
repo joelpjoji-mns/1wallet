@@ -959,13 +959,13 @@ class AppMenuAction extends StatelessWidget {
       menuButton = Badge(
         label: Text(
           b > 9 ? '9+' : '$b',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: scheme.onError,
           ),
         ),
-        backgroundColor: const Color(0xFFFA233B),
+        backgroundColor: scheme.error,
         offset: const Offset(2, -2),
         child: menuButton,
       );
@@ -1081,13 +1081,13 @@ class HeaderIconButton extends StatelessWidget {
       iconButton = Badge(
         label: Text(
           badgeCount > 9 ? '9+' : '$badgeCount',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: scheme.onError,
           ),
         ),
-        backgroundColor: const Color(0xFFFA233B),
+        backgroundColor: scheme.error,
         offset: const Offset(2, -2),
         child: iconButton,
       );
@@ -1693,7 +1693,7 @@ class _PremiumSearchInputState extends State<PremiumSearchInput> {
       onChanged: widget.onChanged,
       height: widget.height,
       placeholderStyle: TextStyle(
-        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
         fontFamily: theme.textTheme.bodyLarge?.fontFamily,
         fontSize: theme.textTheme.bodyMedium?.fontSize,
       ),
@@ -1805,7 +1805,6 @@ class _AppGlassTextFieldState extends State<AppGlassTextField> {
     final isMultiline = (widget.maxLines > 1);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
 
     final field = GlassTextField(
       controller: _effectiveController,
@@ -1836,7 +1835,7 @@ class _AppGlassTextFieldState extends State<AppGlassTextField> {
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       placeholderStyle: TextStyle(
-        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
         fontFamily: theme.textTheme.bodyLarge?.fontFamily,
         fontSize: theme.textTheme.bodyMedium?.fontSize,
       ),

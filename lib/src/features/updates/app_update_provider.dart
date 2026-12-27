@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.76',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.76',
+    versionCode: 76,
+    runtimeVersion: '1.0.76',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T17:27:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Connected remaining bottom navigation bar and shared badge/subtitle colors to the active app theme colorScheme',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Selected tab icon in dark mode now uses scheme.primary; badges use scheme.error / scheme.onError.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.75',
     platform: 'android',
     channel: 'stable',
