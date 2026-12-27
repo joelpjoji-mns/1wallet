@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -607,9 +608,9 @@ class AppMainDrawer extends ConsumerWidget {
     final sync = ref.watch(cloudSyncControllerProvider);
 
     final pendingReviewCount = _pendingReviewCount(ledger);
-    final unreadNotificationCount = buildNotificationInbox(
-      ledger,
-    ).where((n) => !n.read).length;
+    final unreadNotificationCount = buildNotificationInbox(ledger)
+        .where((n) => !n.read)
+        .length;
     final combinedInboxCount = pendingReviewCount + unreadNotificationCount;
     final upcomingPlannedCount = _upcomingPlannedCount(ledger);
     final syncBadge = _syncBadge(sync);

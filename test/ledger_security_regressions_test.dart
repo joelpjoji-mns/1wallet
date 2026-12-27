@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -284,9 +285,8 @@ void main() {
   test(
     'local revision and pending capture receipts survive the local envelope',
     () {
-      final input = emptyLedgerState(
-        userId: 'owner-a',
-      ).copyWith(localRevision: 42, ingressReceipts: {'queued-1'});
+      final input = emptyLedgerState(userId: 'owner-a')
+          .copyWith(localRevision: 42, ingressReceipts: {'queued-1'});
       final output = decodeLocalLedgerSnapshot(
         encodeLocalLedgerSnapshot(input),
       );
@@ -297,67 +297,55 @@ void main() {
     },
   );
 
-  test(
-    'malformed capture is quarantined without losing the following valid capture',
-    () async {
-      final controller = await ledger('owner-a');
-      final queue = CaptureQueue.client as MemoryCaptureQueue;
-      await queue.append('owner-a', 'sms', {'body': 42});
-      await queue.append('owner-a', 'sms', {
-        'body': 'INR 100 debited from account XX1234 at SHOP.',
-        'timestamp': '2026-03-01T10:00:00Z',
-        'nativeAccepted': true,
-      });
-      await controller.processSpooledSms();
-      expect(queue.quarantined, hasLength(1));
-      expect(controller.state.captureCandidates, hasLength(1));
-      expect(await queue.pending('owner-a', 'sms'), isEmpty);
-    },
-  );
+  test('malformed capture is quarantined without losing the following valid capture', () async {
+    final controller = await ledger('owner-a');
+    final queue = CaptureQueue.client as MemoryCaptureQueue;
+    await queue.append('owner-a', 'sms', {'body': 42});
+    await queue.append('owner-a', 'sms', {
+      'body': 'INR 100 debited from account XX1234 at SHOP.',
+      'timestamp': '2026-03-01T10:00:00Z',
+      'nativeAccepted': true,
+    });
+    await controller.processSpooledSms();
+    expect(queue.quarantined, hasLength(1));
+    expect(controller.state.captureCandidates, hasLength(1));
+    expect(await queue.pending('owner-a', 'sms'), isEmpty);
+  });
 
-  test(
-    'a crash after ledger commit but before acknowledgment does not duplicate captures',
-    () async {
-      final queue = _FailingAcknowledgment();
-      CaptureQueue.client = queue;
-      final controller = await ledger('owner-a');
-      await queue.append('owner-a', 'sms', {
-        'body': 'INR 100 debited from account XX1234 at SHOP.',
-        'timestamp': '2026-03-01T10:00:00Z',
-        'nativeAccepted': true,
-      });
-      await expectLater(controller.processSpooledSms(), throwsStateError);
-      expect(controller.state.captureCandidates, hasLength(1));
-      expect(controller.state.ingressReceipts, hasLength(1));
-      await controller.processSpooledSms();
-      expect(controller.state.captureCandidates, hasLength(1));
-      expect(controller.state.ingressReceipts, isEmpty);
-      expect(await queue.pending('owner-a', 'sms'), isEmpty);
-    },
-  );
+  test('a crash after ledger commit but before acknowledgment does not duplicate captures', () async {
+    final queue = _FailingAcknowledgment();
+    CaptureQueue.client = queue;
+    final controller = await ledger('owner-a');
+    await queue.append('owner-a', 'sms', {
+      'body': 'INR 100 debited from account XX1234 at SHOP.',
+      'timestamp': '2026-03-01T10:00:00Z',
+      'nativeAccepted': true,
+    });
+    await expectLater(controller.processSpooledSms(), throwsStateError);
+    expect(controller.state.captureCandidates, hasLength(1));
+    expect(controller.state.ingressReceipts, hasLength(1));
+    await controller.processSpooledSms();
+    expect(controller.state.captureCandidates, hasLength(1));
+    expect(controller.state.ingressReceipts, isEmpty);
+    expect(await queue.pending('owner-a', 'sms'), isEmpty);
+  });
 
-  test(
-    'money rejects malformed and floating minor units while supporting integer strings',
-    () {
-      Map<String, dynamic> transaction(Object minor) => {
-        'id': 'tx',
-        'accountId': 'a',
-        'type': 'expense',
-        'status': 'cleared',
-        'amount': {'amountMinor': minor, 'currency': 'USD'},
-        'occurredAt': '2026-03-01T10:00:00Z',
-      };
-      expect(
-        () => transactionFromJson(transaction('bad')),
-        throwsFormatException,
-      );
-      expect(
-        () => transactionFromJson(transaction(1.5)),
-        throwsFormatException,
-      );
-      expect(transactionFromJson(transaction('123')).amount.amountMinor, 123);
-    },
-  );
+  test('money rejects malformed and floating minor units while supporting integer strings', () {
+    Map<String, dynamic> transaction(Object minor) => {
+      'id': 'tx',
+      'accountId': 'a',
+      'type': 'expense',
+      'status': 'cleared',
+      'amount': {'amountMinor': minor, 'currency': 'USD'},
+      'occurredAt': '2026-03-01T10:00:00Z',
+    };
+    expect(
+      () => transactionFromJson(transaction('bad')),
+      throwsFormatException,
+    );
+    expect(() => transactionFromJson(transaction(1.5)), throwsFormatException);
+    expect(transactionFromJson(transaction('123')).amount.amountMinor, 123);
+  });
 
   test('GCM rejects modified ciphertext and purpose headers', () async {
     final encrypted = await SecureKeyStore.encrypt(
@@ -365,9 +353,9 @@ void main() {
       userId: 'owner-a',
       context: 'account/number',
     );
-    final data =
-        jsonDecode(utf8.decode(base64Decode(encrypted.substring(3))))
-            as Map<String, dynamic>;
+    final data = jsonDecode(
+      utf8.decode(base64Decode(encrypted.substring(3))),
+    ) as Map<String, dynamic>;
     final cipher = base64Decode(data['data'] as String);
     cipher[0] ^= 1;
     data['data'] = base64Encode(cipher);

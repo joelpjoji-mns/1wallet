@@ -20,9 +20,8 @@ void registerAuditSteps(BddContext context) {
       r'^AndroidManifest disables allowBackup and both backup XML rules exclude plaintext stores$',
     ),
     (_) async {
-      final manifest = File(
-        'android/app/src/main/AndroidManifest.xml',
-      ).readAsStringSync();
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
       expect(manifest, contains('android:allowBackup="false"'));
       const required = [
         'FlutterSharedPreferences.xml',
@@ -70,9 +69,8 @@ void registerAuditSteps(BddContext context) {
       r'^ios-release workflow provides GOOGLE_WEB_CLIENT_ID, backend URLs, permissions, and analyze checks$',
     ),
     (_) async {
-      final workflow = File(
-        '.github/workflows/ios-release.yml',
-      ).readAsStringSync();
+      final workflow = File('.github/workflows/ios-release.yml')
+          .readAsStringSync();
       for (final key in [
         'GOOGLE_WEB_CLIENT_ID=',
         'FIREBASE_API_KEY=',
@@ -150,17 +148,17 @@ void registerAuditSteps(BddContext context) {
     ),
     (_) async {
       for (final dir in ['mcp-host', 'firebase/functions']) {
-        final pkg =
-            jsonDecode(File('$dir/package.json').readAsStringSync())
-                as Map<String, dynamic>;
+        final pkg = jsonDecode(
+          File('$dir/package.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
         final engines = pkg['engines'] as Map<String, dynamic>?;
         final overrides = pkg['overrides'] as Map<String, dynamic>?;
         expect(engines?['node'], '>=24', reason: '$dir engines.node');
         expect(overrides?['jwks-rsa'], '3.2.2', reason: '$dir overrides');
 
-        final lock =
-            jsonDecode(File('$dir/package-lock.json').readAsStringSync())
-                as Map<String, dynamic>;
+        final lock = jsonDecode(
+          File('$dir/package-lock.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
         final packages = lock['packages'] as Map<String, dynamic>;
         for (final entry in packages.entries) {
           if (RegExp(r'(^|/)jose$').hasMatch(entry.key)) {
@@ -171,9 +169,9 @@ void registerAuditSteps(BddContext context) {
           }
         }
       }
-      final mcpPkg =
-          jsonDecode(File('mcp-host/package.json').readAsStringSync())
-              as Map<String, dynamic>;
+      final mcpPkg = jsonDecode(
+        File('mcp-host/package.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       expect(mcpPkg['main'], 'lib/src/cli.js');
       for (final file in [
         'mcp-tokens.ts',

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import '../../auth/auth_controller.dart';
 import '../onboarding/discovery_controller.dart';
 import '../onboarding/feature_discovery_guide.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
 import 'package:go_router/go_router.dart';
@@ -181,9 +183,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           '${_categoryFilterLabel(state)} · ${selectedAccount?.name ?? 'All accounts'}',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                         ),
                       ],
@@ -942,10 +944,8 @@ class SummaryPill extends StatelessWidget {
             formatCompactMoney(money, locale),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w900,
-            ),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: color, fontWeight: FontWeight.w900),
           ),
         ],
       ),

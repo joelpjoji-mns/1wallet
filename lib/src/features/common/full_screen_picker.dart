@@ -134,9 +134,8 @@ class _FullScreenPickerState<T> extends State<_FullScreenPicker<T>> {
             if (widget.subtitle != null) ...[
               Text(
                 widget.subtitle!,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: AppSpacing.md),
             ],
@@ -310,9 +309,8 @@ class _MultiSelectFullScreenPickerState<T>
             if (widget.subtitle != null) ...[
               Text(
                 widget.subtitle!,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: AppSpacing.md),
             ],

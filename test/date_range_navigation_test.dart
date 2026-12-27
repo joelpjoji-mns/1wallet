@@ -149,117 +149,118 @@ void main() {
   });
 
   group('GlassDropdownPill with Arrow and Swipe Navigation', () {
-    testWidgets('renders left and right arrows and responds to taps and swipes', (
-      tester,
-    ) async {
-      int prevCalls = 0;
-      int nextCalls = 0;
-      String currentVal = 'this_week';
+    testWidgets(
+      'renders left and right arrows and responds to taps and swipes',
+      (tester) async {
+        int prevCalls = 0;
+        int nextCalls = 0;
+        String currentVal = 'this_week';
 
-      final container = ProviderContainer(
-        overrides: [
-          ledgerProvider.overrideWith(
-            (ref) => LedgerControllerFake(
-              emptyLedgerState().copyWith(
-                preferences: const LedgerPreferences(
-                  baseCurrency: 'USD',
-                  displayCurrency: 'USD',
+        final container = ProviderContainer(
+          overrides: [
+            ledgerProvider.overrideWith(
+              (ref) => LedgerControllerFake(
+                emptyLedgerState().copyWith(
+                  preferences: const LedgerPreferences(
+                    baseCurrency: 'USD',
+                    displayCurrency: 'USD',
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    return GlassDropdownPill<String>(
+                      value: currentVal,
+                      options: const [
+                        GlassDropdownOption('today', 'Today'),
+                        GlassDropdownOption('this_week', 'This week'),
+                        GlassDropdownOption('this_month', 'This month'),
+                      ],
+                      onChanged: (val) => setState(() => currentVal = val),
+                      onPrevious: () => prevCalls++,
+                      onNext: () => nextCalls++,
+                    );
+                  },
                 ),
               ),
             ),
           ),
-        ],
-      );
-      addTearDown(container.dispose);
+        );
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: StatefulBuilder(
-                builder: (context, setState) {
-                  return GlassDropdownPill<String>(
-                    value: currentVal,
-                    options: const [
-                      GlassDropdownOption('today', 'Today'),
-                      GlassDropdownOption('this_week', 'This week'),
-                      GlassDropdownOption('this_month', 'This month'),
-                    ],
-                    onChanged: (val) => setState(() => currentVal = val),
-                    onPrevious: () => prevCalls++,
-                    onNext: () => nextCalls++,
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        // Chevrons should be visible
+        expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+        expect(find.text('This week'), findsOneWidget);
 
-      // Chevrons should be visible
-      expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
-      expect(find.text('This week'), findsOneWidget);
+        // Tap left chevron
+        await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+        await tester.pumpAndSettle();
+        expect(prevCalls, 1);
 
-      // Tap left chevron
-      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
-      await tester.pumpAndSettle();
-      expect(prevCalls, 1);
+        // Tap right chevron
+        await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+        await tester.pumpAndSettle();
+        expect(nextCalls, 1);
 
-      // Tap right chevron
-      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-      await tester.pumpAndSettle();
-      expect(nextCalls, 1);
+        // Swipe right (from left to right) -> triggers previous
+        await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(prevCalls, 2);
 
-      // Swipe right (from left to right) -> triggers previous
-      await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(prevCalls, 2);
+        // 2nd swipe right -> triggers previous again (testing consecutive swipes!)
+        await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(prevCalls, 3);
 
-      // 2nd swipe right -> triggers previous again (testing consecutive swipes!)
-      await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(prevCalls, 3);
+        // 3rd swipe right -> triggers previous again
+        await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(prevCalls, 4);
 
-      // 3rd swipe right -> triggers previous again
-      await tester.fling(find.text('This week'), const Offset(200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(prevCalls, 4);
+        // Swipe left (from right to left) -> triggers next
+        await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(nextCalls, 2);
 
-      // Swipe left (from right to left) -> triggers next
-      await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(nextCalls, 2);
+        // 2nd swipe left -> triggers next again
+        await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(nextCalls, 3);
 
-      // 2nd swipe left -> triggers next again
-      await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(nextCalls, 3);
+        // 3rd swipe left -> triggers next again
+        await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(nextCalls, 4);
 
-      // 3rd swipe left -> triggers next again
-      await tester.fling(find.text('This week'), const Offset(-200, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(nextCalls, 4);
+        // Consecutive taps on chevrons
+        await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+        await tester.pumpAndSettle();
+        expect(prevCalls, 5);
 
-      // Consecutive taps on chevrons
-      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
-      await tester.pumpAndSettle();
-      expect(prevCalls, 5);
+        await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+        await tester.pumpAndSettle();
+        expect(prevCalls, 6);
 
-      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
-      await tester.pumpAndSettle();
-      expect(prevCalls, 6);
+        await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+        await tester.pumpAndSettle();
+        expect(nextCalls, 5);
 
-      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-      await tester.pumpAndSettle();
-      expect(nextCalls, 5);
-
-      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
-      await tester.pumpAndSettle();
-      expect(nextCalls, 6);
-    });
+        await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+        await tester.pumpAndSettle();
+        expect(nextCalls, 6);
+      },
+    );
   });
 }
 

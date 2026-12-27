@@ -324,8 +324,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             const Gap(AppSpacing.md),
             SectionCard(
               title: 'Live Cloud Verification',
-              subtitle:
-                  'Directly query Google Cloud Firestore to verify what is stored on Firebase servers.',
+              subtitle: 'Directly query Google Cloud Firestore to verify what is stored on Firebase servers.',
               compact: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -640,8 +639,7 @@ class ImportBatchDetailScreen extends ConsumerWidget {
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Rollback import?',
-      message:
-          'This removes transactions created by this import batch from the local ledger.',
+      message: 'This removes transactions created by this import batch from the local ledger.',
       confirmLabel: 'Rollback',
       destructive: true,
     );

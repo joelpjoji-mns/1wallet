@@ -240,9 +240,8 @@ class AddRecordTypeTabPill extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: selected
                       ? color
-                      : Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withAlphaFactor(0.7),
+                      : Theme.of(context).colorScheme.onSurface
+                            .withAlphaFactor(0.7),
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
@@ -390,9 +389,8 @@ class AddRecordSelectorBox extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.md),
             border: Border.all(
-              color: Theme.of(
-                context,
-              ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.55),
             ),
           ),
           child: Row(
@@ -442,9 +440,8 @@ class AddRecordSelectorBox extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurfaceVariant.withAlphaFactor(0.75),
+                          color: Theme.of(context).colorScheme.onSurfaceVariant
+                              .withAlphaFactor(0.75),
                         ),
                       ),
                   ],
@@ -492,13 +489,11 @@ class AddRecordCalculatorPad extends StatelessWidget {
         return colors.operatorBackground;
       }
       if (key == 'AC') {
-        return Theme.of(
-          context,
-        ).colorScheme.errorContainer.withValues(alpha: 0.31);
+        return Theme.of(context).colorScheme.errorContainer
+            .withValues(alpha: 0.31);
       }
-      return Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.31);
+      return Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.31);
     }
 
     Color fgColor(String key) {
@@ -680,9 +675,8 @@ class AddRecordTappableDetailField extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.md),
             border: Border.all(
-              color: Theme.of(
-                context,
-              ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.55),
             ),
           ),
           child: Row(
@@ -698,9 +692,8 @@ class AddRecordTappableDetailField extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               Icon(

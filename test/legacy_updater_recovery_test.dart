@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -102,53 +103,45 @@ void main() {
     return provider;
   }
 
-  test(
-    'the shipped 2.2.01 methods reproduce the screenshot with base-code metadata',
-    () async {
-      final provider = await client(baseCode);
-      await nativeWorkerRecordsDelivery(baseCode);
-      final prefs = await SharedPreferences.getInstance();
-      await shipped.LegacySmsSpooler.popSpooledMessages();
-      expect(prefs.getInt('lastNotifiedVersionCode.stable'), isNull);
-      await provider.checkForUpdates(force: true);
-      expect(provider.state.status, UpdateStatus.error);
-      expect(provider.state.errorMessage, contains('invalid_icon'));
-      expect(provider.state.latestRelease?.versionName, '2.2.06');
-      expect(shipped.NotificationService.attempts, 1);
-    },
-  );
+  test('the shipped 2.2.01 methods reproduce the screenshot with base-code metadata', () async {
+    final provider = await client(baseCode);
+    await nativeWorkerRecordsDelivery(baseCode);
+    final prefs = await SharedPreferences.getInstance();
+    await shipped.LegacySmsSpooler.popSpooledMessages();
+    expect(prefs.getInt('lastNotifiedVersionCode.stable'), isNull);
+    await provider.checkForUpdates(force: true);
+    expect(provider.state.status, UpdateStatus.error);
+    expect(provider.state.errorMessage, contains('invalid_icon'));
+    expect(provider.state.latestRelease?.versionName, '2.2.06');
+    expect(shipped.NotificationService.attempts, 1);
+  });
 
-  test(
-    'actual APK metadata recovers the unmodified shipped check and verified in-app install',
-    () async {
-      final provider = await client(apkCode);
-      final prefs = await SharedPreferences.getInstance();
-      await nativeWorkerRecordsDelivery(apkCode);
-      expect(
-        prefs.getInt('lastNotifiedVersionCode.stable'),
-        isNull,
-        reason:
-            'Dart caches must reload native writes, as the shipped spool reader does.',
-      );
-      await shipped.LegacySmsSpooler.popSpooledMessages();
-      await provider.checkForUpdates(force: true);
-      expect(provider.state.currentVersionName, '2.2.01');
-      expect(provider.state.currentVersionCode, installedCode);
-      expect(provider.state.status, UpdateStatus.idle);
-      expect(provider.state.errorMessage, isNull);
-      expect(provider.state.latestRelease?.versionCode, apkCode);
-      expect(
-        shipped.NotificationService.attempts,
-        0,
-        reason:
-            'The old Flutter notification path is bypassed by its existing shared delivery marker.',
-      );
-      await provider.downloadUpdate();
-      expect(provider.installerOpened, isTrue);
-      expect(provider.installerPath, isNotNull);
-      expect(provider.state.status, UpdateStatus.downloaded);
-    },
-  );
+  test('actual APK metadata recovers the unmodified shipped check and verified in-app install', () async {
+    final provider = await client(apkCode);
+    final prefs = await SharedPreferences.getInstance();
+    await nativeWorkerRecordsDelivery(apkCode);
+    expect(
+      prefs.getInt('lastNotifiedVersionCode.stable'),
+      isNull,
+      reason: 'Dart caches must reload native writes, as the shipped spool reader does.',
+    );
+    await shipped.LegacySmsSpooler.popSpooledMessages();
+    await provider.checkForUpdates(force: true);
+    expect(provider.state.currentVersionName, '2.2.01');
+    expect(provider.state.currentVersionCode, installedCode);
+    expect(provider.state.status, UpdateStatus.idle);
+    expect(provider.state.errorMessage, isNull);
+    expect(provider.state.latestRelease?.versionCode, apkCode);
+    expect(
+      shipped.NotificationService.attempts,
+      0,
+      reason: 'The old Flutter notification path is bypassed by its existing shared delivery marker.',
+    );
+    await provider.downloadUpdate();
+    expect(provider.installerOpened, isTrue);
+    expect(provider.installerPath, isNotNull);
+    expect(provider.state.status, UpdateStatus.downloaded);
+  });
 
   test(
     'legacy recovery does not bypass downloaded APK checksum rejection',

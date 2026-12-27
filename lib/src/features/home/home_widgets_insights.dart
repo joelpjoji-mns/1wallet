@@ -67,10 +67,8 @@ class _InfoPill extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: tone,
-          fontWeight: FontWeight.w800,
-        ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: tone, fontWeight: FontWeight.w800),
       ),
     );
     if (onTap == null) return pill;
@@ -145,8 +143,7 @@ class PaydayCountdownHomeWidget extends ConsumerWidget {
         child: const EmptyState(
           icon: Icons.payments_outlined,
           title: 'No salary plan',
-          body:
-              'Add an active planned income in the Salary category to see a countdown to payday.',
+          body: 'Add an active planned income in the Salary category to see a countdown to payday.',
         ),
       );
     }
@@ -320,8 +317,7 @@ class NextCardBillHomeWidget extends ConsumerWidget {
         child: const EmptyState(
           icon: Icons.event_busy_outlined,
           title: 'No card due dates',
-          body:
-              'Set a statement or due day on a credit card to track its bill here.',
+          body: 'Set a statement or due day on a credit card to track its bill here.',
         ),
       );
     }
@@ -485,8 +481,7 @@ class CategorySpikesHomeWidget extends ConsumerWidget {
       body = const EmptyState(
         icon: Icons.hourglass_empty_rounded,
         title: 'Not enough history yet',
-        body:
-            'Unusual spending appears after two months of categorised expenses.',
+        body: 'Unusual spending appears after two months of categorised expenses.',
       );
     } else if (result.items.isEmpty) {
       body = const EmptyState(

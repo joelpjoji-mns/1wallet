@@ -248,9 +248,8 @@ DateTime? _parseDate(String value) {
   if (directCleaned != null) return directCleaned;
 
   // Match DD-MM-YYYY or MM-DD-YYYY with optional time
-  final match = RegExp(
-    r'^(\d{1,2})[-](\d{1,2})[-](\d{2,4})(?:\s+.*)?$',
-  ).firstMatch(cleaned);
+  final match = RegExp(r'^(\d{1,2})[-](\d{1,2})[-](\d{2,4})(?:\s+.*)?$')
+      .firstMatch(cleaned);
 
   if (match == null) return null;
   final part1 = int.tryParse(match.group(1)!);

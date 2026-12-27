@@ -138,10 +138,8 @@ class HomeFlowPanel extends StatelessWidget {
                     locale,
                   ),
                   maxLines: 1,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w900,
-                  ),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: color, fontWeight: FontWeight.w900),
                 ),
               );
             },

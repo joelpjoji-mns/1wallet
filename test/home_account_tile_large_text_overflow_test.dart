@@ -168,9 +168,8 @@ void main() {
         overrides: authenticatedSampleOverrides(ledger: state),
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
             child: child!,
           ),
           home: Scaffold(
@@ -250,9 +249,8 @@ void main() {
         overrides: authenticatedSampleOverrides(ledger: state),
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
             child: child!,
           ),
           home: Scaffold(
@@ -369,9 +367,8 @@ void main() {
         .performAction(tileNode.id, SemanticsAction.tap);
     await tester.pumpAndSettle();
     expect(
-      ProviderScope.containerOf(
-        tester.element(tileFinders.last),
-      ).read(homeSelectedAccountProvider),
+      ProviderScope.containerOf(tester.element(tileFinders.last))
+          .read(homeSelectedAccountProvider),
       'long',
     );
     semantics.dispose();
@@ -485,9 +482,8 @@ void main() {
             // Simulate a large system accessibility text-scale setting
             // (well beyond typical "Largest" presets) applied app-wide.
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(3.0)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(3.0)),
               child: child!,
             ),
             home: Scaffold(

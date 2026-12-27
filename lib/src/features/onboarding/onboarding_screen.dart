@@ -10,8 +10,10 @@ import '../../ledger/ledger_selectors.dart' show minorUnits, accountTypeLabel;
 import '../../auth/auth_controller.dart';
 import '../launch/brand_widgets.dart';
 import 'onboarding_controller.dart';
+
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:uuid/uuid.dart';
+
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_providers.dart';
 import '../../widgets/color_picker_dialog.dart';
@@ -367,9 +369,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.15),
+                          color: Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
@@ -707,9 +708,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           'Account accent color',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.8),
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.8),
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -912,8 +912,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     decoration: InputDecoration(
                       hintText: 'Current balance',
                       suffixText: _currentDraft.currency,
-                      helperText:
-                          'Use a negative balance for debts. Extra decimals are rounded.',
+                      helperText: 'Use a negative balance for debts. Extra decimals are rounded.',
                       errorText: _openingBalanceError,
                     ),
                   ),
@@ -1011,16 +1010,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   Icon(
                     Icons.account_balance_wallet_outlined,
                     size: 48,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.6),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.6),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'No accounts added yet',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(

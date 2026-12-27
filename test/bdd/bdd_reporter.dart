@@ -83,9 +83,8 @@ class BddReporter {
     }
 
     final jsonFile = File('${dir.path}/bdd_report.json');
-    final jsonContent = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(features.map((f) => f.toJson()).toList());
+    final jsonContent = const JsonEncoder.withIndent('  ')
+        .convert(features.map((f) => f.toJson()).toList());
     jsonFile.writeAsStringSync(jsonContent);
 
     final summaryFile = File('${dir.path}/bdd_summary.txt');

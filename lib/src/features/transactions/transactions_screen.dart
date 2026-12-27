@@ -614,9 +614,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                           ),
                         ),
@@ -643,9 +643,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                   PrivacyText(
                                     '-${formatMoney(flow.expense, state.preferences.locale)}',
                                     style: TextStyle(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.error,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -876,9 +876,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                           .titleSmall
                                           ?.copyWith(
                                             fontWeight: FontWeight.w800,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.primary,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
                                           ),
                                     ),
                                     const SizedBox(height: AppSpacing.xxxs),
@@ -907,9 +907,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                               .bodySmall
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w700,
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurfaceVariant,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
                                               ),
                                         ),
                                       ],

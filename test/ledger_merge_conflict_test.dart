@@ -101,146 +101,135 @@ void main() {
     expect(conflicts, isEmpty);
   });
 
-  test(
-    'detectLedgerMergeConflicts flags concurrent edits to existing records and merchant rules',
-    () {
-      const accCloud = Account(
-        id: 'acc-1',
-        name: 'Bank Cloud',
-        type: 'bank',
-        currency: 'USD',
-        openingBalance: Money(amountMinor: 1000, currency: 'USD'),
-      );
-      final accLocal = accCloud.copyWith(name: 'Bank Local');
+  test('detectLedgerMergeConflicts flags concurrent edits to existing records and merchant rules', () {
+    const accCloud = Account(
+      id: 'acc-1',
+      name: 'Bank Cloud',
+      type: 'bank',
+      currency: 'USD',
+      openingBalance: Money(amountMinor: 1000, currency: 'USD'),
+    );
+    final accLocal = accCloud.copyWith(name: 'Bank Local');
 
-      const catCloud = Category(
-        id: 'cat-1',
-        name: 'Food',
-        kind: 'expense',
-        color: Color(0xFF000000),
-      );
-      final catLocal = catCloud.copyWith(name: 'Dining');
+    const catCloud = Category(
+      id: 'cat-1',
+      name: 'Food',
+      kind: 'expense',
+      color: Color(0xFF000000),
+    );
+    final catLocal = catCloud.copyWith(name: 'Dining');
 
-      final txCloud = TransactionRecord(
-        id: 'tx-1',
-        type: 'expense',
-        status: 'cleared',
-        source: 'manual',
-        accountId: 'acc-1',
-        amount: const Money(amountMinor: 500, currency: 'USD'),
-        baseAmount: const Money(amountMinor: 500, currency: 'USD'),
-        occurredAt: DateTime.utc(2026, 6, 1),
-        notes: 'cloud',
-      );
-      final txLocal = txCloud.copyWith(
-        amount: const Money(amountMinor: 750, currency: 'USD'),
-        notes: 'local',
-      );
+    final txCloud = TransactionRecord(
+      id: 'tx-1',
+      type: 'expense',
+      status: 'cleared',
+      source: 'manual',
+      accountId: 'acc-1',
+      amount: const Money(amountMinor: 500, currency: 'USD'),
+      baseAmount: const Money(amountMinor: 500, currency: 'USD'),
+      occurredAt: DateTime.utc(2026, 6, 1),
+      notes: 'cloud',
+    );
+    final txLocal = txCloud.copyWith(
+      amount: const Money(amountMinor: 750, currency: 'USD'),
+      notes: 'local',
+    );
 
-      final conflicts = detectLedgerMergeConflicts(
-        cloud: _baseState(
-          accounts: [accCloud],
-          categories: [catCloud],
-          transactions: [txCloud],
-          preferences: const LedgerPreferences(
-            merchantCategoryRules: {'coffee': 'cat-1'},
-          ),
+    final conflicts = detectLedgerMergeConflicts(
+      cloud: _baseState(
+        accounts: [accCloud],
+        categories: [catCloud],
+        transactions: [txCloud],
+        preferences: const LedgerPreferences(
+          merchantCategoryRules: {'coffee': 'cat-1'},
         ),
-        local: _baseState(
-          accounts: [accLocal],
-          categories: [catLocal],
-          transactions: [txLocal],
-          preferences: const LedgerPreferences(
-            merchantCategoryRules: {'coffee': 'cat-2'},
-          ),
+      ),
+      local: _baseState(
+        accounts: [accLocal],
+        categories: [catLocal],
+        transactions: [txLocal],
+        preferences: const LedgerPreferences(
+          merchantCategoryRules: {'coffee': 'cat-2'},
         ),
-      );
+      ),
+    );
 
-      expect(
-        conflicts,
-        containsAll([
-          'account:acc-1',
-          'category:cat-1',
-          'transaction:tx-1',
-          'merchantRule:coffee',
-        ]),
-      );
-    },
-  );
+    expect(
+      conflicts,
+      containsAll([
+        'account:acc-1',
+        'category:cat-1',
+        'transaction:tx-1',
+        'merchantRule:coffee',
+      ]),
+    );
+  });
 
-  test(
-    'cloud sync controller does not read legacy disallowed user count fields and drains pendingRemotePull',
-    () {
-      final src = File(
-        'lib/src/cloud_sync/cloud_sync_controller.dart',
-      ).readAsStringSync();
-      expect(src, isNot(contains("data['transactionCount']")));
-      expect(src, isNot(contains("data['accountCount']")));
-      expect(src, isNot(contains("data['latestTransactionAt']")));
-      expect(
-        src,
-        contains(
-          'cloudState.updatedAt == null && cloudState.cloudRevision == null',
-        ),
-      );
-      expect(src, contains('detectLedgerMergeConflicts'));
-    },
-  );
+  test('cloud sync controller does not read legacy disallowed user count fields and drains pendingRemotePull', () {
+    final src = File('lib/src/cloud_sync/cloud_sync_controller.dart')
+        .readAsStringSync();
+    expect(src, isNot(contains("data['transactionCount']")));
+    expect(src, isNot(contains("data['accountCount']")));
+    expect(src, isNot(contains("data['latestTransactionAt']")));
+    expect(
+      src,
+      contains(
+        'cloudState.updatedAt == null && cloudState.cloudRevision == null',
+      ),
+    );
+    expect(src, contains('detectLedgerMergeConflicts'));
+  });
 
-  test(
-    'McpTokensController.cleanupInactive refreshes from listTokens instead of local clock filter',
-    () async {
-      final serverToken = McpTokenRecord(
-        id: 'tok-active',
-        name: 'Server active token',
-        tokenPrefix: '1w_test',
-        scope: McpTokenScope.read,
-        status: McpTokenStatus.active,
-        createdAt: DateTime.utc(2026, 6, 1),
-        // Intentionally in the past relative to local clock to prove the
-        // controller trusts the server listTokens() response rather than
-        // filtering locally with DateTime.now().
-        expiresAt: DateTime.utc(2020, 1, 1),
-        revokedAt: null,
-        lastUsedAt: null,
-      );
-      final fakeApi = _FakeMcpTokensApi(
-        removedCount: 2,
-        listResult: McpTokenListResult(
-          tokens: [serverToken],
-          maxActiveTokens: 7,
-          maxTotalTokens: 25,
-        ),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          mcpTokensApiProvider.overrideWithValue(fakeApi),
-          mcpPreviewConnectedProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
+  test('McpTokensController.cleanupInactive refreshes from listTokens instead of local clock filter', () async {
+    final serverToken = McpTokenRecord(
+      id: 'tok-active',
+      name: 'Server active token',
+      tokenPrefix: '1w_test',
+      scope: McpTokenScope.read,
+      status: McpTokenStatus.active,
+      createdAt: DateTime.utc(2026, 6, 1),
+      // Intentionally in the past relative to local clock to prove the
+      // controller trusts the server listTokens() response rather than
+      // filtering locally with DateTime.now().
+      expiresAt: DateTime.utc(2020, 1, 1),
+      revokedAt: null,
+      lastUsedAt: null,
+    );
+    final fakeApi = _FakeMcpTokensApi(
+      removedCount: 2,
+      listResult: McpTokenListResult(
+        tokens: [serverToken],
+        maxActiveTokens: 7,
+        maxTotalTokens: 25,
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        mcpTokensApiProvider.overrideWithValue(fakeApi),
+        mcpPreviewConnectedProvider.overrideWithValue(true),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      final removed = await container
-          .read(mcpTokensControllerProvider.notifier)
-          .cleanupInactive();
-      final state = container.read(mcpTokensControllerProvider);
+    final removed = await container
+        .read(mcpTokensControllerProvider.notifier)
+        .cleanupInactive();
+    final state = container.read(mcpTokensControllerProvider);
 
-      expect(removed, 2);
-      expect(fakeApi.listCalls, 1);
-      expect(state.tokens, [serverToken]);
-      expect(state.maxActiveTokens, 7);
-      expect(state.maxTotalTokens, 25);
-      expect(state.loaded, isTrue);
-      expect(state.submitting, isFalse);
-      expect(state.error, isNull);
-    },
-  );
+    expect(removed, 2);
+    expect(fakeApi.listCalls, 1);
+    expect(state.tokens, [serverToken]);
+    expect(state.maxActiveTokens, 7);
+    expect(state.maxTotalTokens, 25);
+    expect(state.loaded, isTrue);
+    expect(state.submitting, isFalse);
+    expect(state.error, isNull);
+  });
 
   test('config.env templates never include server secrets or MCP tokens', () {
     final envExample = File('.env.example').readAsStringSync();
-    final playWorkflow = File(
-      '.github/workflows/play-store-publish.yml',
-    ).readAsStringSync();
+    final playWorkflow = File('.github/workflows/play-store-publish.yml')
+        .readAsStringSync();
     for (final forbidden in [
       'FIREBASE_SERVICE_ACCOUNT',
       'PRIVATE_KEY',

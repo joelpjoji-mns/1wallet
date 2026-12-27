@@ -542,10 +542,8 @@ class MiniFlowStat extends StatelessWidget {
             value,
             maxLines: 1,
             softWrap: false,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w900,
-            ),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: color, fontWeight: FontWeight.w900),
           ),
         ),
       ],

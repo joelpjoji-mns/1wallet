@@ -323,9 +323,8 @@ bool _detectMonthFirst(List<String> lines, {String? currency}) {
   var sawP2Over12 = false;
 
   for (final line in lines) {
-    final matches = RegExp(
-      r'\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b',
-    ).allMatches(line);
+    final matches = RegExp(r'\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b')
+        .allMatches(line);
     for (final m in matches) {
       final p1 = int.tryParse(m.group(1)!);
       final p2 = int.tryParse(m.group(2)!);
@@ -406,9 +405,8 @@ class _DateBlock {
 
 bool _blockHasMonetaryAmount(List<String> lines) {
   final combined = lines.join(' ');
-  return RegExp(
-    r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-  ).hasMatch(combined);
+  return RegExp(r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)')
+      .hasMatch(combined);
 }
 
 List<_DateBlock> _chunkIntoDateBlocks(
@@ -502,9 +500,8 @@ DateTime? _parseAnyDate(
   final cleaned = raw.trim();
   if (cleaned.isEmpty) return null;
 
-  final m1 = RegExp(
-    r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$',
-  ).firstMatch(cleaned);
+  final m1 = RegExp(r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$')
+      .firstMatch(cleaned);
   if (m1 != null) {
     var p1 = int.tryParse(m1.group(1)!);
     var p2 = int.tryParse(m1.group(2)!);
@@ -532,9 +529,8 @@ DateTime? _parseAnyDate(
     return DateTime(y, m, d);
   }
 
-  final m4 = RegExp(
-    r'^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$',
-  ).firstMatch(cleaned);
+  final m4 = RegExp(r'^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$')
+      .firstMatch(cleaned);
   if (m4 != null) {
     final y = int.tryParse(m4.group(1)!);
     final m = int.tryParse(m4.group(2)!);
@@ -544,9 +540,8 @@ DateTime? _parseAnyDate(
     return DateTime(y, m, d);
   }
 
-  final m2 = RegExp(
-    r'^(\d{1,2})[\s\-]([A-Za-z]{3,9})[\s\-](\d{2,4})$',
-  ).firstMatch(cleaned);
+  final m2 = RegExp(r'^(\d{1,2})[\s\-]([A-Za-z]{3,9})[\s\-](\d{2,4})$')
+      .firstMatch(cleaned);
   if (m2 != null) {
     final d = int.tryParse(m2.group(1)!);
     final mStr = m2.group(2)!.toLowerCase();
@@ -558,9 +553,8 @@ DateTime? _parseAnyDate(
     return DateTime(y, m, d);
   }
 
-  final m3 = RegExp(
-    r'^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{2,4})$',
-  ).firstMatch(cleaned);
+  final m3 = RegExp(r'^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{2,4})$')
+      .firstMatch(cleaned);
   if (m3 != null) {
     final mStr = m3.group(1)!.toLowerCase();
     final d = int.tryParse(m3.group(2)!);

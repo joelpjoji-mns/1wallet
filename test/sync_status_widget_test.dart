@@ -349,45 +349,41 @@ void main() {
     },
   );
 
-  test(
-    'LedgerController blocks authenticated Web mutations while still allowing cloud restore',
-    () async {
-      final prefs = await SharedPreferences.getInstance();
-      final repo = StaticLedgerRepository(sampleLedgerState());
-      final previousOverride = LedgerProvidersConfig.readOnlyWebOverride;
-      LedgerProvidersConfig.readOnlyWebOverride = true;
-      addTearDown(
-        () => LedgerProvidersConfig.readOnlyWebOverride = previousOverride,
-      );
+  test('LedgerController blocks authenticated Web mutations while still allowing cloud restore', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final repo = StaticLedgerRepository(sampleLedgerState());
+    final previousOverride = LedgerProvidersConfig.readOnlyWebOverride;
+    LedgerProvidersConfig.readOnlyWebOverride = true;
+    addTearDown(
+      () => LedgerProvidersConfig.readOnlyWebOverride = previousOverride,
+    );
 
-      final controller = LedgerController(
-        repo,
-        initialState: sampleLedgerState().copyWith(userId: 'sample-uid'),
-        initialUser: const LedgerUserIdentity(
-          userId: 'sample-uid',
-          email: 'sample@example.test',
-        ),
-      );
-      addTearDown(controller.dispose);
-
-      await expectLater(
-        () => controller.updatePreferences(
-          const LedgerPreferences(baseCurrency: 'GBP'),
-        ),
-        throwsA(isA<StateError>()),
-      );
-      expect(prefs.getBool('has_unsynced_changes'), isNull);
-
-      final restoredState = emptyLedgerState(
+    final controller = LedgerController(
+      repo,
+      initialState: sampleLedgerState().copyWith(userId: 'sample-uid'),
+      initialUser: const LedgerUserIdentity(
         userId: 'sample-uid',
-      ).copyWith(preferences: const LedgerPreferences(baseCurrency: 'GBP'));
-      await controller.restoreLedgerState(
-        restoredState,
-        expectedUserId: 'sample-uid',
-      );
-      expect(controller.state.preferences.baseCurrency, 'GBP');
-    },
-  );
+        email: 'sample@example.test',
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await expectLater(
+      () => controller.updatePreferences(
+        const LedgerPreferences(baseCurrency: 'GBP'),
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(prefs.getBool('has_unsynced_changes'), isNull);
+
+    final restoredState = emptyLedgerState(userId: 'sample-uid')
+        .copyWith(preferences: const LedgerPreferences(baseCurrency: 'GBP'));
+    await controller.restoreLedgerState(
+      restoredState,
+      expectedUserId: 'sample-uid',
+    );
+    expect(controller.state.preferences.baseCurrency, 'GBP');
+  });
 
   testWidgets(
     'MainShell keeps BottomIslandNavBar visible on desktop Web viewports',
@@ -714,37 +710,32 @@ void main() {
     },
   );
 
-  test(
-    'LedgerController only marks has_unsynced_changes for ledger/synced changes, not local UI preferences',
-    () async {
-      final prefs = await SharedPreferences.getInstance();
-      final base = sampleLedgerState();
-      final container = ProviderContainer(
-        overrides: authenticatedSampleOverrides(prefs: prefs, ledger: base),
-      );
-      addTearDown(container.dispose);
+  test('LedgerController only marks has_unsynced_changes for ledger/synced changes, not local UI preferences', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final base = sampleLedgerState();
+    final container = ProviderContainer(
+      overrides: authenticatedSampleOverrides(prefs: prefs, ledger: base),
+    );
+    addTearDown(container.dispose);
 
-      await container.read(ledgerProvider.notifier).restoreLedgerState(base);
-      await prefs.remove('has_unsynced_changes');
+    await container.read(ledgerProvider.notifier).restoreLedgerState(base);
+    await prefs.remove('has_unsynced_changes');
 
-      await container
-          .read(ledgerProvider.notifier)
-          .updatePreferencesWith(
-            (p) => p.copyWith(
-              privacyModeEnabled: !p.privacyModeEnabled,
-              showArchivedAccounts: !p.showArchivedAccounts,
-            ),
-          );
-      await container
-          .read(ledgerProvider.notifier)
-          .setHomeWidgetPreferences(
-            filters: const {'savingsRate': 'this_month'},
-          );
+    await container
+        .read(ledgerProvider.notifier)
+        .updatePreferencesWith(
+          (p) => p.copyWith(
+            privacyModeEnabled: !p.privacyModeEnabled,
+            showArchivedAccounts: !p.showArchivedAccounts,
+          ),
+        );
+    await container
+        .read(ledgerProvider.notifier)
+        .setHomeWidgetPreferences(filters: const {'savingsRate': 'this_month'});
 
-      expect(prefs.getBool('has_unsynced_changes') ?? false, isFalse);
+    expect(prefs.getBool('has_unsynced_changes') ?? false, isFalse);
 
-      await container.read(ledgerProvider.notifier).setDisplayCurrency('USD');
-      expect(prefs.getBool('has_unsynced_changes'), isTrue);
-    },
-  );
+    await container.read(ledgerProvider.notifier).setDisplayCurrency('USD');
+    expect(prefs.getBool('has_unsynced_changes'), isTrue);
+  });
 }

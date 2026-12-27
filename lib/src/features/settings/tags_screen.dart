@@ -63,8 +63,7 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
               children: [
                 SectionCard(
                   title: 'Tag library',
-                  subtitle:
-                      'Create, rename, and delete tags across transactions and automations.',
+                  subtitle: 'Create, rename, and delete tags across transactions and automations.',
                   child: Column(
                     children: [
                       AppMetricRow(
@@ -113,8 +112,7 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
                   EmptyState(
                     icon: Icons.sell_outlined,
                     title: 'No tags yet',
-                    body:
-                        'Create reusable tags here, or add them while recording a transaction.',
+                    body: 'Create reusable tags here, or add them while recording a transaction.',
                     actionLabel: 'Add tag',
                     onAction: () => _openTagEditor(state),
                   )

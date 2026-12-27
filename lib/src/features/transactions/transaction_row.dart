@@ -146,9 +146,8 @@ class TransactionRow extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: selected
-                ? Theme.of(
-                    context,
-                  ).colorScheme.secondaryContainer.withValues(alpha: 0.47)
+                ? Theme.of(context).colorScheme.secondaryContainer
+                      .withValues(alpha: 0.47)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadii.md),
           ),

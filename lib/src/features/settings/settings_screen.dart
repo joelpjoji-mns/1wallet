@@ -90,8 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const ContextualDiscoveryHint(
                     feature: 'settings',
                     title: 'Make 1Wallet yours',
-                    message:
-                        'Choose your base currency and adjust appearance, privacy, permissions and backups here.',
+                    message: 'Choose your base currency and adjust appearance, privacy, permissions and backups here.',
                   ),
                   // ── Profile ──
                   SettingsProfileSection(
@@ -349,8 +348,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       AppGroupedTile.toggle(
                         title: const Text('Biometric lock'),
                         subtitle: Text(
-                          appLock.message ??
-                              'Require biometrics or your device credential when opening the app.',
+                          appLock.message ?? 'Require biometrics or your device credential when opening the app.',
                         ),
                         value: appLock.enabled,
                         onChanged: appLock.busy
@@ -786,9 +784,9 @@ class _PrivacyQuickCard extends StatelessWidget {
                             description,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                           ),
                         ),

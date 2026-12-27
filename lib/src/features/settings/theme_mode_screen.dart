@@ -434,9 +434,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       themeState.useSystemColor
                           ? 'Choose a custom swatch below to override system wallpaper colors:'
                           : 'Select an accent color palette:',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Wrap(
@@ -526,9 +525,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Control the punch and saturation of accent surfaces and highlights.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -647,9 +645,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                         _surfaceContrast == 0.0
                             ? 'Pure black (0%) · Cards match background seamlessly'
                             : 'Adjusts grey elevation of cards and widgets in dark mode.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -777,9 +774,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border thickness for cards, list items, and surface containers.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -859,9 +855,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border visibility and transparency for cards and widgets.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -949,9 +944,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border thickness for the bottom floating island navigation capsule.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -1031,9 +1025,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border visibility and transparency for the bottom island navigation bar.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -1121,9 +1114,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border thickness for the primary floating action button.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -1203,9 +1195,8 @@ class _ThemeModeScreenState extends ConsumerState<ThemeModeScreen> {
                       padding: const EdgeInsets.only(left: 28),
                       child: Text(
                         'Border visibility and transparency for the primary floating action button.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),

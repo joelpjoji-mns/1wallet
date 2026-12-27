@@ -103,8 +103,7 @@ class _AutoCaptureHubScreenState extends ConsumerState<AutoCaptureHubScreen>
         children: [
           SectionCard(
             title: 'SMS Auto-Capture',
-            subtitle:
-                'Read bank SMS alerts automatically, scan your SMS inbox, and customize SMS trigger and ignore keywords.',
+            subtitle: 'Read bank SMS alerts automatically, scan your SMS inbox, and customize SMS trigger and ignore keywords.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -156,8 +155,7 @@ class _AutoCaptureHubScreenState extends ConsumerState<AutoCaptureHubScreen>
           const Gap(AppSpacing.md),
           SectionCard(
             title: 'Notification Auto-Capture',
-            subtitle:
-                'Listen to bank and wallet app notifications automatically, choose monitored apps, and inspect active alerts.',
+            subtitle: 'Listen to bank and wallet app notifications automatically, choose monitored apps, and inspect active alerts.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

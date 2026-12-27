@@ -518,9 +518,8 @@ void main() {
         // version-consistent snapshot for the newer cloudRevision, verified
         // by `readCloudSyncVersionConsistent` — it is the correct current
         // cloud state, just with fewer transactions than local.
-        final incoming = emptyLedgerState(
-          userId: 'user-1',
-        ).copyWith(transactions: [local.transactions.first]);
+        final incoming = emptyLedgerState(userId: 'user-1')
+            .copyWith(transactions: [local.transactions.first]);
         expect(LedgerState.isIncomingLedgerSafer(local, incoming), isFalse);
 
         // ...then prove `shouldAcceptCloudRestore` — the version-aware
@@ -988,94 +987,85 @@ void main() {
   });
 
   group('sanitized user doc, friendly errors, and cross-client codec', () {
-    test(
-      'buildSanitizedUserDocument drops legacy count keys while keeping allowlisted fields',
-      () {
-        final createdAt = DateTime.utc(2026, 2, 1, 12, 0);
-        final doc = buildSanitizedUserDocument(
-          liveData: {
-            'createdAt': createdAt,
-            'ledgerVersion': 3,
-            'transactionCount': 42,
-            'accountCount': 7,
-            'latestTransactionAt': '2026-12-01T00:00:00Z',
-          },
-          email: 'sample-user@example.test',
-          displayName: 'Sample User',
-          updatedAt: 'SERVER_TIMESTAMP',
-          deviceId: 'android-dev-1',
-          cloudRevision: 15,
-        );
+    test('buildSanitizedUserDocument drops legacy count keys while keeping allowlisted fields', () {
+      final createdAt = DateTime.utc(2026, 2, 1, 12, 0);
+      final doc = buildSanitizedUserDocument(
+        liveData: {
+          'createdAt': createdAt,
+          'ledgerVersion': 3,
+          'transactionCount': 42,
+          'accountCount': 7,
+          'latestTransactionAt': '2026-12-01T00:00:00Z',
+        },
+        email: 'sample-user@example.test',
+        displayName: 'Sample User',
+        updatedAt: 'SERVER_TIMESTAMP',
+        deviceId: 'android-dev-1',
+        cloudRevision: 15,
+      );
 
-        for (final key in doc.keys) {
-          expect(allowedUserDocumentKeys.contains(key), isTrue);
-        }
-        expect(doc.containsKey('transactionCount'), isFalse);
-        expect(doc.containsKey('accountCount'), isFalse);
-        expect(doc.containsKey('latestTransactionAt'), isFalse);
-        expect(doc['createdAt'], createdAt);
-        expect(doc['ledgerVersion'], 3);
-        expect(doc['cloudRevision'], 15);
-        expect(doc['authProvider'], 'google');
-      },
-    );
+      for (final key in doc.keys) {
+        expect(allowedUserDocumentKeys.contains(key), isTrue);
+      }
+      expect(doc.containsKey('transactionCount'), isFalse);
+      expect(doc.containsKey('accountCount'), isFalse);
+      expect(doc.containsKey('latestTransactionAt'), isFalse);
+      expect(doc['createdAt'], createdAt);
+      expect(doc['ledgerVersion'], 3);
+      expect(doc['cloudRevision'], 15);
+      expect(doc['authProvider'], 'google');
+    });
 
-    test(
-      'shouldPullCloudSnapshot pulls remote snapshot when lastKnownCloudRevision is null and local is clean',
-      () {
-        expect(
-          shouldPullCloudSnapshot(
-            hasLocalUserData: true,
-            hasUnsyncedLocalChanges: false,
-            cloudUpdatedAt: DateTime.utc(2026, 12, 6, 8),
-            localModifiedAt: DateTime.utc(2026, 12, 6, 9),
-            cloudRevision: 4,
-            lastKnownCloudRevision: null,
-            cloudLastWriterDeviceId: 'android-dev-1',
-            localDeviceId: 'android-dev-1',
-          ),
-          isTrue,
-        );
-        expect(
-          shouldPullCloudSnapshot(
-            hasLocalUserData: true,
-            hasUnsyncedLocalChanges: true,
-            cloudUpdatedAt: DateTime.utc(2026, 12, 6, 8),
-            localModifiedAt: DateTime.utc(2026, 12, 6, 9),
-            cloudRevision: 4,
-            lastKnownCloudRevision: null,
-            cloudLastWriterDeviceId: 'android-dev-1',
-            localDeviceId: 'android-dev-1',
-          ),
-          isFalse,
-        );
-      },
-    );
+    test('shouldPullCloudSnapshot pulls remote snapshot when lastKnownCloudRevision is null and local is clean', () {
+      expect(
+        shouldPullCloudSnapshot(
+          hasLocalUserData: true,
+          hasUnsyncedLocalChanges: false,
+          cloudUpdatedAt: DateTime.utc(2026, 12, 6, 8),
+          localModifiedAt: DateTime.utc(2026, 12, 6, 9),
+          cloudRevision: 4,
+          lastKnownCloudRevision: null,
+          cloudLastWriterDeviceId: 'android-dev-1',
+          localDeviceId: 'android-dev-1',
+        ),
+        isTrue,
+      );
+      expect(
+        shouldPullCloudSnapshot(
+          hasLocalUserData: true,
+          hasUnsyncedLocalChanges: true,
+          cloudUpdatedAt: DateTime.utc(2026, 12, 6, 8),
+          localModifiedAt: DateTime.utc(2026, 12, 6, 9),
+          cloudRevision: 4,
+          lastKnownCloudRevision: null,
+          cloudLastWriterDeviceId: 'android-dev-1',
+          localDeviceId: 'android-dev-1',
+        ),
+        isFalse,
+      );
+    });
 
-    test(
-      'isCloudSyncConflictError and friendlyCloudSyncError format clear user text',
-      () {
-        expect(
-          isCloudSyncConflictError('Wallet changed during overwrite'),
-          isTrue,
-        );
-        expect(isCloudSyncConflictError('Network timeout'), isFalse);
-        expect(
-          friendlyCloudSyncError(Exception('permission-denied on users/1')),
-          contains('permission was denied'),
-        );
-        expect(
-          friendlyCloudSyncError(
-            Exception('SocketException: Failed host lookup'),
-          ),
-          contains('appear to be offline'),
-        );
-        expect(
-          friendlyCloudSyncError(Exception('Connection timed out')),
-          contains('timed out'),
-        );
-      },
-    );
+    test('isCloudSyncConflictError and friendlyCloudSyncError format clear user text', () {
+      expect(
+        isCloudSyncConflictError('Wallet changed during overwrite'),
+        isTrue,
+      );
+      expect(isCloudSyncConflictError('Network timeout'), isFalse);
+      expect(
+        friendlyCloudSyncError(Exception('permission-denied on users/1')),
+        contains('permission was denied'),
+      );
+      expect(
+        friendlyCloudSyncError(
+          Exception('SocketException: Failed host lookup'),
+        ),
+        contains('appear to be offline'),
+      );
+      expect(
+        friendlyCloudSyncError(Exception('Connection timed out')),
+        contains('timed out'),
+      );
+    });
 
     test(
       'latestSyncTimestamp selects newer timestamp across push and pull',
@@ -1089,80 +1079,75 @@ void main() {
       },
     );
 
-    test(
-      'GZip snapshot encode and parse preserves multi-currency INR + GBP balances, card_payment, and encryptedDetails',
-      () {
-        final seed =
-            emptyLedgerState(
-              userId: 'test-user',
-              preferences: const LedgerPreferences(
-                baseCurrency: 'INR',
-                displayCurrency: 'INR',
-                enabledCurrencies: ['INR', 'GBP'],
+    test('GZip snapshot encode and parse preserves multi-currency INR + GBP balances, card_payment, and encryptedDetails', () {
+      final seed =
+          emptyLedgerState(
+            userId: 'test-user',
+            preferences: const LedgerPreferences(
+              baseCurrency: 'INR',
+              displayCurrency: 'INR',
+              enabledCurrencies: ['INR', 'GBP'],
+            ),
+          ).copyWith(
+            accounts: const [
+              Account(
+                id: 'acc-inr',
+                name: 'Sample INR Checking',
+                type: 'bank',
+                currency: 'INR',
+                openingBalance: Money(amountMinor: 500000, currency: 'INR'),
+                encryptedDetails: {'accountNumber': 'enc:v1:sample'},
               ),
-            ).copyWith(
-              accounts: const [
-                Account(
-                  id: 'acc-inr',
-                  name: 'Sample INR Checking',
-                  type: 'bank',
-                  currency: 'INR',
-                  openingBalance: Money(amountMinor: 500000, currency: 'INR'),
-                  encryptedDetails: {'accountNumber': 'enc:v1:sample'},
-                ),
-                Account(
-                  id: 'acc-gbp',
-                  name: 'Sample GBP Checking',
-                  type: 'bank',
-                  currency: 'GBP',
-                  openingBalance: Money(amountMinor: 25000, currency: 'GBP'),
-                ),
-              ],
-              transactions: [
-                TransactionRecord(
-                  id: 'tx-card-pay',
-                  type: 'card_payment',
-                  status: 'posted',
-                  source: 'manual',
-                  accountId: 'acc-inr',
-                  counterAccountId: 'acc-gbp',
-                  amount: const Money(amountMinor: 10000, currency: 'INR'),
-                  baseAmount: const Money(amountMinor: 10000, currency: 'INR'),
-                  counterAmount: const Money(amountMinor: 100, currency: 'GBP'),
-                  occurredAt: DateTime.utc(2026, 12, 4, 12),
-                ),
-              ],
-            );
+              Account(
+                id: 'acc-gbp',
+                name: 'Sample GBP Checking',
+                type: 'bank',
+                currency: 'GBP',
+                openingBalance: Money(amountMinor: 25000, currency: 'GBP'),
+              ),
+            ],
+            transactions: [
+              TransactionRecord(
+                id: 'tx-card-pay',
+                type: 'card_payment',
+                status: 'posted',
+                source: 'manual',
+                accountId: 'acc-inr',
+                counterAccountId: 'acc-gbp',
+                amount: const Money(amountMinor: 10000, currency: 'INR'),
+                baseAmount: const Money(amountMinor: 10000, currency: 'INR'),
+                counterAmount: const Money(amountMinor: 100, currency: 'GBP'),
+                occurredAt: DateTime.utc(2026, 12, 4, 12),
+              ),
+            ],
+          );
 
-        final encodedMap = encodeCloudSnapshotDataForTesting(seed);
-        final jsonBytes = utf8.encode(jsonEncode(encodedMap));
-        final compressed = const GZipEncoder().encode(jsonBytes);
-        final decompressed = const GZipDecoder().decodeBytes(compressed);
-        final decodedMap =
-            jsonDecode(utf8.decode(decompressed)) as Map<String, dynamic>;
-        final restored = parseCloudRestoreDataForTesting({
-          'userId': 'test-user',
-          ...decodedMap,
-        });
+      final encodedMap = encodeCloudSnapshotDataForTesting(seed);
+      final jsonBytes = utf8.encode(jsonEncode(encodedMap));
+      final compressed = const GZipEncoder().encode(jsonBytes);
+      final decompressed = const GZipDecoder().decodeBytes(compressed);
+      final decodedMap =
+          jsonDecode(utf8.decode(decompressed)) as Map<String, dynamic>;
+      final restored = parseCloudRestoreDataForTesting({
+        'userId': 'test-user',
+        ...decodedMap,
+      });
 
-        expect(restored.accounts.length, 2);
-        expect(
-          restored.accounts
-              .firstWhere((a) => a.id == 'acc-inr')
-              .encryptedDetails,
-          {'accountNumber': 'enc:v1:sample'},
-        );
-        expect(
-          restored.accounts
-              .firstWhere((a) => a.id == 'acc-gbp')
-              .openingBalance
-              .amountMinor,
-          25000,
-        );
-        expect(restored.transactions.single.type, 'card_payment');
-        expect(restored.transactions.single.counterAmount?.amountMinor, 100);
-      },
-    );
+      expect(restored.accounts.length, 2);
+      expect(
+        restored.accounts.firstWhere((a) => a.id == 'acc-inr').encryptedDetails,
+        {'accountNumber': 'enc:v1:sample'},
+      );
+      expect(
+        restored.accounts
+            .firstWhere((a) => a.id == 'acc-gbp')
+            .openingBalance
+            .amountMinor,
+        25000,
+      );
+      expect(restored.transactions.single.type, 'card_payment');
+      expect(restored.transactions.single.counterAmount?.amountMinor, 100);
+    });
 
     test('cloudWritesAllowed blocks readOnlyClient even when signed in', () {
       expect(

@@ -55,9 +55,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               style: textTheme.labelSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 2,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurface.withValues(alpha: 0.6),
+                                color: Theme.of(context).colorScheme.onSurface
+                                    .withValues(alpha: 0.6),
                               ),
                             ),
                           ),
@@ -76,9 +75,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       fontWeight: FontWeight.w900,
                                       height: 0.95,
                                       letterSpacing: -2.5,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
                                     ),
                           ),
                         ),
@@ -137,9 +136,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                                 : textTheme.headlineMedium)
                                             ?.copyWith(
                                               fontWeight: FontWeight.w800,
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.onSurface,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface,
                                             ),
                                   ),
                                   const SizedBox(height: AppSpacing.sm),
@@ -201,9 +200,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                             ),
                                             border: Border.all(
                                               color:
-                                                  Theme.of(
-                                                        context,
-                                                      ).brightness ==
+                                                  Theme.of(context)
+                                                          .brightness ==
                                                       Brightness.dark
                                                   ? Colors.white.withValues(
                                                       alpha: 0.12,
@@ -230,9 +228,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                               if (auth.isSigningIn)
                                                 AppInlineSpinner(
                                                   size: 24,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .primary,
                                                 )
                                               else
                                                 ClipRRect(
@@ -263,9 +261,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                                       fontWeight:
                                                           FontWeight.w600,
                                                       color:
-                                                          Theme.of(
-                                                                context,
-                                                              ).brightness ==
+                                                          Theme.of(context)
+                                                                  .brightness ==
                                                               Brightness.dark
                                                           ? Colors.white
                                                                 .withValues(
@@ -302,9 +299,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                         children: [
                                           Icon(
                                             Icons.error_outline_rounded,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.error,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
                                             size: 20,
                                           ),
                                           const SizedBox(width: AppSpacing.sm),
@@ -314,9 +311,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                               textAlign: TextAlign.start,
                                               style: textTheme.bodyMedium
                                                   ?.copyWith(
-                                                    color: Theme.of(
-                                                      context,
-                                                    ).colorScheme.error,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .error,
                                                     fontWeight: FontWeight.w500,
                                                   ),
                                             ),
@@ -371,9 +368,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               style: textTheme.labelSmall?.copyWith(
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 1,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurface.withValues(alpha: 0.5),
+                                color: Theme.of(context).colorScheme.onSurface
+                                    .withValues(alpha: 0.5),
                               ),
                             ),
                           ),

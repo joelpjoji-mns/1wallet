@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -103,9 +104,9 @@ Future<List<AndroidSmsInboxMessage>> readAndroidSmsInbox({
 
           final receivedAt =
               dateValue != null && dateValue.isFinite && dateValue > 0
-              ? DateTime.fromMillisecondsSinceEpoch(
-                  dateValue.toInt(),
-                ).toLocal().toIso8601String()
+              ? DateTime.fromMillisecondsSinceEpoch(dateValue.toInt())
+                    .toLocal()
+                    .toIso8601String()
               : DateTime.now().toLocal().toIso8601String();
 
           return AndroidSmsInboxMessage(
@@ -244,11 +245,13 @@ Future<List<AndroidActiveNotification>> readActiveAndroidNotifications({
   List<String>? packageNames,
 }) async {
   try {
-    final result = await _channel
-        .invokeMethod<String>('readActiveNotifications', {
-          if (packageNames != null && packageNames.isNotEmpty)
-            'packageNames': packageNames,
-        });
+    final result = await _channel.invokeMethod<String>(
+      'readActiveNotifications',
+      {
+        if (packageNames != null && packageNames.isNotEmpty)
+          'packageNames': packageNames,
+      },
+    );
     if (result == null) return [];
 
     final List<dynamic> parsed = jsonDecode(result);
@@ -264,9 +267,9 @@ Future<List<AndroidActiveNotification>> readActiveAndroidNotifications({
 
           final receivedAt =
               dateValue != null && dateValue.isFinite && dateValue > 0
-              ? DateTime.fromMillisecondsSinceEpoch(
-                  dateValue.toInt(),
-                ).toLocal().toIso8601String()
+              ? DateTime.fromMillisecondsSinceEpoch(dateValue.toInt())
+                    .toLocal()
+                    .toIso8601String()
               : DateTime.now().toLocal().toIso8601String();
 
           return AndroidActiveNotification(

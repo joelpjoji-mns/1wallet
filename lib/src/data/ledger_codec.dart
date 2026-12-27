@@ -167,9 +167,9 @@ Map<String, Object?> _ledgerToJson(LedgerState state) {
 }
 
 LedgerState _ledgerFromJson(Map<String, dynamic> json) {
-  final decodedCategories = _list(
-    json['categories'],
-  ).map(_categoryFromJson).toList();
+  final decodedCategories = _list(json['categories'])
+      .map(_categoryFromJson)
+      .toList();
   return LedgerState(
     version: currentLedgerStateVersion,
     userId: _string(json['userId'], fallback: 'local-user'),
@@ -178,18 +178,18 @@ LedgerState _ledgerFromJson(Map<String, dynamic> json) {
     categories: decodedCategories.isEmpty
         ? lifeCategoryTaxonomy()
         : decodedCategories,
-    transactions: _list(
-      json['transactions'],
-    ).map(_transactionFromJson).toList(),
-    captureCandidates: _list(
-      json['captureCandidates'],
-    ).map(_captureCandidateFromJson).toList(),
-    importBatches: _list(
-      json['importBatches'],
-    ).map(_importBatchFromJson).toList(),
-    exchangeRates: _list(
-      json['exchangeRates'],
-    ).map(_exchangeRateFromJson).toList(),
+    transactions: _list(json['transactions'])
+        .map(_transactionFromJson)
+        .toList(),
+    captureCandidates: _list(json['captureCandidates'])
+        .map(_captureCandidateFromJson)
+        .toList(),
+    importBatches: _list(json['importBatches'])
+        .map(_importBatchFromJson)
+        .toList(),
+    exchangeRates: _list(json['exchangeRates'])
+        .map(_exchangeRateFromJson)
+        .toList(),
   );
 }
 
@@ -819,9 +819,9 @@ TransactionRecord _transactionFromJson(Map<String, dynamic> json) {
         ? null
         : _date(json['recurrenceEndDate']),
     recurrenceLimit: _nullableInt(json['recurrenceLimit']),
-    attachments: _list(
-      json['attachments'],
-    ).map(_transactionAttachmentFromJson).toList(),
+    attachments: _list(json['attachments'])
+        .map(_transactionAttachmentFromJson)
+        .toList(),
     tags: _nullableStringList(json['tags']) ?? const [],
     isReimbursable: _bool(json['isReimbursable']),
     isTaxDeductible: _bool(json['isTaxDeductible']),

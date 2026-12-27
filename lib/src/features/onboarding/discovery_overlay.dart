@@ -137,15 +137,13 @@ class DiscoveryOverlay extends StatelessWidget {
       return DiscoveryCoachMark(
         target: dashboardTarget,
         title: 'Your wallet is ready',
-        message:
-            'Your first account is set up. Let us take a compact, guided walkthrough of your financial command center — from live balances to automated cash flow forecasts.',
+        message: 'Your first account is set up. Let us take a compact, guided walkthrough of your financial command center — from live balances to automated cash flow forecasts.',
         onClose: onStart,
         sample: _buildSampleBadge(
           context: context,
           icon: Icons.auto_awesome_rounded,
           title: 'Interactive 1Wallet Story',
-          detail:
-              'A single continuous flow: live ledger, forward forecasts, and secure alerts.',
+          detail: 'A single continuous flow: live ledger, forward forecasts, and secure alerts.',
         ),
         actions: FilledButton(onPressed: onStart, child: const Text('Show me')),
       );
@@ -154,15 +152,13 @@ class DiscoveryOverlay extends StatelessWidget {
       return DiscoveryCoachMark(
         target: dashboardTarget,
         title: 'The essentials, covered',
-        message:
-            'You have experienced the full story of 1Wallet — from live balances and forecasts to secure matching.',
+        message: 'You have experienced the full story of 1Wallet — from live balances and forecasts to secure matching.',
         onClose: onFinish,
         sample: _buildSampleBadge(
           context: context,
           icon: Icons.check_circle_outline_rounded,
           title: 'All Features Unlocked',
-          detail:
-              'Your wallet operates 100% offline-first. Review inbox, forecasts, and backups are ready.',
+          detail: 'Your wallet operates 100% offline-first. Review inbox, forecasts, and backups are ready.',
         ),
         actions: Wrap(
           children: [
@@ -233,29 +229,25 @@ class DiscoveryOverlay extends StatelessWidget {
         context: context,
         icon: Icons.account_balance_wallet_outlined,
         title: 'Consolidated Wealth',
-        detail:
-            'Liquid: \$1,250.00 · Monthly Net: +\$420.00 · Consolidated in real time',
+        detail: 'Liquid: \$1,250.00 · Monthly Net: +\$420.00 · Consolidated in real time',
       ),
       1 => _buildSampleBadge(
         context: context,
         icon: Icons.flash_on_rounded,
         title: 'Offline-First Logging',
-        detail:
-            '⚡ Quick Log: Expense \$4.50 (Coffee) · ☕ Food & Dining · Cash account',
+        detail: '⚡ Quick Log: Expense \$4.50 (Coffee) · ☕ Food & Dining · Cash account',
       ),
       2 => _buildSampleBadge(
         context: context,
         icon: Icons.search_rounded,
         title: 'Instant Search & Filters',
-        detail:
-            '🔍 Filter by account, category, or date range across all transactions',
+        detail: '🔍 Filter by account, category, or date range across all transactions',
       ),
       3 => _buildSampleBadge(
         context: context,
         icon: Icons.calendar_month_rounded,
         title: 'Projected Net & Forecast',
-        detail:
-            'Net Balance combines actual + planned payments · Tap Next Month to see forecast change',
+        detail: 'Net Balance combines actual + planned payments · Tap Next Month to see forecast change',
         trailing: onSwitchMonth != null
             ? TextButton(
                 key: const ValueKey('discovery-tour-next-month'),
@@ -275,15 +267,13 @@ class DiscoveryOverlay extends StatelessWidget {
         context: context,
         icon: Icons.credit_card_outlined,
         title: 'Suffix Alert Matching',
-        detail:
-            'Suffix 4242 → Auto-matches "Everyday Bank" for SMS / notifications',
+        detail: 'Suffix 4242 → Auto-matches "Everyday Bank" for SMS / notifications',
       ),
       _ => _buildSampleBadge(
         context: context,
         icon: Icons.shield_outlined,
         title: 'Vault & Privacy',
-        detail:
-            '🔐 Biometrics · 🛡️ Local AES-256 Backups · 🌐 100% Offline Ledger',
+        detail: '🔐 Biometrics · 🛡️ Local AES-256 Backups · 🌐 100% Offline Ledger',
       ),
     };
 

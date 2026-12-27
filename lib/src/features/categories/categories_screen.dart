@@ -60,8 +60,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         children: [
           SectionCard(
             title: 'Category tree',
-            subtitle:
-                'Parent categories are listed first, with subcategories nested below.',
+            subtitle: 'Parent categories are listed first, with subcategories nested below.',
             child: Column(
               children: [
                 AppMetricRow(
@@ -106,8 +105,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             EmptyState(
               icon: Icons.category_outlined,
               title: 'No categories yet',
-              body:
-                  'Add top-level categories and subcategories instead of one long flat list.',
+              body: 'Add top-level categories and subcategories instead of one long flat list.',
               actionLabel: 'Add category',
               onAction: () => _openCategoryEditor(context, state),
             )
@@ -137,8 +135,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Reset categories?',
-      message:
-          'This will reset your categories to the 100 standard built-in categories and subcategories, clear custom category overrides, and reset merchant categorization rules.',
+      message: 'This will reset your categories to the 100 standard built-in categories and subcategories, clear custom category overrides, and reset merchant categorization rules.',
       confirmLabel: 'Reset to defaults',
       destructive: true,
     );
@@ -344,8 +341,7 @@ class _CategoryKindSection extends StatelessWidget {
           ? EmptyState(
               icon: icon,
               title: 'Nothing here yet',
-              body:
-                  'Create a parent category first, then add subcategories under it.',
+              body: 'Create a parent category first, then add subcategories under it.',
             )
           : Column(
               children: [
@@ -425,9 +421,8 @@ class _CategoryTreeNode extends StatelessWidget {
                       category.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: AppSpacing.xxxs),
                     Text(
@@ -438,9 +433,8 @@ class _CategoryTreeNode extends StatelessWidget {
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),

@@ -27,36 +27,32 @@ TransactionRecord _createTx({
 
 void main() {
   group('Revision authority in shouldPullCloudSnapshot', () {
-    test(
-      'pulls a newer cloud revision even when its latest transaction was deleted',
-      () {
-        final now = DateTime.now();
-        final localLatest = now;
-        final cloudLatest = now.subtract(
-          const Duration(days: 30),
-        ); // e.g. June 19th vs today
+    test('pulls a newer cloud revision even when its latest transaction was deleted', () {
+      final now = DateTime.now();
+      final localLatest = now;
+      final cloudLatest = now.subtract(
+        const Duration(days: 30),
+      ); // e.g. June 19th vs today
 
-        final shouldPull = shouldPullCloudSnapshot(
-          hasLocalUserData: true,
-          hasUnsyncedLocalChanges: false,
-          cloudUpdatedAt: now,
-          localModifiedAt: now.subtract(const Duration(days: 1)),
-          cloudRevision: 5,
-          lastKnownCloudRevision: 2,
-          cloudLastWriterDeviceId: 'other-device',
-          localDeviceId: 'this-device',
-          cloudLatestTransactionAt: cloudLatest,
-          localLatestTransactionAt: localLatest,
-        );
+      final shouldPull = shouldPullCloudSnapshot(
+        hasLocalUserData: true,
+        hasUnsyncedLocalChanges: false,
+        cloudUpdatedAt: now,
+        localModifiedAt: now.subtract(const Duration(days: 1)),
+        cloudRevision: 5,
+        lastKnownCloudRevision: 2,
+        cloudLastWriterDeviceId: 'other-device',
+        localDeviceId: 'this-device',
+        cloudLatestTransactionAt: cloudLatest,
+        localLatestTransactionAt: localLatest,
+      );
 
-        expect(
-          shouldPull,
-          isTrue,
-          reason:
-              'Transaction dates do not override an authoritative newer cloud revision.',
-        );
-      },
-    );
+      expect(
+        shouldPull,
+        isTrue,
+        reason: 'Transaction dates do not override an authoritative newer cloud revision.',
+      );
+    });
 
     test(
       'permits pull when cloud snapshot transactions are newer or equal',

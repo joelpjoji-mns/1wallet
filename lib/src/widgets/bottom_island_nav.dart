@@ -242,9 +242,8 @@ class BottomIslandNavBar extends StatelessWidget {
                                         ? (isDark ? 0.02 : 0.02)
                                         : (isDark ? 0.01 : 0.01));
                               final custom =
-                                  Theme.of(
-                                    context,
-                                  ).extension<AppThemeCustomization>() ??
+                                  Theme.of(context)
+                                      .extension<AppThemeCustomization>() ??
                                   const AppThemeCustomization();
                               final borderWidth = custom.islandOutlineThickness;
                               final hasIslandBorder =
@@ -307,16 +306,14 @@ class BottomIslandNavBar extends StatelessWidget {
                                                     begin: Alignment.topCenter,
                                                     end: Alignment.bottomCenter,
                                                     colors: [
-                                                      const Color(
-                                                        0xFF1E2026,
-                                                      ).withAlphaFactor(
-                                                        fillAlphaTop,
-                                                      ),
-                                                      const Color(
-                                                        0xFF121418,
-                                                      ).withAlphaFactor(
-                                                        fillAlphaBottom,
-                                                      ),
+                                                      const Color(0xFF1E2026)
+                                                          .withAlphaFactor(
+                                                            fillAlphaTop,
+                                                          ),
+                                                      const Color(0xFF121418)
+                                                          .withAlphaFactor(
+                                                            fillAlphaBottom,
+                                                          ),
                                                     ],
                                                   )
                                                 : null
@@ -558,9 +555,10 @@ class _IslandTabButton extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: color,
-                    fontFamily: Theme.of(
-                      context,
-                    ).textTheme.labelSmall?.fontFamily,
+                    fontFamily: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.fontFamily,
                   ),
                 ),
               ],

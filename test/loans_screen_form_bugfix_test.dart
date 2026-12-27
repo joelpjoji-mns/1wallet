@@ -81,9 +81,8 @@ void main() {
             theme: AppTheme.amoled(),
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
           ),
@@ -228,9 +227,8 @@ void main() {
             theme: AppTheme.amoled(),
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
           ),
@@ -328,9 +326,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: Scaffold(
@@ -418,9 +415,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: Scaffold(
@@ -472,9 +468,8 @@ void main() {
             (widget) =>
                 widget is Text &&
                 (widget.data != null) &&
-                RegExp(
-                  r'^(\d{2} [A-Za-z]{3}|[A-Za-z]{3} \d{2}|\d{4})$',
-                ).hasMatch(widget.data!),
+                RegExp(r'^(\d{2} [A-Za-z]{3}|[A-Za-z]{3} \d{2}|\d{4})$')
+                    .hasMatch(widget.data!),
           ),
         );
         expect(dateLabels, findsWidgets);
@@ -539,9 +534,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: const Scaffold(
@@ -574,9 +568,8 @@ void main() {
           (widget) =>
               widget is Text &&
               widget.data != null &&
-              RegExp(
-                r'^(\d{2} [A-Za-z]{3}|[A-Za-z]{3} \d{2}|\d{4})$',
-              ).hasMatch(widget.data!),
+              RegExp(r'^(\d{2} [A-Za-z]{3}|[A-Za-z]{3} \d{2}|\d{4})$')
+                  .hasMatch(widget.data!),
         ),
       );
       final labels = tester.widgetList<Text>(dates).map((text) => text.data);

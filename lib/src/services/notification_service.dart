@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/ledger_models.dart';
 import '../design/tokens.dart';
 import '../ledger/ledger_selectors.dart';
+
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -183,9 +184,9 @@ class NotificationService {
       return;
     }
 
-    final scheduled = scheduledTransactions(
-      state,
-    ).where((t) => t.status != 'paused').toList();
+    final scheduled = scheduledTransactions(state)
+        .where((t) => t.status != 'paused')
+        .toList();
     if (scheduled.isEmpty) return;
 
     await requestPermissions();

@@ -1,6 +1,8 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+
 import '../../ledger/ledger_selectors.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -172,8 +174,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                   child: ContextualDiscoveryHint(
                     feature: 'review-inbox',
                     title: 'Review your alerts',
-                    message:
-                        'Review suggested records and alerts here. SMS and notification capture need permissions and can be configured from the toolbar.',
+                    message: 'Review suggested records and alerts here. SMS and notification capture need permissions and can be configured from the toolbar.',
                   ),
                 ),
               ),
@@ -309,9 +310,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                 ),
                 const SizedBox(height: AppSpacing.xxxs),
                 Text(
-                  DateFormat.MMMd(
-                    state.preferences.locale.replaceAll('_', '-'),
-                  ).add_jm().format(candidate.createdAt.toLocal()),
+                  DateFormat.MMMd(state.preferences.locale.replaceAll('_', '-'))
+                      .add_jm()
+                      .format(candidate.createdAt.toLocal()),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -870,9 +871,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.xs),
                   decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(AppRadii.sm),
                   ),
                   child: Text(
@@ -1253,9 +1254,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                 ),
                 const SizedBox(height: AppSpacing.xxxs),
                 Text(
-                  DateFormat.MMMd(
-                    state.preferences.locale.replaceAll('_', '-'),
-                  ).add_jm().format(pair.createdAt.toLocal()),
+                  DateFormat.MMMd(state.preferences.locale.replaceAll('_', '-'))
+                      .add_jm()
+                      .format(pair.createdAt.toLocal()),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -1425,9 +1426,8 @@ String _relativeDate(DateTime date) {
 }
 
 String _shortDate(LedgerState state, DateTime date) {
-  return DateFormat.MMMEd(
-    state.preferences.locale.replaceAll('_', '-'),
-  ).format(date.toLocal());
+  return DateFormat.MMMEd(state.preferences.locale.replaceAll('_', '-'))
+      .format(date.toLocal());
 }
 
 /// Icon, title block and an amount that shrinks to fit instead of being
@@ -1541,10 +1541,8 @@ class _NotificationBadge extends StatelessWidget {
       child: Text(
         label,
         maxLines: 1,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(fontWeight: FontWeight.w700, color: color),
       ),
     );
   }

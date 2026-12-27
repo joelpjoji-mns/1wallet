@@ -120,9 +120,8 @@ class _CategoryTreeMultiSelectPickerState
             children: [
               Text(
                 'Select categories to filter. Tap any category to toggle selection.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: AppSpacing.md),
               PremiumSearchInput(
@@ -252,9 +251,8 @@ class _CategoryTreeMultiSelectPickerState
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
           child: Text(
             'No matching categories',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
       );
@@ -354,9 +352,8 @@ class _SelectableCategoryCard extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ],

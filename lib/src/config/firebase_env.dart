@@ -52,8 +52,7 @@ abstract final class FirebaseEnv {
     if (kIsWeb) return googleWebClientId;
     return switch (defaultTargetPlatform) {
       TargetPlatform.iOS || TargetPlatform.macOS => googleIosClientId,
-      TargetPlatform.android =>
-        null, // Android resolves client ID from package name + SHA-1 via Google Play Services
+      TargetPlatform.android => null, // Android resolves client ID from package name + SHA-1 via Google Play Services
       _ => googleWebClientId,
     };
   }

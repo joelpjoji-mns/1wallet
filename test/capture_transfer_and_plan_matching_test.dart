@@ -63,103 +63,100 @@ void main() {
   });
 
   group('Transfer Capture Pipeline', () {
-    test(
-      'debit in account A and credit in account B with same amount are both queued and can be linked as transfer',
-      () async {
-        final seedState = emptyLedgerState().copyWith(
-          accounts: [
-            const Account(
-              id: 'acc-checking',
-              name: 'Checking',
-              type: 'bank',
-              currency: 'INR',
-              accountLast4: '1234',
-              openingBalance: Money(amountMinor: 1000000, currency: 'INR'),
-            ),
-            const Account(
-              id: 'acc-savings',
-              name: 'Savings',
-              type: 'bank',
-              currency: 'INR',
-              accountLast4: '5678',
-              openingBalance: Money(amountMinor: 500000, currency: 'INR'),
-            ),
-          ],
-          preferences: const LedgerPreferences(
-            baseCurrency: 'INR',
-            displayCurrency: 'INR',
-            enabledCurrencies: ['INR'],
+    test('debit in account A and credit in account B with same amount are both queued and can be linked as transfer', () async {
+      final seedState = emptyLedgerState().copyWith(
+        accounts: [
+          const Account(
+            id: 'acc-checking',
+            name: 'Checking',
+            type: 'bank',
+            currency: 'INR',
+            accountLast4: '1234',
+            openingBalance: Money(amountMinor: 1000000, currency: 'INR'),
           ),
-        );
+          const Account(
+            id: 'acc-savings',
+            name: 'Savings',
+            type: 'bank',
+            currency: 'INR',
+            accountLast4: '5678',
+            openingBalance: Money(amountMinor: 500000, currency: 'INR'),
+          ),
+        ],
+        preferences: const LedgerPreferences(
+          baseCurrency: 'INR',
+          displayCurrency: 'INR',
+          enabledCurrencies: ['INR'],
+        ),
+      );
 
-        final controller = LedgerController(
-          StaticLedgerRepository(seedState),
-          setLoadState: (_) {},
-          initialState: seedState,
-        );
+      final controller = LedgerController(
+        StaticLedgerRepository(seedState),
+        setLoadState: (_) {},
+        initialState: seedState,
+      );
 
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final now = DateTime.now();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final now = DateTime.now();
 
-        // 1. Ingest debit SMS for Checking account
-        final debitResult = await controller.importSmsMessageDetailed(
-          'Alert: INR 5000.00 debited from A/C ending 1234 on 28-Oct.',
-          receivedAt: now,
-          forceQueue: true,
-        );
+      // 1. Ingest debit SMS for Checking account
+      final debitResult = await controller.importSmsMessageDetailed(
+        'Alert: INR 5000.00 debited from A/C ending 1234 on 28-Oct.',
+        receivedAt: now,
+        forceQueue: true,
+      );
 
-        expect(debitResult.queued, isTrue);
-        expect(debitResult.candidate?.suggestedAccountId, 'acc-checking');
-        expect(debitResult.candidate?.transactionType, 'expense');
-        expect(controller.state.captureCandidates.length, 1);
+      expect(debitResult.queued, isTrue);
+      expect(debitResult.candidate?.suggestedAccountId, 'acc-checking');
+      expect(debitResult.candidate?.transactionType, 'expense');
+      expect(controller.state.captureCandidates.length, 1);
 
-        // 2. Ingest credit SMS for Savings account with the same amount
-        final creditResult = await controller.importSmsMessageDetailed(
-          'Alert: INR 5000.00 credited to A/C ending 5678 on 28-Oct.',
-          receivedAt: now.add(const Duration(seconds: 15)),
-          forceQueue: true,
-        );
+      // 2. Ingest credit SMS for Savings account with the same amount
+      final creditResult = await controller.importSmsMessageDetailed(
+        'Alert: INR 5000.00 credited to A/C ending 5678 on 28-Oct.',
+        receivedAt: now.add(const Duration(seconds: 15)),
+        forceQueue: true,
+      );
 
-        // Crucial invariant: Should NOT be discarded as duplicate!
-        expect(creditResult.status, CaptureImportStatus.queued);
-        expect(creditResult.candidate?.suggestedAccountId, 'acc-savings');
-        expect(creditResult.candidate?.transactionType, 'income');
-        expect(controller.state.captureCandidates.length, 2);
+      // Crucial invariant: Should NOT be discarded as duplicate!
+      expect(creditResult.status, CaptureImportStatus.queued);
+      expect(creditResult.candidate?.suggestedAccountId, 'acc-savings');
+      expect(creditResult.candidate?.transactionType, 'income');
+      expect(controller.state.captureCandidates.length, 2);
 
-        // 3. Link them as transfer
-        await controller.linkTransferCandidates(
-          debitCandidateId: debitResult.candidate!.id,
-          creditCandidateId: creditResult.candidate!.id,
-        );
+      // 3. Link them as transfer
+      await controller.linkTransferCandidates(
+        debitCandidateId: debitResult.candidate!.id,
+        creditCandidateId: creditResult.candidate!.id,
+      );
 
-        final updatedDebit = controller.state.captureCandidates.firstWhere(
-          (c) => c.id == debitResult.candidate!.id,
-        );
-        final updatedCredit = controller.state.captureCandidates.firstWhere(
-          (c) => c.id == creditResult.candidate!.id,
-        );
+      final updatedDebit = controller.state.captureCandidates.firstWhere(
+        (c) => c.id == debitResult.candidate!.id,
+      );
+      final updatedCredit = controller.state.captureCandidates.firstWhere(
+        (c) => c.id == creditResult.candidate!.id,
+      );
 
-        expect(updatedDebit.transactionType, 'transfer');
-        expect(updatedDebit.suggestedCounterAccountId, 'acc-savings');
-        expect(updatedDebit.pairedCandidateId, updatedCredit.id);
+      expect(updatedDebit.transactionType, 'transfer');
+      expect(updatedDebit.suggestedCounterAccountId, 'acc-savings');
+      expect(updatedDebit.pairedCandidateId, updatedCredit.id);
 
-        expect(updatedCredit.transactionType, 'transfer');
-        expect(updatedCredit.suggestedCounterAccountId, 'acc-checking');
-        expect(updatedCredit.pairedCandidateId, updatedDebit.id);
+      expect(updatedCredit.transactionType, 'transfer');
+      expect(updatedCredit.suggestedCounterAccountId, 'acc-checking');
+      expect(updatedCredit.pairedCandidateId, updatedDebit.id);
 
-        // 4. Approving one approves both
-        await controller.approveCaptureCandidate(updatedDebit.id);
-        final finalDebit = controller.state.captureCandidates.firstWhere(
-          (c) => c.id == updatedDebit.id,
-        );
-        final finalCredit = controller.state.captureCandidates.firstWhere(
-          (c) => c.id == updatedCredit.id,
-        );
-        expect(finalDebit.status, 'approved');
-        expect(finalCredit.status, 'approved');
-        expect(controller.state.transactions.first.type, 'transfer');
-      },
-    );
+      // 4. Approving one approves both
+      await controller.approveCaptureCandidate(updatedDebit.id);
+      final finalDebit = controller.state.captureCandidates.firstWhere(
+        (c) => c.id == updatedDebit.id,
+      );
+      final finalCredit = controller.state.captureCandidates.firstWhere(
+        (c) => c.id == updatedCredit.id,
+      );
+      expect(finalDebit.status, 'approved');
+      expect(finalCredit.status, 'approved');
+      expect(controller.state.transactions.first.type, 'transfer');
+    });
   });
 
   group('ReviewQueueScreen UI for Transfers and Planned Payments', () {
@@ -823,124 +820,118 @@ A/c no. XX0655
       },
     );
 
-    test(
-      'two-leg transfer where debit SMS mentions destination last4 does not swallow credit SMS as duplicate',
-      () async {
-        final seedState = emptyLedgerState().copyWith(
-          accounts: const [
-            Account(
-              id: 'acc-checking',
-              name: 'HDFC Checking',
-              type: 'bank',
-              institution: 'HDFC',
-              currency: 'INR',
-              accountLast4: '1234',
-              openingBalance: Money(amountMinor: 1000000, currency: 'INR'),
-            ),
-            Account(
-              id: 'acc-savings',
-              name: 'ICICI Savings',
-              type: 'bank',
-              institution: 'ICICI',
-              currency: 'INR',
-              accountLast4: '5678',
-              openingBalance: Money(amountMinor: 500000, currency: 'INR'),
-            ),
-          ],
-          preferences: const LedgerPreferences(
-            baseCurrency: 'INR',
-            displayCurrency: 'INR',
-            enabledCurrencies: ['INR'],
+    test('two-leg transfer where debit SMS mentions destination last4 does not swallow credit SMS as duplicate', () async {
+      final seedState = emptyLedgerState().copyWith(
+        accounts: const [
+          Account(
+            id: 'acc-checking',
+            name: 'HDFC Checking',
+            type: 'bank',
+            institution: 'HDFC',
+            currency: 'INR',
+            accountLast4: '1234',
+            openingBalance: Money(amountMinor: 1000000, currency: 'INR'),
           ),
-        );
-
-        final controller = LedgerController(
-          StaticLedgerRepository(seedState),
-          setLoadState: (_) {},
-          initialState: seedState,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final now = DateTime.now();
-
-        // Debit mentions receiver's last4 (5678) without matching single-message "from ... to ..."
-        // (e.g. "Debited INR 5000 from A/C 1234; ref 5678").
-        final debit = await controller.importSmsMessageDetailed(
-          'Alert: INR 5000.00 debited from A/C ending 1234 (to beneficiary 5678).',
-          receivedAt: now,
-          forceQueue: true,
-        );
-        expect(debit.queued, isTrue);
-        expect(debit.candidate?.transactionType, 'expense');
-        expect(debit.candidate?.suggestedAccountId, 'acc-checking');
-
-        // Receiving bank SMS arrives 20 seconds later.
-        final credit = await controller.importSmsMessageDetailed(
-          'Alert: INR 5000.00 credited to A/C ending 5678.',
-          receivedAt: now.add(const Duration(seconds: 20)),
-          forceQueue: true,
-        );
-        expect(credit.status, CaptureImportStatus.queued);
-        expect(credit.candidate?.transactionType, 'income');
-        expect(credit.candidate?.suggestedAccountId, 'acc-savings');
-      },
-    );
-
-    test(
-      'single-message transfer absorbs subsequent credit leg from receiving bank without duplicate card',
-      () async {
-        final seedState = emptyLedgerState().copyWith(
-          accounts: const [
-            Account(
-              id: 'acc-monzo',
-              name: 'Monzo',
-              type: 'bank',
-              currency: 'GBP',
-              accountLast4: '1234',
-              openingBalance: Money(amountMinor: 100000, currency: 'GBP'),
-            ),
-            Account(
-              id: 'acc-savings',
-              name: 'Vault Savings',
-              type: 'savings',
-              currency: 'GBP',
-              accountLast4: '5678',
-              openingBalance: Money(amountMinor: 50000, currency: 'GBP'),
-            ),
-          ],
-          preferences: const LedgerPreferences(
-            baseCurrency: 'GBP',
-            displayCurrency: 'GBP',
-            enabledCurrencies: ['GBP'],
+          Account(
+            id: 'acc-savings',
+            name: 'ICICI Savings',
+            type: 'bank',
+            institution: 'ICICI',
+            currency: 'INR',
+            accountLast4: '5678',
+            openingBalance: Money(amountMinor: 500000, currency: 'INR'),
           ),
-        );
+        ],
+        preferences: const LedgerPreferences(
+          baseCurrency: 'INR',
+          displayCurrency: 'INR',
+          enabledCurrencies: ['INR'],
+        ),
+      );
 
-        final controller = LedgerController(
-          StaticLedgerRepository(seedState),
-          setLoadState: (_) {},
-          initialState: seedState,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final now = DateTime.now();
+      final controller = LedgerController(
+        StaticLedgerRepository(seedState),
+        setLoadState: (_) {},
+        initialState: seedState,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final now = DateTime.now();
 
-        final single = await controller.importSmsMessageDetailed(
-          'Transferred £200.00 from Monzo 1234 to Vault Savings 5678.',
-          receivedAt: now,
-          forceQueue: true,
-        );
-        expect(single.queued, isTrue);
-        expect(single.candidate?.transactionType, 'transfer');
-        expect(single.candidate?.suggestedAccountId, 'acc-monzo');
-        expect(single.candidate?.suggestedCounterAccountId, 'acc-savings');
+      // Debit mentions receiver's last4 (5678) without matching single-message "from ... to ..."
+      // (e.g. "Debited INR 5000 from A/C 1234; ref 5678").
+      final debit = await controller.importSmsMessageDetailed(
+        'Alert: INR 5000.00 debited from A/C ending 1234 (to beneficiary 5678).',
+        receivedAt: now,
+        forceQueue: true,
+      );
+      expect(debit.queued, isTrue);
+      expect(debit.candidate?.transactionType, 'expense');
+      expect(debit.candidate?.suggestedAccountId, 'acc-checking');
 
-        final creditLeg = await controller.importSmsMessageDetailed(
-          'Credited £200.00 to Vault Savings ending 5678.',
-          receivedAt: now.add(const Duration(seconds: 15)),
-          forceQueue: true,
-        );
-        expect(creditLeg.status, CaptureImportStatus.duplicate);
-        expect(controller.state.captureCandidates, hasLength(1));
-      },
-    );
+      // Receiving bank SMS arrives 20 seconds later.
+      final credit = await controller.importSmsMessageDetailed(
+        'Alert: INR 5000.00 credited to A/C ending 5678.',
+        receivedAt: now.add(const Duration(seconds: 20)),
+        forceQueue: true,
+      );
+      expect(credit.status, CaptureImportStatus.queued);
+      expect(credit.candidate?.transactionType, 'income');
+      expect(credit.candidate?.suggestedAccountId, 'acc-savings');
+    });
+
+    test('single-message transfer absorbs subsequent credit leg from receiving bank without duplicate card', () async {
+      final seedState = emptyLedgerState().copyWith(
+        accounts: const [
+          Account(
+            id: 'acc-monzo',
+            name: 'Monzo',
+            type: 'bank',
+            currency: 'GBP',
+            accountLast4: '1234',
+            openingBalance: Money(amountMinor: 100000, currency: 'GBP'),
+          ),
+          Account(
+            id: 'acc-savings',
+            name: 'Vault Savings',
+            type: 'savings',
+            currency: 'GBP',
+            accountLast4: '5678',
+            openingBalance: Money(amountMinor: 50000, currency: 'GBP'),
+          ),
+        ],
+        preferences: const LedgerPreferences(
+          baseCurrency: 'GBP',
+          displayCurrency: 'GBP',
+          enabledCurrencies: ['GBP'],
+        ),
+      );
+
+      final controller = LedgerController(
+        StaticLedgerRepository(seedState),
+        setLoadState: (_) {},
+        initialState: seedState,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final now = DateTime.now();
+
+      final single = await controller.importSmsMessageDetailed(
+        'Transferred £200.00 from Monzo 1234 to Vault Savings 5678.',
+        receivedAt: now,
+        forceQueue: true,
+      );
+      expect(single.queued, isTrue);
+      expect(single.candidate?.transactionType, 'transfer');
+      expect(single.candidate?.suggestedAccountId, 'acc-monzo');
+      expect(single.candidate?.suggestedCounterAccountId, 'acc-savings');
+
+      final creditLeg = await controller.importSmsMessageDetailed(
+        'Credited £200.00 to Vault Savings ending 5678.',
+        receivedAt: now.add(const Duration(seconds: 15)),
+        forceQueue: true,
+      );
+      expect(creditLeg.status, CaptureImportStatus.duplicate);
+      expect(controller.state.captureCandidates, hasLength(1));
+    });
 
     testWidgets(
       'ReviewQueueScreen renders From and To chips for a single-message transfer candidate',

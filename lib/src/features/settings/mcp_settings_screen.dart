@@ -139,8 +139,7 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Clear $count inactive token${count == 1 ? '' : 's'}?',
-      message:
-          'Expired and revoked token records will be permanently removed from your list.',
+      message: 'Expired and revoked token records will be permanently removed from your list.',
       confirmLabel: 'Clear inactive',
     );
     if (!confirmed || !mounted) return;
@@ -168,8 +167,7 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
         child: EmptyState(
           icon: Icons.smart_toy_outlined,
           title: 'Sign in for MCP server access',
-          body:
-              'Connect a Google account and sync your wallet to generate per-user API tokens for Claude, Cursor, or custom AI assistants.',
+          body: 'Connect a Google account and sync your wallet to generate per-user API tokens for Claude, Cursor, or custom AI assistants.',
           actionLabel: 'Sign in',
           actionIcon: Icons.cloud_upload_outlined,
           onAction: () => showOfflineUpgradeSheet(context),
@@ -750,10 +748,8 @@ class _TagChip extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: color,
-            fontWeight: FontWeight.w700,
-          ),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: color, fontWeight: FontWeight.w700),
         ),
       ),
     );

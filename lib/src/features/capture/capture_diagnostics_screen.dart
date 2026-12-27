@@ -129,8 +129,7 @@ class _CaptureDiagnosticsScreenState
         children: [
           SectionCard(
             title: 'Automatic cleanup',
-            subtitle:
-                'Logs older than the selected timeframe are automatically purged to keep storage clean.',
+            subtitle: 'Logs older than the selected timeframe are automatically purged to keep storage clean.',
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final stack =
@@ -140,9 +139,8 @@ class _CaptureDiagnosticsScreenState
                     AppSpacing.sm * 2 + AppSpacing.xxxs + 16;
                 final label = Text(
                   'Keep logs for',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 );
                 final picker = GlassDropdownPill<int>(
                   value: _retentionDays,
@@ -197,8 +195,7 @@ class _CaptureDiagnosticsScreenState
             error: (error, stack) => const EmptyState(
               icon: Icons.error_outline_rounded,
               title: 'Could not load diagnostics',
-              body:
-                  'The original history was retained. Refresh or clear this wallet\'s history to retry.',
+              body: 'The original history was retained. Refresh or clear this wallet\'s history to retry.',
               tone: MetricTone.danger,
             ),
             data: (events) {
@@ -206,14 +203,12 @@ class _CaptureDiagnosticsScreenState
                 return const EmptyState(
                   icon: Icons.bug_report_outlined,
                   title: 'No capture diagnostics yet',
-                  body:
-                      'Decisions for this wallet appear here. Older unassigned history is not shown automatically.',
+                  body: 'Decisions for this wallet appear here. Older unassigned history is not shown automatically.',
                 );
               }
               return SectionCard(
                 title: 'Recent decisions',
-                subtitle:
-                    'Local-only debug trail for why messages were queued, ignored, duplicated, or notified.',
+                subtitle: 'Local-only debug trail for why messages were queued, ignored, duplicated, or notified.',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -278,9 +273,8 @@ class _DiagnosticEventTile extends StatelessWidget {
                     ),
                     Text(
                       '${event.stage} · ${DateFormat.MMMd().add_jms().format(event.timestamp.toLocal())}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -321,10 +315,8 @@ class _DiagnosticEventTile extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             Text(
               event.errorMessage!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.error,
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.error, fontWeight: FontWeight.w700),
             ),
           ],
           if (showRaw) ...[

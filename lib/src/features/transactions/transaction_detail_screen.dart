@@ -172,9 +172,8 @@ class _TransactionDetailScreenState
                       vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.surface.withAlphaFactor(0.5),
+                      color: Theme.of(context).colorScheme.surface
+                          .withAlphaFactor(0.5),
                       borderRadius: BorderRadius.circular(AppRadii.pill),
                     ),
                     child: Text(
@@ -182,9 +181,8 @@ class _TransactionDetailScreenState
                         transaction.occurredAt,
                         state.preferences.locale,
                       ),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                   if (transaction.locationLabel != null) ...[
@@ -357,14 +355,13 @@ class _TransactionDetailScreenState
                       borderRadius: BorderRadius.circular(AppRadii.pill),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHigh,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(AppRadii.pill),
                           border: Border.all(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+                            color: Theme.of(context).colorScheme.outlineVariant
+                                .withValues(alpha: 0.4),
                             width: 0.5,
                           ),
                         ),
@@ -386,9 +383,9 @@ class _TransactionDetailScreenState
                                 tag.replaceAll('#', '').trim(),
                                 style: Theme.of(context).textTheme.labelMedium
                                     ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurface,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface,
                                       fontWeight: FontWeight.w600,
                                     ),
                               ),
@@ -418,9 +415,9 @@ class _TransactionDetailScreenState
                               : Icon(
                                   Icons.camera_alt_outlined,
                                   size: 20,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurface,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
                                 ),
                           label: 'Scan receipt',
                           onPressed: _isAttaching
@@ -436,9 +433,9 @@ class _TransactionDetailScreenState
                               : Icon(
                                   Icons.image_outlined,
                                   size: 20,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurface,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
                                 ),
                           label: 'Photo from gallery',
                           onPressed: _isAttaching
@@ -466,8 +463,7 @@ class _TransactionDetailScreenState
                             final confirmed = await showAppConfirmDialog(
                               context,
                               title: 'Delete photo',
-                              message:
-                                  'Are you sure you want to delete this attachment?',
+                              message: 'Are you sure you want to delete this attachment?',
                               confirmLabel: 'Delete',
                               destructive: true,
                             );

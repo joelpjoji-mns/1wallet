@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+
 import '../common/route_scaffold.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -147,8 +149,7 @@ class RecurringScreen extends ConsumerWidget {
               final confirm = await showAppConfirmDialog(
                 context,
                 title: 'Delete plan?',
-                message:
-                    'This will permanently delete this scheduled payment. Historical payments posted from this plan will not be deleted.',
+                message: 'This will permanently delete this scheduled payment. Historical payments posted from this plan will not be deleted.',
                 confirmLabel: 'Delete',
                 destructive: true,
               );
@@ -179,8 +180,7 @@ class RecurringScreen extends ConsumerWidget {
             const ContextualDiscoveryHint(
               feature: 'planned-payments',
               title: 'Plan recurring payments',
-              message:
-                  'Review upcoming activity and create recurring plans. Saving a plan adds scheduled records to your wallet.',
+              message: 'Review upcoming activity and create recurring plans. Saving a plan adds scheduled records to your wallet.',
             ),
           if (recordId == null) ...[
             Padding(
@@ -215,9 +215,9 @@ class RecurringScreen extends ConsumerWidget {
                                 vertical: AppSpacing.xxs,
                               ),
                               decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.primaryContainer,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.pill,
                                 ),
@@ -227,9 +227,9 @@ class RecurringScreen extends ConsumerWidget {
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
                                       fontWeight: FontWeight.w800,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onPrimaryContainer,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onPrimaryContainer,
                                     ),
                               ),
                             ),
@@ -256,8 +256,7 @@ class RecurringScreen extends ConsumerWidget {
                 ? EmptyState(
                     icon: Icons.event_busy_outlined,
                     title: 'Planned record not found',
-                    body:
-                        'This scheduled record is not available in the local ledger.',
+                    body: 'This scheduled record is not available in the local ledger.',
                     actionLabel: 'Back to plans',
                     onAction: () => context.push('/recurring'),
                   )
@@ -994,9 +993,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                         GlassChip(
                           label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
                           selected: _daysOfWeek.contains(i),
-                          selectedColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
+                          selectedColor: Theme.of(context)
+                              .colorScheme
+                              .primaryContainer,
                           onTap: () {
                             setState(() {
                               if (!_daysOfWeek.contains(i)) {
@@ -1026,9 +1025,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                         GlassChip(
                           label: '$i',
                           selected: _daysOfMonth.contains(i),
-                          selectedColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
+                          selectedColor: Theme.of(context)
+                              .colorScheme
+                              .primaryContainer,
                           onTap: () {
                             setState(() {
                               if (!_daysOfMonth.contains(i)) {
@@ -1043,9 +1042,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                       GlassChip(
                         label: 'Last day',
                         selected: _daysOfMonth.contains(32),
-                        selectedColor: Theme.of(
-                          context,
-                        ).colorScheme.primaryContainer,
+                        selectedColor: Theme.of(context)
+                            .colorScheme
+                            .primaryContainer,
                         onTap: () {
                           setState(() {
                             if (!_daysOfMonth.contains(32)) {
@@ -1496,9 +1495,8 @@ class RecurringDetailView extends ConsumerWidget {
     }) {
       final labelText = Text(
         label,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: scheme.onSurfaceVariant),
       );
       final valueText = Text(
         value,
@@ -2171,9 +2169,8 @@ class _RecurringScheduleLine extends StatelessWidget {
       ),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: Theme.of(
-        context,
-      ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: scheme.onSurfaceVariant),
     );
   }
 }

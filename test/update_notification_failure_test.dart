@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,24 +103,21 @@ void main() {
     },
   );
 
-  test(
-    'other notification or permission exceptions cannot become update lookup failures',
-    () async {
-      final provider = _UpdateFixture(
-        (_) async => throw PlatformException(
-          code: 'permission_denied',
-          message: 'Notifications are blocked.',
-        ),
-      );
-      addTearDown(provider.dispose);
-      await Future<void>.delayed(Duration.zero);
-      await provider.discover(_release());
-      expect(provider.state.status, UpdateStatus.idle);
-      expect(provider.state.latestRelease, isNotNull);
-      expect(provider.state.notificationWarning, isNotNull);
-      expect(provider.state.errorMessage, isNull);
-    },
-  );
+  test('other notification or permission exceptions cannot become update lookup failures', () async {
+    final provider = _UpdateFixture(
+      (_) async => throw PlatformException(
+        code: 'permission_denied',
+        message: 'Notifications are blocked.',
+      ),
+    );
+    addTearDown(provider.dispose);
+    await Future<void>.delayed(Duration.zero);
+    await provider.discover(_release());
+    expect(provider.state.status, UpdateStatus.idle);
+    expect(provider.state.latestRelease, isNotNull);
+    expect(provider.state.notificationWarning, isNotNull);
+    expect(provider.state.errorMessage, isNull);
+  });
 
   test(
     'notification failure after provider disposal does not publish state',

@@ -134,12 +134,13 @@ abstract final class SecureKeyStore {
     // read-or-create operation.
     return _keys.putIfAbsent(
       alias,
-      () => _storageOperation(() => _loadOrCreateKey(alias, create: create))
-          .catchError((Object error) {
-            // Don't cache a failed attempt: let the next call retry.
-            _keys.remove(alias);
-            throw error;
-          }),
+      () =>
+          _storageOperation(() => _loadOrCreateKey(alias, create: create))
+              .catchError((Object error) {
+                // Don't cache a failed attempt: let the next call retry.
+                _keys.remove(alias);
+                throw error;
+              }),
     );
   }
 
@@ -248,18 +249,17 @@ abstract final class SecureKeyStore {
     (Uint8List, Uint8List, String, String, String) input,
   ) {
     final (key, nonce, data, alias, context) = input;
-    return enc.Encrypter(
-      enc.AES(enc.Key(key), mode: enc.AESMode.gcm),
-    ).decrypt64(
-      data,
-      iv: enc.IV(nonce),
-      associatedData: Uint8List.fromList(utf8.encode('$alias|$context|v2')),
-    );
+    return enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm))
+        .decrypt64(
+          data,
+          iv: enc.IV(nonce),
+          associatedData: Uint8List.fromList(utf8.encode('$alias|$context|v2')),
+        );
   }
 
-  static String _openSic((Uint8List, Uint8List, String) input) => enc.Encrypter(
-    enc.AES(enc.Key(input.$1), mode: enc.AESMode.sic),
-  ).decrypt64(input.$3, iv: enc.IV(input.$2));
+  static String _openSic((Uint8List, Uint8List, String) input) =>
+      enc.Encrypter(enc.AES(enc.Key(input.$1), mode: enc.AESMode.sic))
+          .decrypt64(input.$3, iv: enc.IV(input.$2));
 
   static Uint8List _randomBytes(int length) {
     final rng = Random.secure();

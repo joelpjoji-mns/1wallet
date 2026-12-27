@@ -97,9 +97,8 @@ class _CategoryHierarchyPickerState extends State<_CategoryHierarchyPicker> {
                 showingSubcategories
                     ? 'Pick a subcategory under ${root.name}. Back returns to categories.'
                     : 'Pick the closest category. The most-used categories are shown first.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: AppSpacing.md),
               PremiumSearchInput(

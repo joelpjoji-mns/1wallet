@@ -59,26 +59,23 @@ void main() {
     );
   });
 
-  test(
-    'normalizing a large current-version ledger never scans the transaction list',
-    () {
-      final bigTransactionList = [
-        for (var i = 0; i < 50000; i++)
-          _tx('tx-$i', categoryId: i.isEven ? 'cat-food' : 'cat-bills'),
-      ];
-      final state = _stateWith(
-        categories: defaultCategories(),
-        transactions: bigTransactionList,
-      );
+  test('normalizing a large current-version ledger never scans the transaction list', () {
+    final bigTransactionList = [
+      for (var i = 0; i < 50000; i++)
+        _tx('tx-$i', categoryId: i.isEven ? 'cat-food' : 'cat-bills'),
+    ];
+    final state = _stateWith(
+      categories: defaultCategories(),
+      transactions: bigTransactionList,
+    );
 
-      final stopwatch = Stopwatch()..start();
-      final normalized = normalizeLedgerState(state);
-      stopwatch.stop();
+    final stopwatch = Stopwatch()..start();
+    final normalized = normalizeLedgerState(state);
+    stopwatch.stop();
 
-      expect(identical(normalized.transactions, bigTransactionList), isTrue);
-      expect(stopwatch.elapsedMilliseconds, lessThan(50));
-    },
-  );
+    expect(identical(normalized.transactions, bigTransactionList), isTrue);
+    expect(stopwatch.elapsedMilliseconds, lessThan(50));
+  });
 
   test('decoding a ledger payload does not run legacy category migration and '
       'preserves categories as-is', () {
@@ -119,38 +116,35 @@ void main() {
     expect(forcedResult.transactions.last.categoryId, isNull);
   });
 
-  test(
-    'resetCategoriesToDefault restores standard 100 categories and clears merchant rules',
-    () async {
-      final controller = LedgerController(
-        const LedgerRepository(),
-        initialState:
-            _stateWith(
-              categories: [
-                const Category(
-                  id: 'custom-foo',
-                  name: 'Custom Foo',
-                  kind: 'expense',
-                ),
-              ],
-              transactions: [_tx('tx-1', categoryId: 'custom-foo')],
-            ).copyWith(
-              preferences: const LedgerPreferences(
-                merchantCategoryRules: {'Merchant': 'custom-foo'},
+  test('resetCategoriesToDefault restores standard 100 categories and clears merchant rules', () async {
+    final controller = LedgerController(
+      const LedgerRepository(),
+      initialState:
+          _stateWith(
+            categories: [
+              const Category(
+                id: 'custom-foo',
+                name: 'Custom Foo',
+                kind: 'expense',
               ),
+            ],
+            transactions: [_tx('tx-1', categoryId: 'custom-foo')],
+          ).copyWith(
+            preferences: const LedgerPreferences(
+              merchantCategoryRules: {'Merchant': 'custom-foo'},
             ),
-      );
-      addTearDown(controller.dispose);
+          ),
+    );
+    addTearDown(controller.dispose);
 
-      await controller.resetCategoriesToDefault();
+    await controller.resetCategoriesToDefault();
 
-      expect(controller.state.categories.length, defaultCategories().length);
-      expect(
-        controller.state.categories.where((c) => c.id == 'custom-foo'),
-        isEmpty,
-      );
-      expect(controller.state.preferences.merchantCategoryRules, isEmpty);
-      expect(controller.state.transactions.single.categoryId, isNull);
-    },
-  );
+    expect(controller.state.categories.length, defaultCategories().length);
+    expect(
+      controller.state.categories.where((c) => c.id == 'custom-foo'),
+      isEmpty,
+    );
+    expect(controller.state.preferences.merchantCategoryRules, isEmpty);
+    expect(controller.state.transactions.single.categoryId, isNull);
+  });
 }

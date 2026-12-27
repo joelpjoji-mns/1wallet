@@ -137,8 +137,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
         children: [
           SectionCard(
             title: 'Ledger snapshot',
-            subtitle:
-                'Export a checksum-protected local archive or restore one from a file.',
+            subtitle: 'Export a checksum-protected local archive or restore one from a file.',
             child: AppMetricRow(
               children: [
                 MetricTile(
@@ -182,8 +181,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           else
             SectionCard(
               title: 'Automatic Backup',
-              subtitle:
-                  '1Wallet automatically creates encrypted on-device backups whenever changes occur in your wallet.',
+              subtitle: '1Wallet automatically creates encrypted on-device backups whenever changes occur in your wallet.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -216,8 +214,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           const Gap(AppSpacing.lg),
           SectionCard(
             title: 'Export',
-            subtitle:
-                'Save a portable 1Wallet archive to Documents/1Wallet. Secure exports require a password.',
+            subtitle: 'Save a portable 1Wallet archive to Documents/1Wallet. Secure exports require a password.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -242,8 +239,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           const Gap(AppSpacing.lg),
           SectionCard(
             title: 'Restore',
-            subtitle:
-                'Pick an archive file from your device. Checksum validation runs before replacing local data.',
+            subtitle: 'Pick an archive file from your device. Checksum validation runs before replacing local data.',
             child: FilledButton.tonalIcon(
               onPressed: _busy ? null : _pickAndRestoreArchive,
               icon: const Icon(Icons.restore_outlined),
@@ -298,8 +294,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
         );
         if (passphrase == null || !mounted) return;
         setState(
-          () => _status =
-              'Encrypting backup. Keep the app open until the save dialog appears.',
+          () => _status = 'Encrypting backup. Keep the app open until the save dialog appears.',
         );
         archive = await notifier.exportPortableBackup(passphrase);
       } else {

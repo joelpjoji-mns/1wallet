@@ -33,36 +33,30 @@ void main() {
   });
 
   group('Glass intensity and component optics preferences model & codec', () {
-    test(
-      'default preferences have regular finish, medium intensity and standard values',
-      () {
-        const prefs = LedgerPreferences();
-        expect(prefs.glassFinish, AppGlassFinish.regular);
-        expect(prefs.glassIntensity, GlassIntensity.medium);
-        expect(prefs.glassBlurLevel, 14.0);
-        expect(prefs.glassBackgroundOpacity, 0.16);
-        expect(prefs.glassRefractionLevel, 1.0);
-        expect(prefs.glassInteractionStrength, 0.35);
-        expect(prefs.glassSpecularOpacity, 0.45);
-        expect(prefs.glassComponentOptics, isEmpty);
-      },
-    );
+    test('default preferences have regular finish, medium intensity and standard values', () {
+      const prefs = LedgerPreferences();
+      expect(prefs.glassFinish, AppGlassFinish.regular);
+      expect(prefs.glassIntensity, GlassIntensity.medium);
+      expect(prefs.glassBlurLevel, 14.0);
+      expect(prefs.glassBackgroundOpacity, 0.16);
+      expect(prefs.glassRefractionLevel, 1.0);
+      expect(prefs.glassInteractionStrength, 0.35);
+      expect(prefs.glassSpecularOpacity, 0.45);
+      expect(prefs.glassComponentOptics, isEmpty);
+    });
 
-    test(
-      'withGlassFinish updates glass finish to regular and clear, frosted migrates to regular',
-      () {
-        const base = LedgerPreferences();
-        expect(
-          base.withGlassFinish(AppGlassFinish.regular).glassFinish,
-          AppGlassFinish.regular,
-        );
-        expect(
-          base.withGlassFinish(AppGlassFinish.clear).glassFinish,
-          AppGlassFinish.clear,
-        );
-        expect(AppGlassFinish.fromString('frosted'), AppGlassFinish.regular);
-      },
-    );
+    test('withGlassFinish updates glass finish to regular and clear, frosted migrates to regular', () {
+      const base = LedgerPreferences();
+      expect(
+        base.withGlassFinish(AppGlassFinish.regular).glassFinish,
+        AppGlassFinish.regular,
+      );
+      expect(
+        base.withGlassFinish(AppGlassFinish.clear).glassFinish,
+        AppGlassFinish.clear,
+      );
+      expect(AppGlassFinish.fromString('frosted'), AppGlassFinish.regular);
+    });
 
     test(
       'per-component optics customization works independently for each target',
@@ -149,95 +143,83 @@ void main() {
       },
     );
 
-    test(
-      'withGlassIntensity updates all glass parameters for light, medium, and heavy',
-      () {
-        const base = LedgerPreferences();
+    test('withGlassIntensity updates all glass parameters for light, medium, and heavy', () {
+      const base = LedgerPreferences();
 
-        final light = base.withGlassIntensity(GlassIntensity.light);
-        expect(light.glassIntensity, GlassIntensity.light);
-        expect(light.glassBlurLevel, 4.0);
-        expect(light.glassBackgroundOpacity, 0.08);
-        expect(light.glassRefractionLevel, 0.5);
-        expect(light.glassInteractionStrength, 0.20);
-        expect(light.glassSpecularOpacity, 0.60);
+      final light = base.withGlassIntensity(GlassIntensity.light);
+      expect(light.glassIntensity, GlassIntensity.light);
+      expect(light.glassBlurLevel, 4.0);
+      expect(light.glassBackgroundOpacity, 0.08);
+      expect(light.glassRefractionLevel, 0.5);
+      expect(light.glassInteractionStrength, 0.20);
+      expect(light.glassSpecularOpacity, 0.60);
 
-        final heavy = base.withGlassIntensity(GlassIntensity.heavy);
-        expect(heavy.glassIntensity, GlassIntensity.heavy);
-        expect(heavy.glassBlurLevel, 16.0);
-        expect(heavy.glassBackgroundOpacity, 0.28);
-        expect(heavy.glassRefractionLevel, 1.0);
-        expect(heavy.glassInteractionStrength, 0.50);
-        expect(heavy.glassSpecularOpacity, 1.0);
+      final heavy = base.withGlassIntensity(GlassIntensity.heavy);
+      expect(heavy.glassIntensity, GlassIntensity.heavy);
+      expect(heavy.glassBlurLevel, 16.0);
+      expect(heavy.glassBackgroundOpacity, 0.28);
+      expect(heavy.glassRefractionLevel, 1.0);
+      expect(heavy.glassInteractionStrength, 0.50);
+      expect(heavy.glassSpecularOpacity, 1.0);
 
-        final medium = heavy.withGlassIntensity(GlassIntensity.medium);
-        expect(medium.glassIntensity, GlassIntensity.medium);
-        expect(medium.glassBlurLevel, 9.0);
-        expect(medium.glassBackgroundOpacity, 0.15);
-        expect(medium.glassRefractionLevel, 1.0);
-        expect(medium.glassInteractionStrength, 0.35);
-        expect(medium.glassSpecularOpacity, 1.0);
-      },
-    );
+      final medium = heavy.withGlassIntensity(GlassIntensity.medium);
+      expect(medium.glassIntensity, GlassIntensity.medium);
+      expect(medium.glassBlurLevel, 9.0);
+      expect(medium.glassBackgroundOpacity, 0.15);
+      expect(medium.glassRefractionLevel, 1.0);
+      expect(medium.glassInteractionStrength, 0.35);
+      expect(medium.glassSpecularOpacity, 1.0);
+    });
 
-    test(
-      'LedgerCodec round-trips glassIntensity, glassFinish, and per-component optics',
-      () {
-        final initial = emptyLedgerState().copyWith(
-          preferences: const LedgerPreferences()
-              .withGlassFinish(AppGlassFinish.regular)
-              .withGlassIntensity(GlassIntensity.heavy)
-              .withComponentOptics(
-                GlassComponentTarget.islandBar,
-                blur: 8.5,
-                backgroundOpacity: 0.12,
-              )
-              .withComponentOptics(
-                GlassComponentTarget.fab,
-                finish: AppGlassFinish.clear,
-                blur: 0.0,
-              ),
-        );
-        final json = encodeLedgerState(initial);
-        final decoded = decodeLedgerState(json);
+    test('LedgerCodec round-trips glassIntensity, glassFinish, and per-component optics', () {
+      final initial = emptyLedgerState().copyWith(
+        preferences: const LedgerPreferences()
+            .withGlassFinish(AppGlassFinish.regular)
+            .withGlassIntensity(GlassIntensity.heavy)
+            .withComponentOptics(
+              GlassComponentTarget.islandBar,
+              blur: 8.5,
+              backgroundOpacity: 0.12,
+            )
+            .withComponentOptics(
+              GlassComponentTarget.fab,
+              finish: AppGlassFinish.clear,
+              blur: 0.0,
+            ),
+      );
+      final json = encodeLedgerState(initial);
+      final decoded = decodeLedgerState(json);
 
-        expect(decoded.preferences.glassIntensity, GlassIntensity.heavy);
-        expect(decoded.preferences.glassFinish, AppGlassFinish.regular);
-        expect(
-          decoded.preferences.opticsFor(GlassComponentTarget.islandBar).blur,
-          8.5,
-        );
-        expect(
-          decoded.preferences
-              .opticsFor(GlassComponentTarget.islandBar)
-              .backgroundOpacity,
-          0.12,
-        );
-        expect(
-          decoded.preferences.opticsFor(GlassComponentTarget.fab).finish,
-          AppGlassFinish.clear,
-        );
-        expect(
-          decoded.preferences.opticsFor(GlassComponentTarget.fab).blur,
-          0.0,
-        );
-      },
-    );
+      expect(decoded.preferences.glassIntensity, GlassIntensity.heavy);
+      expect(decoded.preferences.glassFinish, AppGlassFinish.regular);
+      expect(
+        decoded.preferences.opticsFor(GlassComponentTarget.islandBar).blur,
+        8.5,
+      );
+      expect(
+        decoded.preferences
+            .opticsFor(GlassComponentTarget.islandBar)
+            .backgroundOpacity,
+        0.12,
+      );
+      expect(
+        decoded.preferences.opticsFor(GlassComponentTarget.fab).finish,
+        AppGlassFinish.clear,
+      );
+      expect(decoded.preferences.opticsFor(GlassComponentTarget.fab).blur, 0.0);
+    });
 
-    test(
-      'LedgerCodec falls back to deduced intensity on legacy JSON without glassIntensity',
-      () {
-        final json = {
-          'version': currentLedgerStateVersion,
-          'accounts': <Object?>[],
-          'categories': <Object?>[],
-          'transactions': <Object?>[],
-          'preferences': {'baseCurrency': 'USD', 'glassBlurLevel': 4.0},
-        };
-        final decoded = decodeLedgerState(jsonEncode(json));
-        expect(decoded.preferences.glassIntensity, GlassIntensity.light);
-      },
-    );
+    test('LedgerCodec falls back to deduced intensity on legacy JSON without glassIntensity', () {
+      final json = {
+        'version': currentLedgerStateVersion,
+        'accounts': <Object?>[],
+        'categories': <Object?>[],
+        'transactions': <Object?>[],
+        'preferences': {'baseCurrency': 'USD', 'glassBlurLevel': 4.0},
+      };
+      final decoded = decodeLedgerState(jsonEncode(json));
+      expect(decoded.preferences.glassIntensity, GlassIntensity.light);
+    });
   });
 
   group('Settings screen glass appearance UI', () {

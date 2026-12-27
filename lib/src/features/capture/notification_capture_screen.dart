@@ -109,8 +109,7 @@ class _NotificationCaptureScreenState
           ],
           SectionCard(
             title: 'Automatic capture',
-            subtitle:
-                'Turn incoming notifications into review-queue candidates automatically.',
+            subtitle: 'Turn incoming notifications into review-queue candidates automatically.',
             child: Column(
               children: [
                 AppSwitchListTile(
@@ -155,8 +154,7 @@ class _NotificationCaptureScreenState
           if (_isAndroid) ...[
             SectionCard(
               title: 'Permission',
-              subtitle:
-                  'Reading notifications requires Notification Access permission.',
+              subtitle: 'Reading notifications requires Notification Access permission.',
               child: Column(
                 children: [
                   InfoRow(
@@ -210,8 +208,7 @@ class _NotificationCaptureScreenState
 
           _WordEditor(
             title: 'Trigger words',
-            subtitle:
-                'Any of these signals a real transaction. Add words your bank uses.',
+            subtitle: 'Any of these signals a real transaction. Add words your bank uses.',
             words: prefs.notificationTriggerWords,
             accent: scheme.primary,
             onChanged: (words) => _updatePrefs(
@@ -246,8 +243,7 @@ class _NotificationCaptureScreenState
 
           SectionCard(
             title: 'Test a notification text',
-            subtitle:
-                'Paste any notification text to see exactly how it would be handled.',
+            subtitle: 'Paste any notification text to see exactly how it would be handled.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -318,8 +314,7 @@ class _NotificationCaptureScreenState
     final targetCount = prefs.notificationTargetPackages.length;
     return SectionCard(
       title: 'Scan active notifications',
-      subtitle:
-          'Find transactions in notifications currently waiting in your status bar or notification shade.',
+      subtitle: 'Find transactions in notifications currently waiting in your status bar or notification shade.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -335,9 +330,8 @@ class _NotificationCaptureScreenState
                 _scanOnlyTargetApps
                     ? 'Scanning $targetCount monitored app${targetCount == 1 ? '' : 's'}'
                     : 'Scanning all apps with active notifications',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -346,9 +340,8 @@ class _NotificationCaptureScreenState
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: Text(
                 'No target apps selected. Will scan all active notifications.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
           ],

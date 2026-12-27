@@ -310,8 +310,7 @@ class _SecureAccountDetailsScreenState
     final confirm = await showAppConfirmDialog(
       context,
       title: 'Close account?',
-      message:
-          'This account will be archived and hidden from most views, but its history will be kept.',
+      message: 'This account will be archived and hidden from most views, but its history will be kept.',
       confirmLabel: 'Close Account',
       destructive: true,
     );

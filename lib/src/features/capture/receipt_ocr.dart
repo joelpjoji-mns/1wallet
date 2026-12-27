@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+
 import '../../data/ledger_models.dart';
 
 const String kReceiptOcrProvider = 'mlkit-text-recognition';
@@ -635,9 +636,8 @@ List<ParsedDateParts> _monthNameDateCandidates(
 int _dateLineScore(String line, int lineIndex) {
   final lowerLine = line.toLowerCase();
   final labelScore =
-      RegExp(
-        r'\b(date|time|bill date|invoice date|txn date)\b',
-      ).hasMatch(lowerLine)
+      RegExp(r'\b(date|time|bill date|invoice date|txn date)\b')
+          .hasMatch(lowerLine)
       ? 40
       : 0;
   return 80 + labelScore - (lineIndex < 25 ? lineIndex : 25);

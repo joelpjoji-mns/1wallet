@@ -101,8 +101,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
             final openSettings = await showAppConfirmDialog(
               context,
               title: 'Allow notification reading?',
-              message:
-                  'To auto-capture transactions from bank & payment notifications, allow Notification Access for 1Wallet in Android Settings.',
+              message: 'To auto-capture transactions from bank & payment notifications, allow Notification Access for 1Wallet in Android Settings.',
               confirmLabel: 'Open settings',
               cancelLabel: 'Skip for now',
               icon: Icons.notifications_outlined,
@@ -210,8 +209,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                               context,
                               icon: Icons.sms_rounded,
                               title: 'Auto-Capture (SMS)',
-                              description:
-                                  'Automatically track expenses from bank messages.',
+                              description: 'Automatically track expenses from bank messages.',
                             ),
                             Divider(
                               height: 1,
@@ -224,8 +222,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                               context,
                               icon: Icons.notifications_outlined,
                               title: 'Auto-Capture (Notifications)',
-                              description:
-                                  'Read bank & payment notifications to log transactions automatically.',
+                              description: 'Read bank & payment notifications to log transactions automatically.',
                               trailing: _notificationAccessGranted
                                   ? Text(
                                       'Granted',
@@ -267,8 +264,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                             context,
                             icon: Icons.camera_alt_rounded,
                             title: 'Attachments',
-                            description:
-                                'Attach receipts and documents to your transactions.',
+                            description: 'Attach receipts and documents to your transactions.',
                           ),
                         ],
                       ),

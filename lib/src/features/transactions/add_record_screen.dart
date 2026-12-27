@@ -296,8 +296,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                   feature: 'guide-record',
                   step: 2,
                   title: 'Try a real record',
-                  message:
-                      'Choose a type, enter an amount, and select an account and category. Saving adds this record to your wallet; go back to cancel.',
+                  message: 'Choose a type, enter an amount, and select an account and category. Saving adds this record to your wallet; go back to cancel.',
                 )
               : null,
           hasDrawer: false,
@@ -380,9 +379,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                           vertical: AppSpacing.md,
                         ),
                         decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHigh,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(AppRadii.lg),
                           border: Border.all(
                             color: Theme.of(context).colorScheme.outlineVariant,
@@ -511,9 +510,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                         AppRadii.pill,
                                       ),
                                       border: Border.all(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
                                       ),
                                     ),
                                     child: Text(
@@ -526,9 +525,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                           .textTheme
                                           .labelLarge
                                           ?.copyWith(
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.primary,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
                                             fontWeight: FontWeight.w700,
                                           ),
                                     ),
@@ -587,9 +586,8 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                 builder: (context, constraints) {
                   final labelStyle = Theme.of(context).textTheme.headlineMedium;
                   final labelHeight =
-                      MediaQuery.textScalerOf(
-                        context,
-                      ).scale(labelStyle?.fontSize ?? 28) *
+                      MediaQuery.textScalerOf(context)
+                          .scale(labelStyle?.fontSize ?? 28) *
                       (labelStyle?.height ?? 1.2);
                   final keyHeight = math.max(
                     kMinInteractiveDimension,
@@ -708,9 +706,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                             ),
                                             child: SizedBox(
                                               width:
-                                                  MediaQuery.of(
-                                                    context,
-                                                  ).size.width -
+                                                  MediaQuery.of(context)
+                                                      .size
+                                                      .width -
                                                   (AppSpacing.md * 2),
                                               child: ListView.builder(
                                                 padding: EdgeInsets.zero,
@@ -967,18 +965,18 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                           borderRadius: BorderRadius.circular(
                                             AppRadii.md,
                                           ),
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.surfaceContainerHigh,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .surfaceContainerHigh,
                                           child: ConstrainedBox(
                                             constraints: const BoxConstraints(
                                               maxHeight: 135,
                                             ),
                                             child: SizedBox(
                                               width:
-                                                  MediaQuery.of(
-                                                    context,
-                                                  ).size.width -
+                                                  MediaQuery.of(context)
+                                                      .size
+                                                      .width -
                                                   (AppSpacing.md * 2),
                                               child: ListView.builder(
                                                 padding: EdgeInsets.zero,
@@ -1071,9 +1069,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               Material(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerLow,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerLow,
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.md,
                                 ),
@@ -1097,9 +1095,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                     children: [
                                       Icon(
                                         Icons.info_outline_rounded,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
                                         size: 18,
                                       ),
                                       const SizedBox(width: AppSpacing.sm),
@@ -1111,9 +1109,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                               .labelMedium
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w700,
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurface,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface,
                                               ),
                                         ),
                                       ),
@@ -1182,9 +1180,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                         Icon(
                                           Icons.photo_library_outlined,
                                           size: 18,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurfaceVariant,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
                                         ),
                                         const SizedBox(width: AppSpacing.xs),
                                         Expanded(
@@ -1195,9 +1193,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                                 .labelMedium
                                                 ?.copyWith(
                                                   fontWeight: FontWeight.w700,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.onSurface,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSurface,
                                                 ),
                                           ),
                                         ),
@@ -1236,9 +1234,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                                   Icons
                                                       .add_photo_alternate_outlined,
                                                   size: 20,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .primary,
                                                 ),
                                                 onPressed: controller.isOpen
                                                     ? controller.close
@@ -1258,9 +1256,9 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                                               .textTheme
                                               .bodySmall
                                               ?.copyWith(
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurfaceVariant,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
                                               ),
                                         ),
                                       )
@@ -2388,9 +2386,8 @@ class _FxAmountCard extends StatelessWidget {
                     '$amount $currency',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w900),
                   ),
                   Text(
                     subtitle,
@@ -2438,10 +2435,8 @@ class _FxAmountCard extends StatelessWidget {
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
                       title,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: color, fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),
@@ -2450,9 +2445,8 @@ class _FxAmountCard extends StatelessWidget {
                   '$amount $currency',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w900),
                 ),
                 Text(
                   subtitle,

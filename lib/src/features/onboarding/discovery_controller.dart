@@ -575,8 +575,7 @@ class DiscoveryController extends StateNotifier<DiscoveryProgress> {
       if (mounted) {
         state = state.copyWith(
           isRestoring: false,
-          syncError:
-              'Tour progress is saved on this device. Cloud sync is unavailable.',
+          syncError: 'Tour progress is saved on this device. Cloud sync is unavailable.',
         );
       }
     } finally {

@@ -40,31 +40,25 @@ void main() {
       expect(formatted, equals('123,456.78'));
     });
 
-    test(
-      'formats EUR in de_DE locale with dots for thousands and comma for decimals',
-      () {
-        const money = Money(
-          amountMinor: 12345678,
-          currency: 'EUR',
-        ); // 123.456,78 €
-        final formatted = formatMoneyWithLocale(money: money, locale: 'de_DE');
+    test('formats EUR in de_DE locale with dots for thousands and comma for decimals', () {
+      const money = Money(
+        amountMinor: 12345678,
+        currency: 'EUR',
+      ); // 123.456,78 €
+      final formatted = formatMoneyWithLocale(money: money, locale: 'de_DE');
 
-        expect(formatted, equals('123.456,78'));
-      },
-    );
+      expect(formatted, equals('123.456,78'));
+    });
 
-    test(
-      'formats INR in en_IN locale using Indian numbering system grouping (lakhs/crores)',
-      () {
-        const money = Money(
-          amountMinor: 12345678,
-          currency: 'INR',
-        ); // ₹1,23,456.78
-        final formatted = formatMoneyWithLocale(money: money, locale: 'en_IN');
+    test('formats INR in en_IN locale using Indian numbering system grouping (lakhs/crores)', () {
+      const money = Money(
+        amountMinor: 12345678,
+        currency: 'INR',
+      ); // ₹1,23,456.78
+      final formatted = formatMoneyWithLocale(money: money, locale: 'en_IN');
 
-        expect(formatted, equals('1,23,456.78'));
-      },
-    );
+      expect(formatted, equals('1,23,456.78'));
+    });
 
     test('handles exact negative minor amounts across locales', () {
       const money = Money(amountMinor: -45000, currency: 'USD'); // -$450.00

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -177,8 +178,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               feature: 'guide-account',
               step: 1,
               title: 'Create your first account',
-              message:
-                  'Enter a name and check the account type, currency and opening balance. Saving creates a real account; go back to cancel.',
+              message: 'Enter a name and check the account type, currency and opening balance. Saving creates a real account; go back to cancel.',
             )
           : null,
       actions: [
@@ -350,9 +350,9 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                                     'Initial cash in each currency you hold',
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurfaceVariant,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
                                         ),
                                   ),
                                 ],
@@ -475,9 +475,9 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                               Text(
                                 'Not set',
                                 style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                               ),
                               for (int d = 1; d <= 31; d++)
@@ -517,9 +517,9 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                               Text(
                                 'Not set',
                                 style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                               ),
                               for (int d = 1; d <= 31; d++)
@@ -612,8 +612,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             const Gap(AppSpacing.lg),
             SectionCard(
               title: 'Danger Zone',
-              subtitle:
-                  'Archive to hide the account and leave it out of totals while keeping its history, or delete it permanently with options for its records.',
+              subtitle: 'Archive to hide the account and leave it out of totals while keeping its history, or delete it permanently with options for its records.',
               child: Row(
                 children: [
                   Expanded(
@@ -1112,9 +1111,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
   ) {
     final entry = _cashOpenings[index];
     final currencyInfo = getCurrencyInfo(entry.currency);
-    final symbol = NumberFormat.simpleCurrency(
-      name: entry.currency,
-    ).currencySymbol;
+    final symbol = NumberFormat.simpleCurrency(name: entry.currency)
+        .currencySymbol;
 
     return Row(
       children: [
@@ -1139,9 +1137,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               vertical: AppSpacing.sm,
             ),
             decoration: BoxDecoration(
-              color: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest
+                  .withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(
                 color: Theme.of(context).dividerColor.withValues(alpha: 0.2),
@@ -1166,9 +1163,8 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                 ],
                 Text(
                   entry.currency,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(width: AppSpacing.xxs),
                 const Icon(Icons.arrow_drop_down_rounded, size: 16),
@@ -1231,8 +1227,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Archive account?',
-      message:
-          'This account will be archived and hidden from your active wallet balances, but its history will be kept. You can show archived accounts from Settings.',
+      message: 'This account will be archived and hidden from your active wallet balances, but its history will be kept. You can show archived accounts from Settings.',
       confirmLabel: 'Archive',
     );
     if (!confirmed) return;
@@ -1384,9 +1379,8 @@ Future<int?> showDayOfMonthPicker({
                   onPressed: () => Navigator.of(pickerContext).pop(0),
                   icon: const Icon(Icons.clear_rounded, size: 16),
                   label: const Text('Clear'),
-                  style: AppButtonStyles.destructiveText(
-                    context,
-                  ).merge(AppButtonStyles.compact(context)),
+                  style: AppButtonStyles.destructiveText(context)
+                      .merge(AppButtonStyles.compact(context)),
                 ),
               if (isDesktop) ...[
                 const SizedBox(width: AppSpacing.xs),

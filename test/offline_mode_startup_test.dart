@@ -206,48 +206,45 @@ void main() {
   });
 
   group('cloud sync in offline mode', () {
-    test(
-      'stays disabled with a reason and never reaches Firestore on any entry point',
-      () async {
-        final container = await build(
-          initialPrefs: {..._offlinePrefs, _permissionsDoneLocal: true},
-          auth: FakeAuthRepository(),
-          ledger: sampleLedgerState(),
-        );
-        final sync = container.read(cloudSyncControllerProvider.notifier);
-        expect(
-          container.read(cloudSyncControllerProvider).disabledReason,
-          offlineModeSyncDisabledReason,
-        );
+    test('stays disabled with a reason and never reaches Firestore on any entry point', () async {
+      final container = await build(
+        initialPrefs: {..._offlinePrefs, _permissionsDoneLocal: true},
+        auth: FakeAuthRepository(),
+        ledger: sampleLedgerState(),
+      );
+      final sync = container.read(cloudSyncControllerProvider.notifier);
+      expect(
+        container.read(cloudSyncControllerProvider).disabledReason,
+        offlineModeSyncDisabledReason,
+      );
 
-        // Firebase is not initialized in this test: any Firestore access from
-        // these calls would throw instead of returning cleanly.
-        final upload = await sync.uploadSnapshot(reason: 'manual');
-        expect(upload.outcome, CloudWriteOutcome.unavailable);
-        expect(upload.message, offlineModeSyncDisabledReason);
-        final overwrite = await sync.overwriteCloudWithLocal();
-        expect(overwrite.outcome, CloudWriteOutcome.unavailable);
-        await sync.checkAndTriggerSync(fromResume: true);
-        await sync.fullSync(reason: 'manual');
-        await sync.useCloudCopy();
-        await sync.updateSyncInterval(4);
-        sync.retryBootstrap();
+      // Firebase is not initialized in this test: any Firestore access from
+      // these calls would throw instead of returning cleanly.
+      final upload = await sync.uploadSnapshot(reason: 'manual');
+      expect(upload.outcome, CloudWriteOutcome.unavailable);
+      expect(upload.message, offlineModeSyncDisabledReason);
+      final overwrite = await sync.overwriteCloudWithLocal();
+      expect(overwrite.outcome, CloudWriteOutcome.unavailable);
+      await sync.checkAndTriggerSync(fromResume: true);
+      await sync.fullSync(reason: 'manual');
+      await sync.useCloudCopy();
+      await sync.updateSyncInterval(4);
+      sync.retryBootstrap();
 
-        final ledger = container.read(ledgerProvider.notifier);
-        await ledger.setStartDayOfMonth(5);
-        await sync.checkAndTriggerSync();
+      final ledger = container.read(ledgerProvider.notifier);
+      await ledger.setStartDayOfMonth(5);
+      await sync.checkAndTriggerSync();
 
-        final state = container.read(cloudSyncControllerProvider);
-        expect(state.phase, CloudSyncPhase.disabled);
-        expect(state.disabledReason, offlineModeSyncDisabledReason);
-        expect(state.pendingUpload, isFalse);
-        expect(state.bootstrapComplete, isFalse);
-        // Local edits keep recording that they were never uploaded, so a
-        // later Google upgrade uploads them.
-        expect(prefs.getBool('has_unsynced_changes'), isTrue);
-        expect(container.read(ledgerProvider).preferences.startDayOfMonth, 5);
-      },
-    );
+      final state = container.read(cloudSyncControllerProvider);
+      expect(state.phase, CloudSyncPhase.disabled);
+      expect(state.disabledReason, offlineModeSyncDisabledReason);
+      expect(state.pendingUpload, isFalse);
+      expect(state.bootstrapComplete, isFalse);
+      // Local edits keep recording that they were never uploaded, so a
+      // later Google upgrade uploads them.
+      expect(prefs.getBool('has_unsynced_changes'), isTrue);
+      expect(container.read(ledgerProvider).preferences.startDayOfMonth, 5);
+    });
 
     test('write guard blocks every cloud write while offline', () {
       expect(

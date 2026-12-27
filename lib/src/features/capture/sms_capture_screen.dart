@@ -115,8 +115,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           // ── Master toggle ──
           SectionCard(
             title: 'Automatic capture',
-            subtitle:
-                'Turn incoming bank SMS into review-queue candidates automatically.',
+            subtitle: 'Turn incoming bank SMS into review-queue candidates automatically.',
             child: Column(
               children: [
                 AppSwitchListTile(
@@ -161,8 +160,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           if (_isAndroid) ...[
             SectionCard(
               title: 'Permission',
-              subtitle:
-                  'Reading SMS requires the Android SMS permission. It never leaves your device.',
+              subtitle: 'Reading SMS requires the Android SMS permission. It never leaves your device.',
               child: Column(
                 children: [
                   InfoRow(
@@ -203,8 +201,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           // ── How it works ──
           const SectionCard(
             title: 'How it works',
-            subtitle:
-                'The same checks power live capture, Scan Inbox, Test message, notifications, and Review.',
+            subtitle: 'The same checks power live capture, Scan Inbox, Test message, notifications, and Review.',
             child: Column(
               children: [
                 _RuleRow(
@@ -229,8 +226,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           // ── Trigger words ──
           _WordEditor(
             title: 'Trigger words',
-            subtitle:
-                'Any of these signals a real transaction. Add words your bank uses.',
+            subtitle: 'Any of these signals a real transaction. Add words your bank uses.',
             words: prefs.smsTriggerWords,
             accent: scheme.primary,
             onChanged: (words) => _updatePrefs(
@@ -248,8 +244,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
           // ── Ignore words ──
           _WordEditor(
             title: 'Ignore words',
-            subtitle:
-                'If any of these appear the message is never queued or notified.',
+            subtitle: 'If any of these appear the message is never queued or notified.',
             words: prefs.smsIgnoreWords,
             accent: scheme.error,
             onChanged: (words) => _updatePrefs(
@@ -323,9 +318,8 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
                           label: Text(
                             'Remove "${parsed.matchedIgnoreWord}" from ignore list',
                           ),
-                          style: AppButtonStyles.destructiveText(
-                            context,
-                          ).merge(AppButtonStyles.compact(context)),
+                          style: AppButtonStyles.destructiveText(context)
+                              .merge(AppButtonStyles.compact(context)),
                         ),
                       ),
                     ],
@@ -355,9 +349,8 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
                           label: Text(
                             'Remove "${parsed.matchedTriggerWord}" from triggers',
                           ),
-                          style: AppButtonStyles.destructiveText(
-                            context,
-                          ).merge(AppButtonStyles.compact(context)),
+                          style: AppButtonStyles.destructiveText(context)
+                              .merge(AppButtonStyles.compact(context)),
                         ),
                       ),
                     ],
@@ -588,8 +581,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
     final next = await showFullScreenPicker<String>(
       context: context,
       title: 'Scan range',
-      subtitle:
-          'Scan every SMS in the selected range with the same engine used for live capture.',
+      subtitle: 'Scan every SMS in the selected range with the same engine used for live capture.',
       searchable: false,
       selectedValue: _scanTimeframe,
       options: const [

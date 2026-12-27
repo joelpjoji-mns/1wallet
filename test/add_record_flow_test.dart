@@ -84,9 +84,8 @@ void main() {
       MaterialApp(
         theme: AppTheme.light(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
           child: child!,
         ),
         home: Scaffold(
@@ -183,9 +182,8 @@ void main() {
     );
     await settle();
     expect(
-      DefaultTabController.of(
-        tester.element(find.byType(AddRecordTypeTabs)),
-      ).index,
+      DefaultTabController.of(tester.element(find.byType(AddRecordTypeTabs)))
+          .index,
       1,
     );
     expect(

@@ -27,8 +27,7 @@ class DeletedAccountsScreen extends ConsumerWidget {
           ? const EmptyState(
               icon: Icons.restore_from_trash_outlined,
               title: 'No deleted accounts',
-              body:
-                  'Accounts and loans you delete while they have records appear here so you can restore them or delete them for good.',
+              body: 'Accounts and loans you delete while they have records appear here so you can restore them or delete them for good.',
             )
           : AppGroupedSection(
               header: 'Tap to see records · restore or delete for good',

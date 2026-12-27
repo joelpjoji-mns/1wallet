@@ -138,8 +138,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
         children: [
           SectionCard(
             title: 'SMS capture',
-            subtitle:
-                'Used for transaction-alert parsing and review queue suggestions.',
+            subtitle: 'Used for transaction-alert parsing and review queue suggestions.',
             child: _loading
                 ? const AppLoadingState(message: 'Checking SMS availability…')
                 : Column(
@@ -186,8 +185,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
           const Gap(AppSpacing.sm),
           SectionCard(
             title: 'Notification capture',
-            subtitle:
-                'Used to read bank and payment app notifications for transaction capture.',
+            subtitle: 'Used to read bank and payment app notifications for transaction capture.',
             child: _loading
                 ? const AppLoadingState(
                     message: 'Checking notification access…',
@@ -241,8 +239,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
           const Gap(AppSpacing.sm),
           SectionCard(
             title: 'Camera and photos',
-            subtitle:
-                'Receipt capture requests camera/photos permission only when you use those flows.',
+            subtitle: 'Receipt capture requests camera/photos permission only when you use those flows.',
             child: Column(
               children: [
                 const InfoRow(
@@ -286,8 +283,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
           const Gap(AppSpacing.sm),
           SectionCard(
             title: 'Guided setup',
-            subtitle:
-                'Use the setup flow to walk through access and readiness before using automation.',
+            subtitle: 'Use the setup flow to walk through access and readiness before using automation.',
             child: Align(
               alignment: Alignment.centerLeft,
               child: FilledButton.tonalIcon(

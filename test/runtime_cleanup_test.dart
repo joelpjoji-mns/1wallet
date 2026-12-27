@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/capture/capture_queue.dart';
 import 'package:one_wallet_flutter/src/security/app_lock.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
+
 import 'fixtures/sample_ledger.dart';
 import 'test_harness.dart';
 
@@ -107,9 +109,9 @@ void main() {
       expect(metadata.lastObservedCloudUpdatedAt, '2026-10-27T18:00:00Z');
       expect(metadata.syncIntervalHours, 6);
       await metadata.save();
-      final stored =
-          jsonDecode(prefs.getString('one_wallet_flutter.cloud_sync.v1')!)
-              as Map;
+      final stored = jsonDecode(
+        prefs.getString('one_wallet_flutter.cloud_sync.v1')!,
+      ) as Map;
       expect(stored.keys.where(retired.containsKey), isEmpty);
       final cleared = metadata.copyWith(
         lastCloudRevision: null,
@@ -122,75 +124,66 @@ void main() {
     },
   );
 
-  test(
-    'old inactive preference fields do not affect restored money or device app lock',
-    () async {
-      final source = sampleLedgerState();
-      final data =
-          jsonDecode(encodeLedgerState(source)) as Map<String, dynamic>;
-      final preferences = data['preferences'] as Map<String, dynamic>;
-      preferences['quietHoursEnabled'] = true;
-      preferences['biometricLockEnabled'] = false;
-      final restored = decodeLedgerState(jsonEncode(data));
-      expect(
-        restored.accounts.map((account) => account.id),
-        source.accounts.map((account) => account.id),
-      );
-      expect(
-        restored.transactions.map(
-          (transaction) => transaction.amount.amountMinor,
-        ),
-        source.transactions.map(
-          (transaction) => transaction.amount.amountMinor,
-        ),
-      );
-      final roundTrip = jsonDecode(encodeLedgerState(restored)) as Map;
-      expect(
-        (roundTrip['preferences'] as Map).containsKey('quietHoursEnabled'),
-        isFalse,
-      );
-      expect(
-        (roundTrip['preferences'] as Map).containsKey('biometricLockEnabled'),
-        isFalse,
-      );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('one_wallet.device.app_lock.enabled.v1', true);
-      final lock = AppLockController(prefs, _Authenticator());
-      addTearDown(lock.dispose);
-      expect(lock.state.enabled, isTrue);
-      expect(lock.state.locked, isTrue);
-    },
-  );
+  test('old inactive preference fields do not affect restored money or device app lock', () async {
+    final source = sampleLedgerState();
+    final data = jsonDecode(encodeLedgerState(source)) as Map<String, dynamic>;
+    final preferences = data['preferences'] as Map<String, dynamic>;
+    preferences['quietHoursEnabled'] = true;
+    preferences['biometricLockEnabled'] = false;
+    final restored = decodeLedgerState(jsonEncode(data));
+    expect(
+      restored.accounts.map((account) => account.id),
+      source.accounts.map((account) => account.id),
+    );
+    expect(
+      restored.transactions.map(
+        (transaction) => transaction.amount.amountMinor,
+      ),
+      source.transactions.map((transaction) => transaction.amount.amountMinor),
+    );
+    final roundTrip = jsonDecode(encodeLedgerState(restored)) as Map;
+    expect(
+      (roundTrip['preferences'] as Map).containsKey('quietHoursEnabled'),
+      isFalse,
+    );
+    expect(
+      (roundTrip['preferences'] as Map).containsKey('biometricLockEnabled'),
+      isFalse,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('one_wallet.device.app_lock.enabled.v1', true);
+    final lock = AppLockController(prefs, _Authenticator());
+    addTearDown(lock.dispose);
+    expect(lock.state.enabled, isTrue);
+    expect(lock.state.locked, isTrue);
+  });
 
-  test(
-    'capture configuration uses the owned queue without legacy preference mirrors',
-    () async {
-      final controller = await ledger();
-      await controller.updatePreferencesWith(
-        (current) => current.copyWith(
-          smsCaptureEnabled: false,
-          notificationCaptureEnabled: false,
-          notificationTargetPackages: ['com.synthetic.bank'],
-        ),
-      );
-      final queue = CaptureQueue.client as _Queue;
-      expect(queue.owner, 'owner-a');
-      expect(queue.settings?['smsCaptureEnabled'], isFalse);
-      expect(queue.settings?['notificationCaptureEnabled'], isFalse);
-      expect(queue.settings?['notificationTargetPackages'], [
-        'com.synthetic.bank',
-      ]);
-      final prefs = await SharedPreferences.getInstance();
-      expect(
-        prefs.getKeys().where(
-          (key) => RegExp(
-            r'one_wallet_flutter\.(sms|notification)_(trigger_words|ignore_words|capture_enabled|target_packages)$',
-          ).hasMatch(key),
-        ),
-        isEmpty,
-      );
-    },
-  );
+  test('capture configuration uses the owned queue without legacy preference mirrors', () async {
+    final controller = await ledger();
+    await controller.updatePreferencesWith(
+      (current) => current.copyWith(
+        smsCaptureEnabled: false,
+        notificationCaptureEnabled: false,
+        notificationTargetPackages: ['com.synthetic.bank'],
+      ),
+    );
+    final queue = CaptureQueue.client as _Queue;
+    expect(queue.owner, 'owner-a');
+    expect(queue.settings?['smsCaptureEnabled'], isFalse);
+    expect(queue.settings?['notificationCaptureEnabled'], isFalse);
+    expect(queue.settings?['notificationTargetPackages'], [
+      'com.synthetic.bank',
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getKeys().where(
+        (key) => RegExp(
+          r'one_wallet_flutter\.(sms|notification)_(trigger_words|ignore_words|capture_enabled|target_packages)$',
+        ).hasMatch(key),
+      ),
+      isEmpty,
+    );
+  });
 
   for (final source in ['sms', 'notification']) {
     test(

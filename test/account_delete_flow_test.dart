@@ -348,40 +348,37 @@ void main() {
       },
     );
 
-    test(
-      'archived accounts are excluded from totalBalance and netWorth while keeping history in reports',
-      () {
-        final base = sampleLedgerState();
-        final withArchivedLoan = base.copyWith(
-          accounts: [
-            ...base.accounts,
-            const Account(
-              id: 'acc-arch-loan',
-              name: 'Archived Overpaid Loan',
-              type: 'loan',
-              currency: 'INR',
-              openingBalance: Money(amountMinor: 415548, currency: 'INR'),
-              isArchived: true,
-              includeInTotals: true,
-              includeInReports: true,
-              includeInNetWorth: true,
-            ),
-          ],
-        );
-        expect(
-          totalBalance(withArchivedLoan).amountMinor,
-          totalBalance(base).amountMinor,
-        );
-        expect(
-          netWorth(withArchivedLoan).total.amountMinor,
-          netWorth(base).total.amountMinor,
-        );
-        expect(
-          accountById(withArchivedLoan, 'acc-arch-loan')!.countsInReports,
-          isTrue,
-        );
-      },
-    );
+    test('archived accounts are excluded from totalBalance and netWorth while keeping history in reports', () {
+      final base = sampleLedgerState();
+      final withArchivedLoan = base.copyWith(
+        accounts: [
+          ...base.accounts,
+          const Account(
+            id: 'acc-arch-loan',
+            name: 'Archived Overpaid Loan',
+            type: 'loan',
+            currency: 'INR',
+            openingBalance: Money(amountMinor: 415548, currency: 'INR'),
+            isArchived: true,
+            includeInTotals: true,
+            includeInReports: true,
+            includeInNetWorth: true,
+          ),
+        ],
+      );
+      expect(
+        totalBalance(withArchivedLoan).amountMinor,
+        totalBalance(base).amountMinor,
+      );
+      expect(
+        netWorth(withArchivedLoan).total.amountMinor,
+        netWorth(base).total.amountMinor,
+      );
+      expect(
+        accountById(withArchivedLoan, 'acc-arch-loan')!.countsInReports,
+        isTrue,
+      );
+    });
   });
 
   group('Deleted accounts stay deleted', () {
@@ -474,59 +471,55 @@ void main() {
   });
 
   group('Hard delete (Delete forever) removes the account and its records', () {
-    test(
-      'deleteAccountPermanently removes the account, its transactions and its planned-payment templates',
-      () async {
-        final now = DateTime.now();
-        final base = sampleLedgerState().copyWith(
-          preferences: const LedgerPreferences().copyWith(
-            futureGenerationRules: [
-              FutureGenerationRule(
-                id: 'rule-bank',
-                name: 'Bank plan',
-                enabled: true,
-                type: 'expense',
-                accountId: 'acc-bank',
-                amountMinor: 10000,
-                currency: 'INR',
-                frequency: 'monthly',
-                interval: 1,
-                startsOn: now,
-                createdAt: now,
-                updatedAt: now,
-              ),
-            ],
-          ),
-        );
+    test('deleteAccountPermanently removes the account, its transactions and its planned-payment templates', () async {
+      final now = DateTime.now();
+      final base = sampleLedgerState().copyWith(
+        preferences: const LedgerPreferences().copyWith(
+          futureGenerationRules: [
+            FutureGenerationRule(
+              id: 'rule-bank',
+              name: 'Bank plan',
+              enabled: true,
+              type: 'expense',
+              accountId: 'acc-bank',
+              amountMinor: 10000,
+              currency: 'INR',
+              frequency: 'monthly',
+              interval: 1,
+              startsOn: now,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ],
+        ),
+      );
 
-        final prefs = await SharedPreferences.getInstance();
-        final container = ProviderContainer(
-          overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
-        );
-        addTearDown(container.dispose);
-        final controller = container.read(ledgerProvider.notifier);
-        await controller.restoreLedgerState(base);
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: base, prefs: prefs),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(ledgerProvider.notifier);
+      await controller.restoreLedgerState(base);
 
-        final removed = await controller.deleteAccountPermanently('acc-bank');
-        expect(removed, greaterThan(0));
+      final removed = await controller.deleteAccountPermanently('acc-bank');
+      expect(removed, greaterThan(0));
 
-        final state = container.read(ledgerProvider);
-        expect(accountById(state, 'acc-bank'), isNull);
-        expect(
-          state.transactions.where(
-            (t) =>
-                t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
-          ),
-          isEmpty,
-        );
-        expect(state.preferences.futureGenerationRules, isEmpty);
-        // Soft delete alone would have kept the account and its history.
-        expect(
-          totalBalance(state).amountMinor,
-          isNot(totalBalance(base).amountMinor),
-        );
-      },
-    );
+      final state = container.read(ledgerProvider);
+      expect(accountById(state, 'acc-bank'), isNull);
+      expect(
+        state.transactions.where(
+          (t) => t.accountId == 'acc-bank' || t.counterAccountId == 'acc-bank',
+        ),
+        isEmpty,
+      );
+      expect(state.preferences.futureGenerationRules, isEmpty);
+      // Soft delete alone would have kept the account and its history.
+      expect(
+        totalBalance(state).amountMinor,
+        isNot(totalBalance(base).amountMinor),
+      );
+    });
 
     test(
       'purgeAccount removes planned-payment templates for the purged account',
@@ -626,73 +619,68 @@ void main() {
       },
     );
 
-    test(
-      'zeroOutAccountOpeningBalance zeroes opening balance and adds balancing Uncategorized tx 1 day before earliest tx',
-      () async {
-        final base = sampleLedgerState();
-        final earliestDate = DateTime(2023, 12, 30, 10, 0);
-        final seeded = base.copyWith(
-          accounts: [
-            const Account(
-              id: 'acc-bank',
-              name: 'HDFC Main',
-              type: 'bank',
-              currency: 'INR',
-              openingBalance: Money(amountMinor: 50000, currency: 'INR'),
-            ),
-          ],
-          transactions: [
-            TransactionRecord(
-              id: 'tx-first',
-              type: 'expense',
-              status: 'cleared',
-              source: 'manual',
-              accountId: 'acc-bank',
-              amount: const Money(amountMinor: 12000, currency: 'INR'),
-              baseAmount: const Money(amountMinor: 12000, currency: 'INR'),
-              occurredAt: earliestDate,
-            ),
-          ],
-        );
+    test('zeroOutAccountOpeningBalance zeroes opening balance and adds balancing Uncategorized tx 1 day before earliest tx', () async {
+      final base = sampleLedgerState();
+      final earliestDate = DateTime(2023, 12, 30, 10, 0);
+      final seeded = base.copyWith(
+        accounts: [
+          const Account(
+            id: 'acc-bank',
+            name: 'HDFC Main',
+            type: 'bank',
+            currency: 'INR',
+            openingBalance: Money(amountMinor: 50000, currency: 'INR'),
+          ),
+        ],
+        transactions: [
+          TransactionRecord(
+            id: 'tx-first',
+            type: 'expense',
+            status: 'cleared',
+            source: 'manual',
+            accountId: 'acc-bank',
+            amount: const Money(amountMinor: 12000, currency: 'INR'),
+            baseAmount: const Money(amountMinor: 12000, currency: 'INR'),
+            occurredAt: earliestDate,
+          ),
+        ],
+      );
 
-        final prefs = await SharedPreferences.getInstance();
-        final container = ProviderContainer(
-          overrides: authenticatedSampleOverrides(ledger: seeded, prefs: prefs),
-        );
-        addTearDown(container.dispose);
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: seeded, prefs: prefs),
+      );
+      addTearDown(container.dispose);
 
-        await container
-            .read(ledgerProvider.notifier)
-            .restoreLedgerState(seeded);
-        final beforeBalance = accountBalanceMap(
-          container.read(ledgerProvider),
-        )['acc-bank']!.amountMinor;
-        expect(beforeBalance, 38000);
+      await container.read(ledgerProvider.notifier).restoreLedgerState(seeded);
+      final beforeBalance = accountBalanceMap(
+        container.read(ledgerProvider),
+      )['acc-bank']!.amountMinor;
+      expect(beforeBalance, 38000);
 
-        final changed = await container
-            .read(ledgerProvider.notifier)
-            .zeroOutAccountOpeningBalance('acc-bank');
-        expect(changed, isTrue);
+      final changed = await container
+          .read(ledgerProvider.notifier)
+          .zeroOutAccountOpeningBalance('acc-bank');
+      expect(changed, isTrue);
 
-        final afterState = container.read(ledgerProvider);
-        final updatedAcc = accountById(afterState, 'acc-bank')!;
-        expect(updatedAcc.openingBalance.amountMinor, 0);
-        expect(
-          accountBalanceMap(afterState)['acc-bank']!.amountMinor,
-          beforeBalance,
-        );
+      final afterState = container.read(ledgerProvider);
+      final updatedAcc = accountById(afterState, 'acc-bank')!;
+      expect(updatedAcc.openingBalance.amountMinor, 0);
+      expect(
+        accountBalanceMap(afterState)['acc-bank']!.amountMinor,
+        beforeBalance,
+      );
 
-        final balancingTx = afterState.transactions.firstWhere(
-          (t) => t.id != 'tx-first',
-        );
-        expect(balancingTx.type, 'income');
-        expect(balancingTx.amount.amountMinor, 50000);
-        expect(balancingTx.categoryId, 'cat-uncategorized');
-        expect(
-          balancingTx.occurredAt,
-          earliestDate.subtract(const Duration(days: 1)),
-        );
-      },
-    );
+      final balancingTx = afterState.transactions.firstWhere(
+        (t) => t.id != 'tx-first',
+      );
+      expect(balancingTx.type, 'income');
+      expect(balancingTx.amount.amountMinor, 50000);
+      expect(balancingTx.categoryId, 'cat-uncategorized');
+      expect(
+        balancingTx.occurredAt,
+        earliestDate.subtract(const Duration(days: 1)),
+      );
+    });
   });
 }

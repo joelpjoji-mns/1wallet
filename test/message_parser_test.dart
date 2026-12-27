@@ -113,16 +113,19 @@ To MUTUAL FUNDS ICCL''';
       expect(p2.merchant, 'www.perksatwork.com');
     });
 
-    test('never captures English infinitive stop-phrases like "think about"', () {
-      final parsed = parseTransactionMessage(
-        'LebaraMobile: MyLebara - Auto Renew paid £10.00 so you never have to think about topping up.',
-        fallbackCurrency: 'GBP',
-      );
-      expect(parsed.ignored, isFalse);
-      expect(parsed.amount?.amountMinor, 1000);
-      expect(parsed.merchant, isNot('think about'));
-      expect(parsed.merchant, 'LebaraMobile');
-    });
+    test(
+      'never captures English infinitive stop-phrases like "think about"',
+      () {
+        final parsed = parseTransactionMessage(
+          'LebaraMobile: MyLebara - Auto Renew paid £10.00 so you never have to think about topping up.',
+          fallbackCurrency: 'GBP',
+        );
+        expect(parsed.ignored, isFalse);
+        expect(parsed.amount?.amountMinor, 1000);
+        expect(parsed.merchant, isNot('think about'));
+        expect(parsed.merchant, 'LebaraMobile');
+      },
+    );
 
     test(
       'ignores preceding Available Balance when extracting transaction amount',

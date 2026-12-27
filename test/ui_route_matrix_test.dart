@@ -227,9 +227,8 @@ Future<void> _capture(
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     final dir = Directory(_shotsDir)..createSync(recursive: true);
-    File(
-      '${dir.path}${Platform.pathSeparator}$slug@$variant.png',
-    ).writeAsBytesSync(bytes!.buffer.asUint8List());
+    File('${dir.path}${Platform.pathSeparator}$slug@$variant.png')
+        .writeAsBytesSync(bytes!.buffer.asUint8List());
   });
 }
 

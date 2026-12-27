@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../widgets/date_range_popup.dart';
 
 /// Formats a custom date range as a persistent storage key (e.g. `custom:2026-11-01..2026-11-15`).

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:archive/archive.dart';
 
@@ -1617,8 +1618,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       state = state.copyWith(pendingUpload: true);
       return const CloudWriteResult(
         CloudWriteOutcome.deferred,
-        message:
-            'Finish wallet setup or explicitly confirm an empty cloud replacement.',
+        message: 'Finish wallet setup or explicitly confirm an empty cloud replacement.',
       );
     }
     if (isLocalEmpty &&
@@ -2454,9 +2454,8 @@ Map<String, dynamic> _encodeCloudSnapshotData(
   final syncSettings = input.$2;
   return {
     'syncSettings': syncSettings,
-    'preferences': preferencesToJson(
-      ledger.preferences,
-    ).cast<String, dynamic>(),
+    'preferences': preferencesToJson(ledger.preferences)
+        .cast<String, dynamic>(),
     'accounts': ledger.accounts
         .map((a) => accountToJson(a).cast<String, dynamic>())
         .toList(),

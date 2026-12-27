@@ -792,8 +792,7 @@ String _friendlyError(Object error) {
   if (error is AuthFailure) return error.message;
   if (error is firebase_auth.FirebaseAuthException) {
     return switch (error.code) {
-      'requires-recent-login' =>
-        'Deleting your account requires recent authentication. Please sign in again.',
+      'requires-recent-login' => 'Deleting your account requires recent authentication. Please sign in again.',
       'account-exists-with-different-credential' =>
         'That Google email is already linked to another sign-in method.',
       'invalid-credential' || 'wrong-password' =>
@@ -804,8 +803,7 @@ String _friendlyError(Object error) {
       'invalid-email' => 'Enter a valid email address.',
       'operation-not-allowed' =>
         'Email/password sign-in is disabled in Firebase for this project.',
-      'popup-blocked' =>
-        'Pop-up was blocked by your browser. Allow pop-ups for this site and try again.',
+      'popup-blocked' => 'Pop-up was blocked by your browser. Allow pop-ups for this site and try again.',
       'popup-closed-by-user' ||
       'cancelled-popup-request' => 'Google sign-in was cancelled.',
       'network-request-failed' =>

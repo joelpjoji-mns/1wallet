@@ -33,8 +33,7 @@ void main() {
         ),
         home: const BrandedLoadingState(
           stage: StartupStage.wallet,
-          message:
-              'Checking your encrypted wallet and securely recovering local data before continuing. Please keep this screen open.',
+          message: 'Checking your encrypted wallet and securely recovering local data before continuing. Please keep this screen open.',
           progress: 0.5,
         ),
       ),
@@ -98,9 +97,8 @@ void main() {
             update = setState;
             return MaterialApp(
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: reduceMotion),
+                data: MediaQuery.of(context)
+                    .copyWith(disableAnimations: reduceMotion),
                 child: child!,
               ),
               home: const Scaffold(

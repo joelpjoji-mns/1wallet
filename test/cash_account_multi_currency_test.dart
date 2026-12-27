@@ -21,31 +21,28 @@ void main() {
   });
 
   group('Cash Account Multi-Currency Data Model & Selectors', () {
-    test(
-      'Account model effectiveOpeningBalances returns multiple opening balances',
-      () {
-        const account = Account(
-          id: 'cash_1',
-          name: 'Cash Wallet',
-          type: 'cash',
-          currency: 'USD',
-          openingBalance: Money(amountMinor: 10000, currency: 'USD'),
-          openingBalances: [
-            Money(amountMinor: 10000, currency: 'USD'),
-            Money(amountMinor: 5000, currency: 'EUR'),
-            Money(amountMinor: 2000, currency: 'GBP'),
-          ],
-        );
+    test('Account model effectiveOpeningBalances returns multiple opening balances', () {
+      const account = Account(
+        id: 'cash_1',
+        name: 'Cash Wallet',
+        type: 'cash',
+        currency: 'USD',
+        openingBalance: Money(amountMinor: 10000, currency: 'USD'),
+        openingBalances: [
+          Money(amountMinor: 10000, currency: 'USD'),
+          Money(amountMinor: 5000, currency: 'EUR'),
+          Money(amountMinor: 2000, currency: 'GBP'),
+        ],
+      );
 
-        expect(account.effectiveOpeningBalances.length, 3);
-        expect(account.effectiveOpeningBalances[0].currency, 'USD');
-        expect(account.effectiveOpeningBalances[0].amountMinor, 10000);
-        expect(account.effectiveOpeningBalances[1].currency, 'EUR');
-        expect(account.effectiveOpeningBalances[1].amountMinor, 5000);
-        expect(account.effectiveOpeningBalances[2].currency, 'GBP');
-        expect(account.effectiveOpeningBalances[2].amountMinor, 2000);
-      },
-    );
+      expect(account.effectiveOpeningBalances.length, 3);
+      expect(account.effectiveOpeningBalances[0].currency, 'USD');
+      expect(account.effectiveOpeningBalances[0].amountMinor, 10000);
+      expect(account.effectiveOpeningBalances[1].currency, 'EUR');
+      expect(account.effectiveOpeningBalances[1].amountMinor, 5000);
+      expect(account.effectiveOpeningBalances[2].currency, 'GBP');
+      expect(account.effectiveOpeningBalances[2].amountMinor, 2000);
+    });
 
     test(
       'Ledger codec correctly serializes and deserializes openingBalances',
@@ -77,43 +74,40 @@ void main() {
       },
     );
 
-    test(
-      'cashCurrencyBalancesForAccount and accountBalance track multiple opening balances',
-      () {
-        const account = Account(
-          id: 'cash_wallet',
-          name: 'Physical Wallet',
-          type: 'cash',
-          currency: 'USD',
-          openingBalance: Money(amountMinor: 10000, currency: 'USD'),
-          openingBalances: [
-            Money(amountMinor: 10000, currency: 'USD'),
-            Money(amountMinor: 5000, currency: 'EUR'),
-          ],
-        );
+    test('cashCurrencyBalancesForAccount and accountBalance track multiple opening balances', () {
+      const account = Account(
+        id: 'cash_wallet',
+        name: 'Physical Wallet',
+        type: 'cash',
+        currency: 'USD',
+        openingBalance: Money(amountMinor: 10000, currency: 'USD'),
+        openingBalances: [
+          Money(amountMinor: 10000, currency: 'USD'),
+          Money(amountMinor: 5000, currency: 'EUR'),
+        ],
+      );
 
-        final state = sampleLedgerState().copyWith(
-          accounts: [account],
-          transactions: [],
-        );
+      final state = sampleLedgerState().copyWith(
+        accounts: [account],
+        transactions: [],
+      );
 
-        final balances = cashCurrencyBalancesForAccount(state, account);
-        expect(balances.length, 2);
-        expect(
-          balances.any((m) => m.currency == 'USD' && m.amountMinor == 10000),
-          isTrue,
-        );
-        expect(
-          balances.any((m) => m.currency == 'EUR' && m.amountMinor == 5000),
-          isTrue,
-        );
+      final balances = cashCurrencyBalancesForAccount(state, account);
+      expect(balances.length, 2);
+      expect(
+        balances.any((m) => m.currency == 'USD' && m.amountMinor == 10000),
+        isTrue,
+      );
+      expect(
+        balances.any((m) => m.currency == 'EUR' && m.amountMinor == 5000),
+        isTrue,
+      );
 
-        final totalBalance = accountBalance(state, account);
-        expect(totalBalance.currency, 'USD');
-        // Converted total should be USD 10000 + converted EUR 5000
-        expect(totalBalance.amountMinor, greaterThan(10000));
-      },
-    );
+      final totalBalance = accountBalance(state, account);
+      expect(totalBalance.currency, 'USD');
+      // Converted total should be USD 10000 + converted EUR 5000
+      expect(totalBalance.amountMinor, greaterThan(10000));
+    });
   });
 
   group('Cash Account Editor Widget Tests', () {

@@ -444,8 +444,7 @@ LedgerState prototypeSample(DateTime now) {
     2800000,
     category: 'cat-rent-mortgage',
     paid: 30,
-    notes:
-        'Landlord: Mr Sharma. Includes maintenance; pay before the 5th to avoid the late fee.',
+    notes: 'Landlord: Mr Sharma. Includes maintenance; pay before the 5th to avoid the late fee.',
   );
   plan(
     'demo-emi',
@@ -1080,8 +1079,7 @@ LedgerState prototypeSample(DateTime now) {
         merchant: 'Unrecognized bank alert',
         parsedAmount: money(34900),
         transactionType: 'expense',
-        rawText:
-            'DEMO ONLY: INR 349.00 debited. Account could not be matched. Select an account before saving.',
+        rawText: 'DEMO ONLY: INR 349.00 debited. Account could not be matched. Select an account before saving.',
       ),
     ],
     importBatches: [

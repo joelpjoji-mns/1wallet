@@ -306,8 +306,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                 children: [
                   _GlassFinishOptionTile(
                     title: 'Regular',
-                    subtitle:
-                        'Apple Liquid Glass with calibrated blur & adaptive transmission',
+                    subtitle: 'Apple Liquid Glass with calibrated blur & adaptive transmission',
                     icon: Icons.blur_linear_outlined,
                     badge: 'Recommended',
                     isSelected: _currentFinish == AppGlassFinish.regular,
@@ -316,8 +315,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                   const GlassDivider(),
                   _GlassFinishOptionTile(
                     title: 'Clear',
-                    subtitle:
-                        'Crystal-clear optical liquid glass with subtle 0.5 px blur & pure refraction',
+                    subtitle: 'Crystal-clear optical liquid glass with subtle 0.5 px blur & pure refraction',
                     icon: Icons.water_drop_outlined,
                     isSelected: _currentFinish == AppGlassFinish.clear,
                     onTap: () => _selectFinish(AppGlassFinish.clear),
@@ -385,8 +383,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                   _GlassSliderTile(
                     icon: Icons.auto_awesome_rounded,
                     title: 'Rim Sheen / Specular',
-                    subtitle:
-                        'Luminous caustic highlights along outer perimeter edges',
+                    subtitle: 'Luminous caustic highlights along outer perimeter edges',
                     valueDisplay: '${(_specularOpacity * 100).toInt()}%',
                     value: _specularOpacity,
                     min: 0.0,

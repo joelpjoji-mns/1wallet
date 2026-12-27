@@ -25,9 +25,8 @@ class DeletionOperation {
     final random = Random.secure();
     return DeletionOperation(
       owner: owner,
-      receipt: base64UrlEncode(
-        List.generate(32, (_) => random.nextInt(256)),
-      ).replaceAll('=', ''),
+      receipt: base64UrlEncode(List.generate(32, (_) => random.nextInt(256)))
+          .replaceAll('=', ''),
     );
   }
 

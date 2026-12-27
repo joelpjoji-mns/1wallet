@@ -75,100 +75,94 @@ void main() {
       await expectLater(notifier.addTag('work'), throwsArgumentError);
     });
 
-    test(
-      'renameTag propagates across saved tags, transactions, and automation rules',
-      () async {
-        final base = sampleLedgerState();
-        final sampleTx = base.transactions.first;
-        final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Trip']);
-        final tx2 = sampleTx.copyWith(id: 'tx-2', tags: ['work', 'Personal']);
-        const rule = AutomationRule(
-          id: 'rule-1',
-          name: 'Auto tag work',
-          anyTags: ['Work'],
-          excludeTags: ['Personal'],
-          addTags: ['work'],
-          removeTags: ['Trip'],
-        );
-        final initial = base.copyWith(
-          transactions: [...base.transactions, tx1, tx2],
-          preferences: base.preferences.copyWith(
-            savedTags: const ['Work', 'Standalone'],
-            automationRules: [rule],
-          ),
-        );
+    test('renameTag propagates across saved tags, transactions, and automation rules', () async {
+      final base = sampleLedgerState();
+      final sampleTx = base.transactions.first;
+      final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Trip']);
+      final tx2 = sampleTx.copyWith(id: 'tx-2', tags: ['work', 'Personal']);
+      const rule = AutomationRule(
+        id: 'rule-1',
+        name: 'Auto tag work',
+        anyTags: ['Work'],
+        excludeTags: ['Personal'],
+        addTags: ['work'],
+        removeTags: ['Trip'],
+      );
+      final initial = base.copyWith(
+        transactions: [...base.transactions, tx1, tx2],
+        preferences: base.preferences.copyWith(
+          savedTags: const ['Work', 'Standalone'],
+          automationRules: [rule],
+        ),
+      );
 
-        final container = ProviderContainer(
-          overrides: [...authenticatedSampleOverrides(ledger: initial)],
-        );
-        addTearDown(container.dispose);
+      final container = ProviderContainer(
+        overrides: [...authenticatedSampleOverrides(ledger: initial)],
+      );
+      addTearDown(container.dispose);
 
-        final notifier = container.read(ledgerProvider.notifier);
-        await notifier.renameTag('Work', '#Office');
+      final notifier = container.read(ledgerProvider.notifier);
+      await notifier.renameTag('Work', '#Office');
 
-        final updated = container.read(ledgerProvider);
-        expect(updated.preferences.savedTags, ['Office', 'Standalone']);
-        expect(updated.transactions.firstWhere((t) => t.id == 'tx-1').tags, [
-          'Office',
-          'Trip',
-        ]);
-        expect(updated.transactions.firstWhere((t) => t.id == 'tx-2').tags, [
-          'Office',
-          'Personal',
-        ]);
-        final updatedRule = updated.preferences.automationRules.single;
-        expect(updatedRule.anyTags, ['Office']);
-        expect(updatedRule.addTags, ['Office']);
-        expect(updatedRule.excludeTags, ['Personal']);
-        expect(updatedRule.removeTags, ['Trip']);
+      final updated = container.read(ledgerProvider);
+      expect(updated.preferences.savedTags, ['Office', 'Standalone']);
+      expect(updated.transactions.firstWhere((t) => t.id == 'tx-1').tags, [
+        'Office',
+        'Trip',
+      ]);
+      expect(updated.transactions.firstWhere((t) => t.id == 'tx-2').tags, [
+        'Office',
+        'Personal',
+      ]);
+      final updatedRule = updated.preferences.automationRules.single;
+      expect(updatedRule.anyTags, ['Office']);
+      expect(updatedRule.addTags, ['Office']);
+      expect(updatedRule.excludeTags, ['Personal']);
+      expect(updatedRule.removeTags, ['Trip']);
 
-        // Casing-only rename succeeds
-        await notifier.renameTag('Office', 'OFFICE');
-        expect(container.read(ledgerProvider).preferences.savedTags, [
-          'OFFICE',
-          'Standalone',
-        ]);
-      },
-    );
+      // Casing-only rename succeeds
+      await notifier.renameTag('Office', 'OFFICE');
+      expect(container.read(ledgerProvider).preferences.savedTags, [
+        'OFFICE',
+        'Standalone',
+      ]);
+    });
 
-    test(
-      'deleteTag removes tag from saved tags, transactions, and automation rules',
-      () async {
-        final base = sampleLedgerState();
-        final sampleTx = base.transactions.first;
-        final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Keep']);
-        const rule = AutomationRule(
-          id: 'rule-1',
-          name: 'Auto tag work',
-          anyTags: ['Work', 'Keep'],
-          addTags: ['work'],
-        );
-        final initial = base.copyWith(
-          transactions: [...base.transactions, tx1],
-          preferences: base.preferences.copyWith(
-            savedTags: const ['Work', 'Keep'],
-            automationRules: [rule],
-          ),
-        );
+    test('deleteTag removes tag from saved tags, transactions, and automation rules', () async {
+      final base = sampleLedgerState();
+      final sampleTx = base.transactions.first;
+      final tx1 = sampleTx.copyWith(id: 'tx-1', tags: ['Work', 'Keep']);
+      const rule = AutomationRule(
+        id: 'rule-1',
+        name: 'Auto tag work',
+        anyTags: ['Work', 'Keep'],
+        addTags: ['work'],
+      );
+      final initial = base.copyWith(
+        transactions: [...base.transactions, tx1],
+        preferences: base.preferences.copyWith(
+          savedTags: const ['Work', 'Keep'],
+          automationRules: [rule],
+        ),
+      );
 
-        final container = ProviderContainer(
-          overrides: [...authenticatedSampleOverrides(ledger: initial)],
-        );
-        addTearDown(container.dispose);
+      final container = ProviderContainer(
+        overrides: [...authenticatedSampleOverrides(ledger: initial)],
+      );
+      addTearDown(container.dispose);
 
-        final notifier = container.read(ledgerProvider.notifier);
-        await notifier.deleteTag('Work');
+      final notifier = container.read(ledgerProvider.notifier);
+      await notifier.deleteTag('Work');
 
-        final updated = container.read(ledgerProvider);
-        expect(updated.preferences.savedTags, ['Keep']);
-        expect(updated.transactions.firstWhere((t) => t.id == 'tx-1').tags, [
-          'Keep',
-        ]);
-        final updatedRule = updated.preferences.automationRules.single;
-        expect(updatedRule.anyTags, ['Keep']);
-        expect(updatedRule.addTags, isEmpty);
-      },
-    );
+      final updated = container.read(ledgerProvider);
+      expect(updated.preferences.savedTags, ['Keep']);
+      expect(updated.transactions.firstWhere((t) => t.id == 'tx-1').tags, [
+        'Keep',
+      ]);
+      final updatedRule = updated.preferences.automationRules.single;
+      expect(updatedRule.anyTags, ['Keep']);
+      expect(updatedRule.addTags, isEmpty);
+    });
   });
 
   group('TagsScreen widget tests', () {

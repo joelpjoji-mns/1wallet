@@ -22,10 +22,8 @@ enum McpTokenScope {
   };
 
   String get description => switch (this) {
-    McpTokenScope.read =>
-      'AI clients can read accounts, balances, transactions, planned payments, loans, categories, and net worth.',
-    McpTokenScope.write =>
-      'AI clients can read wallet data and create, update, or delete transactions, plans, accounts, and loan repayments.',
+    McpTokenScope.read => 'AI clients can read accounts, balances, transactions, planned payments, loans, categories, and net worth.',
+    McpTokenScope.write => 'AI clients can read wallet data and create, update, or delete transactions, plans, accounts, and loan repayments.',
   };
 }
 
@@ -498,9 +496,9 @@ class PrototypeMcpTokensApi implements McpTokensApi {
       );
     }
 
-    String randomB64(int bytes) => base64UrlEncode(
-      List<int>.generate(bytes, (_) => _random.nextInt(256)),
-    ).replaceAll('=', '');
+    String randomB64(int bytes) =>
+        base64UrlEncode(List<int>.generate(bytes, (_) => _random.nextInt(256)))
+            .replaceAll('=', '');
 
     final id = randomB64(12);
     final secret = randomB64(32);

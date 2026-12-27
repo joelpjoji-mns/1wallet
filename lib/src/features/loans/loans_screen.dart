@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+
 import '../common/route_scaffold.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -158,8 +161,7 @@ class LoansScreen extends ConsumerWidget {
                 ? EmptyState(
                     icon: Icons.account_balance_outlined,
                     title: 'Loan not found',
-                    body:
-                        'This loan account is not available in the local ledger.',
+                    body: 'This loan account is not available in the local ledger.',
                     actionLabel: 'Back to loans',
                     onAction: () => context.push('/loans'),
                   )
@@ -541,9 +543,9 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                           GlassChip(
                             label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
                             selected: _daysOfWeek.contains(i),
-                            selectedColor: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
+                            selectedColor: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
                             onTap: () {
                               setState(() {
                                 if (!_daysOfWeek.contains(i)) {
@@ -574,9 +576,9 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                           GlassChip(
                             label: '$i',
                             selected: _daysOfMonth.contains(i),
-                            selectedColor: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
+                            selectedColor: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
                             onTap: () {
                               setState(() {
                                 if (!_daysOfMonth.contains(i)) {
@@ -592,9 +594,9 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         GlassChip(
                           label: 'Last day',
                           selected: _daysOfMonth.contains(32),
-                          selectedColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
+                          selectedColor: Theme.of(context)
+                              .colorScheme
+                              .primaryContainer,
                           onTap: () {
                             setState(() {
                               if (!_daysOfMonth.contains(32)) {
@@ -657,8 +659,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: SectionCard(
               title: 'Account visibility',
-              subtitle:
-                  'Loans are stored as accounts so you can track balances and delete them anytime.',
+              subtitle: 'Loans are stored as accounts so you can track balances and delete them anytime.',
               child: Column(
                 children: [
                   AppSwitchListTile(
@@ -698,8 +699,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
               child: SectionCard(
                 title: 'Account & deletion',
-                subtitle:
-                    'Manage full account settings or permanently delete this loan and its linked records.',
+                subtitle: 'Manage full account settings or permanently delete this loan and its linked records.',
                 child: AppActionGroup(
                   children: [
                     OutlinedButton.icon(
@@ -1172,9 +1172,8 @@ class LoanDetailView extends ConsumerWidget {
                   state.preferences.locale,
                 ),
                 maxLines: 1,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w900),
               ),
             ),
             if (details.principal != null) ...[
@@ -1206,9 +1205,9 @@ class LoanDetailView extends ConsumerWidget {
                               : TextAlign.end,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                                 fontWeight: FontWeight.w700,
                               ),
                         );
@@ -1417,9 +1416,8 @@ class LoanDetailView extends ConsumerWidget {
                 children: [
                   Text(
                     'Repayment history',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: AppSpacing.xxxs),
                   Text(
@@ -1438,8 +1436,7 @@ class LoanDetailView extends ConsumerWidget {
                 ? const EmptyState(
                     icon: Icons.receipt_long_outlined,
                     title: 'No repayment history yet',
-                    body:
-                        'Once repayments are posted, this loan will show the real timeline here.',
+                    body: 'Once repayments are posted, this loan will show the real timeline here.',
                   )
                 : AppGroupedSection(
                     children: [
@@ -1615,9 +1612,8 @@ class _LoanCompactCard extends StatelessWidget {
                   loan.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w900),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -1641,18 +1637,16 @@ class _LoanCompactCard extends StatelessWidget {
                       primaryTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: AppSpacing.xxxs),
                     Text(
                       cadenceSummary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     if (tertiaryLine != null) ...[
                       const SizedBox(height: AppSpacing.xxs),
@@ -1938,9 +1932,8 @@ double _forecastYAxisWidth(
   double interval,
   bool isPrivate,
 ) {
-  final style = Theme.of(
-    context,
-  ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600);
+  final style = Theme.of(context).textTheme.labelSmall
+      ?.copyWith(fontWeight: FontWeight.w600);
   final values = _forecastAxisTicks(min, max, interval);
   var width = 0.0;
   final painter = TextPainter(
@@ -2252,9 +2245,10 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                           clipData: const FlClipData.all(),
                           lineTouchData: LineTouchData(
                             touchTooltipData: LineTouchTooltipData(
-                              getTooltipColor: (spot) => Theme.of(
-                                context,
-                              ).colorScheme.surfaceContainerHigh,
+                              getTooltipColor: (spot) =>
+                                  Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHigh,
                               getTooltipItems: (touchedSpots) {
                                 return touchedSpots.map((spot) {
                                   final now = DateTime.now();
@@ -2266,9 +2260,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                   final date = today.add(
                                     Duration(days: spot.x.toInt()),
                                   );
-                                  final dateStr = DateFormat(
-                                    'dd MMM yyyy',
-                                  ).format(date);
+                                  final dateStr = DateFormat('dd MMM yyyy')
+                                      .format(date);
 
                                   final amt = NumberFormat.decimalPattern(
                                     widget.locale,
@@ -2282,9 +2275,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                   return LineTooltipItem(
                                     '$moneyStr\n',
                                     TextStyle(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
                                       fontWeight: FontWeight.bold,
                                     ),
                                     children: [
@@ -2294,9 +2287,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                             .textTheme
                                             .labelSmall
                                             ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.onSurfaceVariant,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
                                               fontWeight: FontWeight.normal,
                                             ),
                                       ),
@@ -2310,9 +2303,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                             verticalLines: [
                               VerticalLine(
                                 x: 0,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.primary.withValues(alpha: 0.5),
+                                color: Theme.of(context).colorScheme.primary
+                                    .withValues(alpha: 0.5),
                                 dashArray: [5, 5],
                                 label: VerticalLineLabel(
                                   show: true,
@@ -2322,9 +2314,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                   ),
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
                                         fontWeight: FontWeight.bold,
                                       ),
                                   labelResolver: (_) => "Today",
@@ -2340,9 +2332,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                 final date = today.add(
                                   Duration(days: x.toInt()),
                                 );
-                                final dateStr = DateFormat(
-                                  'dd MMM yy',
-                                ).format(date);
+                                final dateStr = DateFormat('dd MMM yy')
+                                    .format(date);
 
                                 return VerticalLine(
                                   x: x,
@@ -2401,9 +2392,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                       label,
                                       color: payoffColor,
                                       textColor: onPayoffColor,
-                                      labelStyle: Theme.of(
-                                        context,
-                                      ).textTheme.labelMedium,
+                                      labelStyle: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium,
                                       textScaler: MediaQuery.textScalerOf(
                                         context,
                                       ),
@@ -2439,9 +2430,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                     Duration(days: value.toInt()),
                                   );
 
-                                  final dateStr = DateFormat(
-                                    datePattern,
-                                  ).format(date);
+                                  final dateStr = DateFormat(datePattern)
+                                      .format(date);
                                   return Padding(
                                     padding: const EdgeInsets.only(
                                       top: AppSpacing.xs,
@@ -2450,9 +2440,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                       dateStr,
                                       maxLines: 1,
                                       softWrap: false,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelSmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall,
                                     ),
                                   );
                                 },
@@ -2820,9 +2810,8 @@ class _DynamicForecastBarChartState extends State<DynamicForecastBarChart> {
                                     idx >= 0 &&
                                     idx < widget.timeKeys.length) {
                                   final date = widget.timeKeys[idx];
-                                  final str = DateFormat(
-                                    datePattern,
-                                  ).format(date);
+                                  final str = DateFormat(datePattern)
+                                      .format(date);
                                   return Padding(
                                     padding: const EdgeInsets.only(
                                       top: AppSpacing.xs,
@@ -2832,9 +2821,9 @@ class _DynamicForecastBarChartState extends State<DynamicForecastBarChart> {
                                       textAlign: TextAlign.center,
                                       maxLines: 1,
                                       softWrap: false,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelSmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall,
                                     ),
                                   );
                                 }
@@ -3265,8 +3254,7 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
           ),
         SectionCard(
           title: 'Payoff Simulation',
-          subtitle:
-              'Adjust your emergency fund and extra cash allocation to see the payoff graph.',
+          subtitle: 'Adjust your emergency fund and extra cash allocation to see the payoff graph.',
           child: Column(
             children: [
               Align(
@@ -3277,9 +3265,8 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
                     id: 'forecast-controls',
                     child: Text(
                       'Emergency Fund / Savings Buffer',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -3403,9 +3390,8 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
                 _allocationHint(
                   _snapAllocation(_debouncedExtraAllocationPercent),
                 ),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -3414,8 +3400,7 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
 
         SectionCard(
           title: 'Projected Liquid Cash',
-          subtitle:
-              'Pinch, scroll, or tap +/− to zoom · drag to pan. Numbered dots mark when each loan is paid off.',
+          subtitle: 'Pinch, scroll, or tap +/− to zoom · drag to pan. Numbered dots mark when each loan is paid off.',
           child: SizedBox(
             height: 380,
             child: DynamicForecastLineChart(
@@ -3435,8 +3420,7 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
 
         SectionCard(
           title: 'Payoff Priority & Timeline',
-          subtitle:
-              'Drag and drop to change priority. The timeline reflects exactly when each loan pays off.',
+          subtitle: 'Drag and drop to change priority. The timeline reflects exactly when each loan pays off.',
           child: ReorderableListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),

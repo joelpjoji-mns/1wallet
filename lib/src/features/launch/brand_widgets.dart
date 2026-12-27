@@ -652,9 +652,8 @@ class BrandedLoadingState extends StatelessWidget {
                       height: 80,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.1),
+                        color: Theme.of(context).colorScheme.primary
+                            .withValues(alpha: 0.1),
                       ),
                       child: Center(
                         child: Icon(
@@ -685,9 +684,10 @@ class BrandedLoadingState extends StatelessWidget {
                           borderRadius: BorderRadius.circular(AppRadii.xs),
                           child: LinearProgressIndicator(
                             value: progress,
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: 0.1),
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.1),
                           ),
                         ),
                       ),
@@ -823,9 +823,9 @@ class RecoveryState extends StatelessWidget {
                       onPressed: onAction,
                       style: FilledButton.styleFrom(
                         backgroundColor: palette.primary,
-                        foregroundColor: Theme.of(
-                          context,
-                        ).colorScheme.onPrimary,
+                        foregroundColor: Theme.of(context)
+                            .colorScheme
+                            .onPrimary,
                       ).merge(AppButtonStyles.cta),
                       child: Text(actionLabel),
                     ),

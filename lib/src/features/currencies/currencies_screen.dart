@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
+
 import '../common/route_scaffold.dart';
 import '../../data/exchange_rate_service.dart';
 import '../../data/ledger_models.dart';
@@ -113,8 +114,7 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
           const Gap(AppSpacing.lg),
           SectionCard(
             title: 'Available currencies',
-            subtitle:
-                'Collected from preferences, accounts, transactions, original amounts, and rates.',
+            subtitle: 'Collected from preferences, accounts, transactions, original amounts, and rates.',
             actionLabel: 'Add',
             onAction: () => _addCurrency(context, ref, state),
             child: Column(

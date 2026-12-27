@@ -188,28 +188,25 @@ void main() {
     },
   );
 
-  test(
-    'a server-confirmed observation can finish local cleanup after auth deletion',
-    () async {
-      final (container, repository, auth, api) = await setup(
-        apiUnavailable: true,
-      );
-      final controller = container.read(
-        accountDeletionControllerProvider.notifier,
-      );
-      await controller.observeCompletedDeletion(
-        const LedgerUserIdentity(userId: 'owner-a'),
-      );
-      expect(
-        container.read(accountDeletionControllerProvider).stage,
-        AccountDeletionStage.success,
-      );
-      expect(repository.cleared, isTrue);
-      expect(api.requests, 0);
-      expect(auth.signOutCalls, 1);
-      expect(await DeletionOperation.load(), isNull);
-    },
-  );
+  test('a server-confirmed observation can finish local cleanup after auth deletion', () async {
+    final (container, repository, auth, api) = await setup(
+      apiUnavailable: true,
+    );
+    final controller = container.read(
+      accountDeletionControllerProvider.notifier,
+    );
+    await controller.observeCompletedDeletion(
+      const LedgerUserIdentity(userId: 'owner-a'),
+    );
+    expect(
+      container.read(accountDeletionControllerProvider).stage,
+      AccountDeletionStage.success,
+    );
+    expect(repository.cleared, isTrue);
+    expect(api.requests, 0);
+    expect(auth.signOutCalls, 1);
+    expect(await DeletionOperation.load(), isNull);
+  });
 
   test('cleanup of a previous owner cannot erase the current wallet', () async {
     final (container, repository, auth, _) = await setup(apiUnavailable: true);
