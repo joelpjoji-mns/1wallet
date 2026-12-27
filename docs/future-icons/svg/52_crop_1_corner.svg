@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#F9F6F0"/>
+      <path d="M292 492 C486 462 612 368 656 196 L888 196 L888 1060 L622 1060 L622 574 L292 618 Z" fill="#D1342B"/>
+      <circle cx="242" cy="242" r="42" fill="#111827"/>
+    
+</svg>

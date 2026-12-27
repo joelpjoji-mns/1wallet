@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      
+  <filter id="blur_107" x="-40%" y="-40%" width="180%" height="180%">
+    <feGaussianBlur stdDeviation="82"/>
+  </filter>
+  <linearGradient id="lin_107" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#38BDF8"/>
+    <stop offset="38%" stop-color="#10B981"/>
+    <stop offset="72%" stop-color="#818CF8"/>
+    <stop offset="100%" stop-color="#F472B6"/>
+  </linearGradient>
+
+      <mask id="mk107">
+        <rect width="1024" height="1024" fill="#000"/>
+        <path d="M 156 382 C 218 358, 256 312, 274 268 L 274 584 C 274 686, 326 734, 386 734 C 446 734, 480 662, 514 522 C 548 662, 582 734, 642 734 C 708 734, 758 664, 796 520 C 824 414, 846 312, 886 286" fill="none" stroke="#FFF" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
+      </mask>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0A0B0E"/>
+      <g mask="url(#mk107)">
+        
+  <rect width="1024" height="1024" fill="url(#lin_107)"/>
+  <g filter="url(#blur_107)">
+    <circle cx="260" cy="340" r="240" fill="#38BDF8"/>
+    <circle cx="380" cy="700" r="250" fill="#34D399"/>
+    <circle cx="640" cy="360" r="240" fill="#818CF8"/>
+    <circle cx="770" cy="690" r="260" fill="#F472B6"/>
+  </g>
+
+      </g>
+    
+</svg>

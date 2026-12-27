@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#F7F4EE"/>
+      <!-- Flowing black W cradle -->
+      <path d="M180 342 C180 612 268 748 370 748 C452 748 492 678 512 586 C532 678 572 748 654 748 C756 748 844 612 844 342" fill="none" stroke="#111111" stroke-width="96" stroke-linecap="round"/>
+      <!-- Cobalt 1 anchored boldly above center valley -->
+      <path d="M424 316 L496 244 L558 244 L558 500 L482 500 L482 340 L424 378 Z" fill="#1D4ED8"/>
+      <!-- Tiny vermilion editorial period -->
+      <circle cx="844" cy="222" r="28" fill="#DC2626"/>
+    
+</svg>

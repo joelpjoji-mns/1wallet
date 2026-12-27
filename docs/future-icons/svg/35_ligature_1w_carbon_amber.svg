@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#121212"/>
+      <!-- Sweeping amber 1 arc -->
+      <path d="M180 398 C242 368 278 326 294 266 L364 266 L364 602 C364 686 418 726 484 700 L484 624 C456 638 438 624 438 588 L438 308" fill="none" stroke="#E5A93B" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+      <path d="M174 406 C234 388 272 346 286 280 L358 280 L358 618 C358 692 396 726 456 726" fill="none" stroke="#E5A93B" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Crisp sharp white W right side -->
+      <path d="M472 316 L546 654 C558 708 594 712 618 662 L666 558 L714 662 C738 712 774 708 786 654 L860 316" fill="none" stroke="#FFFFFF" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/>
+    
+</svg>

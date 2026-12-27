@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      <clipPath id="t76"><polygon points="0,0 1024,0 1024,250 0,830"/></clipPath>
+      <clipPath id="b76"><polygon points="0,894 1024,314 1024,1024 0,1024"/></clipPath>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#C83226"/>
+      <g clip-path="url(#t76)" transform="translate(22,-12)">
+        <path d="M168 410 C220 388 262 344 274 282 L274 636 C274 700 318 738 370 738 C422 738 456 692 480 618 L528 468 C540 432 560 432 572 468 L620 618 C644 692 678 738 730 738 C786 738 836 690 836 618 L836 316" fill="none" stroke="#FAF6EF" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <g clip-path="url(#b76)" transform="translate(-20,14)">
+        <path d="M168 410 C220 388 262 344 274 282 L274 636 C274 700 318 738 370 738 C422 738 456 692 480 618 L528 468 C540 432 560 432 572 468 L620 618 C644 692 678 738 730 738 C786 738 836 690 836 618 L836 316" fill="none" stroke="#FAF6EF" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    
+</svg>

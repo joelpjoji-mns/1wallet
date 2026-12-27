@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      <clipPath id="card49">
+        <rect x="180" y="294" width="664" height="436" rx="76" transform="rotate(-7 512 512)"/>
+      </clipPath>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#1C1C1E"/>
+      <rect x="180" y="294" width="664" height="436" rx="76" transform="rotate(-7 512 512)" fill="#F5F3EE"/>
+      <!-- Graceful sage S-ribbon sweeping across card -->
+      <g clip-path="url(#card49)">
+        <path d="M120 622 C286 410 490 676 648 456 C738 330 824 316 920 364" fill="none" stroke="#4ADE80" stroke-width="86" stroke-linecap="round"/>
+        <path d="M120 622 C286 410 490 676 648 456 C738 330 824 316 920 364" fill="none" stroke="#15803D" stroke-width="20" stroke-linecap="round" opacity="0.22"/>
+      </g>
+      <!-- Tiny understated notch chip -->
+      <rect x="252" y="396" width="84" height="58" rx="18" transform="rotate(-7 294 425)" fill="#1C1C1E" opacity="0.12"/>
+    
+</svg>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      <linearGradient id="bg16" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#2563EB"/>
+        <stop offset="100%" stop-color="#1E3A8A"/>
+      </linearGradient>
+      <filter id="sh16" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#0B1B4D" flood-opacity="0.4"/>
+      </filter>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="url(#bg16)"/>
+      <!-- Card peeking from behind wallet -->
+      <rect x="242" y="246" width="460" height="220" rx="52" transform="rotate(-5 472 356)" fill="#93C5FD"/>
+      <!-- Main crisp white wallet body -->
+      <rect x="172" y="312" width="656" height="464" rx="92" fill="#FFFFFF" filter="url(#sh16)"/>
+      <!-- Inner subtle border -->
+      <rect x="218" y="358" width="564" height="372" rx="58" fill="#F1F5F9"/>
+      <!-- Bold navy numeral 1 -->
+      <path d="M312 478 L398 418 L466 418 L466 672 L384 672 L384 504 L312 544 Z" fill="#1E3A8A"/>
+      <!-- Sleek emerald clasp strap on the right -->
+      <rect x="614" y="458" width="240" height="172" rx="58" fill="#059669" filter="url(#sh16)"/>
+      <circle cx="702" cy="544" r="34" fill="#D1FAE5"/>
+    
+</svg>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#09090B"/>
+      <path d="M168 416 C220 396 262 350 276 286 L276 632 C276 696 318 734 368 734 C418 734 452 690 478 616 L526 470 C538 436 558 436 570 470 L618 616 C644 690 678 734 728 734 C784 734 834 686 834 614 L834 318" fill="none" stroke="#FFFFFF" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Clean electric lime accent strokes tracing inner curve valleys -->
+      <path d="M318 708 C346 742 390 742 418 708" fill="none" stroke="#B6FF3B" stroke-width="76" stroke-linecap="round"/>
+      <path d="M678 708 C706 742 750 742 778 708" fill="none" stroke="#B6FF3B" stroke-width="76" stroke-linecap="round"/>
+    
+</svg>

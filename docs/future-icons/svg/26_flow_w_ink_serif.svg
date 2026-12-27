@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#FAF7F2"/>
+      <!-- Thick tapered flowing W stroke with crisp editorial terminals -->
+      <path d="M168 322 C228 322 252 346 270 406 L342 642 C352 674 374 682 396 654 L490 478 C504 452 522 452 536 478 L630 654 C652 682 674 674 684 642 L756 406 C774 346 798 322 856 322 L856 356 C826 368 812 390 802 428 L722 688 C706 738 666 756 626 736 C598 722 578 696 558 656 L512 566 L466 656 C446 696 426 722 398 736 C358 756 318 738 302 688 L222 428 C212 390 198 368 168 356 Z" fill="#111827"/>
+      <!-- Hairline brass rule beneath -->
+      <rect x="336" y="790" width="352" height="10" rx="5" fill="#B45309" opacity="0.55"/>
+    
+</svg>

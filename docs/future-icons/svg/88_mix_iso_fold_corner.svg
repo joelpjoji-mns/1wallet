@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#F5F3EE"/>
+      <!-- 3-panel folded dark slate slab -->
+      <polygon points="184,296 400,224 400,744 184,816" fill="#0F172A"/>
+      <polygon points="400,224 624,296 624,816 400,744" fill="#1E293B"/>
+      <polygon points="624,296 840,224 840,744 624,816" fill="#334155"/>
+      <!-- Electric blue corner lift top-right -->
+      <polygon points="624,296 840,224 840,420" fill="#2563EB"/>
+      <!-- Crisp white 1 on front left panel -->
+      <path d="M236 462 L292 422 L338 422 L338 648 L278 648 L278 492 L236 520 Z" fill="#FFFFFF"/>
+      <!-- White crease highlight bar -->
+      <circle cx="512" cy="548" r="24" fill="#60A5FA"/>
+    
+</svg>

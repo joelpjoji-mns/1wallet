@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      <linearGradient id="bg01" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#0D1F3C"/>
+        <stop offset="100%" stop-color="#071122"/>
+      </linearGradient>
+      <linearGradient id="em01" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#34F5B1"/>
+        <stop offset="100%" stop-color="#059669"/>
+      </linearGradient>
+      <filter id="sh01" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000" flood-opacity="0.45"/>
+      </filter>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="url(#bg01)"/>
+      <circle cx="800" cy="210" r="320" fill="#10B981" opacity="0.08"/>
+      <g filter="url(#sh01)">
+        <!-- Flag of the 1 -->
+        <polygon points="154,358 258,286 258,390 154,432" fill="url(#em01)"/>
+        <!-- Combined 1 + W strokes -->
+        <polygon points="222,286 306,286 306,738 222,738" fill="#FFFFFF"/>
+        <polygon points="222,738 306,738 492,380 434,344" fill="#E2E8F0"/>
+        <polygon points="434,344 514,344 654,738 574,738" fill="#FFFFFF"/>
+        <polygon points="574,738 654,738 830,286 742,286" fill="url(#em01)"/>
+        <!-- Clean peak fold notch -->
+        <polygon points="434,344 514,344 474,438" fill="#10D68A"/>
+      </g>
+    
+</svg>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#E6F7F1"/>
+      <!-- Stacked playful cards peeking above -->
+      <rect x="244" y="236" width="440" height="220" rx="48" transform="rotate(-7 464 346)" fill="#F97316" opacity="0.85"/>
+      <rect x="292" y="264" width="460" height="220" rx="48" transform="rotate(4 522 374)" fill="#38BDF8"/>
+      <!-- Deep teal rounded wallet body -->
+      <rect x="176" y="346" width="672" height="456" rx="96" fill="#0F766E"/>
+      <!-- Bright cream clasp -->
+      <rect x="656" y="498" width="212" height="152" rx="52" fill="#CCFBF1"/>
+      <circle cx="732" cy="574" r="26" fill="#0F766E"/>
+      <!-- Crisp white 1 -->
+      <path d="M294 494 L374 434 L436 434 L436 694 L356 694 L356 516 L294 556 Z" fill="#FFFFFF"/>
+    
+</svg>

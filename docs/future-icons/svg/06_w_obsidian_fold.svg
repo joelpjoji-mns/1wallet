@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+      <linearGradient id="bg06" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#1A1D24"/>
+        <stop offset="100%" stop-color="#0B0D11"/>
+      </linearGradient>
+      <linearGradient id="p1_06" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="100%" stop-color="#CBD5E1"/>
+      </linearGradient>
+      <linearGradient id="p2_06" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#94A3B8"/>
+        <stop offset="100%" stop-color="#475569"/>
+      </linearGradient>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="url(#bg06)"/>
+      <!-- Back wallet card peeking from inside W -->
+      <rect x="256" y="242" width="512" height="220" rx="44" fill="#10B981" opacity="0.92"/>
+      <!-- Left wing -->
+      <path d="M168 358 C168 324 198 300 232 308 L512 468 L512 738 L220 676 C190 670 168 644 168 614 Z" fill="url(#p1_06)"/>
+      <!-- Right wing -->
+      <path d="M856 358 C856 324 826 300 792 308 L512 468 L512 738 L804 676 C834 670 856 644 856 614 Z" fill="url(#p2_06)"/>
+      <!-- Crisp center W crease highlight -->
+      <polygon points="512,468 370,708 512,738" fill="#E2E8F0" opacity="0.45"/>
+      <!-- Inner gold clasp dot -->
+      <circle cx="512" cy="568" r="34" fill="#F59E0B"/>
+      <circle cx="512" cy="568" r="14" fill="#FEF3C7"/>
+    
+</svg>

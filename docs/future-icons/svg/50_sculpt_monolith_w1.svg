@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#EEEDE9"/>
+      <!-- Perfectly symmetric monumental rounded black W monolith -->
+      <path d="M180 318 C180 284 208 256 242 256 L300 256 C332 256 358 278 364 310 L398 474 C402 496 428 498 438 478 L468 398 C482 362 542 362 556 398 L586 478 C596 498 622 496 626 474 L660 310 C666 278 692 256 724 256 L782 256 C816 256 844 284 844 318 L844 436 C844 640 718 782 512 782 C306 782 180 640 180 436 Z" fill="#111111"/>
+      <!-- Crisp optically centered stone negative-space 1 -->
+      <path d="M446 520 L506 478 L548 478 L548 708 L494 708 L494 540 L446 568 Z" fill="#EEEDE9"/>
+    
+</svg>

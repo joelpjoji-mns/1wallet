@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0B5D4A"/>
+      <!-- Mint flowing W nestled alongside -->
+      <path d="M404 374 C428 374 446 402 460 462 L506 648 C520 704 548 708 574 654 L634 522 L694 654 C720 708 748 704 762 648 L808 462 C822 402 840 374 864 374" fill="none" stroke="#A7F3D0" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Confident curved white 1 anchoring left -->
+      <path d="M168 386 C230 370 264 330 278 272 L352 272 L352 612 C352 666 378 696 426 696 L426 756 C322 756 262 706 262 598 L262 414 L168 438 Z" fill="#FFFFFF"/>
+    
+</svg>

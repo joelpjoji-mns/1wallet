@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#B84A39"/>
+      <!-- Left thick rounded U-arch -->
+      <path d="M220 318 L220 558 C220 656 294 734 388 734 C482 734 556 656 556 558 L556 392" fill="none" stroke="#F5E9DC" stroke-width="96" stroke-linecap="round"/>
+      <!-- Crisp terracotta knockout gap behind front right arch -->
+      <path d="M468 392 L468 558 C468 656 542 734 636 734 C730 734 804 656 804 558 L804 318" fill="none" stroke="#B84A39" stroke-width="132" stroke-linecap="round"/>
+      <!-- Right overlapping bright cream U-arch -->
+      <path d="M468 392 L468 558 C468 656 542 734 636 734 C730 734 804 656 804 558 L804 318" fill="none" stroke="#FFFFFF" stroke-width="96" stroke-linecap="round"/>
+    
+</svg>

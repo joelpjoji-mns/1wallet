@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#10151C"/>
+      <g transform="translate(512,626) scale(1,0.56) rotate(-52)">
+        <rect x="-240" y="-156" width="480" height="312" rx="46" fill="#059669"/>
+      </g>
+      <g transform="translate(512,526) scale(1,0.56) rotate(-44)">
+        <rect x="-240" y="-156" width="480" height="312" rx="46" fill="#38BDF8"/>
+      </g>
+      <g transform="translate(512,424) scale(1,0.56) rotate(-36)">
+        <rect x="-240" y="-156" width="480" height="312" rx="46" fill="#FFFFFF"/>
+        <text x="0" y="68" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="198" letter-spacing="-10" fill="#10151C">1W</text>
+      </g>
+    
+</svg>

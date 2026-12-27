@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0D1B2A"/>
+      <!-- Minimal rising half-sun disc -->
+      <path d="M276 508 A236 236 0 0 1 748 508 Z" fill="#FDE68A"/>
+      <!-- Crisp serene horizon bar -->
+      <rect x="168" y="528" width="688" height="22" rx="11" fill="#FFFFFF"/>
+      <!-- Two flowing dusk-blue/silver reflection ripples echoing W -->
+      <path d="M236 616 Q374 712 512 616 Q650 712 788 616" fill="none" stroke="#93C5FD" stroke-width="38" stroke-linecap="round"/>
+      <path d="M312 722 Q412 788 512 722 Q612 788 712 722" fill="none" stroke="#60A5FA" stroke-width="28" stroke-linecap="round" opacity="0.65"/>
+    
+</svg>

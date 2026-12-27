@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#1D2026"/>
+      <!-- Rounded wallet perimeter track -->
+      <rect x="196" y="256" width="632" height="512" rx="136" fill="none" stroke="#E2E8F0" stroke-width="26" stroke-dasharray="26 24"/>
+      <!-- Solid closed side of track -->
+      <path d="M196 392 C196 316 256 256 332 256 L512 256" fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round"/>
+      <!-- Sleek brushed-amber zipper pull resting atop -->
+      <rect x="478" y="206" width="76" height="100" rx="22" fill="#F59E0B"/>
+      <rect x="472" y="274" width="88" height="220" rx="34" fill="#FDE68A"/>
+      <circle cx="516" cy="430" r="18" fill="#1D2026"/>
+    
+</svg>

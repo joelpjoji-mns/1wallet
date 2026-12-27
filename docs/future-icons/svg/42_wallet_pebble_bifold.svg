@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#F6F2EB"/>
+      <!-- Main organic pebble wallet shape -->
+      <rect x="172" y="232" width="680" height="560" rx="164" fill="#1E2022"/>
+      <!-- Sage interior revealing through clean diagonal S-curve fold -->
+      <path d="M172 528 C332 414 486 656 852 468 L852 396 C852 304 778 232 688 232 L336 232 C246 232 172 304 172 396 Z" fill="#84A98C" opacity="0.24"/>
+      <path d="M172 544 C352 434 522 652 852 486" fill="none" stroke="#F6F2EB" stroke-width="26" stroke-linecap="round"/>
+      <!-- Small warm brass snap circle -->
+      <circle cx="708" cy="614" r="38" fill="#D4A373"/>
+    
+</svg>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#E7EFE8"/>
+      <!-- Tucked crisp cream note card -->
+      <rect x="266" y="216" width="492" height="464" rx="52" fill="#FFFFFF"/>
+      <!-- Symmetric single-wire paperclip forming an unmistakable clean W -->
+      <path d="M236 334 L236 626 C236 704 298 764 374 764 C450 764 512 704 512 626 L512 458 M512 458 L512 626 C512 704 574 764 650 764 C726 764 788 704 788 626 L788 334" fill="none" stroke="#18362B" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Subtle top loop connecting inward like a paperclip clasp -->
+      <path d="M512 458 C512 396 462 346 400 346" fill="none" stroke="#18362B" stroke-width="52" stroke-linecap="round" opacity="0"/>
+    
+</svg>

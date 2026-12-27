@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#090A0D"/>
+      <!-- Subtle folded wallet card backing -->
+      <rect x="220" y="216" width="584" height="260" rx="68" fill="#10B981"/>
+      <!-- Rounded dark-trimmed white wallet body -->
+      <rect x="172" y="302" width="680" height="504" rx="112" fill="#FFFFFF"/>
+      <!-- Crisp obsidian continuous curved 1W carved inside -->
+      <path d="M276 472 C316 456 346 426 358 386 L358 648 C358 692 388 718 424 718 C460 718 484 688 504 636 L542 532 C550 510 564 510 572 532 L610 636 C630 688 654 718 690 718 C728 718 760 686 760 638 L760 442" fill="none" stroke="#090A0D" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+    
+</svg>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#121A2A"/>
+      <g transform="translate(0,12)">
+        <!-- Left extruded leg -->
+        <polygon points="184,324 274,274 378,568 288,618" fill="#FFFFFF"/>
+        <polygon points="288,618 378,568 416,676 326,726" fill="#93C5FD"/>
+        <!-- Center left back slope -->
+        <polygon points="326,726 416,676 558,348 468,398" fill="#2563EB"/>
+        <!-- Center right sunlit slope -->
+        <polygon points="468,398 558,348 698,676 608,726" fill="#FFFFFF"/>
+        <!-- Right shadow leg -->
+        <polygon points="608,726 698,676 840,274 750,324" fill="#3B82F6"/>
+        <!-- Subtle top bevel caps -->
+        <polygon points="184,324 274,274 234,250 144,300" fill="#E2E8F0"/>
+        <polygon points="750,324 840,274 800,250 710,300" fill="#93C5FD"/>
+      </g>
+    
+</svg>

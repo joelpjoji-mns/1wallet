@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#1E40AF"/>
+      <!-- 4 crisp alternating folded vertical planes creating an accordion W -->
+      <polygon points="168,316 340,248 340,708 168,776" fill="#FFFFFF"/>
+      <polygon points="340,248 512,316 512,776 340,708" fill="#BFDBFE"/>
+      <polygon points="512,316 684,248 684,708 512,776" fill="#FFFFFF"/>
+      <polygon points="684,248 856,316 856,776 684,708" fill="#60A5FA"/>
+      <!-- Crisp minimal dot stamp on front fold -->
+      <circle cx="254" cy="596" r="22" fill="#1E40AF"/>
+    
+</svg>

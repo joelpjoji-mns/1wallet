@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0E3A40"/>
+      <!-- Soft coral curved inner card peeking above wave -->
+      <path d="M214 396 C214 316 278 252 358 252 L666 252 C746 252 810 316 810 396 L810 512 L214 512 Z" fill="#EE7B64"/>
+      <!-- Cream card layer slightly lower -->
+      <path d="M188 430 C188 370 236 322 296 322 L728 322 C788 322 836 370 836 430 L836 530 L188 530 Z" fill="#9BD1CE"/>
+      <!-- Front organic S-wave wallet pocket -->
+      <path d="M168 476 C312 396 426 576 588 518 C696 478 784 410 856 446 L856 686 C856 764 794 826 716 826 L308 826 C230 826 168 764 168 686 Z" fill="#FAF6EF"/>
+      <!-- Minimal teal clasp pill -->
+      <rect x="656" y="616" width="128" height="44" rx="22" fill="#0E3A40"/>
+    
+</svg>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#F6F4EF"/>
+      <path d="M358 184 A360 360 0 0 0 358 840" fill="none" stroke="#111827" stroke-width="32" stroke-linecap="round"/>
+      <path d="M666 184 A360 360 0 0 1 666 840" fill="none" stroke="#111827" stroke-width="32" stroke-linecap="round"/>
+      <circle cx="512" cy="156" r="18" fill="#1D4ED8"/>
+      <circle cx="512" cy="868" r="18" fill="#1D4ED8"/>
+      <!-- Curved ultramarine 1 + black flowing W -->
+      <path d="M258 432 C304 420 338 390 348 340 L414 340 L414 668 L342 668 L342 456 L258 476 Z" fill="#1D4ED8"/>
+      <path d="M454 380 C464 566 490 676 534 676 C568 676 590 618 612 528 C634 618 656 676 690 676 C734 676 760 566 770 380" fill="none" stroke="#111827" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+    
+</svg>

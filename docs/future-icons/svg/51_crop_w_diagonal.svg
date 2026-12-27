@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0B1210"/>
+      <g transform="rotate(-18 512 512)">
+        <path d="M-40 280 L110 280 L236 690 L388 300 L536 300 L688 690 L814 280 L964 280 L768 820 L622 820 L462 436 L302 820 L156 820 Z" fill="#F5F3EC"/>
+        <rect x="-40" y="232" width="1080" height="20" fill="#10B981"/>
+      </g>
+    
+</svg>

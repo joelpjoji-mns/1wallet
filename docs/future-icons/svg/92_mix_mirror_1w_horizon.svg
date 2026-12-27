@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+  </defs>
+  
+      <rect width="1024" height="1024" fill="#0D1B2A"/>
+      <path d="M266 516 A246 246 0 0 1 758 516 Z" fill="#FDE68A"/>
+      <!-- Crisp dark navy 1 emerging cleanly from rising sun -->
+      <path d="M432 374 L498 326 L548 326 L548 516 L478 516 L478 400 L432 428 Z" fill="#0D1B2A"/>
+      <rect x="168" y="528" width="688" height="18" rx="9" fill="#FFFFFF"/>
+      <!-- Reflected wavy W below horizon -->
+      <path d="M240 618 Q376 720 512 618 Q648 720 784 618" fill="none" stroke="#7DD3FC" stroke-width="38" stroke-linecap="round"/>
+      <path d="M324 728 Q418 794 512 728 Q606 794 700 728" fill="none" stroke="#38BDF8" stroke-width="26" stroke-linecap="round" opacity="0.6"/>
+    
+</svg>
