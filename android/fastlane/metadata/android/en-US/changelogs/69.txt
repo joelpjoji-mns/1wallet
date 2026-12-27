@@ -1,0 +1,2 @@
+• Centered the flared 1W app icon horizontally and adjusted its scale (-4%) for balanced margins
+• Updated adaptive icon foreground, splash assets, Google Play 512x512 icon, and feature graphic to match

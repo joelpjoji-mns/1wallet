@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.69',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.69',
+    versionCode: 69,
+    runtimeVersion: '1.0.69',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T12:55:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Centered the flared 1W app icon horizontally and adjusted its scale (-4%) for balanced padding across Android, iOS, web, and splash screens',
+      ],
+      bugFixes: const [],
+      notes: const [
+        'Updated adaptive foreground (0.75 scale), Google Play 512x512 icon, and feature graphic to match.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.68',
     platform: 'android',
     channel: 'stable',
