@@ -633,7 +633,7 @@ class RecentRecordsHomeWidget extends ConsumerWidget {
           ? 'Filtered by ${selectedAccount.name}'
           : null,
       icon: Icons.format_list_bulleted_rounded,
-      iconColor: Theme.of(context).colorScheme.error,
+      iconColor: Theme.of(context).colorScheme.primary,
       actionLabel: 'View',
       onAction: () => openHistoryFromWidget(
         ref,
@@ -913,7 +913,7 @@ class _BalanceTrendHomeWidgetState
           title: 'Balance trend',
           subtitle: fallbackSubtitle,
           icon: Icons.bar_chart_rounded,
-          iconColor: scheme.tertiary,
+          iconColor: scheme.primary,
           headerTrailing: _buildDropdown(),
           child: const SizedBox(
             height: _chartHeight,
@@ -934,7 +934,7 @@ class _BalanceTrendHomeWidgetState
           title: 'Balance trend',
           subtitle: fallbackSubtitle,
           icon: Icons.bar_chart_rounded,
-          iconColor: scheme.tertiary,
+          iconColor: scheme.primary,
           headerTrailing: _buildDropdown(),
           child: const SizedBox(
             height: _chartHeight,
@@ -957,7 +957,7 @@ class _BalanceTrendHomeWidgetState
         title: 'Balance trend',
         subtitle: fallbackSubtitle,
         icon: Icons.bar_chart_rounded,
-        iconColor: scheme.tertiary,
+        iconColor: scheme.primary,
         headerTrailing: _buildDropdown(),
         child: const SizedBox(
           height: _chartHeight,
@@ -1024,7 +1024,7 @@ class _BalanceTrendHomeWidgetState
         title: 'Balance trend',
         subtitle: fallbackSubtitle,
         icon: Icons.bar_chart_rounded,
-        iconColor: scheme.tertiary,
+        iconColor: scheme.primary,
         headerTrailing: _buildDropdown(),
         child: const SizedBox(
           height: _chartHeight,
@@ -1178,7 +1178,7 @@ class _BalanceTrendHomeWidgetState
         title: 'Balance trend',
         subtitle: subtitle,
         icon: Icons.bar_chart_rounded,
-        iconColor: scheme.tertiary,
+        iconColor: scheme.primary,
         headerTrailing: _buildDropdown(),
         child: GestureDetector(
           onHorizontalDragUpdate: (details) {
@@ -1973,7 +1973,7 @@ class _CurrencyValuesHomeWidgetState
       title: 'Currency calculator',
       subtitle: 'Live conversions',
       icon: Icons.calculate_outlined,
-      iconColor: scheme.tertiary,
+      iconColor: scheme.primary,
       actionLabel: 'Rates',
       onAction: () => context.push('/currencies'),
       child: Column(
@@ -2210,7 +2210,7 @@ class UpcomingDueHomeWidget extends ConsumerWidget {
           ? '$dueTodayCount payment${dueTodayCount > 1 ? 's' : ''} due today'
           : 'Scheduled payments and bills',
       icon: Icons.event_available_outlined,
-      iconColor: Theme.of(context).colorScheme.secondary,
+      iconColor: Theme.of(context).colorScheme.primary,
       actionLabel: 'Open',
       onAction: () => context.push('/recurring'),
       dateFilter: period,
@@ -2514,7 +2514,7 @@ class AccountGroupsHomeWidget extends StatelessWidget {
                 'in ${allGroups.length} '
                 '${allGroups.length == 1 ? 'group' : 'groups'}',
       icon: Icons.account_tree_outlined,
-      iconColor: scheme.secondary,
+      iconColor: scheme.primary,
       child: groups.isEmpty
           ? const EmptyState(
               icon: Icons.account_tree_outlined,
@@ -2600,7 +2600,7 @@ class _AccountGroupRow extends StatelessWidget {
                         maxLines: 1,
                         style: textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w900,
-                          color: negative ? scheme.error : scheme.onSurface,
+                          color: negative ? scheme.error : scheme.tertiary,
                         ),
                       ),
                     ),
@@ -2622,7 +2622,7 @@ class _AccountGroupRow extends StatelessWidget {
                     child: HomeLiveProgressBar(
                       progress: share.clamp(0.0, 1.0),
                       color: tone,
-                      height: 4,
+                      height: 8,
                     ),
                   ),
                 ],
@@ -2662,7 +2662,7 @@ class TopCategoriesHomeWidget extends ConsumerWidget {
       state: state,
       title: 'Categories',
       icon: Icons.category_outlined,
-      iconColor: Theme.of(context).colorScheme.error,
+      iconColor: Theme.of(context).colorScheme.primary,
       actionLabel: 'Records',
       onOpenHistory: (categoryIds) => openHistoryFromWidget(
         ref,
@@ -2846,10 +2846,8 @@ class _CategoryItemWidget extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w900,
                         color: item.amountMinor > 0
-                            ? scheme.primary
-                            : item.amountMinor < 0
-                            ? scheme.error
-                            : null,
+                            ? scheme.tertiary
+                            : scheme.error,
                       ),
                     ),
                     if (hasChildren) ...[

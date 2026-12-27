@@ -1,0 +1,3 @@
+• Unified top-left header icon colors across all Home widgets to match the active theme
+• Categories and Account Groups now show positive numbers in green and negative numbers in red
+• Matched Account Groups progress bar thickness to Categories (8dp)

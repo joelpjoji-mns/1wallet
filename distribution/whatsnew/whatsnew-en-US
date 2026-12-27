@@ -1,2 +1,3 @@
-• Removed the 4-release cap in the in-app What's New sheet so the full release history is scrollable
-• Updated subtitle to "Full release history & improvements"
+• Unified top-left header icon colors across all Home widgets to match the active theme
+• Categories and Account Groups now show positive numbers in green and negative numbers in red
+• Matched Account Groups progress bar thickness to Categories (8dp)

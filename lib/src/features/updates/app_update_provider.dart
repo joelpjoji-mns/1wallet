@@ -181,6 +181,29 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.75',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.75',
+    versionCode: 75,
+    runtimeVersion: '1.0.75',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-27T17:01:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Unified top-left header icon colors across all Home widgets to match the active theme color',
+        'Updated Categories and Account Groups amounts to show green for positive values and red for negative values',
+        'Increased Account Groups progress bar thickness to match the Categories tile (8dp)',
+      ],
+      bugFixes: const [],
+      notes: const [],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.74',
     platform: 'android',
     channel: 'stable',
