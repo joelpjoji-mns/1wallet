@@ -29,9 +29,35 @@ import android.view.WindowManager
 import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        @Volatile
+        private var activeInstance: java.lang.ref.WeakReference<MainActivity>? = null
+
+        fun notifyCaptureDismissed(candidateId: String) {
+            val activity = activeInstance?.get() ?: return
+            activity.runOnUiThread {
+                activity.methodChannel?.invokeMethod("onCaptureDismissed", candidateId)
+            }
+        }
+    }
+
 	private val CHANNEL = "com.joelpjoji.one.wallet/sms"
     private var initialRoute: String? = null
     private var methodChannel: MethodChannel? = null
+
+    private fun cancelRequestedNotification(intent: Intent?) {
+        val notificationId = intent?.getIntExtra(
+            CaptureNotificationHelper.EXTRA_CANCEL_NOTIFICATION_ID,
+            -1,
+        ) ?: -1
+        if (notificationId >= 0) {
+            try {
+                val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.cancel(notificationId)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private fun sanitizeInternalRoute(candidate: String?): String? {
         val trimmed = candidate?.trim() ?: return null
@@ -81,9 +107,18 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         applySecureWindowFlag()
         setHighRefreshRate()
+        activeInstance = java.lang.ref.WeakReference(this)
+        cancelRequestedNotification(intent)
         initialRoute = extractRoute(intent)
         val widgetContext = applicationContext
         WalletWidgets.background { WalletWidgetProvider.removeLegacyBitmaps(widgetContext) }
+    }
+
+    override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -125,6 +160,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        cancelRequestedNotification(intent)
         val route = extractRoute(intent)
         if (route != null) {
             initialRoute = route
@@ -149,6 +185,15 @@ class MainActivity : FlutterFragmentActivity() {
                         "quarantined" -> CaptureQueue.quarantined(this, requireNotNull(owner))
                         "assignLegacy" -> { CaptureQueue.assignLegacy(this, requireNotNull(owner)); null }
                         "purge" -> { CaptureQueue.purge(this, requireNotNull(owner)); null }
+                        "pendingDismissals" -> CaptureQueue.pendingDismissals(this, requireNotNull(owner))
+                        "acknowledgeDismissals" -> {
+                            CaptureQueue.acknowledgeDismissals(
+                                this,
+                                requireNotNull(owner),
+                                requireNotNull(call.argument<List<String>>("ids")),
+                            )
+                            null
+                        }
                         "append" -> CaptureQueue.append(this, requireNotNull(call.argument<String>("source")),
                             JSONObject(requireNotNull(call.argument<String>("payload"))), requireNotNull(owner))
                         else -> throw IllegalArgumentException("Unknown capture queue operation")

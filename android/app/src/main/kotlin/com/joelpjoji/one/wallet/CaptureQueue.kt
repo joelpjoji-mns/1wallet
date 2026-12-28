@@ -21,18 +21,24 @@ object CaptureQueue {
         if (helper == null) helper = Store(context.applicationContext)
         return helper!!.writableDatabase
     }
-    private class Store(context: Context) : SQLiteOpenHelper(context, "capture_queue.db", null, 2) {
+    private class Store(context: Context) : SQLiteOpenHelper(context, "capture_queue.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE configuration (singleton INTEGER PRIMARY KEY CHECK(singleton=1), owner TEXT, revision INTEGER NOT NULL DEFAULT 0, settings TEXT NOT NULL DEFAULT '{}')")
             db.execSQL("INSERT INTO configuration(singleton,owner) VALUES(1,NULL)")
             db.execSQL("CREATE TABLE entries (id TEXT PRIMARY KEY, source TEXT NOT NULL, owner TEXT, payload TEXT NOT NULL, state TEXT NOT NULL, error TEXT, created INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX pending_owner ON entries(owner,source,state,created)")
+            db.execSQL("CREATE TABLE dismissed_candidates (candidate_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL)")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (oldVersion == 1 && newVersion == 2) {
+            if (oldVersion == 1 && newVersion >= 2) {
                 db.execSQL("ALTER TABLE configuration ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE configuration ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
-            } else throw IllegalStateException("Unsupported capture queue upgrade")
+            } else if (oldVersion < 1) {
+                throw IllegalStateException("Unsupported capture queue upgrade")
+            }
+            if (oldVersion < 3 && newVersion >= 3) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS dismissed_candidates (candidate_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL)")
+            }
         }
     }
     fun owner(context: Context): String? =
@@ -75,20 +81,69 @@ object CaptureQueue {
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun append(context: Context, source: String, payload: JSONObject, expectedOwner: String, expectedRevision: Long? = null): Boolean {
+    fun append(context: Context, source: String, payload: JSONObject, expectedOwner: String, expectedRevision: Long? = null): Boolean =
+        appendReturningId(context, source, payload, expectedOwner, expectedRevision) != null
+
+    fun appendReturningId(context: Context, source: String, payload: JSONObject, expectedOwner: String, expectedRevision: Long? = null): String? {
         val db = database(context)
         db.beginTransaction()
         try {
             val configuration = configuration(context)
             if (configuration?.owner != expectedOwner ||
-                (expectedRevision != null && configuration.revision != expectedRevision)) return false
+                (expectedRevision != null && configuration.revision != expectedRevision)) return null
+            val id = UUID.randomUUID().toString()
+            val storedPayload = JSONObject(payload.toString())
+            if (!storedPayload.has("candidateId")) {
+                storedPayload.put("candidateId", "cap_$id")
+            }
             db.insertOrThrow("entries", null, ContentValues().apply {
-                put("id", UUID.randomUUID().toString()); put("source", source)
-                put("owner", expectedOwner); put("payload", payload.toString())
+                put("id", id); put("source", source)
+                put("owner", expectedOwner); put("payload", storedPayload.toString())
                 put("state", "pending"); put("created", System.currentTimeMillis())
             })
             db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    fun dismiss(context: Context, owner: String, entryId: String, candidateId: String): Boolean {
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            val currentOwner = this.owner(context)
+            if (currentOwner != owner) return false
+            db.update("entries", ContentValues().apply {
+                put("state", "dismissed")
+            }, "owner=? AND id=? AND state='pending'", arrayOf(owner, entryId))
+            db.insertWithOnConflict("dismissed_candidates", null, ContentValues().apply {
+                put("candidate_id", candidateId)
+                put("owner", owner)
+                put("created", System.currentTimeMillis())
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
             return true
+        } finally { db.endTransaction() }
+    }
+
+    fun pendingDismissals(context: Context, owner: String): List<String> =
+        database(context).rawQuery(
+            "SELECT candidate_id FROM dismissed_candidates WHERE owner=? ORDER BY created,candidate_id LIMIT 100",
+            arrayOf(owner)
+        ).use { cursor ->
+            val result = mutableListOf<String>()
+            while (cursor.moveToNext()) result.add(cursor.getString(0))
+            result
+        }
+
+    fun acknowledgeDismissals(context: Context, owner: String, candidateIds: List<String>) {
+        if (candidateIds.isEmpty()) return
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            for (candidateId in candidateIds) {
+                db.delete("dismissed_candidates", "owner=? AND candidate_id=?", arrayOf(owner, candidateId))
+            }
+            db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
     fun migrate(context: Context) {
@@ -159,6 +214,12 @@ object CaptureQueue {
         } finally { db.endTransaction() }
     }
     fun purge(context: Context, owner: String) {
-        database(context).delete("entries", "owner=?", arrayOf(owner))
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            db.delete("entries", "owner=?", arrayOf(owner))
+            db.delete("dismissed_candidates", "owner=?", arrayOf(owner))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 }

@@ -219,7 +219,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
         horizontal: AppSpacing.sm,
         vertical: AppSpacing.sm * 0.75,
       ),
-      decoration: AppSurfaces.panel(context, color: scheme.surface),
+      decoration: AppSurfaces.panel(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2797,7 +2797,6 @@ class _CategoryItemWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final hasChildren = item.subcategories.isNotEmpty;
-    final color = item.color ?? scheme.error;
     final netTone = item.amountMinor > 0 ? positiveTone(context) : scheme.error;
     final progress = totalSpend == 0
         ? 0.0
@@ -2822,7 +2821,7 @@ class _CategoryItemWidget extends StatelessWidget {
                       width: 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: color,
+                        color: netTone,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -2888,7 +2887,10 @@ class _CategoryItemWidget extends StatelessWidget {
             padding: const EdgeInsets.only(left: AppSpacing.sm),
             decoration: BoxDecoration(
               border: Border(
-                left: BorderSide(color: color.withAlphaFactor(0.35), width: 2),
+                left: BorderSide(
+                  color: netTone.withAlphaFactor(0.35),
+                  width: 2,
+                ),
               ),
             ),
             child: Column(
@@ -2941,7 +2943,9 @@ class _CategoryItemWidget extends StatelessWidget {
                                 width: 6,
                                 height: 6,
                                 decoration: BoxDecoration(
-                                  color: sub.color ?? color,
+                                  color: sub.amountMinor > 0
+                                      ? positiveTone(context)
+                                      : scheme.error,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -3617,12 +3621,10 @@ class DashboardCard extends StatelessWidget {
       ),
     );
 
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     if (isAmoled) {
       return Container(
         padding: const EdgeInsets.all(AppSpacing.lg),
-        decoration: AppSurfaces.panel(context, color: scheme.surface),
+        decoration: AppSurfaces.panel(context),
         child: inner,
       );
     }

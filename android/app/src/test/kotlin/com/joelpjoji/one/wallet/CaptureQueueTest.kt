@@ -72,4 +72,87 @@ class CaptureQueueTest {
         assertTrue(CaptureQueue.pending(context, "sms", "owner-a").isEmpty())
         assertEquals(1, CaptureQueue.quarantined(context, "owner-a"))
     }
+
+    @Test fun appendReturningIdAssignsCandidateIdAndDismissTracksAcrossQueueAndApp() {
+        val entryId = CaptureQueue.appendReturningId(
+            context,
+            "notification",
+            JSONObject("""{"body":"Paid USD 12.50 at Cafe"}"""),
+            "owner-a",
+        )!!
+        val expectedCandidateId = "cap_$entryId"
+        val pending = CaptureQueue.pending(context, "notification", "owner-a")
+        assertEquals(1, pending.size)
+        val payload = JSONObject(pending.single()["payload"]!!)
+        assertEquals(expectedCandidateId, payload.getString("candidateId"))
+
+        assertTrue(CaptureQueue.dismiss(context, "owner-a", entryId, expectedCandidateId))
+        assertTrue(CaptureQueue.pending(context, "notification", "owner-a").isEmpty())
+        assertEquals(listOf(expectedCandidateId), CaptureQueue.pendingDismissals(context, "owner-a"))
+
+        // Wrong owner cannot acknowledge another owner's dismissal.
+        CaptureQueue.acknowledgeDismissals(context, "owner-b", listOf(expectedCandidateId))
+        assertEquals(listOf(expectedCandidateId), CaptureQueue.pendingDismissals(context, "owner-a"))
+
+        CaptureQueue.acknowledgeDismissals(context, "owner-a", listOf(expectedCandidateId))
+        assertTrue(CaptureQueue.pendingDismissals(context, "owner-a").isEmpty())
+    }
+
+    @Test fun nativeWordAndBlockPatternMatchingMatchesDartRules() {
+        // Short words (<=3 chars) use word boundaries.
+        assertNull(CaptureNotificationHelper.findMatchingWord("footprint", listOf("otp")))
+        assertEquals("otp", CaptureNotificationHelper.findMatchingWord("your otp is 1234", listOf("otp")))
+        // Longer words (>3 chars) use substring match just like Dart's _findMatchingWord.
+        assertEquals(
+            "reminder",
+            CaptureNotificationHelper.findMatchingWord("monthly reminders sent", listOf("reminder")),
+        )
+        assertEquals(
+            "statement",
+            CaptureNotificationHelper.findMatchingWord("your statements are ready", listOf("statement")),
+        )
+        // Block patterns support case-insensitive regex and ignore invalid regexes.
+        assertEquals(
+            "promo|cashback",
+            CaptureNotificationHelper.findMatchingBlockPattern("Exclusive CASHBACK offer", listOf("[invalid", "promo|cashback")),
+        )
+        assertNull(CaptureNotificationHelper.findMatchingBlockPattern("Debited USD 20 at Bakery", listOf("[invalid", "promo|cashback")))
+    }
+
+    @Test fun captureNotificationIncludesConfirmAndDismissActionsAndReceiverDismisses() {
+        val entryId = CaptureQueue.appendReturningId(
+            context,
+            "sms",
+            JSONObject("""{"body":"USD 45.00 debited at Grocery"}"""),
+            "owner-a",
+        )!!
+        val candidateId = "cap_$entryId"
+        val shown = CaptureNotificationHelper.showCaptureNotification(
+            context = context,
+            title = "Transaction detected: USD 45.00",
+            text = "Account ••1234 · Tap to review and save.",
+            amount = "USD 45.00",
+            last4 = "1234",
+            owner = "owner-a",
+            entryId = entryId,
+            candidateId = candidateId,
+        )
+        assertTrue(shown)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
+        assertEquals(1, shadowNm.allNotifications.size)
+        val actions = shadowNm.allNotifications.single().actions
+        assertEquals(2, actions.size)
+        assertEquals("Confirm", actions[0].title.toString())
+        assertEquals("Dismiss", actions[1].title.toString())
+
+        val confirmIntent = org.robolectric.Shadows.shadowOf(actions[0].actionIntent).savedIntent
+        assertEquals("/add?captureCandidateId=$candidateId", confirmIntent.getStringExtra("flutter_route"))
+
+        val dismissIntent = org.robolectric.Shadows.shadowOf(actions[1].actionIntent).savedIntent
+        assertEquals(CaptureNotificationHelper.ACTION_DISMISS_CAPTURE, dismissIntent.action)
+        assertEquals(entryId, dismissIntent.getStringExtra(CaptureNotificationHelper.EXTRA_ENTRY_ID))
+        assertEquals(candidateId, dismissIntent.getStringExtra(CaptureNotificationHelper.EXTRA_CANDIDATE_ID))
+        assertEquals("owner-a", dismissIntent.getStringExtra(CaptureNotificationHelper.EXTRA_OWNER))
+    }
 }

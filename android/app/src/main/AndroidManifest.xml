@@ -66,6 +66,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".CaptureNotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.joelpjoji.one.wallet.ACTION_DISMISS_CAPTURE" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".NotificationReceiver"
             android:label="1Wallet Notification Listener"

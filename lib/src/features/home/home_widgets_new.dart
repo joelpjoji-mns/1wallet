@@ -407,7 +407,7 @@ class TagCloudHomeWidget extends ConsumerWidget {
           ? 'No tagged records in $period'
           : '${topTags.length} active tags · $period',
       icon: Icons.label_outline_rounded,
-      iconColor: scheme.tertiary,
+      iconColor: scheme.primary,
       dateFilter: period,
       onDateFilterChanged: (val) {
         final newFilters = Map<String, String>.from(
@@ -727,7 +727,7 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
       title: 'No-spend days',
       subtitle: 'Discretionary spending discipline',
       icon: Icons.local_fire_department_outlined,
-      iconColor: scheme.tertiary,
+      iconColor: scheme.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -923,7 +923,7 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
           ? 'No expenses in $period'
           : '$weekendPct% weekend · $weekdayPct% weekday',
       icon: Icons.weekend_outlined,
-      iconColor: scheme.secondary,
+      iconColor: scheme.primary,
       actionLabel: totalMinor == 0 ? null : 'Records',
       onAction: totalMinor == 0
           ? null

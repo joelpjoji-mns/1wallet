@@ -438,20 +438,46 @@ class WalletWidgetTest {
             .put("progress", 0.5)
         HomeWidgetPlugin.getData(context).edit().putString("native_widgets_v2", topCatJson.toString()).commit()
         val topCat = render(WalletWidgets.specs["TopCategoriesWidgetProvider"]!!, 360, 320)
-        val firstRowBar = topCat.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
-            .findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
+        val firstRow = topCat.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
+        val firstRowBar = firstRow.findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
         assertEquals(
             android.graphics.Color.parseColor("#137A3A"),
             firstRowBar.progressTintList?.defaultColor,
         )
+        assertEquals(
+            View.VISIBLE,
+            firstRow.findViewById<android.widget.ImageView>(R.id.wallet_row_dot).visibility,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#137A3A"),
+            WalletWidgetProvider.resolveRowToneColor(
+                specId = "top_categories",
+                explicitColor = 0xFF8B5CF6.toInt(),
+                rowTone = "positive",
+                positive = android.graphics.Color.parseColor("#137A3A"),
+                negative = android.graphics.Color.parseColor("#B3261E"),
+                accent = android.graphics.Color.parseColor("#2563EB"),
+            ),
+        )
         context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
             .edit().putString("theme_42", "dark").commit()
         val topCatDark = render(WalletWidgets.specs["TopCategoriesWidgetProvider"]!!, 360, 320)
-        val firstRowBarDark = topCatDark.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
-            .findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
+        val firstRowDark = topCatDark.findViewById<ViewGroup>(R.id.wallet_rows).getChildAt(0)
+        val firstRowBarDark = firstRowDark.findViewById<android.widget.ProgressBar>(R.id.wallet_row_progress)
         assertEquals(
             android.graphics.Color.parseColor("#8ED99F"),
             firstRowBarDark.progressTintList?.defaultColor,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#8ED99F"),
+            WalletWidgetProvider.resolveRowToneColor(
+                specId = "top_categories",
+                explicitColor = 0xFF8B5CF6.toInt(),
+                rowTone = "positive",
+                positive = android.graphics.Color.parseColor("#8ED99F"),
+                negative = android.graphics.Color.parseColor("#F2B8B5"),
+                accent = android.graphics.Color.parseColor("#93C5FD"),
+            ),
         )
     }
 

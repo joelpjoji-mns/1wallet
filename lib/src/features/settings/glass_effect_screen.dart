@@ -10,7 +10,6 @@ import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
 
@@ -87,6 +86,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
   late double _specularOpacity;
   late AppGlassFinish _currentFinish;
   bool _initialized = false;
+  bool _sliderActive = false;
 
   @override
   void initState() {
@@ -125,6 +125,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   void _commitOpticsImmediately() {
     _commitTimer?.cancel();
+    _sliderActive = false;
     ref
         .read(ledgerProvider.notifier)
         .updatePreferencesWith(
@@ -146,6 +147,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
     double? specular,
   }) {
     setState(() {
+      _sliderActive = true;
       if (blur != null) _blur = blur;
       if (opacity != null) _backgroundOpacity = opacity;
       if (refraction != null) _refractionLevel = refraction;
@@ -153,21 +155,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
     });
 
     _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 60), () {
-      if (!mounted) return;
-      ref
-          .read(ledgerProvider.notifier)
-          .updatePreferencesWith(
-            (live) => live.withComponentOptics(
-              _selectedTarget,
-              finish: _currentFinish,
-              blur: _blur,
-              backgroundOpacity: _backgroundOpacity,
-              refractionLevel: _refractionLevel,
-              specularOpacity: _specularOpacity,
-            ),
-          );
-    });
   }
 
   void _selectFinish(AppGlassFinish finish) {
@@ -182,8 +169,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
       _currentFinish = finish;
       _blur = targetBlur;
       _backgroundOpacity = targetOpacity;
-      _refractionLevel = finish.defaultRefractionLevel;
-      _specularOpacity = finish.defaultSpecularOpacity;
     });
     _commitTimer?.cancel();
     ref
@@ -194,8 +179,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
             finish: finish,
             blur: targetBlur,
             backgroundOpacity: targetOpacity,
-            refractionLevel: finish.defaultRefractionLevel,
-            specularOpacity: finish.defaultSpecularOpacity,
           ),
         );
   }
@@ -220,11 +203,14 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   void _resetAllToDefaults() {
     HapticFeedback.heavyImpact();
-    for (final target in GlassComponentTarget.values) {
-      ref
-          .read(ledgerProvider.notifier)
-          .updatePreferencesWith((live) => live.resetComponentOptics(target));
-    }
+    _commitTimer?.cancel();
+    ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
+      var next = live;
+      for (final target in GlassComponentTarget.values) {
+        next = next.resetComponentOptics(target);
+      }
+      return next;
+    });
     final defaultOptics = GlassComponentOptics.defaultFor(_selectedTarget);
     setState(() {
       _currentFinish = defaultOptics.finish;
@@ -237,26 +223,26 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ledger = ref.watch(ledgerProvider);
-    final themeState = ref.watch(themeControllerProvider);
-    final isDark = themeState.preference != AppThemePreference.light;
+    final liveOptics = ref.watch(
+      ledgerProvider.select((s) => s.preferences.opticsFor(_selectedTarget)),
+    );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
 
     // Sync from store if preference optics for selected target changed externally
-    if (_initialized) {
-      final liveOptics = ledger.preferences.opticsFor(_selectedTarget);
-      if (_commitTimer == null || !_commitTimer!.isActive) {
-        if (liveOptics.finish != _currentFinish ||
-            (liveOptics.blur - _blur).abs() > 0.001 ||
-            (liveOptics.backgroundOpacity - _backgroundOpacity).abs() > 0.001 ||
-            (liveOptics.refractionLevel - _refractionLevel).abs() > 0.001 ||
-            (liveOptics.specularOpacity - _specularOpacity).abs() > 0.001) {
-          _currentFinish = liveOptics.finish;
-          _blur = liveOptics.blur;
-          _backgroundOpacity = liveOptics.backgroundOpacity;
-          _refractionLevel = liveOptics.refractionLevel;
-          _specularOpacity = liveOptics.specularOpacity;
-        }
+    if (_initialized &&
+        !_sliderActive &&
+        (_commitTimer == null || !_commitTimer!.isActive)) {
+      if (liveOptics.finish != _currentFinish ||
+          (liveOptics.blur - _blur).abs() > 0.001 ||
+          (liveOptics.backgroundOpacity - _backgroundOpacity).abs() > 0.001 ||
+          (liveOptics.refractionLevel - _refractionLevel).abs() > 0.001 ||
+          (liveOptics.specularOpacity - _specularOpacity).abs() > 0.001) {
+        _currentFinish = liveOptics.finish;
+        _blur = liveOptics.blur;
+        _backgroundOpacity = liveOptics.backgroundOpacity;
+        _refractionLevel = liveOptics.refractionLevel;
+        _specularOpacity = liveOptics.specularOpacity;
       }
     }
 
@@ -352,10 +338,10 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                     subtitle:
                         'Internal liquid tint density and light transmission',
                     valueDisplay: '${(_backgroundOpacity * 100).toInt()}%',
-                    value: _backgroundOpacity,
+                    value: _backgroundOpacity.clamp(0.0, 0.85),
                     min: 0.0,
-                    max: 0.60,
-                    divisions: 60,
+                    max: 0.85,
+                    divisions: 85,
                     onChanged: (val) => _updateOptics(opacity: val),
                     onChangeEnd: (_) => _commitOpticsImmediately(),
                   ),
@@ -1011,11 +997,15 @@ class LiveGlassPreview extends StatelessWidget {
     final custom =
         Theme.of(context).extension<AppThemeCustomization>() ??
         const AppThemeCustomization();
-    final borderWidth = custom.outlineThickness > 0
-        ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
-        : 0.0;
+    final borderWidth = custom.islandOutlineThickness;
+    final hasIslandBorder = borderWidth > 0 && custom.islandOutlineOpacity > 0;
     final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+        .withValues(
+          alpha: (custom.islandOutlineOpacity * (isDark ? 0.45 : 1.0)).clamp(
+            0.0,
+            1.0,
+          ),
+        );
     final pillRadius = BorderRadius.circular(30);
 
     return g1455.GlassSurface(
@@ -1025,7 +1015,7 @@ class LiveGlassPreview extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: pillRadius,
-          border: borderWidth > 0
+          border: hasIslandBorder
               ? Border.all(color: borderColor, width: borderWidth)
               : null,
         ),
@@ -1091,11 +1081,12 @@ class LiveGlassPreview extends StatelessWidget {
     final custom =
         Theme.of(context).extension<AppThemeCustomization>() ??
         const AppThemeCustomization();
-    final fabBorderWidth = custom.outlineThickness > 0
-        ? (custom.outlineThickness * 0.8).clamp(0.2, 1.2)
-        : 0.0;
-    final fabBorderColor = scheme.primary.withAlphaFactor(
-      (custom.outlineOpacity * 0.8).clamp(0.04, 0.40),
+    final fabBorderWidth = custom.fabOutlineThickness;
+    final fabBorderColor = scheme.primary.withValues(
+      alpha: (custom.fabOutlineOpacity * (isDark ? 0.40 : 0.80)).clamp(
+        0.0,
+        1.0,
+      ),
     );
     final circleRadius = BorderRadius.circular(32);
 

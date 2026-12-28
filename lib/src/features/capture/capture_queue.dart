@@ -18,6 +18,8 @@ abstract interface class CaptureQueueClient {
   Future<int> quarantineCount(String owner);
   Future<void> assignLegacy(String owner);
   Future<void> purge(String owner);
+  Future<List<String>> pendingDismissals(String owner);
+  Future<void> acknowledgeDismissals(String owner, List<String> candidateIds);
   Future<void> append(
     String owner,
     String source,
@@ -129,6 +131,29 @@ class NativeCaptureQueue implements CaptureQueueClient {
   }
 
   @override
+  Future<List<String>> pendingDismissals(String owner) async {
+    if (!_supported) return const [];
+    final rows = await _call<List<dynamic>>('pendingDismissals', {
+      'owner': owner,
+    });
+    if (rows == null) return const [];
+    return rows.whereType<String>().toList();
+  }
+
+  @override
+  Future<void> acknowledgeDismissals(
+    String owner,
+    List<String> candidateIds,
+  ) async {
+    if (_supported && candidateIds.isNotEmpty) {
+      await _call<void>('acknowledgeDismissals', {
+        'owner': owner,
+        'ids': candidateIds,
+      });
+    }
+  }
+
+  @override
   Future<void> append(
     String owner,
     String source,
@@ -153,6 +178,7 @@ class MemoryCaptureQueue implements CaptureQueueClient {
   int _next = 0;
   final _entries = <String, (String, String, Map<String, dynamic>)>{};
   final quarantined = <String, String>{};
+  final dismissedCandidates = <String, String>{};
   @override
   Future<void> configure(
     String? owner, {
@@ -202,5 +228,24 @@ class MemoryCaptureQueue implements CaptureQueueClient {
   @override
   Future<void> purge(String owner) async {
     _entries.removeWhere((_, value) => value.$1 == owner);
+    dismissedCandidates.removeWhere((_, value) => value == owner);
+  }
+
+  @override
+  Future<List<String>> pendingDismissals(String owner) async => [
+    for (final entry in dismissedCandidates.entries)
+      if (entry.value == owner) entry.key,
+  ];
+
+  @override
+  Future<void> acknowledgeDismissals(
+    String owner,
+    List<String> candidateIds,
+  ) async {
+    for (final id in candidateIds) {
+      if (dismissedCandidates[id] == owner) {
+        dismissedCandidates.remove(id);
+      }
+    }
   }
 }

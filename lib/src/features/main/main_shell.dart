@@ -465,7 +465,7 @@ class _MainShellState extends ConsumerState<MainShell>
             required bool dockAction,
           }) => BottomIslandNavBar(
             key: ValueKey(
-              'island_nav_${theme.brightness}_${themeState.preference}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${islandGlassFinish.name}_${islandGlassFinish.blurSigmaLogical}',
+              'island_nav_${theme.brightness}_${themeState.preference}',
             ),
             items: tabs,
             selectedIndex: selectedIndex,

@@ -47,9 +47,6 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
       _intensity = value;
       _sliderActive = true;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setColorIntensity(value, persist: false);
   }
 
   void _onIntensityChangeEnd(double value) {
@@ -236,10 +233,10 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                 title: 'Vibrancy & Saturation',
                 subtitle: 'Control the punch and saturation of accent surfaces and highlights.',
                 valueDisplay: '$intensityPercent%',
-                value: _intensity,
-                min: 0.0,
+                value: _intensity.clamp(0.2, 1.8),
+                min: 0.2,
                 max: 1.8,
-                divisions: 18,
+                divisions: 16,
                 onChanged: _onIntensityChanged,
                 onChangeEnd: _onIntensityChangeEnd,
                 footer: Wrap(
@@ -337,9 +334,6 @@ class _ThemeSurfaceContrastScreenState
       _surfaceContrast = value;
       _sliderActive = true;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setSurfaceContrast(value, persist: false);
   }
 
   void _onContrastChangeEnd(double value) {
@@ -505,9 +499,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _outlineThickness = value;
       _thicknessActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineThickness(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setOutlineThickness(value, persist: true);
+    }
   }
 
   void _setCardOpacity(double value, {required bool persist}) {
@@ -515,9 +511,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _outlineOpacity = value;
       _opacityActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setOutlineOpacity(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setOutlineOpacity(value, persist: true);
+    }
   }
 
   void _setIslandThickness(double value, {required bool persist}) {
@@ -525,9 +523,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandOutlineThickness = value;
       _islandThicknessActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineThickness(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setIslandOutlineThickness(value, persist: true);
+    }
   }
 
   void _setIslandOpacity(double value, {required bool persist}) {
@@ -535,9 +535,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandOutlineOpacity = value;
       _islandOpacityActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setIslandOutlineOpacity(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setIslandOutlineOpacity(value, persist: true);
+    }
   }
 
   void _setFabThickness(double value, {required bool persist}) {
@@ -545,9 +547,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabOutlineThickness = value;
       _fabThicknessActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineThickness(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setFabOutlineThickness(value, persist: true);
+    }
   }
 
   void _setFabOpacity(double value, {required bool persist}) {
@@ -555,9 +559,11 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabOutlineOpacity = value;
       _fabOpacityActive = !persist;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setFabOutlineOpacity(value, persist: persist);
+    if (persist) {
+      ref
+          .read(themeControllerProvider.notifier)
+          .setFabOutlineOpacity(value, persist: true);
+    }
   }
 
   @override
@@ -753,6 +759,7 @@ class ThemeLensScreen extends ConsumerStatefulWidget {
 
 class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
   Timer? _commitTimer;
+  bool _sliderActive = false;
   GlassComponentTarget _selectedTarget = GlassComponentTarget.islandBar;
   late double _refractionLevel;
   late double _specularOpacity;
@@ -788,6 +795,7 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   void _commitImmediately() {
     _commitTimer?.cancel();
+    _sliderActive = false;
     ref
         .read(ledgerProvider.notifier)
         .updatePreferencesWith(
@@ -801,14 +809,11 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   void _updateLens({double? refractionLevel, double? specularOpacity}) {
     setState(() {
+      _sliderActive = true;
       if (refractionLevel != null) _refractionLevel = refractionLevel;
       if (specularOpacity != null) _specularOpacity = specularOpacity;
     });
     _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 60), () {
-      if (!mounted) return;
-      _commitImmediately();
-    });
   }
 
   void _applyToAllSurfaces() {
@@ -870,13 +875,13 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(ledgerProvider).preferences;
-    final themeState = ref.watch(themeControllerProvider);
-    final isDark = themeState.preference != AppThemePreference.light;
+    final liveOptics = ref.watch(
+      ledgerProvider.select((s) => s.preferences.opticsFor(_selectedTarget)),
+    );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
-    final liveOptics = prefs.opticsFor(_selectedTarget);
 
-    if (_commitTimer == null || !_commitTimer!.isActive) {
+    if (!_sliderActive && (_commitTimer == null || !_commitTimer!.isActive)) {
       if ((liveOptics.refractionLevel - _refractionLevel).abs() > 0.001 ||
           (liveOptics.specularOpacity - _specularOpacity).abs() > 0.001) {
         _refractionLevel = liveOptics.refractionLevel;

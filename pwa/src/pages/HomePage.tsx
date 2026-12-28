@@ -318,7 +318,7 @@ export function HomePage() {
               {topCategories.map(({ categoryId, category, amountMinor }) => {
                 const isPositive = amountMinor > 0;
                 const toneColor = isPositive ? 'var(--positive)' : 'var(--negative)';
-                const dotColor = category?.color || toneColor;
+                const dotColor = toneColor;
                 return (
                   <div key={category?.id ?? categoryId}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', fontSize: '14px', gap: 8 }}>

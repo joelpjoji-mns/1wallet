@@ -135,11 +135,15 @@ Future<String?> getInitialSmsRoute() async {
 
 Object? _routeListenerToken;
 
-void Function() listenForSmsRoute(void Function(String route) onRoute) {
+void Function() listenForSmsRoute(
+  void Function(String route) onRoute, {
+  void Function(String candidateId)? onCaptureDismissed,
+}) {
   final token = Object();
   _routeListenerToken = token;
   _channel.setMethodCallHandler((call) async {
-    if (call.method == 'onRoute' && identical(_routeListenerToken, token)) {
+    if (!identical(_routeListenerToken, token)) return;
+    if (call.method == 'onRoute') {
       final route = call.arguments;
       if (route is! String) {
         throw PlatformException(
@@ -148,6 +152,11 @@ void Function() listenForSmsRoute(void Function(String route) onRoute) {
         );
       }
       onRoute(route);
+    } else if (call.method == 'onCaptureDismissed') {
+      final candidateId = call.arguments;
+      if (candidateId is String && candidateId.trim().isNotEmpty) {
+        onCaptureDismissed?.call(candidateId.trim());
+      }
     }
   });
   return () {

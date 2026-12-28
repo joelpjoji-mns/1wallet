@@ -41,6 +41,25 @@ void main() {
           kind: 'income',
           color: Color(0xFF8B5CF6),
         );
+        const salaryBase = Category(
+          id: 'cat-sal-base',
+          name: 'Base pay',
+          kind: 'income',
+          parentId: 'cat-sal',
+          color: Color(0xFF8B5CF6),
+        );
+        const salaryTax = Category(
+          id: 'cat-sal-tax',
+          name: 'Tax withheld',
+          kind: 'expense',
+          parentId: 'cat-sal',
+          color: Color(0xFFF59E0B),
+        );
+        const bonusNoColor = Category(
+          id: 'cat-bonus',
+          name: 'Bonus',
+          kind: 'income',
+        );
         const food = Category(
           id: 'cat-food',
           name: 'Food',
@@ -49,7 +68,7 @@ void main() {
         );
         final state = base.copyWith(
           accounts: [account],
-          categories: [salary, food],
+          categories: [salary, salaryBase, salaryTax, bonusNoColor, food],
           transactions: [
             TransactionRecord(
               id: 't1',
@@ -57,13 +76,47 @@ void main() {
               status: 'posted',
               source: 'manual',
               accountId: account.id,
-              categoryId: salary.id,
+              categoryId: salaryBase.id,
               amount: Money(
                 amountMinor: 200000,
                 currency: base.preferences.baseCurrency,
               ),
               baseAmount: Money(
                 amountMinor: 200000,
+                currency: base.preferences.baseCurrency,
+              ),
+              occurredAt: now,
+            ),
+            TransactionRecord(
+              id: 't1b',
+              type: 'expense',
+              status: 'posted',
+              source: 'manual',
+              accountId: account.id,
+              categoryId: salaryTax.id,
+              amount: Money(
+                amountMinor: 20000,
+                currency: base.preferences.baseCurrency,
+              ),
+              baseAmount: Money(
+                amountMinor: 20000,
+                currency: base.preferences.baseCurrency,
+              ),
+              occurredAt: now,
+            ),
+            TransactionRecord(
+              id: 't1c',
+              type: 'income',
+              status: 'posted',
+              source: 'manual',
+              accountId: account.id,
+              categoryId: bonusNoColor.id,
+              amount: Money(
+                amountMinor: 10000,
+                currency: base.preferences.baseCurrency,
+              ),
+              baseAmount: Money(
+                amountMinor: 10000,
                 currency: base.preferences.baseCurrency,
               ),
               occurredAt: now,
@@ -136,12 +189,12 @@ void main() {
           find.descendant(of: groupWidget, matching: find.byType(Text)),
         );
         final groupAmount = groupTexts.firstWhere(
-          (t) => t.data != null && t.data!.contains('6,600'),
+          (t) => t.data != null && t.data!.contains('6,500'),
         );
         expect(groupAmount.style?.color, expectedPositive);
 
-        // Categories: positive net text & bar use positiveTone; negative use error
-        // (ignoring custom category colors 0xFF8B5CF6 / 0xFFF59E0B).
+        // Categories: positive net text, dot & bar use positiveTone; negative
+        // use error (ignoring custom category colors and null default color).
         final catWidget = find.byType(TopCategoriesHomeWidget);
         final catBars = tester
             .widgetList<HomeLiveProgressBar>(
@@ -151,9 +204,54 @@ void main() {
               ),
             )
             .toList();
-        expect(catBars.length, 2);
+        expect(catBars.length, 3);
         expect(catBars[0].color, expectedPositive);
         expect(catBars[1].color, expectedNegative);
+        expect(catBars[2].color, expectedPositive);
+
+        final dotsBeforeExpand = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: catWidget,
+                matching: find.byWidgetPredicate((w) {
+                  if (w is! Container) return false;
+                  final d = w.decoration;
+                  return d is BoxDecoration && d.shape == BoxShape.circle;
+                }),
+              ),
+            )
+            .map((c) => (c.decoration! as BoxDecoration).color)
+            .toList();
+        expect(dotsBeforeExpand, [
+          expectedPositive,
+          expectedNegative,
+          expectedPositive,
+        ]);
+
+        // Expand Salary to verify subcategory dots and left border match net sign.
+        await tester.tap(find.text('Salary'));
+        await tester.pumpAndSettle();
+
+        final dotsAfterExpand = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: catWidget,
+                matching: find.byWidgetPredicate((w) {
+                  if (w is! Container) return false;
+                  final d = w.decoration;
+                  return d is BoxDecoration && d.shape == BoxShape.circle;
+                }),
+              ),
+            )
+            .map((c) => (c.decoration! as BoxDecoration).color)
+            .toList();
+        expect(dotsAfterExpand, [
+          expectedPositive, // Salary parent
+          expectedPositive, // Base pay sub (+)
+          expectedNegative, // Tax withheld sub (-)
+          expectedNegative, // Food parent
+          expectedPositive, // Bonus parent (no custom color)
+        ]);
 
         final catTexts = tester.widgetList<Text>(
           find.descendant(of: catWidget, matching: find.byType(Text)),

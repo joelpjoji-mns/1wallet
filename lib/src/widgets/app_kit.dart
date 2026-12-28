@@ -186,12 +186,12 @@ class GlassDropdownPill<T> extends ConsumerWidget {
     final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
     final optics = prefs.opticsFor(GlassComponentTarget.dropdownMenu);
     final glassColor = isDark
-        ? Color.fromRGBO(30, 30, 30, optics.backgroundOpacity.clamp(0.5, 0.95))
+        ? Color.fromRGBO(30, 30, 30, optics.backgroundOpacity.clamp(0.0, 0.95))
         : Color.fromRGBO(
             255,
             255,
             255,
-            optics.backgroundOpacity.clamp(0.7, 0.98),
+            optics.backgroundOpacity.clamp(0.0, 0.95),
           );
     final settings = LiquidGlassSettings(
       blur: optics.blur,
@@ -726,9 +726,9 @@ class IslandFloatingActionButton extends StatelessWidget {
         g1455.GlassFinish.regular(
           appearance: isDark ? Brightness.dark : Brightness.light,
         );
+    final tintAlpha = baseFinish.tint.a;
     final effectiveFinish = baseFinish.copyWith(
-      tint: brightPrimary.withAlphaFactor(isDark ? 0.15 : 0.10),
-      rim: Colors.transparent,
+      tint: brightPrimary.withAlphaFactor(tintAlpha.clamp(0.0, 0.85)),
     );
 
     final custom =
@@ -1400,23 +1400,11 @@ class SectionCard extends StatelessWidget {
     );
 
     final isAmoled = AppSurfaces.isAmoled(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (glass && !isAmoled) {
       return GlassCard(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
-        settings: isDark
-            ? null
-            : const LiquidGlassSettings(
-                bodyMode: GlassBodyMode.clear,
-                glassColor: AppColors.clearGlassWhite,
-                thickness: 6,
-                blur: 8,
-                visibility: 1.0,
-                lightIntensity: 0.04,
-                fresnelStrength: 0.04,
-              ),
         quality: GlassQuality.standard,
         child: content,
       );
@@ -2742,11 +2730,7 @@ abstract final class AppSurfaces {
       borderRadius: BorderRadius.circular(radius),
       border: width > 0
           ? Border.all(color: panelBorderColor(context), width: width)
-          : (isDark
-                ? null
-                : const Border.fromBorderSide(
-                    BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-                  )),
+          : null,
     );
   }
 
@@ -2755,14 +2739,11 @@ abstract final class AppSurfaces {
     double radius = AppRadii.md,
   }) {
     final width = panelBorderWidth(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
       side: width > 0
           ? BorderSide(color: panelBorderColor(context), width: width)
-          : (isDark
-                ? BorderSide.none
-                : const BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
+          : BorderSide.none,
     );
   }
 
@@ -4021,7 +4002,6 @@ class AppGroupedSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
     final borderWidth = AppSurfaces.panelBorderWidth(context);
     final borderColor = AppSurfaces.panelBorderColor(context);
     final isAmoled = AppSurfaces.isAmoled(context);
@@ -4031,17 +4011,6 @@ class AppGroupedSection extends StatelessWidget {
       sectionCard = GlassGroupedSection(
         margin: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
-        settings: isDark
-            ? null
-            : const LiquidGlassSettings(
-                bodyMode: GlassBodyMode.clear,
-                glassColor: AppColors.clearGlassWhite,
-                thickness: 6,
-                blur: 8,
-                visibility: 1.0,
-                lightIntensity: 0.04,
-                fresnelStrength: 0.04,
-              ),
         children: [
           // Work around liquid_glass_widgets 1.33.0 duplicating child LocalKeys
           // onto InheritedGlassSectionRow.
@@ -4064,10 +4033,7 @@ class AppGroupedSection extends StatelessWidget {
       }
     } else {
       sectionCard = DecoratedBox(
-        decoration: AppSurfaces.panel(
-          context,
-          color: isDark ? AppColors.amoledBackground : Colors.white,
-        ),
+        decoration: AppSurfaces.panel(context),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppRadii.md),
           child: Column(mainAxisSize: MainAxisSize.min, children: children),

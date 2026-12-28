@@ -196,7 +196,6 @@ class TransactionRow extends StatelessWidget {
     );
 
     final isAmoled = AppSurfaces.isAmoled(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (!showSurface) {
       return RepaintBoundary(child: content);
@@ -208,17 +207,6 @@ class TransactionRow extends StatelessWidget {
           margin: EdgeInsets.zero,
           padding: EdgeInsets.zero,
           shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
-          settings: isDark
-              ? null
-              : const LiquidGlassSettings(
-                  bodyMode: GlassBodyMode.clear,
-                  glassColor: AppColors.clearGlassWhite,
-                  thickness: 6,
-                  blur: 8,
-                  visibility: 1.0,
-                  lightIntensity: 0.04,
-                  fresnelStrength: 0.04,
-                ),
           quality: GlassQuality.standard,
           clipBehavior: Clip.antiAlias,
           child: content,

@@ -519,9 +519,7 @@ class CategorySpikesHomeWidget extends ConsumerWidget {
           ? 'Day ${result.dayOfMonth} vs ${result.monthsCompared}-month average'
           : 'This month vs your recent average',
       icon: Icons.insights_outlined,
-      iconColor: result.items.any((s) => s.change > 0)
-          ? scheme.error
-          : scheme.primary,
+      iconColor: scheme.primary,
       actionLabel: result.items.isEmpty ? null : 'Records',
       onAction: result.items.isEmpty
           ? null

@@ -231,16 +231,21 @@ class BottomIslandNavBar extends StatelessWidget {
                                   finishName.contains('clear') || blur == 0.0;
                               final isRegular = !isFrosted && !isClear;
 
-                              final fillAlphaTop = isFrosted
-                                  ? (isDark ? 0.10 : 0.12)
-                                  : (isRegular
-                                        ? (isDark ? 0.05 : 0.06)
-                                        : (isDark ? 0.02 : 0.03));
-                              final fillAlphaBottom = isFrosted
-                                  ? (isDark ? 0.04 : 0.05)
-                                  : (isRegular
-                                        ? (isDark ? 0.02 : 0.02)
-                                        : (isDark ? 0.01 : 0.01));
+                              final tintAlpha = finish?.tint.a;
+                              final fillAlphaTop = tintAlpha != null
+                                  ? tintAlpha.clamp(0.0, 0.85)
+                                  : (isFrosted
+                                        ? (isDark ? 0.10 : 0.30)
+                                        : (isRegular
+                                              ? (isDark ? 0.05 : 0.22)
+                                              : (isDark ? 0.02 : 0.12)));
+                              final fillAlphaBottom = tintAlpha != null
+                                  ? (tintAlpha * 0.65).clamp(0.0, 0.75)
+                                  : (isFrosted
+                                        ? (isDark ? 0.04 : 0.20)
+                                        : (isRegular
+                                              ? (isDark ? 0.02 : 0.14)
+                                              : (isDark ? 0.01 : 0.08)));
                               final custom =
                                   Theme.of(context)
                                       .extension<AppThemeCustomization>() ??
@@ -256,7 +261,7 @@ class BottomIslandNavBar extends StatelessWidget {
                                       .withValues(
                                         alpha:
                                             (custom.islandOutlineOpacity *
-                                                    (isDark ? 0.20 : 1.0))
+                                                    (isDark ? 0.45 : 1.0))
                                                 .clamp(0.0, 1.0),
                                       );
                               final shadowAlpha = isFrosted
@@ -270,9 +275,7 @@ class BottomIslandNavBar extends StatelessWidget {
                               );
 
                               final effectiveFinish =
-                                  (finish ?? g1455.GlassFinish.clear).copyWith(
-                                    rim: Colors.transparent,
-                                  );
+                                  finish ?? g1455.GlassFinish.clear;
 
                               Widget islandSurface = DecoratedBox(
                                 decoration: BoxDecoration(
@@ -291,21 +294,14 @@ class BottomIslandNavBar extends StatelessWidget {
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
                                       borderRadius: pillRadius,
-                                      border: Border.all(
-                                        color: isDark
-                                            ? (hasIslandBorder
-                                                  ? borderColor
-                                                  : Colors.transparent)
-                                            : const Color(0x330F172A),
-                                        width: isDark ? borderWidth : 1.0,
-                                      ),
-                                      gradient: isDark
-                                          ? (fillAlphaTop > 0 ||
-                                                    fillAlphaBottom > 0)
-                                                ? LinearGradient(
-                                                    begin: Alignment.topCenter,
-                                                    end: Alignment.bottomCenter,
-                                                    colors: [
+                                      gradient:
+                                          (fillAlphaTop > 0 ||
+                                              fillAlphaBottom > 0)
+                                          ? LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: isDark
+                                                  ? [
                                                       const Color(0xFF1E2026)
                                                           .withAlphaFactor(
                                                             fillAlphaTop,
@@ -314,21 +310,17 @@ class BottomIslandNavBar extends StatelessWidget {
                                                           .withAlphaFactor(
                                                             fillAlphaBottom,
                                                           ),
+                                                    ]
+                                                  : [
+                                                      Colors.white.withValues(
+                                                        alpha: fillAlphaTop,
+                                                      ),
+                                                      Colors.white.withValues(
+                                                        alpha: fillAlphaBottom,
+                                                      ),
                                                     ],
-                                                  )
-                                                : null
-                                          : LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [
-                                                Colors.white.withValues(
-                                                  alpha: 0.85,
-                                                ),
-                                                Colors.white.withValues(
-                                                  alpha: 0.65,
-                                                ),
-                                              ],
-                                            ),
+                                            )
+                                          : null,
                                       boxShadow: [
                                         BoxShadow(
                                           color: Colors.black.withAlphaFactor(

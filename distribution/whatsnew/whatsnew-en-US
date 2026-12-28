@@ -1,3 +1,4 @@
-• Cleaned up Settings into straightforward, slider-free categories (Appearance, General, Wallet, Privacy & security, Notifications, Backup & integrations, Help & support)
-• Turned Theme into a slider-free hub linking each config to its own page: Accent & colors, Surface contrast, Outlines & borders, Glass effect, and Lens & specular
-• Split Refraction Strength & Rim Sheen into Lens & specular with Apply to all surfaces and per-page Reset defaults
+• Added Confirm & Dismiss buttons to Android capture notifications (Confirm opens Add Record; Dismiss removes it from the app too)
+• Fixed bogus system notifications with block-pattern, word-match, group-summary & statement parity
+• Matched Categories parent/subcategory dots and borders to positive/negative net tone and aligned neutral widget icons to theme primary
+• Fixed disconnected Theme, Surface contrast, Outlines, Glass & Lens settings and eliminated slider drag lag

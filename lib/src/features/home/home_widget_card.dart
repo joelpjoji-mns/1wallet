@@ -148,7 +148,6 @@ class HomeWidgetCard extends StatelessWidget {
     final borderWidth = AppSurfaces.panelBorderWidth(context);
     final borderColor = AppSurfaces.panelBorderColor(context);
     final isAmoled = AppSurfaces.isAmoled(context);
-    final isDark = theme.brightness == Brightness.dark;
 
     if (!isAmoled) {
       return RepaintBoundary(
@@ -163,17 +162,6 @@ class HomeWidgetCard extends StatelessWidget {
             margin: EdgeInsets.zero,
             padding: const EdgeInsets.all(AppSpacing.sm),
             shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
-            settings: isDark
-                ? null
-                : const LiquidGlassSettings(
-                    bodyMode: GlassBodyMode.clear,
-                    glassColor: AppColors.clearGlassWhite,
-                    thickness: 6,
-                    blur: 8,
-                    visibility: 1.0,
-                    lightIntensity: 0.04,
-                    fresnelStrength: 0.04,
-                  ),
             quality: GlassQuality.standard,
             child: cardContent,
           ),
@@ -184,7 +172,7 @@ class HomeWidgetCard extends StatelessWidget {
     return RepaintBoundary(
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.sm),
-        decoration: AppSurfaces.panel(context, color: scheme.surface),
+        decoration: AppSurfaces.panel(context),
         child: cardContent,
       ),
     );

@@ -235,6 +235,22 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val FALLBACK_ICON_BALANCE = 0xe850
 
+        internal fun resolveRowToneColor(
+            specId: String,
+            explicitColor: Int,
+            rowTone: String,
+            positive: Int,
+            negative: Int,
+            accent: Int,
+        ): Int = when {
+            specId in listOf("top_categories", "account_groups") && rowTone == "positive" -> positive
+            specId in listOf("top_categories", "account_groups") && rowTone == "negative" -> negative
+            explicitColor != 0 -> explicitColor
+            rowTone == "positive" -> positive
+            rowTone == "negative" -> negative
+            else -> accent
+        }
+
         fun render(
             context: Context,
             spec: WalletWidgetSpec,
@@ -1057,12 +1073,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
 
                 val explicitColor = if (row.has("color") && !row.isNull("color")) row.optLong("color", 0L).toInt() else 0
                 val showDot = explicitColor != 0 || spec.id in listOf("top_categories", "accounts", "account_groups")
-                val dotColor = when {
-                    explicitColor != 0 -> explicitColor
-                    rowTone == "positive" -> positive
-                    rowTone == "negative" -> negative
-                    else -> accent
-                }
+                val dotColor = resolveRowToneColor(spec.id, explicitColor, rowTone, positive, negative, accent)
                 child.setViewVisibility(R.id.wallet_row_dot, if (showDot) View.VISIBLE else View.GONE)
                 if (showDot) {
                     child.setImageViewBitmap(
@@ -1094,14 +1105,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                         false,
                     )
                     if (Build.VERSION.SDK_INT >= 31) {
-                        val barColor = when {
-                            spec.id in listOf("top_categories", "account_groups") && rowTone == "positive" -> positive
-                            spec.id in listOf("top_categories", "account_groups") && rowTone == "negative" -> negative
-                            explicitColor != 0 -> explicitColor
-                            rowTone == "positive" -> positive
-                            rowTone == "negative" -> negative
-                            else -> accent
-                        }
+                        val barColor = resolveRowToneColor(spec.id, explicitColor, rowTone, positive, negative, accent)
                         child.setColorStateList(
                             R.id.wallet_row_progress,
                             "setProgressTintList",

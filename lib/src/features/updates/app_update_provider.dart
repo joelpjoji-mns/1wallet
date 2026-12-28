@@ -181,6 +181,35 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.81',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.81',
+    versionCode: 81,
+    runtimeVersion: '1.0.81',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-28T14:12:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added Confirm and Dismiss action buttons to Android transaction and statement capture notifications: Confirm opens Add Record directly for that notification, and Dismiss removes it from both the shade and the app review queue',
+      ],
+      bugFixes: const [
+        'Fixed bogus system notifications by publishing smsBlockPatterns and privacy mode to the native queue, matching Dart regex and word-boundary rules, skipping group summaries/ongoing/self-posted alerts, and gating statement notifications properly',
+        'Matched Categories parent dots, expanded left borders, and subcategory dots (plus Android widget and PWA dots) to positive/negative net tone',
+        'Aligned Tag breakdown, No-spend days, Weekend vs weekday, and Unusual spending widget header icons with the theme primary color',
+        'Connected disconnected Theme, Surface contrast, Outlines & borders, Glass effect, and Lens & specular settings across Light and AMOLED modes and fixed hardcoded overrides',
+        'Eliminated slider drag lag by removing numeric slider fields from GlassHost and BottomIslandNavBar keys and committing Theme/Glass/Lens sliders on release',
+      ],
+      notes: const [
+        'Includes native Android capture queue v3 dismissal sync and PWA category dot parity.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.80',
     platform: 'android',
     channel: 'stable',

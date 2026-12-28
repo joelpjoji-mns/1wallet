@@ -47,6 +47,12 @@ g1455.GlassFinish resolveGlassFinish(
             : optics.refractionLevel.clamp(0.2, 2.5))),
   );
 
+  final resolvedRim = specularAlpha <= 0
+      ? Colors.transparent
+      : isDark
+      ? Color.fromRGBO(255, 255, 255, (specularAlpha * 0.5).clamp(0.01, 0.95))
+      : Color.fromRGBO(0, 0, 0, (specularAlpha * 0.5).clamp(0.01, 0.95));
+
   return switch (optics.finish) {
     AppGlassFinish.regular =>
       g1455.GlassFinish.regular(
@@ -56,9 +62,7 @@ g1455.GlassFinish resolveGlassFinish(
         tint: isDark
             ? Color.fromRGBO(255, 255, 255, fillAlpha.clamp(0.01, 0.90))
             : Color.fromRGBO(0, 0, 0, (fillAlpha * 0.7).clamp(0.01, 0.90)),
-        rim: isDark
-            ? Colors.transparent
-            : Color.fromRGBO(0, 0, 0, (specularAlpha * 0.5).clamp(0.01, 0.95)),
+        rim: resolvedRim,
         optics: glassOptics,
       ),
     AppGlassFinish.clear => g1455.GlassFinish.clear.copyWith(
@@ -66,9 +70,7 @@ g1455.GlassFinish resolveGlassFinish(
       tint: isDark
           ? Color.fromRGBO(255, 255, 255, fillAlpha.clamp(0.0, 0.90))
           : Color.fromRGBO(0, 0, 0, (fillAlpha * 0.7).clamp(0.0, 0.90)),
-      rim: isDark
-          ? Colors.transparent
-          : Color.fromRGBO(0, 0, 0, (specularAlpha * 0.5).clamp(0.01, 0.95)),
+      rim: resolvedRim,
       optics: glassOptics,
     ),
   };
@@ -843,7 +845,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       !foundation.listEquals(
         before.notificationTargetPackages,
         after.notificationTargetPackages,
-      );
+      ) ||
+      !foundation.listEquals(before.smsBlockPatterns, after.smsBlockPatterns) ||
+      before.privacyModeEnabled != after.privacyModeEnabled;
 
   Future<void> _publishCaptureConfiguration() {
     final active = _activeUser;
@@ -859,6 +863,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         'smsCaptureEnabled': preferences.smsCaptureEnabled,
         'smsTriggerWords': preferences.smsTriggerWords,
         'smsIgnoreWords': preferences.smsIgnoreWords,
+        'smsBlockPatterns': preferences.smsBlockPatterns,
         'notificationCaptureEnabled': preferences.notificationCaptureEnabled,
         'notificationTriggerWords': preferences.notificationTriggerWords,
         'notificationIgnoreWords': preferences.notificationIgnoreWords,
@@ -1412,7 +1417,10 @@ class LedgerController extends StateNotifier<LedgerState> {
       final owner = state.userId;
       final entries = await CaptureQueue.client.pending(owner, source);
       _checkSession();
-      if (entries.isEmpty) return;
+      if (entries.isEmpty) {
+        await _drainPendingCaptureDismissals(owner);
+        return;
+      }
       final receivedIds = <String>[];
       final newReceipts = <String>{};
       final newCandidates = <CaptureCandidate>[];
@@ -1483,6 +1491,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           sender: payload['sender'] as String?,
           packageName: payload['packageName'] as String?,
           appName: payload['appName'] as String?,
+          preferredCandidateId: payload['candidateId'] as String?,
         );
         if (result.queued && result.candidate != null) {
           newCandidates.add(result.candidate!);
@@ -1519,11 +1528,57 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _repository.save(state);
         _checkSession();
       }
+      await _drainPendingCaptureDismissals(owner);
     } catch (error) {
       debugPrint('Error processing queued $source captures: $error');
       rethrow;
     }
   }
+
+  Future<void> _drainPendingCaptureDismissals(String owner) async {
+    final dismissedIds = await CaptureQueue.client.pendingDismissals(owner);
+    _checkSession();
+    if (dismissedIds.isEmpty) return;
+    final dismissedSet = dismissedIds.toSet();
+    var changed = false;
+    final nextCandidates = [
+      for (final candidate in state.captureCandidates)
+        if (dismissedSet.contains(candidate.id) &&
+            candidate.status == 'pending')
+          () {
+            changed = true;
+            return candidate.copyWith(status: 'rejected');
+          }()
+        else
+          candidate,
+    ];
+    if (changed) {
+      await _commit(state.copyWith(captureCandidates: nextCandidates));
+    }
+    await CaptureQueue.client.acknowledgeDismissals(owner, dismissedIds);
+    _checkSession();
+  }
+
+  Future<void> dismissCaptureFromSystemNotification(String candidateId) =>
+      _runMutation(() async {
+        final owner = state.userId;
+        var changed = false;
+        final nextCandidates = [
+          for (final candidate in state.captureCandidates)
+            if (candidate.id == candidateId && candidate.status == 'pending')
+              () {
+                changed = true;
+                return candidate.copyWith(status: 'rejected');
+              }()
+            else
+              candidate,
+        ];
+        if (changed) {
+          await _commit(state.copyWith(captureCandidates: nextCandidates));
+        }
+        await CaptureQueue.client.acknowledgeDismissals(owner, [candidateId]);
+        _checkSession();
+      });
 
   Future<void> createStarterWallet({
     required String userId,
@@ -3968,6 +4023,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     String? sender,
     String? packageName,
     String? appName,
+    String? preferredCandidateId,
   }) {
     final rawTxDate = extractTransactionDateTime(rawText);
     final actualReceivedAt = (rawTxDate ?? receivedAt ?? DateTime.now())
@@ -4145,8 +4201,16 @@ class LedgerController extends StateNotifier<LedgerState> {
                 effectiveParsed.merchant != null &&
                 effectiveParsed.merchant!.isNotEmpty,
           );
+    final trimmedPreferredId = preferredCandidateId?.trim();
+    final candidateId =
+        trimmedPreferredId != null &&
+            trimmedPreferredId.isNotEmpty &&
+            !state.captureCandidates.any((c) => c.id == trimmedPreferredId) &&
+            !additionalCandidates.any((c) => c.id == trimmedPreferredId)
+        ? trimmedPreferredId
+        : _newId('cap');
     final candidate = CaptureCandidate(
-      id: _newId('cap'),
+      id: candidateId,
       source: source,
       status: 'pending',
       createdAt: actualReceivedAt,

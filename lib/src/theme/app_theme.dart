@@ -291,9 +291,15 @@ abstract final class AppTheme {
             const Color(0xFF1E2026),
             scaledContrast,
           )!
-        : Color.lerp(
+        : dark
+        ? Color.lerp(
             baseScheme.surface,
             baseScheme.surfaceContainerLow,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFFE8EDF3),
             scaledContrast,
           )!;
     final effectiveSurface = amoled
@@ -302,9 +308,15 @@ abstract final class AppTheme {
             const Color(0xFF262832),
             scaledContrast,
           )!
-        : Color.lerp(
+        : dark
+        ? Color.lerp(
             baseScheme.surface,
             baseScheme.surfaceContainer,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFFD1D9E4),
             scaledContrast,
           )!;
     final effectiveSurfaceHigh = amoled
@@ -313,9 +325,15 @@ abstract final class AppTheme {
             const Color(0xFF30333E),
             scaledContrast,
           )!
-        : Color.lerp(
+        : dark
+        ? Color.lerp(
             baseScheme.surface,
             baseScheme.surfaceContainerHigh,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFF9EB0C6),
             scaledContrast,
           )!;
     final effectiveSurfaceHighest = amoled
@@ -324,9 +342,15 @@ abstract final class AppTheme {
             const Color(0xFF3C3F4D),
             scaledContrast,
           )!
-        : Color.lerp(
+        : dark
+        ? Color.lerp(
             baseScheme.surface,
             baseScheme.surfaceContainerHighest,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFF536D8D),
             scaledContrast,
           )!;
 
@@ -349,14 +373,10 @@ abstract final class AppTheme {
           : dark
           ? baseScheme.surfaceContainerLowest
           : const Color(0xFFFFFFFF),
-      surfaceContainerLow: dark ? effectiveSurfaceLow : const Color(0xFFF8FAFC),
-      surfaceContainer: dark ? effectiveSurface : const Color(0xFFF1F5F9),
-      surfaceContainerHigh: dark
-          ? effectiveSurfaceHigh
-          : const Color(0xFFE2E8F0),
-      surfaceContainerHighest: dark
-          ? effectiveSurfaceHighest
-          : const Color(0xFFCBD5E1),
+      surfaceContainerLow: effectiveSurfaceLow,
+      surfaceContainer: effectiveSurface,
+      surfaceContainerHigh: effectiveSurfaceHigh,
+      surfaceContainerHighest: effectiveSurfaceHighest,
       onSurface: dark ? baseScheme.onSurface : const Color(0xFF0F172A),
       onSurfaceVariant: dark
           ? baseScheme.onSurfaceVariant

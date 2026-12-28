@@ -125,12 +125,21 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           .checkAndTriggerSync();
       if (mounted) _syncNativeWidgets();
     });
-    _cancelSmsRoute = listenForSmsRoute((route) {
-      if (mounted) {
-        _pendingSmsRoute = route;
-        _tryPushPendingRoute();
-      }
-    });
+    _cancelSmsRoute = listenForSmsRoute(
+      (route) {
+        if (mounted) {
+          _pendingSmsRoute = route;
+          _tryPushPendingRoute();
+        }
+      },
+      onCaptureDismissed: (candidateId) {
+        if (mounted) {
+          ref
+              .read(ledgerProvider.notifier)
+              .dismissCaptureFromSystemNotification(candidateId);
+        }
+      },
+    );
   }
 
   void _tryPushPendingRoute() {
@@ -144,11 +153,15 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     if (route != null) {
       _pendingNotificationRoute = null;
       _pendingSmsRoute = null;
+      final parsedRoute = Uri.tryParse(route);
       final isCaptureRoute =
           route == '/review' ||
           route == '/auto-capture' ||
           route.startsWith('/import-sms') ||
-          route.startsWith('/capture');
+          route.startsWith('/capture') ||
+          (parsedRoute != null &&
+              parsedRoute.path == '/add' &&
+              parsedRoute.queryParameters.containsKey('captureCandidateId'));
       if (isCaptureRoute) {
         // Process any spooled notifications/SMS first so the review queue is
         // populated *before* we navigate to it.
@@ -176,28 +189,41 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       return;
     }
     final router = ref.read(appRouterProvider);
-    final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
+    final currentLoc = router.routerDelegate.currentConfiguration.uri
+        .toString();
     if (currentLoc != trimmed) {
       await router.push(trimmed);
     }
   }
 
   Future<void> _processPendingSpoolThenPush(String route) async {
-    if (_processingSpooledForRoute) {
-      await _pushRoute(route);
-      return;
+    var targetRoute = route;
+    if (!_processingSpooledForRoute) {
+      _processingSpooledForRoute = true;
+      try {
+        final ledger = ref.read(ledgerProvider.notifier);
+        await ledger.processSpooledSms();
+        await ledger.processSpooledNotifications();
+      } catch (_) {
+        // Ignore spool errors so route navigation is never dropped
+      } finally {
+        _processingSpooledForRoute = false;
+      }
     }
-    _processingSpooledForRoute = true;
-    try {
-      final ledger = ref.read(ledgerProvider.notifier);
-      await ledger.processSpooledSms();
-      await ledger.processSpooledNotifications();
-    } catch (_) {
-      // Ignore spool errors so route navigation is never dropped
-    } finally {
-      _processingSpooledForRoute = false;
+    final parsed = Uri.tryParse(targetRoute);
+    final candidateId = parsed?.queryParameters['captureCandidateId'];
+    if (parsed?.path == '/add' &&
+        candidateId != null &&
+        candidateId.isNotEmpty) {
+      final isPending = ref
+          .read(ledgerProvider)
+          .captureCandidates
+          .any((c) => c.id == candidateId && c.status == 'pending');
+      if (!isPending) {
+        targetRoute = '/review';
+      }
     }
-    await _pushRoute(route);
+    await _pushRoute(targetRoute);
   }
 
   @override
@@ -293,35 +319,41 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       alpha: darkGlassAlpha,
     );
 
+    final visibility = glass.visibility.clamp(0.0, 1.0);
+    final refraction = glass.refraction.clamp(0.0, 2.0);
+    final lightGlassColor = Colors.white.withValues(
+      alpha: (fill * 0.85).clamp(0.02, 0.72),
+    );
+
     return LiquidGlassWidgets.wrap(
       theme: GlassThemeData(
         light: GlassThemeVariant(
           settings: GlassThemeSettings(
-            thickness: 8,
-            blur: (blur > 0 ? blur : 10.0).clamp(4.0, 14.0),
-            glassColor: const Color(0x08FFFFFF),
-            visibility: 1.0,
+            thickness: 8 + refraction * 6,
+            blur: blur,
+            glassColor: lightGlassColor,
+            visibility: visibility,
             saturation: 1.0,
-            refractiveIndex: 1.01,
-            lightIntensity: 0.04,
+            refractiveIndex: 1.0 + refraction * 0.15,
+            lightIntensity: 0.04 + visibility * 0.12,
             ambientStrength: 0.02,
-            fresnelStrength: 0.05,
-            edgeAbsorption: 0.02,
+            fresnelStrength: 0.04 + visibility * 0.25,
+            edgeAbsorption: 0.02 + visibility * 0.08,
             chromaticAberration: 0.0,
           ),
           quality: GlassQuality.standard,
         ),
         dark: GlassThemeVariant(
           settings: GlassThemeSettings(
-            thickness: 20,
+            thickness: 14 + refraction * 8,
             blur: blur,
             glassColor: effectiveDarkGlassColor,
-            visibility: 1.0,
+            visibility: visibility,
             saturation: glass.saturation.clamp(0.0, 2.0),
-            refractiveIndex: 1.0 + glass.refraction.clamp(0.0, 1.0) * 0.25,
-            lightIntensity: 0.08,
+            refractiveIndex: 1.0 + refraction * 0.22,
+            lightIntensity: 0.06 + visibility * 0.14,
             ambientStrength: 0.06,
-            fresnelStrength: 0.30,
+            fresnelStrength: 0.05 + visibility * 0.45,
             edgeAbsorption: 0.14,
             chromaticAberration: 0.01,
           ),
@@ -413,9 +445,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
               }
               final glassFinish = ref.watch(glassFinishProvider);
               return g1455.GlassHost(
-                key: ValueKey(
-                  'glass_host_${themeState.themeMode}_${themeState.preference}_${themeState.customAccentColor?.toARGB32()}_${themeState.colorIntensity}_${themeState.useSystemColor}_${themeState.surfaceContrast}_${themeState.outlineThickness}_${themeState.outlineOpacity}_${themeState.islandOutlineThickness}_${themeState.islandOutlineOpacity}_${themeState.fabOutlineThickness}_${themeState.fabOutlineOpacity}_${isDark}_${glassFinish.name}',
-                ),
+                key: ValueKey('glass_host_${themeState.themeMode}_$isDark'),
                 content: g1455.GlassContentDeclaration.undeclared,
                 finish: glassFinish,
                 appearance: isDark ? Brightness.dark : Brightness.light,

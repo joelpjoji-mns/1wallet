@@ -67,9 +67,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
         val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList())
-        val matchedBlockPattern = blockPatterns.firstOrNull { pattern ->
-            lowerBody.contains(pattern)
-        }
+        val matchedBlockPattern = CaptureNotificationHelper.findMatchingBlockPattern(body, blockPatterns)
         if (matchedBlockPattern != null) {
             appendDiagnostic(
                 context,
@@ -90,10 +88,13 @@ class SmsReceiver : BroadcastReceiver() {
             "statement is ready", "total amount due", "minimum amount due", "total due",
             "min due", "payment due", "bill due", "amount due", "e-statement", "e-bill"
         )
-        val matchedBillNotice = findMatchingWord(lowerBody, builtInBillIgnores)
+        val matchedBillNotice = CaptureNotificationHelper.findMatchingWord(lowerBody, builtInBillIgnores)
         if (matchedBillNotice != null) {
             val amount = extractAmount(body)
-            val spooled = spoolMessage(
+            val last4 = extractLast4(body)
+            val shouldNotify = amount != null &&
+                CaptureNotificationTracker.shouldShowNotification(context, amount, body, last4)
+            val entryId = spoolMessage(
                 context,
                 sender,
                 body,
@@ -102,9 +103,15 @@ class SmsReceiver : BroadcastReceiver() {
                 isBillStatement = true,
                 expectedOwner = captureOwner,
                 expectedRevision = captureConfiguration.revision,
+                notificationShown = shouldNotify,
                 smsTimestamp = smsTimestamp
             )
-            val notificationShown = showBillStatementNotification(context, amount, extractLast4(body), privacyMode)
+            val notificationShown = if (entryId != null && shouldNotify) {
+                showBillStatementNotification(
+                    context, amount, last4, privacyMode,
+                    owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
+                )
+            } else false
             appendDiagnostic(
                 context,
                 source = "sms",
@@ -115,14 +122,14 @@ class SmsReceiver : BroadcastReceiver() {
                 amount = amount,
                 matchedIgnoreWord = matchedBillNotice,
                 notificationShown = notificationShown,
-                nativeAccepted = spooled
+                nativeAccepted = entryId != null
             )
             return
         }
 
         val amount = extractAmount(body)
-        val matchedTrigger = findMatchingWord(lowerBody, triggers)
-        val matchedIgnore = findMatchingWord(lowerBody, ignores)
+        val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerBody, triggers)
+        val matchedIgnore = CaptureNotificationHelper.findMatchingWord(lowerBody, ignores)
 
         // Accept only real, completed transactions: an amount AND a trigger word
         // AND no ignore word. This mirrors the Dart parser exactly, so a
@@ -132,24 +139,29 @@ class SmsReceiver : BroadcastReceiver() {
         if (accept) {
             val last4 = extractLast4(body)
             val shouldNotify = CaptureNotificationTracker.shouldShowNotification(context, amount, body, last4)
-            val spooled = spoolMessage(
+            val entryId = spoolMessage(
                 context, sender, body, amount, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
                 notificationShown = shouldNotify,
                 smsTimestamp = smsTimestamp
             )
-            val notificationShown = if (spooled && shouldNotify) showNotification(context, amount, last4, privacyMode) else false
+            val notificationShown = if (entryId != null && shouldNotify) {
+                showNotification(
+                    context, amount, last4, privacyMode,
+                    owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
+                )
+            } else false
             appendDiagnostic(
                 context,
                 source = "sms",
                 stage = "native-sms",
-                decision = if (spooled) "accepted" else "error",
-                reason = if (spooled) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
+                decision = if (entryId != null) "accepted" else "error",
+                reason = if (entryId != null) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
                 rawText = body,
                 amount = amount,
                 matchedTriggerWord = matchedTrigger,
                 notificationShown = notificationShown,
-                nativeAccepted = spooled
+                nativeAccepted = entryId != null
             )
         } else if (amount != null || matchedTrigger != null || matchedIgnore != null) {
             // Never persist rawText for ignored SMS messages so OTPs and private messages
@@ -210,7 +222,7 @@ class SmsReceiver : BroadcastReceiver() {
         context: Context, sender: String, body: String, amount: String?,
         matchedTrigger: String?, isBillStatement: Boolean = false, expectedOwner: String, expectedRevision: Long,
         notificationShown: Boolean = true, smsTimestamp: Long? = null
-    ): Boolean {
+    ): String? {
         val payload = org.json.JSONObject()
         payload.put("sender", sender)
         payload.put("body", body)
@@ -226,133 +238,61 @@ class SmsReceiver : BroadcastReceiver() {
         if (isBillStatement) payload.put("isBillStatement", true)
         if (amount != null) payload.put("nativeMatchedAmount", amount)
         if (matchedTrigger != null) payload.put("nativeMatchedTriggerWord", matchedTrigger)
-        return CaptureQueue.append(context, "sms", payload, expectedOwner, expectedRevision)
+        return CaptureQueue.appendReturningId(context, "sms", payload, expectedOwner, expectedRevision)
     }
 
     private fun showBillStatementNotification(
         context: Context,
         amount: String?,
         last4: String?,
-        privacyMode: Boolean = false
+        privacyMode: Boolean = false,
+        owner: String,
+        entryId: String,
+        candidateId: String,
     ): Boolean {
-        return try {
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "one_wallet_capture"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    channelId,
-                    "Transaction Capture",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Notifications for detected bank transactions and statements"
-                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                putExtra("flutter_route", "/review")
-                addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                data = android.net.Uri.parse("onewallet://review?ts=${System.currentTimeMillis()}")
-            }
-            val reqCode = (System.currentTimeMillis() % 100000).toInt() + 1000
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                reqCode,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, channelId)
-            } else {
-                Notification.Builder(context)
-            }
-
-            val title = if (privacyMode || amount == null) "Bill statement detected" else "Statement notice: $amount"
-            val text = if (!privacyMode && last4 != null) {
-                "Card ••$last4 · Tap to view upcoming statement."
-            } else {
-                "Tap to review detected statement notice."
-            }
-
-            NotificationReceiver.applyNotificationIcons(context, builder)
-            builder.setContentTitle(title)
-                .setContentText(text)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-
-            val notificationId = CaptureNotificationTracker.getNotificationId(amount, last4)
-            notificationManager.notify(notificationId, builder.build())
-            true
-        } catch (_: Exception) {
-            false
+        val title = if (privacyMode || amount == null) "Bill statement detected" else "Statement notice: $amount"
+        val text = if (!privacyMode && last4 != null) {
+            "Card ••$last4 · Tap to view upcoming statement."
+        } else {
+            "Tap to review detected statement notice."
         }
+        return CaptureNotificationHelper.showCaptureNotification(
+            context = context,
+            title = title,
+            text = text,
+            amount = amount,
+            last4 = last4,
+            owner = owner,
+            entryId = entryId,
+            candidateId = candidateId,
+        )
     }
 
     private fun showNotification(
         context: Context,
         amount: String?,
         last4: String?,
-        privacyMode: Boolean = false
+        privacyMode: Boolean = false,
+        owner: String,
+        entryId: String,
+        candidateId: String,
     ): Boolean {
-        return try {
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "one_wallet_capture"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    channelId,
-                    "Transaction Capture",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Notifications for detected bank transactions and statements"
-                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                putExtra("flutter_route", "/review")
-                addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                data = android.net.Uri.parse("onewallet://review?ts=${System.currentTimeMillis()}")
-            }
-            val reqCode = (System.currentTimeMillis() % 100000).toInt() + 4000
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                reqCode,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, channelId)
-            } else {
-                Notification.Builder(context)
-            }
-
-            val title = if (privacyMode || amount == null) "Transaction detected" else "Transaction detected: $amount"
-            val text = if (!privacyMode && last4 != null) {
-                "Account ••$last4 · Tap to review and save."
-            } else {
-                "Tap to review and save."
-            }
-
-            NotificationReceiver.applyNotificationIcons(context, builder)
-            builder.setContentTitle(title)
-                .setContentText(text)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-
-            val notificationId = CaptureNotificationTracker.getNotificationId(amount, last4)
-            notificationManager.notify(notificationId, builder.build())
-            true
-        } catch (_: Exception) {
-            false
+        val title = if (privacyMode || amount == null) "Transaction detected" else "Transaction detected: $amount"
+        val text = if (!privacyMode && last4 != null) {
+            "Account ••$last4 · Tap to review and save."
+        } else {
+            "Tap to review and save."
         }
+        return CaptureNotificationHelper.showCaptureNotification(
+            context = context,
+            title = title,
+            text = text,
+            amount = amount,
+            last4 = last4,
+            owner = owner,
+            entryId = entryId,
+            candidateId = candidateId,
+        )
     }
 
     private fun nativeIgnoreReason(amount: String?, matchedTrigger: String?, matchedIgnore: String?): String {
