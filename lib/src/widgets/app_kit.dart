@@ -2671,13 +2671,15 @@ class Gap extends StatelessWidget {
 }
 
 class AppBackAction extends StatelessWidget {
-  const AppBackAction({super.key});
+  const AppBackAction({super.key, this.onPressed});
+
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     return GlassHeaderButton(
       icon: Icons.arrow_back_rounded,
-      onPressed: () => Navigator.of(context).maybePop(),
+      onPressed: onPressed ?? () => Navigator.of(context).maybePop(),
       semanticLabel: 'Back',
     );
   }

@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.85',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.85',
+    versionCode: 85,
+    runtimeVersion: '1.0.85',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-28T18:10:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Tapping OK when switching app icons now safely restarts 1Wallet onto the newly enabled launcher alias on Android',
+      ],
+      bugFixes: const [
+        'Fixed washed-out Light-theme glass cards across the app by keeping GlassThemeSettings.visibility at 1.0 so specular opacity never fades child text or icons',
+        'Restyled the App icon screen with canonical AppGroupedSection and SectionCard components matching Settings, and added a fallback back button for direct/deep-linked opens',
+        'App icon change now confirms before switching, flushes pending ledger writes, blocks restart during busy account sync, and rolls back preferences on failure',
+        'Enabled Screen Studio preview of Settings → Appearance → App icon while keeping real web/iOS/desktop clean',
+      ],
+      notes: const [
+        'Includes a repo-wide regression guard preventing GlassThemeSettings/LiquidGlassSettings from fading child content via visibility.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.84',
     platform: 'android',
     channel: 'stable',

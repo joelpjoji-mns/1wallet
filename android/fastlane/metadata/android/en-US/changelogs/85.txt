@@ -1,0 +1,4 @@
+• Switching app icons on Android now confirms, saves pending changes, and restarts 1Wallet cleanly onto the new icon when you tap OK
+• Fixed washed-out Light-theme glass cards across the app so text and icons stay crisp and high-contrast
+• Restyled the App icon picker to match Settings with canonical grouped cards and a fallback back button
+• Added rollback and sync-safety guards around icon switching and restarts

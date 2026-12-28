@@ -389,7 +389,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           blur: state.preferences.glassBlurLevel,
           progressiveBlur: state.preferences.glassProgressiveBlurStrength,
           fill: state.preferences.glassBackgroundOpacity,
-          visibility: state.preferences.glassSpecularOpacity,
+          specular: state.preferences.glassSpecularOpacity,
           saturation: state.preferences.glassSpecularSaturation,
           refraction: state.preferences.glassRefractionLevel,
           interaction: state.preferences.glassInteractionStrength,
@@ -414,7 +414,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       alpha: darkGlassAlpha,
     );
 
-    final visibility = glass.visibility.clamp(0.0, 1.0);
+    final specular = glass.specular.clamp(0.0, 1.0);
     final refraction = glass.refraction.clamp(0.0, 2.0);
     final lightGlassColor = Colors.white.withValues(
       alpha: (fill * 0.85).clamp(0.02, 0.72),
@@ -427,13 +427,16 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
             thickness: 8 + refraction * 6,
             blur: blur,
             glassColor: lightGlassColor,
-            visibility: visibility,
+            // Keep master visibility at 1.0: liquid_glass_widgets multiplies
+            // child text/icon opacity by `visibility`, so binding specular rim
+            // opacity here washed out all Light-mode glass cards (0.45 default).
+            visibility: 1.0,
             saturation: 1.0,
             refractiveIndex: 1.0 + refraction * 0.15,
-            lightIntensity: 0.04 + visibility * 0.12,
+            lightIntensity: 0.04 + specular * 0.12,
             ambientStrength: 0.02,
-            fresnelStrength: 0.04 + visibility * 0.25,
-            edgeAbsorption: 0.02 + visibility * 0.08,
+            fresnelStrength: 0.04 + specular * 0.25,
+            edgeAbsorption: 0.02 + specular * 0.08,
             chromaticAberration: 0.0,
           ),
           quality: GlassQuality.standard,
@@ -443,12 +446,12 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
             thickness: 14 + refraction * 8,
             blur: blur,
             glassColor: effectiveDarkGlassColor,
-            visibility: visibility,
+            visibility: 1.0,
             saturation: glass.saturation.clamp(0.0, 2.0),
             refractiveIndex: 1.0 + refraction * 0.22,
-            lightIntensity: 0.06 + visibility * 0.14,
+            lightIntensity: 0.06 + specular * 0.14,
             ambientStrength: 0.06,
-            fresnelStrength: 0.05 + visibility * 0.45,
+            fresnelStrength: 0.05 + specular * 0.45,
             edgeAbsorption: 0.14,
             chromaticAberration: 0.01,
           ),

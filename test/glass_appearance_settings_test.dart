@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -221,6 +222,29 @@ void main() {
       };
       final decoded = decodeLedgerState(jsonEncode(json));
       expect(decoded.preferences.glassIntensity, GlassIntensity.light);
+    });
+
+    test('no GlassThemeSettings or LiquidGlassSettings fades child content via visibility', () {
+      final dir = Directory('lib/src');
+      final violations = <String>[];
+      for (final file in dir.listSync(recursive: true).whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        for (final match in RegExp(
+          r'(?:GlassThemeSettings|LiquidGlassSettings)\([\s\S]*?\)',
+        ).allMatches(source)) {
+          final block = match.group(0)!;
+          final visMatch = RegExp(r'\bvisibility:\s*([^,\n)]+)')
+              .firstMatch(block);
+          if (visMatch != null && visMatch.group(1)!.trim() != '1.0') {
+            violations.add(
+              '${file.path}: visibility set to "${visMatch.group(1)!.trim()}" '
+              '(must be 1.0 so child text/icons never wash out)',
+            );
+          }
+        }
+      }
+      expect(violations, isEmpty, reason: violations.join('\n'));
     });
   });
 

@@ -105,22 +105,37 @@ void main() {
       }
     });
 
-    test(
-      'App icon row in Settings is Android-only and dialog is single-button',
-      () {
-        final settings = File('lib/src/features/settings/settings_screen.dart')
-            .readAsStringSync();
-        expect(settings, contains('!kIsWeb &&'));
-        expect(
-          settings,
-          contains('defaultTargetPlatform == TargetPlatform.android'),
-        );
-        final screen = File('lib/src/features/settings/app_icon_screen.dart')
-            .readAsStringSync();
-        expect(screen, contains('showCancel: false'));
-        expect(screen, isNot(contains("cancelLabel: 'Close'")));
-      },
-    );
+    test('App icon row in Settings is Android-only and dialog is single-button', () {
+      final settings = File('lib/src/features/settings/settings_screen.dart')
+          .readAsStringSync();
+      expect(settings, contains('!kIsWeb &&'));
+      expect(settings, contains('showAppIconPreviewProvider'));
+      expect(
+        RegExp(r'defaultTargetPlatform ==\s+TargetPlatform\.android')
+            .hasMatch(settings),
+        isTrue,
+      );
+      final screen = File('lib/src/features/settings/app_icon_screen.dart')
+          .readAsStringSync();
+      expect(screen, contains('showCancel: false'));
+      expect(screen, isNot(contains("cancelLabel: 'Close'")));
+      expect(screen, contains('flushPendingWrites()'));
+      expect(screen, contains('offlineModeControllerProvider).isBusy'));
+      expect(screen, contains('restart: _isAndroid'));
+      expect(
+        screen.indexOf('setString(kAppIconStorageKey, option.id)'),
+        lessThan(screen.indexOf('setAndroidAppIconId(option.id')),
+        reason: 'Persist chosen icon ID before calling native so an immediate launcher kill leaves prefs consistent.',
+      );
+      final mainActivity = File(
+        'android/app/src/main/kotlin/com/joelpjoji/one/wallet/MainActivity.kt',
+      ).readAsStringSync();
+      expect(mainActivity, contains('Intent.makeRestartActivityTask(target)'));
+      expect(mainActivity, contains('finishAffinity()'));
+      expect(mainActivity, isNot(contains('exitProcess(')));
+      expect(mainActivity, isNot(contains('killProcess(')));
+      expect(mainActivity, isNot(contains('AlarmManager')));
+    });
 
     testWidgets('AppIconScreen renders header and icon grid cleanly', (
       tester,

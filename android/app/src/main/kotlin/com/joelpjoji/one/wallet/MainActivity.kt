@@ -108,15 +108,15 @@ class MainActivity : FlutterFragmentActivity() {
         return "107_fusion_flared_1w"
     }
 
-    private fun setActiveAppIcon(iconId: String): Boolean {
+    private fun setActiveAppIcon(iconId: String, restart: Boolean = false): Boolean {
         if (!APP_ICON_IDS.contains(iconId)) return false
         return try {
             val pm = packageManager
-            // Enable the target alias first so there is never a window with zero launchers.
             val target = ComponentName(this, "$packageName.MainActivityAlias_$iconId")
             val targetState = pm.getComponentEnabledSetting(target)
             val targetAlreadyActive = targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
                 (targetState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && iconId == "107_fusion_flared_1w")
+            // Enable the target alias first so there is never a window with zero launchers.
             if (!targetAlreadyActive) {
                 pm.setComponentEnabledSetting(
                     target,
@@ -126,6 +126,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
             // Only disable aliases that are currently active to avoid ~41 redundant
             // PACKAGE_CHANGED broadcasts per switch on Samsung/Pixel launchers.
+            var disabledAny = false
             for (id in APP_ICON_IDS) {
                 if (id == iconId) continue
                 val candidate = ComponentName(this, "$packageName.MainActivityAlias_$id")
@@ -138,6 +139,22 @@ class MainActivity : FlutterFragmentActivity() {
                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                         PackageManager.DONT_KILL_APP,
                     )
+                    disabledAny = true
+                }
+            }
+            val changed = !targetAlreadyActive || disabledAny
+            if (restart && changed && !isDestroyed && !isFinishing) {
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    try {
+                        // Restart onto the newly enabled alias without killProcess/exitProcess
+                        // (which can terminate the newly started activity in the same PID).
+                        val restartIntent = Intent.makeRestartActivityTask(target)
+                        startActivity(restartIntent)
+                        finishAffinity()
+                    } catch (_: Exception) {
+                        // Icon change already succeeded; keep the current screen open safely.
+                    }
                 }
             }
             true
@@ -385,7 +402,8 @@ class MainActivity : FlutterFragmentActivity() {
 				"getAppIconId" -> result.success(getActiveAppIconId())
 				"setAppIcon" -> {
 					val iconId = call.argument<String>("iconId") ?: ""
-					result.success(setActiveAppIcon(iconId))
+					val restart = call.argument<Boolean>("restart") == true
+					result.success(setActiveAppIcon(iconId, restart = restart))
 				}
 				"readInbox" -> {
 					try {

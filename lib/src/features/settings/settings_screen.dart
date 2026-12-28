@@ -149,8 +149,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           }
                         },
                       ),
-                      if (!kIsWeb &&
-                          defaultTargetPlatform == TargetPlatform.android) ...[
+                      if ((!kIsWeb &&
+                              defaultTargetPlatform ==
+                                  TargetPlatform.android) ||
+                          ref.watch(showAppIconPreviewProvider)) ...[
                         const GlassDivider(),
                         AppGroupedTile(
                           key: const Key('settings-app-icon-tile'),

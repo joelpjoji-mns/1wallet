@@ -1,4 +1,4 @@
-• Added adaptive icons for all 42 alternate Android app icons so launchers mask them cleanly without white borders
-• Faster, cleaner icon switching by only disabling the previously active launcher alias
-• Protected offline recovery reset with confirmation and foreign-account guards, plus full wallet-data detection during Google upgrades
-• Deferred the one-time background activity prompt past deep links and update dialogs, and decoupled Battery settings from SMS availability
+• Switching app icons on Android now confirms, saves pending changes, and restarts 1Wallet cleanly onto the new icon when you tap OK
+• Fixed washed-out Light-theme glass cards across the app so text and icons stay crisp and high-contrast
+• Restyled the App icon picker to match Settings with canonical grouped cards and a fallback back button
+• Added rollback and sync-safety guards around icon switching and restarts

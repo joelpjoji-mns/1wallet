@@ -17,6 +17,7 @@ import '../auth/app_mode.dart';
 import '../data/ledger_defaults.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
+import '../features/settings/app_icon_catalog.dart';
 import '../features/settings/mcp_api.dart';
 import '../features/updates/play_store_update_service.dart';
 import '../routing/app_router.dart';
@@ -60,6 +61,7 @@ Future<void> main() async {
         startupStateProvider.overrideWithValue(
           const StartupState.ready(destination: StartupDestination.home),
         ),
+        showAppIconPreviewProvider.overrideWithValue(true),
         mcpPreviewConnectedProvider.overrideWithValue(true),
         mcpTokensApiProvider.overrideWithValue(
           PrototypeMcpTokensApi(initialTokens: empty ? const [] : null),

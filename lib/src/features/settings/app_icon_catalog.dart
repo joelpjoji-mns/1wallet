@@ -1,9 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const String kAppIconStorageKey = 'one_wallet.device.app_icon.v1';
 const String kDefaultAppIconId = '107_fusion_flared_1w';
 const _smsChannel = MethodChannel('com.joelpjoji.one.wallet/sms');
+
+/// Overridden to `true` in Screen Studio so the web preview mirrors Android's
+/// Settings → Appearance → App icon row while keeping real web/iOS/desktop clean.
+final showAppIconPreviewProvider = Provider<bool>((ref) => false);
 
 @immutable
 class AppIconOption {
@@ -166,11 +171,12 @@ Future<String?> getActiveAndroidAppIconId() async {
   }
 }
 
-Future<bool> setAndroidAppIconId(String iconId) async {
+Future<bool> setAndroidAppIconId(String iconId, {bool restart = false}) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
   try {
     final result = await _smsChannel.invokeMethod<bool>('setAppIcon', {
       'iconId': iconId,
+      'restart': restart,
     });
     return result ?? false;
   } catch (_) {
