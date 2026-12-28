@@ -1,4 +1,4 @@
-• Fixed offline-to-Google upgrade errors and made migration rollback atomic across all edge cases
-• Eliminated offline startup loading flash and removed cloud sync checks while in offline mode
-• Added Play-safe Background activity (unrestricted battery) setup on Android plus a one-time prompt for existing users
-• Improved Android & Samsung stability, memory usage, and reopen reliability (Skia fallback, guarded warmups, safe widgets)
+• Added App icon picker in Settings with all 43 1Wallet icons (switches natively on Android)
+• Updated all 17 Android widget picker previews (light & dark) to mix USD, EUR, GBP, JPY, INR & CHF currencies
+• Fixed offline-to-Google upgrade errors, offline startup flash, and added Play-safe Background activity setup
+• Improved Android & Samsung stability, memory usage, and reopen reliability

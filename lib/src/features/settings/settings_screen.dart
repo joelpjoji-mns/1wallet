@@ -24,6 +24,8 @@ import 'offline_mode_section.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
 import 'tags_screen.dart';
+import 'app_icon_catalog.dart';
+import 'app_icon_screen.dart';
 import 'theme_mode_screen.dart';
 import '../updates/app_update_provider.dart';
 import '../updates/play_store_update_service.dart';
@@ -144,6 +146,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                             );
                           }
+                        },
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
+                        key: const Key('settings-app-icon-tile'),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                          child: Image.asset(
+                            findAppIconOption(
+                              ref
+                                  .read(sharedPreferencesProvider)
+                                  .getString(kAppIconStorageKey),
+                            ).assetPath,
+                            width: 28,
+                            height: 28,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.apps_rounded),
+                          ),
+                        ),
+                        title: const Text('App icon'),
+                        subtitle: Text(
+                          '${findAppIconOption(ref.read(sharedPreferencesProvider).getString(kAppIconStorageKey)).label} · Choose from ${kAppIconOptions.length} icons',
+                        ),
+                        showChevron: true,
+                        onTap: () async {
+                          if (GoRouter.maybeOf(context) != null) {
+                            await context.push('/settings/app-icon');
+                          } else {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const AppIconScreen(),
+                              ),
+                            );
+                          }
+                          if (mounted) setState(() {});
                         },
                       ),
                       const GlassDivider(),

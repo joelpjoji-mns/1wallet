@@ -68,6 +68,7 @@ export const screens = [
   ['Personalization', 'Surface contrast', '/settings/theme/surfaces', 'Dark card elevation and contrast presets'],
   ['Personalization', 'Outlines & borders', '/settings/theme/outlines', 'Card, island bar and FAB outline thickness and opacity'],
   ['Personalization', 'Lens & specular', '/settings/theme/lens', 'Refraction strength and rim sheen highlights per surface'],
+  ['Personalization', 'App icon', '/settings/app-icon', 'Choose from 43 1Wallet launcher icons'],
   ['Personalization', 'Feedback', '/settings/feedback', 'Feedback form; external submission is not part of the demo'],
   ['Personalization', 'Dashboard widgets', '/widgets', 'Choose and arrange dashboard content'],
   ['Personalization', 'Categories', '/categories', 'Income and expense category management'],
@@ -86,7 +87,7 @@ const flows = {
   transfer: ['/accounts', '/add?type=transfer&accountId=demo-bank&counterAccountId=demo-cash', '/?tab=1'],
   plan: ['/recurring', '/recurring/new', '/recurring/demo-rent'],
   review: ['/review', '/capture/demo-capture', '/?tab=1'],
-  appearance: ['/settings', '/settings/theme', '/settings/theme/colors', '/settings/theme/surfaces', '/settings/theme/outlines', '/settings/glass', '/settings/theme/lens', '/widgets'],
+  appearance: ['/settings', '/settings/theme', '/settings/theme/colors', '/settings/theme/surfaces', '/settings/theme/outlines', '/settings/glass', '/settings/theme/lens', '/settings/app-icon', '/widgets'],
 };
 
 let selected = screens[5];

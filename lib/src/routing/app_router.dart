@@ -20,6 +20,7 @@ import '../features/workflows/workflow_editor_screen.dart';
 import '../features/workflows/workflow_templates.dart';
 import '../features/workflows/workflows_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
+import '../features/settings/app_icon_screen.dart';
 import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
 import '../features/settings/mcp_settings_screen.dart';
@@ -279,6 +280,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AppGlassPage(
           child: DrawerConfig(hasDrawer: true, child: SettingsScreen()),
         ),
+      ),
+      GoRoute(
+        path: '/settings/app-icon',
+        builder: (context, state) => const AppGlassPage(child: AppIconScreen()),
       ),
       GoRoute(
         path: '/settings/glass',

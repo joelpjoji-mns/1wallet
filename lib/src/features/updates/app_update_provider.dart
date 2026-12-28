@@ -181,6 +181,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.83',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.83',
+    versionCode: 83,
+    runtimeVersion: '1.0.83',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-28T17:30:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added an App icon picker in Settings with all 43 1Wallet icons, using native Android launcher aliases so switching applies cleanly when returning home or restarting',
+      ],
+      bugFixes: const [
+        'Updated all 17 Android AppWidget preview thumbnails (light and dark) to showcase mixed global currencies (USD, EUR, GBP, JPY, INR, CHF) and semantic positive/negative category dots',
+      ],
+      notes: const [
+        'Includes resized 192×192 icon assets for fast picker rendering and small APK overhead.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.82',
     platform: 'android',
     channel: 'stable',

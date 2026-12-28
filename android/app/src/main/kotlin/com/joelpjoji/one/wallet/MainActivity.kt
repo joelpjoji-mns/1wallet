@@ -47,6 +47,90 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
 	private val CHANNEL = "com.joelpjoji.one.wallet/sms"
+    private val APP_ICON_IDS = listOf(
+        "107_fusion_flared_1w",
+        "01_1w_navy_emerald",
+        "04_1w_gradient_aurora",
+        "06_w_obsidian_fold",
+        "10_w_cobalt_isometric",
+        "11_one_sliced_red",
+        "16_wallet_navy_one",
+        "17_wallet_glass_cards",
+        "19_wallet_pastel_mint",
+        "26_flow_w_ink_serif",
+        "27_flow_w_cobalt_wave",
+        "29_flow_w_terracotta_arc",
+        "30_flow_w_monochrome_split",
+        "31_ligature_1w_slate",
+        "32_ligature_1w_emerald",
+        "35_ligature_1w_carbon_amber",
+        "41_wallet_wave_pocket",
+        "42_wallet_pebble_bifold",
+        "46_sculpt_flow_horizon",
+        "49_sculpt_card_ribbon",
+        "50_sculpt_monolith_w1",
+        "51_crop_w_diagonal",
+        "52_crop_1_corner",
+        "57_iso_block_w",
+        "59_iso_card_vault",
+        "60_iso_trifold_1w",
+        "66_opt_split_bw",
+        "70_opt_circular_badge_w",
+        "72_meta_paperclip_w",
+        "73_meta_zipper_wallet",
+        "75_meta_horizon_sun_w",
+        "76_mix_continuous_sliced_1w",
+        "77_mix_cobalt_ribbon_split",
+        "78_mix_obsidian_lime_flow",
+        "80_mix_terracotta_monolith",
+        "84_mix_wallet_pebble_horizon",
+        "87_mix_iso_fan_wallet",
+        "88_mix_iso_fold_corner",
+        "89_mix_diagonal_stack_flow",
+        "92_mix_mirror_1w_horizon",
+        "94_mix_seal_ribbon_1w",
+        "96_flagship_midnight_1w",
+        "97_flagship_paper_swiss",
+    )
+
+    private fun getActiveAppIconId(): String {
+        val pm = packageManager
+        for (id in APP_ICON_IDS) {
+            val component = ComponentName(this, "$packageName.MainActivityAlias_$id")
+            val state = pm.getComponentEnabledSetting(component)
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                return id
+            }
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == "107_fusion_flared_1w") {
+                return id
+            }
+        }
+        return "107_fusion_flared_1w"
+    }
+
+    private fun setActiveAppIcon(iconId: String): Boolean {
+        if (!APP_ICON_IDS.contains(iconId)) return false
+        return try {
+            val pm = packageManager
+            // Enable the target alias first so there is never a window with zero launchers.
+            pm.setComponentEnabledSetting(
+                ComponentName(this, "$packageName.MainActivityAlias_$iconId"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+            for (id in APP_ICON_IDS) {
+                if (id == iconId) continue
+                pm.setComponentEnabledSetting(
+                    ComponentName(this, "$packageName.MainActivityAlias_$id"),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
     private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "1wallet-main-io").apply { isDaemon = true }
     }
@@ -284,6 +368,11 @@ class MainActivity : FlutterFragmentActivity() {
 					result.success(true)
 				}
 				"isAvailable" -> result.success(true)
+				"getAppIconId" -> result.success(getActiveAppIconId())
+				"setAppIcon" -> {
+					val iconId = call.argument<String>("iconId") ?: ""
+					result.success(setActiveAppIcon(iconId))
+				}
 				"readInbox" -> {
 					try {
 						val maxCount = call.argument<Int>("maxCount") ?: 200
