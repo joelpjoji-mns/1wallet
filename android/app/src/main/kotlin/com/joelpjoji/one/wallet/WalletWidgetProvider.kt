@@ -63,17 +63,25 @@ object WalletWidgets {
     )
 
     fun refresh(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        for (name in specs.keys) {
-            val component = ComponentName(context.packageName, "${context.packageName}.$name")
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isNotEmpty()) {
-                context.sendBroadcast(
-                    Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                        .setComponent(component)
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids),
-                )
+        try {
+            val manager = AppWidgetManager.getInstance(context)
+            for (name in specs.keys) {
+                try {
+                    val component = ComponentName(context.packageName, "${context.packageName}.$name")
+                    val ids = manager.getAppWidgetIds(component)
+                    if (ids.isNotEmpty()) {
+                        context.sendBroadcast(
+                            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                                .setComponent(component)
+                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids),
+                        )
+                    }
+                } catch (error: Throwable) {
+                    android.util.Log.w("1WalletWidgets", "Refresh failed for $name: ${error.javaClass.simpleName}")
+                }
             }
+        } catch (error: Throwable) {
+            android.util.Log.w("1WalletWidgets", "Widget refresh skipped: ${error.javaClass.simpleName}")
         }
     }
 
@@ -133,10 +141,23 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
     private fun dispatch(action: () -> Unit) {
         val pending = goAsync()
         if (pending == null) {
-            action()
+            try {
+                action()
+            } catch (error: Throwable) {
+                android.util.Log.e("1WalletWidgets", "Widget update failed: ${error.javaClass.simpleName}", error)
+            }
         } else {
             WalletWidgets.background {
-                try { action() } finally { pending.finish() }
+                try {
+                    action()
+                } catch (error: Throwable) {
+                    android.util.Log.e("1WalletWidgets", "Widget update failed: ${error.javaClass.simpleName}", error)
+                } finally {
+                    try {
+                        pending.finish()
+                    } catch (_: Throwable) {
+                    }
+                }
             }
         }
     }
@@ -200,16 +221,25 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 hidden != config.getBoolean("hidden_$id", false) ||
                 theme != config.getString("theme_$id", "system")
             ) return
-            manager.updateAppWidget(id, views)
+            try {
+                manager.updateAppWidget(id, views)
+            } catch (error: Throwable) {
+                android.util.Log.e("1WalletWidgets", "updateAppWidget failed: ${error.javaClass.simpleName}", error)
+            }
         }
         val options = manager.getAppWidgetOptions(id)
         val scale = context.resources.configuration.fontScale
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            val sizes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            }
             if (!sizes.isNullOrEmpty()) {
                 publish(
                     RemoteViews(
-                        sizes.take(16).associateWith {
+                        sizes.take(4).associateWith {
                             render(context, spec, id, it.width, it.height, scale)
                         },
                     ),

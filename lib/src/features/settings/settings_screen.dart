@@ -609,6 +609,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? null
           : ref.read(discoveryControllerProvider(owner).notifier);
       await ref.read(ledgerProvider.notifier).purgeAllLocalData();
+      if (ref.read(authControllerProvider).isLocalOnly) {
+        await ref.read(ledgerProvider.notifier).claimForLocalOwner();
+      }
       await discovery?.clearLocal();
       ref.read(onboardingControllerProvider.notifier).clear();
       ref.read(permissionSetupControllerProvider.notifier).clear();

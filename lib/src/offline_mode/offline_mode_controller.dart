@@ -6,6 +6,7 @@ import '../auth/app_mode.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_user.dart';
 import '../cloud_sync/cloud_sync_controller.dart';
+import '../cloud_sync/cloud_sync_metadata.dart';
 import '../cloud_sync/cloud_sync_write_guard.dart';
 import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
@@ -128,11 +129,22 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   /// Enters offline mode from the signed-out entry screen.
   Future<OfflineEntryResult> enterOfflineMode() async {
     final auth = _ref.read(authControllerProvider);
-    if (auth.isLocalOnly) return OfflineEntryResult.entered;
+    final ledger = _ref.read(ledgerProvider.notifier);
+    if (auth.isLocalOnly) {
+      try {
+        if (!await ledger.claimForLocalOwner()) {
+          return OfflineEntryResult.walletBelongsToAccount;
+        }
+        return OfflineEntryResult.entered;
+      } catch (error, stack) {
+        debugPrint('Could not claim offline wallet: $error');
+        debugPrintStack(stackTrace: stack);
+        return OfflineEntryResult.failed;
+      }
+    }
     if (auth.isAuthenticated || auth.isSigningIn) {
       return OfflineEntryResult.failed;
     }
-    final ledger = _ref.read(ledgerProvider.notifier);
     try {
       if (!await ledger.claimForLocalOwner()) {
         return OfflineEntryResult.walletBelongsToAccount;
@@ -156,7 +168,12 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     if (state.isBusy || state.stage == OfflineUpgradeStage.awaitingChoice) {
       return;
     }
-    if (!_ref.read(authControllerProvider).isLocalOnly) return;
+    if (!_ref.read(authControllerProvider).isLocalOnly) {
+      state = const OfflineModeState(
+        errorMessage: 'Offline mode is not active on this device.',
+      );
+      return;
+    }
     state = const OfflineModeState(stage: OfflineUpgradeStage.signingIn);
 
     final AuthUser user;
@@ -281,10 +298,25 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       displayName: user.displayName,
       email: user.email,
     );
+    CloudSyncMetadata? previousMetadata;
+    var metadataPrimed = false;
+    var migrationCompleted = false;
+    final startedAsSameOwner =
+        _ref.read(ledgerProvider).userId.trim() == user.id;
     try {
       if (!_ref.read(authControllerProvider).isLocalOnly) {
         throw StateError('Offline mode ended during the upgrade.');
       }
+      final currentOwner = _ref.read(ledgerProvider).userId.trim();
+      final isLocalOrEmpty =
+          currentOwner.isEmpty || currentOwner == localOwnerId;
+      if (!isLocalOrEmpty && currentOwner != user.id) {
+        throw StateError(
+          'This device holds a wallet linked to a different Google account. '
+          'Sign in with that account from the sign-in screen to open it.',
+        );
+      }
+      previousMetadata = await CloudSyncMetadata.load();
       final cloud = choice == CloudWalletChoice.merge
           ? await gateway.fetchSnapshot(user.id)
           : null;
@@ -294,26 +326,45 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
         CloudWalletChoice.keepCloud => null,
       };
       await gateway.primeOwner(user.id, baseline: baseline);
+      metadataPrimed = true;
       await _carryOverSetupFlags(user.id);
       switch (choice) {
         case CloudWalletChoice.keepCloud:
-          await ledger.resetLocalWalletForCloudOwner(owner);
+          await ledger.resetLocalWalletForCloudOwner(
+            owner,
+            allowUnclaimedLocal: true,
+          );
         case CloudWalletChoice.keepLocal:
-          await ledger.adoptLocalWalletForOwner(owner);
+          await ledger.adoptLocalWalletForOwner(
+            owner,
+            allowUnclaimedLocal: true,
+          );
         case CloudWalletChoice.merge:
           final cloudLedger = cloud!.ledger.copyWith(userId: user.id);
           await ledger.adoptLocalWalletForOwner(
             owner,
+            allowUnclaimedLocal: true,
             transform: (rekeyed) =>
                 mergeLedgerStates(cloud: cloudLedger, local: rekeyed),
           );
       }
+      migrationCompleted = true;
     } catch (error, stack) {
       debugPrint('Offline upgrade migration failed: $error');
       debugPrintStack(stackTrace: stack);
       // The wallet move is a single serialized mutation: unless it already
       // committed, offline mode and the local wallet are exactly as before.
-      if (_ref.read(ledgerProvider).userId != user.id) {
+      if (_ref.read(ledgerProvider).userId != user.id ||
+          (startedAsSameOwner && !migrationCompleted)) {
+        if (metadataPrimed && previousMetadata != null) {
+          try {
+            await previousMetadata.save();
+          } catch (restoreError) {
+            debugPrint(
+              'Could not restore sync metadata after failed upgrade: $restoreError',
+            );
+          }
+        }
         await _abandon(
           'Could not move your wallet to Google. Your offline wallet is '
           'unchanged. ${_describe(error)}',

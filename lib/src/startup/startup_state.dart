@@ -26,9 +26,8 @@ final startupStateProvider = Provider<StartupState>((ref) {
   final isThemeLoaded = ref.watch(
     themeControllerProvider.select((s) => s.isLoaded),
   );
-  final cloudSync = ref.watch(cloudSyncControllerProvider);
   final deletion = ref.watch(accountDeletionControllerProvider);
-  if (deletion.operationPending || cloudSync.accountDeletionPending) {
+  if (deletion.operationPending) {
     return const StartupState.ready(destination: StartupDestination.deletion);
   }
 
@@ -40,6 +39,7 @@ final startupStateProvider = Provider<StartupState>((ref) {
   }
 
   if (auth.isLocalOnly) {
+    // Offline mode never depends on or instantiates CloudSyncController.
     return _offlineStartupState(
       ref,
       auth: auth,
@@ -48,6 +48,11 @@ final startupStateProvider = Provider<StartupState>((ref) {
       hasWalletData: ledgerSummary.hasWalletData,
       onboarding: onboarding,
     );
+  }
+
+  final cloudSync = ref.watch(cloudSyncControllerProvider);
+  if (cloudSync.accountDeletionPending) {
+    return const StartupState.ready(destination: StartupDestination.deletion);
   }
 
   if (!auth.isAuthenticated) {
@@ -218,8 +223,9 @@ StartupState _offlineStartupState(
   // Offline mode may only ever open the device-only wallet. Anything else is
   // resolved by AuthController (finish an interrupted upgrade, or return to
   // sign-in) before any wallet data is shown.
-  final ownedLocally = ledgerOwner.isEmpty || ledgerOwner == ownerId;
-  if (!auth.localOwnershipVerified || !ownedLocally) {
+  final normalizedOwner = ledgerOwner.trim();
+  final ownedLocally = normalizedOwner.isEmpty || normalizedOwner == ownerId;
+  if (!ownedLocally) {
     if (auth.errorMessage != null && !auth.localOwnershipVerified) {
       return StartupState.recoverableError(
         title: 'Offline wallet needs attention',
@@ -230,11 +236,28 @@ StartupState _offlineStartupState(
       ref,
       (container) => container
           .read(authControllerProvider.notifier)
-          .verifyLocalOwnership(ledgerOwner),
+          .verifyLocalOwnership(normalizedOwner),
     );
     return const StartupState.pending(
       stage: StartupStage.wallet,
       message: 'Checking your offline wallet',
+    );
+  }
+
+  // Already confirmed locally owned: mark verified in the background without
+  // flashing a "checking" splash screen on every reopen.
+  if (!auth.localOwnershipVerified) {
+    if (auth.errorMessage != null) {
+      return StartupState.recoverableError(
+        title: 'Offline wallet needs attention',
+        message: auth.errorMessage!,
+      );
+    }
+    _deferStartupAction(
+      ref,
+      (container) => container
+          .read(authControllerProvider.notifier)
+          .verifyLocalOwnership(normalizedOwner),
     );
   }
 

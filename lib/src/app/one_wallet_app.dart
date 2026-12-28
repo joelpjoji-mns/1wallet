@@ -13,9 +13,12 @@ import '../routing/app_router.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 
+import '../auth/auth_controller.dart';
 import '../cloud_sync/cloud_sync_controller.dart';
 import '../data/ledger_providers.dart';
 import '../features/capture/sms_inbox_reader.dart';
+import '../offline_mode/offline_mode_controller.dart';
+import '../widgets/app_kit.dart';
 import '../services/notification_service.dart';
 import '../services/native_widget_sync_service.dart';
 import '../services/native_widget_snapshot.dart';
@@ -43,6 +46,66 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   Map<String, Object>? _nativeAppearance;
   String? _nativeAppearanceSignature;
   bool? _lastSecureWindowEnabled;
+  bool _batteryPromptCheckedThisSession = false;
+
+  Future<void> _maybePromptBatteryOptimizationOnce() async {
+    if (_batteryPromptCheckedThisSession ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        !mounted) {
+      return;
+    }
+    final isTest = WidgetsBinding.instance.runtimeType.toString().contains(
+      'Test',
+    );
+    if (isTest) return;
+    final startup = ref.read(startupStateProvider);
+    if (startup.isPending || startup.destination != StartupDestination.home) {
+      return;
+    }
+    if (ref.read(appLockProvider).locked ||
+        ref.read(playStoreUpdateProvider).promptPending ||
+        ref.read(offlineModeControllerProvider).stage !=
+            OfflineUpgradeStage.idle) {
+      return;
+    }
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (prefs.getBool(kBatteryOptimizationPromptShownKey) ?? false) {
+      _batteryPromptCheckedThisSession = true;
+      return;
+    }
+    final dialogContext = ref
+        .read(appRouterProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (dialogContext == null || !dialogContext.mounted) return;
+    _batteryPromptCheckedThisSession = true;
+    final exempt = await getAndroidBatteryOptimizationExempt();
+    if (!mounted || !dialogContext.mounted) return;
+    if (exempt) {
+      await prefs.setBool(kBatteryOptimizationPromptShownKey, true);
+      return;
+    }
+    // Mark shown BEFORE opening the dialog so declining, backing out, or
+    // killing the app never re-prompts on subsequent launches.
+    await prefs.setBool(kBatteryOptimizationPromptShownKey, true);
+    if (!dialogContext.mounted) return;
+    final openSettings = await showAppConfirmDialog(
+      dialogContext,
+      title: 'Allow background activity?',
+      message:
+          'To keep bank alert capture and sync running reliably without Android '
+          'stopping 1Wallet in the background, set battery use to Unrestricted. '
+          'You will only be asked this once.',
+      confirmLabel: 'Open settings',
+      cancelLabel: 'Not now',
+      icon: Icons.battery_saver_rounded,
+    );
+    if (openSettings) {
+      await openAndroidBatteryOptimizationSettings();
+    }
+  }
 
   void _syncNativeWidgets() {
     final startup = ref.read(startupStateProvider);
@@ -120,10 +183,15 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           _tryPushPendingRoute();
         }
       });
-      await ref
-          .read(cloudSyncControllerProvider.notifier)
-          .checkAndTriggerSync();
-      if (mounted) _syncNativeWidgets();
+      if (!ref.read(authControllerProvider).isLocalOnly) {
+        await ref
+            .read(cloudSyncControllerProvider.notifier)
+            .checkAndTriggerSync();
+      }
+      if (mounted) {
+        _syncNativeWidgets();
+        unawaited(_maybePromptBatteryOptimizationOnce());
+      }
     });
     _cancelSmsRoute = listenForSmsRoute(
       (route) {
@@ -251,20 +319,27 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
         ref.read(ledgerProvider.notifier).processSpooledSms();
         ref.read(ledgerProvider.notifier).processSpooledNotifications();
       }
-      ref
-          .read(cloudSyncControllerProvider.notifier)
-          .checkAndTriggerSync(fromResume: true);
+      if (!ref.read(authControllerProvider).isLocalOnly) {
+        ref
+            .read(cloudSyncControllerProvider.notifier)
+            .checkAndTriggerSync(fromResume: true);
+      }
       // Coming back to a backgrounded app on a new day counts as an open.
       final startup = ref.read(startupStateProvider);
       if (!startup.isPending &&
           startup.destination == StartupDestination.home) {
         _syncNativeWidgets();
         ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
+        unawaited(_maybePromptBatteryOptimizationOnce());
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.inactive) {
       ref.read(ledgerProvider.notifier).pauseSpoolPolling();
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden) {
+        PaintingBinding.instance.imageCache.clearLiveImages();
+      }
     }
   }
 
@@ -276,6 +351,9 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       if (!next.isPending && next.destination == StartupDestination.home) {
         _tryPushPendingRoute();
         ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
+        });
       }
     });
 
@@ -285,6 +363,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
 
     ref.listen(appLockProvider, (prev, next) {
       if (prev?.enabled != next.enabled) _syncNativeWidgets();
+      if ((prev?.locked ?? false) && !next.locked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
+        });
+      }
     });
 
     final router = ref.watch(appRouterProvider);
@@ -445,7 +528,6 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
               }
               final glassFinish = ref.watch(glassFinishProvider);
               return g1455.GlassHost(
-                key: ValueKey('glass_host_${themeState.themeMode}_$isDark'),
                 content: g1455.GlassContentDeclaration.undeclared,
                 finish: glassFinish,
                 appearance: isDark ? Brightness.dark : Brightness.light,

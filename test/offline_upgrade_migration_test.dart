@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,11 +8,13 @@ import 'package:one_wallet_flutter/src/auth/app_mode.dart';
 import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/auth/auth_user.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
+import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_metadata.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_merge.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/features/capture/capture_queue.dart';
 import 'package:one_wallet_flutter/src/offline_mode/offline_mode_controller.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 import 'package:one_wallet_flutter/src/utils/secure_key_store.dart';
@@ -96,17 +99,23 @@ LedgerState _cloudWallet() {
   );
 }
 
-Future<_Harness> _setUp({Map<String, Object> extraPrefs = const {}}) async {
+Future<_Harness> _setUp({
+  Map<String, Object> extraPrefs = const {},
+  LedgerState? initialLedger,
+  bool expectLocalUserId = true,
+  bool offlineMode = true,
+  FakeUpgradeGateway? gatewayOverride,
+}) async {
   SharedPreferences.setMockInitialValues({
-    AppModeStore.storageKey: AppMode.offline.name,
+    if (offlineMode) AppModeStore.storageKey: AppMode.offline.name,
     'one_wallet_flutter.permissions_setup.completed.local-user': true,
     'one_wallet_flutter.onboarding.completed.local-user': true,
     ...extraPrefs,
   });
   final prefs = await SharedPreferences.getInstance();
   final auth = FakeAuthRepository(signInUser: _googleUser);
-  final gateway = FakeUpgradeGateway();
-  final store = MemoryLedgerRepository(await _localWallet());
+  final gateway = gatewayOverride ?? FakeUpgradeGateway();
+  final store = MemoryLedgerRepository(initialLedger ?? await _localWallet());
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
@@ -116,10 +125,37 @@ Future<_Harness> _setUp({Map<String, Object> extraPrefs = const {}}) async {
     ],
   );
   addTearDown(container.dispose);
-  expect(container.read(authControllerProvider).isLocalOnly, isTrue);
+  if (offlineMode) {
+    expect(container.read(authControllerProvider).isLocalOnly, isTrue);
+  }
   await container.read(ledgerProvider.notifier).flushPendingWrites();
-  expect(container.read(ledgerProvider).userId, localOwnerId);
+  if (expectLocalUserId) {
+    expect(container.read(ledgerProvider).userId, localOwnerId);
+  }
   return _Harness(container, prefs, auth, gateway, store);
+}
+
+class _PersistingUpgradeGateway extends FakeUpgradeGateway {
+  @override
+  Future<void> primeOwner(String userId, {CloudWriteState? baseline}) async {
+    await super.primeOwner(userId, baseline: baseline);
+    await primeCloudSyncOwnerForUpgrade(userId, baseline: baseline);
+  }
+}
+
+class _ThrowingCaptureQueue extends MemoryCaptureQueue {
+  @override
+  Future<List<QueuedCapture>> pending(String owner, String source) async {
+    throw StateError('capture queue unavailable');
+  }
+
+  @override
+  Future<void> configure(
+    String? owner, {
+    Map<String, Object?>? settings,
+  }) async {
+    throw StateError('capture configure unavailable');
+  }
 }
 
 Set<String> _ids(Iterable<TransactionRecord> txs) => {
@@ -320,6 +356,216 @@ void main() {
     },
   );
 
+  group('edge cases', () {
+    test('succeeds when offline wallet has null activeUser (e.g. after clear data)', () async {
+      final h = await _setUp();
+      final ledgerNotifier = h.container.read(ledgerProvider.notifier);
+      await ledgerNotifier.purgeAllLocalData();
+      // Recreate an entry while _activeUser is still null (simulating the
+      // pre-fix Clear all wallet data state).
+      await ledgerNotifier.createStarterWallet(
+        userId: localOwnerId,
+        accountName: 'Cash',
+        currency: 'USD',
+        accountColor: const Color(0xFF00AA55),
+      );
+      expect(ledgerNotifier.activeUser, isNull);
+
+      await h.offline.startGoogleUpgrade();
+
+      expect(h.upgrade.stage, OfflineUpgradeStage.completed);
+      expect(h.authState.phase, AuthPhase.signedIn);
+      expect(h.authState.user?.id, _uid);
+      expect(h.ledger.userId, _uid);
+      expect(h.ledger.accounts.map((a) => a.name), contains('Cash'));
+    });
+
+    test(
+      'succeeds when offline wallet userId is empty or has surrounding spaces',
+      () async {
+        for (final rawOwner in const ['', ' local-user ']) {
+          final rawWallet = (await _localWallet()).copyWith(userId: rawOwner);
+          final h = await _setUp(
+            initialLedger: rawWallet,
+            expectLocalUserId: false,
+          );
+          final localIds = _ids(h.ledger.transactions);
+
+          await h.offline.startGoogleUpgrade();
+
+          expect(
+            h.upgrade.stage,
+            OfflineUpgradeStage.completed,
+            reason: 'rawOwner="$rawOwner"',
+          );
+          expect(h.ledger.userId, _uid);
+          expect(_ids(h.ledger.transactions), localIds);
+          expect(h.prefs.getString('last_active_user_id'), _uid);
+        }
+      },
+    );
+
+    test(
+      'claimForLocalOwner normalizes empty and untrimmed userId to local-user',
+      () async {
+        for (final rawOwner in const ['', ' local-user ']) {
+          final rawWallet = (await _localWallet()).copyWith(userId: rawOwner);
+          final h = await _setUp(
+            initialLedger: rawWallet,
+            expectLocalUserId: false,
+          );
+          final claimed = await h.container
+              .read(ledgerProvider.notifier)
+              .claimForLocalOwner();
+          expect(claimed, isTrue);
+          expect(h.ledger.userId, localOwnerId);
+          expect(h.store.saved?.userId, localOwnerId);
+        }
+      },
+    );
+
+    test('enterOfflineMode re-claims local owner even when already in offline mode', () async {
+      final h = await _setUp();
+      final ledgerNotifier = h.container.read(ledgerProvider.notifier);
+      await ledgerNotifier.purgeAllLocalData();
+      expect(ledgerNotifier.activeUser, isNull);
+
+      final result = await h.offline.enterOfflineMode();
+
+      expect(result, OfflineEntryResult.entered);
+      expect(ledgerNotifier.activeUser?.isLocalOwner, isTrue);
+    });
+
+    test('completes idempotently when wallet already belongs to the same Google account', () async {
+      final sameOwnerWallet = sampleLedgerState().copyWith(userId: _uid);
+      final h = await _setUp(
+        initialLedger: sameOwnerWallet,
+        expectLocalUserId: false,
+      );
+      final localIds = _ids(h.ledger.transactions);
+
+      await h.offline.startGoogleUpgrade();
+
+      expect(h.upgrade.stage, OfflineUpgradeStage.completed);
+      expect(h.authState.phase, AuthPhase.signedIn);
+      expect(h.authState.user?.id, _uid);
+      expect(h.ledger.userId, _uid);
+      expect(_ids(h.ledger.transactions), localIds);
+      expect(h.prefs.getBool('has_unsynced_changes'), isTrue);
+    });
+
+    test('refuses to move a wallet owned by a different Google account without poisoning metadata', () async {
+      const foreignUid = 'different-google-uid';
+      final foreignWallet = sampleLedgerState().copyWith(userId: foreignUid);
+      final gateway = _PersistingUpgradeGateway();
+      final h = await _setUp(
+        initialLedger: foreignWallet,
+        expectLocalUserId: false,
+        gatewayOverride: gateway,
+      );
+      final localIds = _ids(h.ledger.transactions);
+      final beforeMetadata = await CloudSyncMetadata.load();
+
+      await h.offline.startGoogleUpgrade();
+
+      expect(h.upgrade.stage, OfflineUpgradeStage.idle);
+      expect(h.upgrade.errorMessage, contains('different Google account'));
+      expect(h.gateway.primed, isEmpty);
+      expect(h.auth.signOutCalls, 1);
+      expect(h.authState.isLocalOnly, isTrue);
+      expect(h.ledger.userId, foreignUid);
+      expect(_ids(h.ledger.transactions), localIds);
+      final afterMetadata = await CloudSyncMetadata.load();
+      expect(afterMetadata.userId, beforeMetadata.userId);
+    });
+
+    test(
+      'failed migration after priming restores previous CloudSyncMetadata',
+      () async {
+        final gateway = _PersistingUpgradeGateway();
+        final h = await _setUp(gatewayOverride: gateway);
+        const prior = CloudSyncMetadata(
+          deviceId: 'device-1',
+          userId: 'previous-owner',
+          lastCloudRevision: 4,
+        );
+        await prior.save();
+        h.gateway.probeResult = CloudWalletProbe(
+          exists: true,
+          live: _cloudVersion,
+        );
+        // Cause adoptLocalWalletForOwner to fail before committing by making
+        // the ledger repository reject the upgrade save.
+        final localIds = _ids(h.ledger.transactions);
+        final failingStore = _FailingSaveLedgerRepository(await _localWallet());
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(h.prefs),
+            authRepositoryProvider.overrideWithValue(h.auth),
+            ledgerRepositoryProvider.overrideWithValue(failingStore),
+            offlineUpgradeCloudGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(ledgerProvider.notifier).flushPendingWrites();
+        final offline = container.read(offlineModeControllerProvider.notifier);
+
+        final previousLastActiveUserId = h.prefs.getString(
+          'last_active_user_id',
+        );
+        await offline.startGoogleUpgrade();
+        expect(
+          container.read(offlineModeControllerProvider).stage,
+          OfflineUpgradeStage.awaitingChoice,
+        );
+        failingStore.shouldFail = true;
+        await offline.resolveCloudWalletChoice(CloudWalletChoice.keepLocal);
+
+        final afterState = container.read(offlineModeControllerProvider);
+        expect(afterState.stage, OfflineUpgradeStage.idle);
+        expect(afterState.errorMessage, contains('Could not move your wallet'));
+        expect(container.read(ledgerProvider).userId, localOwnerId);
+        expect(_ids(container.read(ledgerProvider).transactions), localIds);
+        final restored = await CloudSyncMetadata.load();
+        expect(restored.userId, prior.userId);
+        expect(restored.lastCloudRevision, prior.lastCloudRevision);
+        expect(
+          h.prefs.getString('last_active_user_id'),
+          previousLastActiveUserId,
+        );
+      },
+    );
+
+    test(
+      'startGoogleUpgrade surfaces an error when offline mode is not active',
+      () async {
+        final h = await _setUp(offlineMode: false, expectLocalUserId: false);
+
+        await h.offline.startGoogleUpgrade();
+
+        expect(h.upgrade.stage, OfflineUpgradeStage.idle);
+        expect(h.upgrade.errorMessage, contains('Offline mode is not active'));
+      },
+    );
+
+    test(
+      'capture queue errors during upgrade do not abort moving the wallet',
+      () async {
+        final previousQueue = CaptureQueue.client;
+        CaptureQueue.client = _ThrowingCaptureQueue();
+        addTearDown(() => CaptureQueue.client = previousQueue);
+        final h = await _setUp();
+        final localIds = _ids(h.ledger.transactions);
+
+        await h.offline.startGoogleUpgrade();
+
+        expect(h.upgrade.stage, OfflineUpgradeStage.completed);
+        expect(h.ledger.userId, _uid);
+        expect(_ids(h.ledger.transactions), localIds);
+      },
+    );
+  });
+
   group('mergeLedgerStates', () {
     test('keeps cloud records on id clashes and appends local-only ones', () {
       final cloud = _cloudWallet();
@@ -407,4 +653,16 @@ void main() {
       expect(mergedRevision, greaterThan(0));
     });
   });
+}
+
+class _FailingSaveLedgerRepository extends MemoryLedgerRepository {
+  _FailingSaveLedgerRepository(super.saved);
+
+  bool shouldFail = false;
+
+  @override
+  Future<void> save(LedgerState state) async {
+    if (shouldFail) throw StateError('disk full');
+    await super.save(state);
+  }
 }

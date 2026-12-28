@@ -57,17 +57,33 @@ class NotificationReceiver : NotificationListenerService() {
                 .takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
         }
 
+        @Volatile
+        private var cachedLargeIcon: android.graphics.Bitmap? = null
+
         fun applyNotificationIcons(context: Context, builder: Notification.Builder) {
             builder.setSmallIcon(getSmallNotificationIcon(context))
-            val largeIconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
-            if (largeIconId != 0) {
-                try {
-                    val bitmap = android.graphics.BitmapFactory.decodeResource(context.resources, largeIconId)
-                    if (bitmap != null) {
-                        builder.setLargeIcon(bitmap)
+            try {
+                var bitmap = cachedLargeIcon
+                if (bitmap == null || bitmap.isRecycled) {
+                    val largeIconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
+                    if (largeIconId != 0) {
+                        val decoded = android.graphics.BitmapFactory.decodeResource(context.resources, largeIconId)
+                        if (decoded != null) {
+                            bitmap = if (decoded.width > 192 || decoded.height > 192) {
+                                val scaled = android.graphics.Bitmap.createScaledBitmap(decoded, 192, 192, true)
+                                if (scaled !== decoded) decoded.recycle()
+                                scaled
+                            } else {
+                                decoded
+                            }
+                            cachedLargeIcon = bitmap
+                        }
                     }
-                } catch (_: Exception) {}
-            }
+                }
+                if (bitmap != null && !bitmap.isRecycled) {
+                    builder.setLargeIcon(bitmap)
+                }
+            } catch (_: Throwable) {}
         }
 
         // Legacy native update polling has been retired: Play Store builds use

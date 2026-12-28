@@ -35,13 +35,21 @@ class MainActivity : FlutterFragmentActivity() {
 
         fun notifyCaptureDismissed(candidateId: String) {
             val activity = activeInstance?.get() ?: return
+            if (activity.isDestroyed || activity.isFinishing) return
             activity.runOnUiThread {
-                activity.methodChannel?.invokeMethod("onCaptureDismissed", candidateId)
+                if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
+                try {
+                    activity.methodChannel?.invokeMethod("onCaptureDismissed", candidateId)
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
 	private val CHANNEL = "com.joelpjoji.one.wallet/sms"
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "1wallet-main-io").apply { isDaemon = true }
+    }
     private var initialRoute: String? = null
     private var methodChannel: MethodChannel? = null
 
@@ -118,6 +126,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
+        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -136,11 +145,15 @@ class MainActivity : FlutterFragmentActivity() {
                     @Suppress("DEPRECATION")
                     windowManager.defaultDisplay
                 }
+                val currentMode = currentDisplay?.mode
                 val modes = currentDisplay?.supportedModes ?: return
                 var bestMode: Display.Mode? = null
                 var maxRate = 0f
                 for (mode in modes) {
-                    if (mode.refreshRate > maxRate) {
+                    val sameResolution = currentMode == null ||
+                        (mode.physicalWidth == currentMode.physicalWidth &&
+                            mode.physicalHeight == currentMode.physicalHeight)
+                    if (sameResolution && mode.refreshRate > maxRate) {
                         maxRate = mode.refreshRate
                         bestMode = mode
                     }
@@ -164,7 +177,10 @@ class MainActivity : FlutterFragmentActivity() {
         val route = extractRoute(intent)
         if (route != null) {
             initialRoute = route
-            methodChannel?.invokeMethod("onRoute", route)
+            try {
+                methodChannel?.invokeMethod("onRoute", route)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -198,10 +214,18 @@ class MainActivity : FlutterFragmentActivity() {
                             JSONObject(requireNotNull(call.argument<String>("payload"))), requireNotNull(owner))
                         else -> throw IllegalArgumentException("Unknown capture queue operation")
                     }
-                    runOnUiThread { result.success(value) }
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing) {
+                            try { result.success(value) } catch (_: Exception) {}
+                        }
+                    }
                 } catch (error: Exception) {
                     android.util.Log.e("1WalletCapture", "Queue operation failed", error)
-                    runOnUiThread { result.error("CAPTURE_QUEUE", error.message, null) }
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing) {
+                            try { result.error("CAPTURE_QUEUE", error.message, null) } catch (_: Exception) {}
+                        }
+                    }
                 }
             }
         }
@@ -314,100 +338,154 @@ class MainActivity : FlutterFragmentActivity() {
 					startActivity(intent)
 					result.success(true)
 				}
+				"checkBatteryOptimizationExemption" -> {
+					val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+						try {
+							val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+							pm.isIgnoringBatteryOptimizations(packageName)
+						} catch (_: Exception) {
+							false
+						}
+					} else {
+						true
+					}
+					result.success(ignoring)
+				}
+				"openBatteryOptimizationSettings" -> {
+					val opened = try {
+						if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+							val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+							startActivity(batteryIntent)
+							true
+						} else {
+							false
+						}
+					} catch (_: Exception) {
+						try {
+							val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+								data = Uri.parse("package:$packageName")
+							}
+							startActivity(detailsIntent)
+							true
+						} catch (_: Exception) {
+							false
+						}
+					}
+					result.success(opened)
+				}
 				"readActiveNotifications" -> {
-					try {
-						val hasPermission = NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName)
-						if (!hasPermission) {
-							result.error("PERMISSION_DENIED", "Notification access permission not granted", null)
-							return@setMethodCallHandler
-						}
-
-						var instance = NotificationReceiver.instance
-						if (instance == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-							try {
-								NotificationListenerService.requestRebind(
-									ComponentName(this@MainActivity, NotificationReceiver::class.java)
-								)
-								var waited = 0
-								while (NotificationReceiver.instance == null && waited < 400) {
-									Thread.sleep(50)
-									waited += 50
+					val requestedPackages = call.argument<List<String>>("packageNames")?.map { it.lowercase() }?.toSet()
+					ioExecutor.execute {
+						try {
+							val hasPermission = NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName)
+							if (!hasPermission) {
+								runOnUiThread {
+									if (!isDestroyed && !isFinishing) {
+										try { result.error("PERMISSION_DENIED", "Notification access permission not granted", null) } catch (_: Exception) {}
+									}
 								}
-								instance = NotificationReceiver.instance
-							} catch (_: Exception) {
+								return@execute
 							}
-						}
 
-						if (instance == null) {
-							result.error("SERVICE_UNAVAILABLE", "Notification listener service not connected. Please ensure Notification Access is enabled.", null)
-							return@setMethodCallHandler
-						}
-
-						val requestedPackages = call.argument<List<String>>("packageNames")?.map { it.lowercase() }?.toSet()
-						val sbns = instance.activeNotifications ?: emptyArray()
-						val jsonArray = JSONArray()
-						val pm = packageManager
-
-						for (sbn in sbns) {
-							if (sbn == null) continue
-							val pkg = sbn.packageName ?: continue
-							if (pkg == packageName) continue
-
-							if (requestedPackages != null && requestedPackages.isNotEmpty()) {
-								if (!requestedPackages.contains(pkg.lowercase())) {
-									continue
+							var instance = NotificationReceiver.instance
+							if (instance == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+								try {
+									NotificationListenerService.requestRebind(
+										ComponentName(this@MainActivity, NotificationReceiver::class.java)
+									)
+									var waited = 0
+									while (NotificationReceiver.instance == null && waited < 400) {
+										Thread.sleep(50)
+										waited += 50
+									}
+									instance = NotificationReceiver.instance
+								} catch (_: Exception) {
 								}
 							}
 
-							val extras = sbn.notification?.extras
-							val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
-							val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
-							val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
-							val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
-
-							val contentBody = when {
-								bigText.isNotBlank() && text.isNotBlank() && bigText.contains(text) -> bigText
-								text.isNotBlank() && bigText.isNotBlank() && text.contains(bigText) -> text
-								bigText.isNotBlank() && text.isNotBlank() -> "$text $bigText"
-								bigText.isNotBlank() -> bigText
-								else -> text
-							}.trim()
-							val combinedText = if (title.isNotBlank()) {
-								if (contentBody.isNotBlank()) "$title: $contentBody" else title
-							} else {
-								contentBody
-							}.trim()
-							if (combinedText.isEmpty()) continue
-
-							val appName = try {
-								val appInfo = pm.getApplicationInfo(pkg, 0)
-								pm.getApplicationLabel(appInfo).toString()
-							} catch (_: Exception) {
-								pkg
+							if (instance == null) {
+								runOnUiThread {
+									if (!isDestroyed && !isFinishing) {
+										try { result.error("SERVICE_UNAVAILABLE", "Notification listener service not connected. Please ensure Notification Access is enabled.", null) } catch (_: Exception) {}
+									}
+								}
+								return@execute
 							}
 
-							val postTime = if (sbn.postTime > 0) {
-								sbn.postTime
-							} else {
-								val nWhen = sbn.notification?.`when` ?: 0L
-								if (nWhen > 0) nWhen else System.currentTimeMillis()
-							}
+							val sbns = instance.activeNotifications ?: emptyArray()
+							val jsonArray = JSONArray()
+							val pm = packageManager
 
-							val obj = JSONObject()
-							obj.put("id", sbn.key ?: "${pkg}_${sbn.id}_${postTime}")
-							obj.put("packageName", pkg)
-							obj.put("appName", appName)
-							obj.put("title", title)
-							obj.put("text", text)
-							obj.put("bigText", bigText)
-							obj.put("subText", subText)
-							obj.put("body", combinedText)
-							obj.put("date", postTime)
-							jsonArray.put(obj)
+							for (sbn in sbns) {
+								if (sbn == null) continue
+								val pkg = sbn.packageName ?: continue
+								if (pkg == packageName) continue
+
+								if (requestedPackages != null && requestedPackages.isNotEmpty()) {
+									if (!requestedPackages.contains(pkg.lowercase())) {
+										continue
+									}
+								}
+
+								val extras = sbn.notification?.extras
+								val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
+								val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+								val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
+								val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
+
+								val contentBody = when {
+									bigText.isNotBlank() && text.isNotBlank() && bigText.contains(text) -> bigText
+									text.isNotBlank() && bigText.isNotBlank() && text.contains(bigText) -> text
+									bigText.isNotBlank() && text.isNotBlank() -> "$text $bigText"
+									bigText.isNotBlank() -> bigText
+									else -> text
+								}.trim()
+								val combinedText = if (title.isNotBlank()) {
+									if (contentBody.isNotBlank()) "$title: $contentBody" else title
+								} else {
+									contentBody
+								}.trim()
+								if (combinedText.isEmpty()) continue
+
+								val appName = try {
+									val appInfo = pm.getApplicationInfo(pkg, 0)
+									pm.getApplicationLabel(appInfo).toString()
+								} catch (_: Exception) {
+									pkg
+								}
+
+								val postTime = if (sbn.postTime > 0) {
+									sbn.postTime
+								} else {
+									val nWhen = sbn.notification?.`when` ?: 0L
+									if (nWhen > 0) nWhen else System.currentTimeMillis()
+								}
+
+								val obj = JSONObject()
+								obj.put("id", sbn.key ?: "${pkg}_${sbn.id}_${postTime}")
+								obj.put("packageName", pkg)
+								obj.put("appName", appName)
+								obj.put("title", title)
+								obj.put("text", text)
+								obj.put("bigText", bigText)
+								obj.put("subText", subText)
+								obj.put("body", combinedText)
+								obj.put("date", postTime)
+								jsonArray.put(obj)
+							}
+							val payload = jsonArray.toString()
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.success(payload) } catch (_: Exception) {}
+								}
+							}
+						} catch (e: Exception) {
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+								}
+							}
 						}
-						result.success(jsonArray.toString())
-					} catch (e: Exception) {
-						result.error("ERROR", e.message, null)
 					}
 				}
 				"getInstalledApps" -> {

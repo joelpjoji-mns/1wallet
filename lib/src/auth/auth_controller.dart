@@ -297,7 +297,9 @@ class AuthController extends StateNotifier<AuthState> {
   /// exists, otherwise the device returns to the sign-in screen so the data
   /// is only ever shown to its owner. Nothing is deleted.
   Future<void> verifyLocalOwnership(String ledgerOwner) async {
-    final ownedLocally = ledgerOwner.isEmpty || ledgerOwner == localOwnerId;
+    final normalizedOwner = ledgerOwner.trim();
+    final ownedLocally =
+        normalizedOwner.isEmpty || normalizedOwner == localOwnerId;
     if (!state.isLocalOnly ||
         (state.localOwnershipVerified && ownedLocally) ||
         _verifyingLocalOwner ||

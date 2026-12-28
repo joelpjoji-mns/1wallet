@@ -22,8 +22,10 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
   var _smsAvailable = false;
   var _notificationAvailable = false;
   var _notificationGranted = false;
+  var _batteryExempt = false;
   var _requestingSms = false;
   var _requestingNotifications = false;
+  var _requestingBattery = false;
   var _requestingMedia = false;
   AndroidSmsPermissionState _smsState = const AndroidSmsPermissionState(
     read: AndroidSmsPermissionStatus.unavailable,
@@ -69,12 +71,16 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
       final notificationGranted = notificationAvailable
           ? await getAndroidNotificationPermissionState()
           : false;
+      final batteryExempt = notificationAvailable
+          ? await getAndroidBatteryOptimizationExempt()
+          : false;
       if (!mounted) return;
       setState(() {
         _smsAvailable = available;
         _smsState = state;
         _notificationAvailable = notificationAvailable;
         _notificationGranted = notificationGranted;
+        _batteryExempt = batteryExempt;
       });
     } catch (_) {
       if (!mounted) return;
@@ -82,6 +88,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
         _smsAvailable = false;
         _notificationAvailable = false;
         _notificationGranted = false;
+        _batteryExempt = false;
         _smsState = const AndroidSmsPermissionState(
           read: AndroidSmsPermissionStatus.unavailable,
           receive: AndroidSmsPermissionStatus.unavailable,
@@ -112,6 +119,17 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
       await _refresh();
     } finally {
       if (mounted) setState(() => _requestingNotifications = false);
+    }
+  }
+
+  Future<void> _requestBatteryExemption() async {
+    if (_requestingBattery) return;
+    setState(() => _requestingBattery = true);
+    try {
+      await openAndroidBatteryOptimizationSettings();
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _requestingBattery = false);
     }
   }
 
@@ -237,6 +255,52 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
                   ),
           ),
           const Gap(AppSpacing.sm),
+          if (_isAndroid) ...[
+            SectionCard(
+              title: 'Background activity',
+              subtitle: 'Prevents Android battery optimization from stopping bank alert capture or closing 1Wallet in the background.',
+              child: _loading
+                  ? const AppLoadingState(
+                      message: 'Checking battery optimization…',
+                    )
+                  : Column(
+                      children: [
+                        InfoRow(
+                          icon: Icons.battery_saver_rounded,
+                          label: 'Unrestricted battery',
+                          value: !_notificationAvailable
+                              ? 'Android only'
+                              : (_batteryExempt ? 'Allowed' : 'Restricted'),
+                          tone: !_notificationAvailable
+                              ? MetricTone.warning
+                              : (_batteryExempt
+                                    ? MetricTone.positive
+                                    : MetricTone.warning),
+                        ),
+                        const Gap(AppSpacing.xs),
+                        AppActionGroup(
+                          children: [
+                            FilledButton.icon(
+                              onPressed:
+                                  (!_notificationAvailable ||
+                                      _requestingBattery)
+                                  ? null
+                                  : _requestBatteryExemption,
+                              icon: const Icon(Icons.settings_outlined),
+                              label: Text(
+                                _requestingBattery
+                                    ? 'Opening…'
+                                    : 'Battery settings',
+                                semanticsLabel: 'Open battery settings',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+            const Gap(AppSpacing.sm),
+          ],
           SectionCard(
             title: 'Camera and photos',
             subtitle: 'Receipt capture requests camera/photos permission only when you use those flows.',

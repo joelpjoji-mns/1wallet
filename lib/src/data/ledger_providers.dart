@@ -1179,7 +1179,7 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<bool> claimForLocalOwner() => _runMutation(() async {
     final prefs = await SharedPreferences.getInstance();
     _checkSession();
-    final owner = state.userId;
+    final owner = state.userId.trim();
     if (owner.isNotEmpty && owner != 'local-user') {
       if (_hasWalletData(state)) return false;
       state = emptyLedgerState();
@@ -1188,6 +1188,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       await prefs.remove('has_unsynced_changes');
       await prefs.remove('last_local_modified_at');
       _checkSession();
+    } else if (state.userId != 'local-user') {
+      state = state.copyWith(userId: 'local-user');
+      if (_hasWalletData(state)) {
+        await _repository.save(state);
+        _checkSession();
+      }
     }
     if (!await prefs.setString(_lastActiveUserIdKey, 'local-user')) {
       throw StateError('Could not persist wallet ownership.');
@@ -1214,11 +1220,38 @@ class LedgerController extends StateNotifier<LedgerState> {
     _checkSession();
   }, allowDuringDeletion: true);
 
-  void _requireOfflineWalletFor(LedgerUserIdentity owner) {
+  void _requireOfflineWalletFor(
+    LedgerUserIdentity owner, {
+    bool allowUnclaimedLocal = false,
+  }) {
     if (!owner.isAuthenticated) {
       throw ArgumentError('A Google account owner is required.');
     }
-    if (state.userId != 'local-user' || !(_activeUser?.isLocalOwner ?? false)) {
+    final currentOwner = state.userId.trim();
+    final isLocalWallet = currentOwner.isEmpty || currentOwner == 'local-user';
+    final isSameOwner = currentOwner == owner.userId.trim();
+    if (!isLocalWallet && !isSameOwner) {
+      throw StateError(
+        'This device holds a wallet linked to a different Google account. '
+        'Sign in with that account from the sign-in screen to open it.',
+      );
+    }
+    final active = _activeUser;
+    if (active != null &&
+        active.isAuthenticated &&
+        active.userId.trim() != owner.userId.trim()) {
+      throw StateError(
+        'This device holds a wallet linked to a different Google account. '
+        'Sign in with that account from the sign-in screen to open it.',
+      );
+    }
+    final localActive =
+        (active?.isLocalOwner ?? false) ||
+        (active == null && allowUnclaimedLocal) ||
+        (isSameOwner &&
+            active != null &&
+            active.userId.trim() == owner.userId.trim());
+    if (!localActive) {
       throw StateError(
         'Only the offline wallet can be moved to a Google account.',
       );
@@ -1234,14 +1267,32 @@ class LedgerController extends StateNotifier<LedgerState> {
   Future<void> adoptLocalWalletForOwner(
     LedgerUserIdentity owner, {
     LedgerState Function(LedgerState rekeyed)? transform,
+    bool allowUnclaimedLocal = false,
   }) => _runMutation(() async {
-    _requireOfflineWalletFor(owner);
-    await _processQueuedCaptures('sms');
-    await _processQueuedCaptures('notification');
+    _requireOfflineWalletFor(owner, allowUnclaimedLocal: allowUnclaimedLocal);
+    final currentOwner = state.userId.trim();
+    if (currentOwner.isEmpty ||
+        (currentOwner == 'local-user' && state.userId != 'local-user')) {
+      state = state.copyWith(userId: 'local-user');
+    }
+    try {
+      await _processQueuedCaptures('sms');
+      await _processQueuedCaptures('notification');
+    } catch (error) {
+      if (error is StaleLedgerSessionException) rethrow;
+      debugPrint('Ignoring capture drain error during offline upgrade: $error');
+    }
     _checkSession();
     _spoolPollTimer?.cancel();
     _spoolPollTimer = null;
-    await CaptureQueue.client.configure(null);
+    try {
+      await CaptureQueue.client.configure(null);
+    } catch (error) {
+      if (error is StaleLedgerSessionException) rethrow;
+      debugPrint(
+        'Ignoring capture reconfigure error during offline upgrade: $error',
+      );
+    }
     _checkSession();
     final rekeyed = await rekeyLedgerForOwner(state, owner.userId);
     _checkSession();
@@ -1249,9 +1300,34 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (next.userId != owner.userId) {
       throw StateError('The migrated wallet has the wrong owner.');
     }
-    _activeUser = owner;
-    await _commit(next);
-    await _publishCaptureConfiguration();
+    final previousActiveUser = _activeUser;
+    final previousState = state;
+    final prefs = await SharedPreferences.getInstance();
+    _checkSession();
+    final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
+    try {
+      _activeUser = owner;
+      await _commit(next, publishAfterSave: true);
+    } catch (error) {
+      if (error is! StaleLedgerSessionException) {
+        _activeUser = previousActiveUser;
+        state = previousState;
+        if (previousLastOwnerId == null) {
+          await prefs.remove(_lastActiveUserIdKey);
+        } else {
+          await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
+        }
+      }
+      rethrow;
+    }
+    try {
+      await _publishCaptureConfiguration();
+    } catch (error) {
+      if (error is StaleLedgerSessionException) rethrow;
+      debugPrint(
+        'Ignoring capture publish error during offline upgrade: $error',
+      );
+    }
     _checkSession();
     _syncSpoolPolling();
     _setLoadState(
@@ -1263,38 +1339,59 @@ class LedgerController extends StateNotifier<LedgerState> {
   /// like a fresh sign-in so the standard cloud restore pulls the account's
   /// wallet. The offline wallet is first written to its encrypted on-device
   /// automatic backup; if that safety copy cannot be written nothing changes.
-  Future<void> resetLocalWalletForCloudOwner(LedgerUserIdentity owner) =>
-      _runMutation(() async {
-        _requireOfflineWalletFor(owner);
-        _spoolPollTimer?.cancel();
-        _spoolPollTimer = null;
-        _prefsSaveTimer?.cancel();
-        _prefsSaveTimer = null;
-        _autoBackupTimer?.cancel();
-        _autoBackupTimer = null;
-        await CaptureQueue.client.configure(null);
-        _checkSession();
-        if (_hasWalletData(state) && !LedgerProvidersConfig.disableAutoBackup) {
-          await _performAutoBackup(
-            state,
-            userOverride: LedgerUserIdentity.localOwner,
-          );
-          _checkSession();
-        }
-        final prefs = await SharedPreferences.getInstance();
-        _checkSession();
-        _activeUser = owner;
-        state = emptyLedgerState(userId: owner.userId);
-        await _repository.clear();
-        _checkSession();
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
-        if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
-          throw StateError('Could not persist wallet ownership.');
-        }
-        _checkSession();
-        _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
-      });
+  Future<void> resetLocalWalletForCloudOwner(
+    LedgerUserIdentity owner, {
+    bool allowUnclaimedLocal = false,
+  }) => _runMutation(() async {
+    _requireOfflineWalletFor(owner, allowUnclaimedLocal: allowUnclaimedLocal);
+    _spoolPollTimer?.cancel();
+    _spoolPollTimer = null;
+    _prefsSaveTimer?.cancel();
+    _prefsSaveTimer = null;
+    _autoBackupTimer?.cancel();
+    _autoBackupTimer = null;
+    try {
+      await CaptureQueue.client.configure(null);
+    } catch (error) {
+      if (error is StaleLedgerSessionException) rethrow;
+      debugPrint(
+        'Ignoring capture reconfigure error during offline reset: $error',
+      );
+    }
+    _checkSession();
+    if (_hasWalletData(state) && !LedgerProvidersConfig.disableAutoBackup) {
+      await _performAutoBackup(
+        state,
+        userOverride: state.userId.trim() == owner.userId.trim()
+            ? owner
+            : LedgerUserIdentity.localOwner,
+      );
+      _checkSession();
+    }
+    final prefs = await SharedPreferences.getInstance();
+    _checkSession();
+    final previousActiveUser = _activeUser;
+    final previousState = state;
+    try {
+      _activeUser = owner;
+      state = emptyLedgerState(userId: owner.userId);
+      await _repository.clear();
+      _checkSession();
+      await prefs.remove('has_unsynced_changes');
+      await prefs.remove('last_local_modified_at');
+      if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
+        throw StateError('Could not persist wallet ownership.');
+      }
+      _checkSession();
+      _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
+    } catch (error) {
+      if (error is! StaleLedgerSessionException) {
+        _activeUser = previousActiveUser;
+        state = previousState;
+      }
+      rethrow;
+    }
+  });
 
   Future<void> purgeAllLocalData({LedgerUserIdentity? userOverride}) {
     if (userOverride == null ||

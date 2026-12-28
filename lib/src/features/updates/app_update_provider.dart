@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.82',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.82',
+    versionCode: 82,
+    runtimeVersion: '1.0.82',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-28T17:20:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added a Play-safe Background activity (unrestricted battery) option on Android setup and Device permissions, plus a one-time prompt for existing users so bank alerts and sync keep running reliably',
+      ],
+      bugFixes: const [
+        'Fixed offline-to-Google upgrade failing with "Only the offline wallet can be moved to a Google account" after clearing data, with empty or untrimmed local user IDs, or on interrupted same-account upgrades',
+        'Made offline-to-Google migration atomic with publishAfterSave and full rollback of ledger state, active user, last_active_user_id, and CloudSyncMetadata on failure, while keeping foreign Google wallets strictly protected',
+        'Eliminated the offline startup check flash and stopped offline mode from watching or triggering cloud sync or showing cloud recovery actions on launch',
+        'Improved Android stability and reopen reliability (especially on Samsung devices) by switching off forced Impeller, guarding startup warmups and global errors, capping image cache memory, removing GlassHost theme-flip rebuilds, protecting widget RemoteViews updates, and moving notification rebind off the UI thread',
+      ],
+      notes: const [
+        'Includes empty Google wallet warning during offline upgrade and cached notification large icons.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.81',
     platform: 'android',
     channel: 'stable',

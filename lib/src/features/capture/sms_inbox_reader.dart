@@ -178,6 +178,31 @@ Future<bool> getAndroidNotificationPermissionState() async {
   }
 }
 
+const kBatteryOptimizationPromptShownKey =
+    'one_wallet.device.battery_prompt.shown.v1';
+
+Future<bool> getAndroidBatteryOptimizationExempt() async {
+  try {
+    final result = await _channel.invokeMethod<bool>(
+      'checkBatteryOptimizationExemption',
+    );
+    return result ?? false;
+  } catch (e) {
+    return false;
+  }
+}
+
+Future<bool> openAndroidBatteryOptimizationSettings() async {
+  try {
+    final result = await _channel.invokeMethod<bool>(
+      'openBatteryOptimizationSettings',
+    );
+    return result ?? false;
+  } catch (e) {
+    return false;
+  }
+}
+
 Future<bool> requestAndroidNotificationPermission() async {
   try {
     final result = await _channel.invokeMethod<bool>(

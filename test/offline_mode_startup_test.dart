@@ -121,9 +121,19 @@ void main() {
         initialPrefs: {..._offlinePrefs, _permissionsDoneLocal: true},
         ledger: sampleLedgerState(),
       );
+      // Should route straight to home on the very first read without flashing
+      // a "Checking your offline wallet" screen.
+      final immediate = container.read(startupStateProvider);
+      expect(immediate.isPending, isFalse);
+      expect(immediate.destination, StartupDestination.home);
+
       final startup = await settle(container);
       expect(startup.destination, StartupDestination.home);
       expect(container.read(ledgerProvider).userId, localOwnerId);
+      expect(
+        container.read(authControllerProvider).localOwnershipVerified,
+        isTrue,
+      );
     });
 
     test('existing users keep the default online flow (login)', () async {

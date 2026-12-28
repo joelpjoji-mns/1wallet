@@ -52,10 +52,10 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Enable Impeller rendering engine for modern, jank-free 60/120fps hardware-accelerated graphics -->
+        <!-- Use Skia on Android to avoid Impeller/Vulkan driver OOM and reopen crashes on Samsung devices -->
         <meta-data
             android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="true" />
+            android:value="false" />
 
         <receiver
             android:name=".SmsReceiver"

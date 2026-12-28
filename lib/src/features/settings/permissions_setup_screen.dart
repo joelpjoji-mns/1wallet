@@ -9,6 +9,7 @@ import '../../design/tokens.dart';
 import '../../features/capture/sms_inbox_reader.dart';
 import '../../features/launch/brand_widgets.dart';
 import '../../features/settings/permission_setup_controller.dart';
+import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
 
@@ -24,6 +25,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
     with WidgetsBindingObserver {
   bool _finishing = false;
   bool _notificationAccessGranted = false;
+  bool _batteryOptimizationExempt = false;
   String? _errorMessage;
 
   bool get _isAndroid =>
@@ -34,7 +36,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_isAndroid) {
-      _refreshNotificationAccess();
+      _refreshAndroidAccess();
     }
   }
 
@@ -47,20 +49,35 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _isAndroid) {
-      _refreshNotificationAccess();
+      _refreshAndroidAccess();
     }
   }
 
-  Future<void> _refreshNotificationAccess() async {
+  Future<void> _refreshAndroidAccess() async {
     final granted = await getAndroidNotificationPermissionState();
+    final batteryExempt = await getAndroidBatteryOptimizationExempt();
     if (!mounted) return;
-    setState(() => _notificationAccessGranted = granted);
+    setState(() {
+      _notificationAccessGranted = granted;
+      _batteryOptimizationExempt = batteryExempt;
+    });
   }
 
   Future<void> _requestNotificationAccess() async {
     await requestAndroidNotificationPermission();
     if (!mounted) return;
-    await _refreshNotificationAccess();
+    await _refreshAndroidAccess();
+  }
+
+  Future<void> _requestBatteryExemption() async {
+    try {
+      await ref
+          .read(sharedPreferencesProvider)
+          .setBool(kBatteryOptimizationPromptShownKey, true);
+    } catch (_) {}
+    await openAndroidBatteryOptimizationSettings();
+    if (!mounted) return;
+    await _refreshAndroidAccess();
   }
 
   Future<void> _finishSetup({required bool requestPermissions}) async {
@@ -110,7 +127,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
             if (openSettings) {
               await requestAndroidNotificationPermission();
               if (mounted) {
-                await _refreshNotificationAccess();
+                await _refreshAndroidAccess();
               }
               return;
             }
@@ -124,6 +141,13 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
       if (ref.read(authControllerProvider).ownerId != ownerId) {
         context.go('/login');
         return;
+      }
+      if (_isAndroid) {
+        try {
+          await ref
+              .read(sharedPreferencesProvider)
+              .setBool(kBatteryOptimizationPromptShownKey, true);
+        } catch (_) {}
       }
       await ref
           .read(permissionSetupControllerProvider.notifier)
@@ -238,6 +262,35 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                                           : _requestNotificationAccess,
                                       style: AppButtonStyles.compact(context),
                                       child: const Text('Enable'),
+                                    ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: scheme.outlineVariant.withValues(
+                                alpha: 0.3,
+                              ),
+                              indent: 64,
+                            ),
+                            _buildPermissionItem(
+                              context,
+                              icon: Icons.battery_saver_rounded,
+                              title: 'Background activity',
+                              description: 'Allow unrestricted battery use so bank alerts and sync keep running reliably.',
+                              trailing: _batteryOptimizationExempt
+                                  ? Text(
+                                      'Allowed',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: scheme.positive,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    )
+                                  : FilledButton.tonal(
+                                      onPressed: _finishing
+                                          ? null
+                                          : _requestBatteryExemption,
+                                      style: AppButtonStyles.compact(context),
+                                      child: const Text('Allow'),
                                     ),
                             ),
                             Divider(

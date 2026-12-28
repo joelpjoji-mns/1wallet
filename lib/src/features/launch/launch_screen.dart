@@ -58,6 +58,30 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
     final autoBackupAsync = ref.watch(latestAutoBackupFileProvider);
 
     if (startup.isRecoverableError) {
+      if (auth.isLocalOnly) {
+        return RecoveryState(
+          title: startup.title ?? 'Offline wallet needs attention',
+          body:
+              startup.message ??
+              'Something went wrong while opening your offline wallet.',
+          actionLabel: 'Try again',
+          onAction: () {
+            ref
+                .read(authControllerProvider.notifier)
+                .retryLocalOwnershipCheck();
+            ref.invalidate(ledgerProvider);
+          },
+          secondaryLabel: 'Import a backup file',
+          onSecondaryAction: () => context.push('/data-backup'),
+          tertiaryLabel: 'Reset local wallet',
+          onTertiaryAction: () async {
+            await ref.read(ledgerProvider.notifier).clearLocalWallet();
+            ref.invalidate(ledgerProvider);
+          },
+          onSignOut: onSignOut,
+        );
+      }
+
       final autoBackupFile = autoBackupAsync.valueOrNull;
 
       if (autoBackupFile != null) {

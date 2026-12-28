@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,15 +18,44 @@ import 'src/config/firebase_env.dart';
 import 'src/services/notification_service.dart';
 import 'src/theme/theme_controller.dart';
 
+Future<void> _safeWarmup(String label, Future<void> Function() task) async {
+  try {
+    await task();
+  } catch (error, stack) {
+    debugPrint('Startup warmup failed ($label): $error');
+    debugPrintStack(stackTrace: stack);
+  }
+}
+
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    debugPrint('FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    debugPrint('Uncaught platform error: $error');
+    debugPrintStack(stackTrace: stack);
+    return true;
+  };
+  // Bound decoded image memory so One UI / Android is less likely to evict the app.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 100
+    ..maximumSizeBytes = 64 << 20;
+
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   FlutterNativeSplash.preserve(widgetsBinding: binding);
-  final glassWarmup = LiquidGlassWidgets.initialize();
-  final g1455Warmup = g1455.GlassHost.precache();
+  final glassWarmup = _safeWarmup(
+    'liquid_glass',
+    LiquidGlassWidgets.initialize,
+  );
+  final g1455Warmup = _safeWarmup('g1455', g1455.GlassHost.precache);
   final sharedPreferencesWarmup = SharedPreferences.getInstance();
-  final dateFormattingWarmup = initializeDateFormatting();
-  unawaited(NotificationService.initialize());
+  final dateFormattingWarmup = _safeWarmup(
+    'intl',
+    () => initializeDateFormatting(),
+  );
+  unawaited(_safeWarmup('notifications', NotificationService.initialize));
   await FirebaseEnv.load();
   FirebaseEnv.assertProductionReady();
   final firebaseOptions = FirebaseEnv.firebaseOptions;

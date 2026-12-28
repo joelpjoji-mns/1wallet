@@ -294,11 +294,19 @@ class _OfflineUpgradeSheetState extends ConsumerState<OfflineUpgradeSheet> {
   List<Widget> _choiceBody(BuildContext context, OfflineModeState state) {
     final theme = Theme.of(context);
     final updated = state.cloudUpdatedAt;
+    final cloudIsEmpty =
+        state.cloudAccountCount == 0 &&
+        state.cloudTransactionCount == 0 &&
+        state.localTransactionCount > 0;
     return [
       Text(
-        '${state.accountEmail ?? 'This Google account'} already has a '
-        '1Wallet wallet. Choose what to keep — nothing changes until you '
-        'confirm.',
+        cloudIsEmpty
+            ? '${state.accountEmail ?? 'This Google account'} has an empty '
+                  '1Wallet wallet. Keeping this device\'s wallet is '
+                  'recommended so your offline records are uploaded.'
+            : '${state.accountEmail ?? 'This Google account'} already has a '
+                  '1Wallet wallet. Choose what to keep — nothing changes until '
+                  'you confirm.',
         style: theme.textTheme.bodyMedium,
       ),
       const SizedBox(height: AppSpacing.md),

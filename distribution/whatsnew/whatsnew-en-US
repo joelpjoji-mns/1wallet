@@ -1,4 +1,4 @@
-• Added Confirm & Dismiss buttons to Android capture notifications (Confirm opens Add Record; Dismiss removes it from the app too)
-• Fixed bogus system notifications with block-pattern, word-match, group-summary & statement parity
-• Matched Categories parent/subcategory dots and borders to positive/negative net tone and aligned neutral widget icons to theme primary
-• Fixed disconnected Theme, Surface contrast, Outlines, Glass & Lens settings and eliminated slider drag lag
+• Fixed offline-to-Google upgrade errors and made migration rollback atomic across all edge cases
+• Eliminated offline startup loading flash and removed cloud sync checks while in offline mode
+• Added Play-safe Background activity (unrestricted battery) setup on Android plus a one-time prompt for existing users
+• Improved Android & Samsung stability, memory usage, and reopen reliability (Skia fallback, guarded warmups, safe widgets)
