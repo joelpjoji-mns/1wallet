@@ -31,9 +31,8 @@ object CaptureNotificationHelper {
             if (word.isEmpty()) continue
             val matched = when {
                 word.contains(" ") -> lowerText.contains(word)
-                word.length <= 3 -> Regex("(^|\\W)${Regex.escape(word)}($|\\W)")
+                else -> Regex("(^|\\W)${Regex.escape(word)}($|\\W)")
                     .containsMatchIn(lowerText)
-                else -> lowerText.contains(word)
             }
             if (matched) return raw
         }

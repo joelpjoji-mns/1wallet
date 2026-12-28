@@ -48,12 +48,21 @@ void registerAuditSteps(BddContext context) {
       r'^SMS and notification receivers redact ignored rawText, set VISIBILITY_PRIVATE, and match whole words$',
     ),
     (_) async {
+      final helperSrc = File(
+        'android/app/src/main/kotlin/com/joelpjoji/one/wallet/CaptureNotificationHelper.kt',
+      ).readAsStringSync();
+      expect(helperSrc, contains('VISIBILITY_PRIVATE'));
+      expect(helperSrc, isNot(contains('word.length <= 3 ->')));
       for (final path in [
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/SmsReceiver.kt',
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/NotificationReceiver.kt',
       ]) {
         final src = File(path).readAsStringSync();
-        expect(src, contains('VISIBILITY_PRIVATE'));
+        expect(
+          src,
+          contains('CaptureNotificationHelper.showCaptureNotification('),
+        );
+        expect(src, contains('CaptureNotificationHelper.findMatchingWord('));
         expect(src, contains('privacyModeEnabled'));
         expect(src, isNot(contains('word.length <= 3 ->')));
         final ignoredMatch = RegExp(

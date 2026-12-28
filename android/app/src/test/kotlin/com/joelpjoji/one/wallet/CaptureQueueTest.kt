@@ -99,17 +99,15 @@ class CaptureQueueTest {
     }
 
     @Test fun nativeWordAndBlockPatternMatchingMatchesDartRules() {
-        // Short words (<=3 chars) use word boundaries.
+        // All single words use word boundaries, matching Dart's _findMatchingWord and security invariant.
         assertNull(CaptureNotificationHelper.findMatchingWord("footprint", listOf("otp")))
         assertEquals("otp", CaptureNotificationHelper.findMatchingWord("your otp is 1234", listOf("otp")))
-        // Longer words (>3 chars) use substring match just like Dart's _findMatchingWord.
+        assertNull(CaptureNotificationHelper.findMatchingWord("billion dollar fund", listOf("bill")))
+        assertEquals("bill", CaptureNotificationHelper.findMatchingWord("monthly bill due", listOf("bill")))
+        // Multi-word phrases use substring match.
         assertEquals(
-            "reminder",
-            CaptureNotificationHelper.findMatchingWord("monthly reminders sent", listOf("reminder")),
-        )
-        assertEquals(
-            "statement",
-            CaptureNotificationHelper.findMatchingWord("your statements are ready", listOf("statement")),
+            "bill generated",
+            CaptureNotificationHelper.findMatchingWord("card bill generated for dec", listOf("bill generated")),
         )
         // Block patterns support case-insensitive regex and ignore invalid regexes.
         assertEquals(

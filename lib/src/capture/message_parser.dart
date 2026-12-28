@@ -185,11 +185,9 @@ String? _findMatchingWord(String normalizedText, List<String> words) {
     bool matched = false;
     if (word.contains(' ')) {
       matched = normalizedText.contains(word);
-    } else if (word.length <= 3) {
+    } else {
       final pattern = RegExp('(^|\\W)${RegExp.escape(word)}(\$|\\W)');
       matched = pattern.hasMatch(normalizedText);
-    } else {
-      matched = normalizedText.contains(word);
     }
     if (matched) {
       return raw;

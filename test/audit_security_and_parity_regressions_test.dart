@@ -67,6 +67,19 @@ void main() {
     });
 
     test('Native SMS and notification receivers never persist rawText for ignored messages and honor privacyMode', () {
+      final helperSrc = File(
+        'android/app/src/main/kotlin/com/joelpjoji/one/wallet/CaptureNotificationHelper.kt',
+      ).readAsStringSync();
+      expect(
+        helperSrc,
+        contains('VISIBILITY_PRIVATE'),
+        reason: 'CaptureNotificationHelper.kt must set VISIBILITY_PRIVATE on capture notifications',
+      );
+      expect(
+        helperSrc,
+        isNot(contains('word.length <= 3 ->')),
+        reason: 'CaptureNotificationHelper.kt must apply word-boundary matching to all single words',
+      );
       for (final filePath in [
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/SmsReceiver.kt',
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/NotificationReceiver.kt',
@@ -79,9 +92,15 @@ void main() {
         );
         expect(
           src,
-          contains('VISIBILITY_PRIVATE'),
+          contains('CaptureNotificationHelper.showCaptureNotification('),
           reason:
-              '$filePath must set VISIBILITY_PRIVATE on capture notifications',
+              '$filePath must delegate notifications to CaptureNotificationHelper (which sets VISIBILITY_PRIVATE)',
+        );
+        expect(
+          src,
+          contains('CaptureNotificationHelper.findMatchingWord('),
+          reason:
+              '$filePath must delegate word matching to CaptureNotificationHelper',
         );
         expect(
           src,
