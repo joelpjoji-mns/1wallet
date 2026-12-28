@@ -1,34 +1,42 @@
-Take complete control of your personal finances with 1Wallet — an offline-first, privacy-focused expense manager and double-entry ledger designed for everyday budgeting, expense tracking, and wealth management.
+Take control of your money with 1Wallet — a private, offline-capable expense tracker, multi-currency ledger, and financial planner built around speed, accuracy, and control.
 
-Why 1Wallet?
-Most finance apps sell your financial habits or force you into continuous cloud subscriptions. 1Wallet is built from the ground up on an offline-first architecture: your financial data belongs exclusively to you and remains safely stored on your device.
+Unlike apps that lock your finances behind subscriptions or track your spending habits, 1Wallet keeps your ledger stored locally on your device with optional encrypted sync and backup.
 
-Key Features:
+KEY FEATURES
 
-📊 Smart Ledger & Double-Entry Integrity
-- Track accounts, cash wallets, credit cards, bank accounts, and loans with mathematical precision.
-- Multi-currency accounts with accurate exchange rate tracking and balance conversions.
-- Transfer balancing between accounts with no discrepancies or floating-point rounding errors.
+Built-In AI & MCP Server Integration
+• Connect your favorite AI assistants securely using expiring read and write MCP tokens.
+• Ask questions about your spending, review balances, or log records on your terms — and revoke access anytime.
 
-🧾 On-Device Receipt OCR Scanning
-- Scan paper receipts directly with your camera.
-- On-device text recognition extracts merchant name, date, and transaction totals instantly without sending images to third-party servers.
+Multi-Currency Accounts & Live FX
+• Manage bank accounts, cash wallets, credit cards, savings, and loans across multiple currencies in one unified balance.
+• Switch your default display currency anytime from Home, view actual + converted amounts on every row, and log transactions in any currency with live auto-conversion.
+• Includes a built-in live currency calculator.
 
-📩 Automatic Transaction Capture (SMS & Notifications)
-- Seamlessly capture incoming bank SMS alerts and transaction push notifications from supported payment and banking apps.
-- Spend less time manually typing expenses and more time growing your savings.
+Past & Projected Balance Trends
+• See where your money has been and project where it is headed with actual vs. projected balance curves.
+• Tap forward on the interactive Calendar to forecast future daily balances, income, and expenses — or tap any day to inspect every transaction.
 
-🔒 Biometric Security & Complete Privacy
-- Secure your financial journal with Biometric Authentication (Fingerprint / Face Unlock) or a custom security PIN.
-- Optional AES-256 encrypted backups.
-- Optional end-to-end cloud sync with Google Sign-In so your data is always safe, even if you switch phones.
+Smart Review & Inbox (Auto Capture)
+• Automatically capture incoming bank SMS alerts and payment notifications from supported apps.
+• Review parsed transactions, upcoming bills, and overdue card reminders in one clean inbox — confirm, dismiss, or block in a tap.
 
-📈 Actionable Insights & Budgeting
-- Visual breakdowns of your monthly income, spending by category, net worth trends, and cash flows.
-- Visual charts, custom categories, tags, and customizable budget goals to keep you on target.
+Planned Payments & Due Reminders
+• Schedule recurring bills, subscriptions, EMIs, and transfers with flexible weekly or monthly cadences.
+• Spot overdue and upcoming payments at a glance with a live planned summary.
 
-📄 Easy Statement Import & Export
-- Import transactions from bank statements via PDF or CSV.
-- Export full transaction history and backups anytime.
+Fast Logging & Receipt OCR
+• Add Expense, Income, or Transfer records in seconds with a built-in calculator keypad or rich details view.
+• Attach receipt photos, notes, tags, payment methods, and cleared/pending status.
+• On-device Google ML Kit receipt OCR extracts totals and details without sending images to external servers.
 
-Designed for speed, security, and financial peace of mind. Download 1Wallet today and master your money!
+Powerful Search & Filter Totals
+• Search your entire history instantly and combine 6 filters (type, period, account, category, tags, status).
+• View live filtered totals and monthly period summaries with dual-currency readouts.
+
+Backup, Sync & Privacy
+• Export checksum-protected local archives and restore automatic backups anytime.
+• Protect access with Biometrics (Fingerprint / Face Unlock) or PIN lock.
+• Optional Google Sign-In cloud sync keeps your data accessible across devices.
+
+Built with integer minor-unit precision so your balances never drift from rounding errors. Download 1Wallet and keep every balance in one calm place.

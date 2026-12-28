@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>1Wallet Play Store Studio</title>
+<style>
+  @font-face {
+    font-family: 'Playfair';
+    src: url('/store_assets/fonts/PlayfairDisplay-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-Medium.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-SemiBold.ttf') format('truetype');
+    font-weight: 600;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-ExtraBold.ttf') format('truetype');
+    font-weight: 800;
+    font-style: normal;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 1280px;
+    height: 2856px;
+    overflow: hidden;
+    font-family: 'Jakarta', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  .card {
+    position: relative;
+    width: 1280px;
+    height: 2856px;
+    overflow: hidden;
+    display: none;
+  }
+  .card.active { display: block; }
+
+  /* Subtle studio film grain overlay */
+  .grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    opacity: 0.032;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Panoramic subtle connector curves */
+  .ribbon-svg {
+    position: absolute;
+    inset: 0;
+    width: 1280px;
+    height: 2856px;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  /* Subtle dot grid texture */
+  .dot-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Typography base */
+  .copy {
+    position: absolute;
+    z-index: 20;
+    left: 84px;
+    right: 84px;
+  }
+  .copy.center { text-align: center; }
+  .copy.left { text-align: left; }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 30px;
+    border-radius: 999px;
+    font-size: 25px;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 26px;
+    line-height: 1;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow:
+      0 10px 28px -10px rgba(15, 23, 42, 0.18),
+      0 1px 0 rgba(255, 255, 255, 0.72) inset;
+  }
+  .eyebrow .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 4px rgba(255,255,255,0.28);
+  }
+
+  .headline {
+    font-family: 'Jakarta', sans-serif;
+    font-weight: 800;
+    font-size: 112px;
+    line-height: 0.96;
+    letter-spacing: -0.045em;
+  }
+  .headline .serif-accent {
+    font-family: 'Playfair', serif;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    display: block;
+    font-size: 122px;
+    line-height: 0.98;
+    margin-top: 2px;
+  }
+  .headline .line { display: block; }
+
+  .sub {
+    margin-top: 24px;
+    font-size: 36px;
+    font-weight: 500;
+    line-height: 1.28;
+    letter-spacing: -0.015em;
+    max-width: 980px;
+  }
+  .copy.center .sub { margin-left: auto; margin-right: auto; }
+
+  /* Realistic Phone Chassis (exact 1280:2856 screen ratio inside!) */
+  .phone-wrap {
+    position: absolute;
+    z-index: 10;
+    transform-origin: center center;
+  }
+  .phone {
+    position: relative;
+    padding: 20px;
+    border-radius: 82px;
+    background: linear-gradient(145deg, #2a2d36 0%, #111318 45%, #1d2028 100%);
+    box-shadow:
+      0 0 0 2px rgba(255,255,255,0.16) inset,
+      0 0 0 4px rgba(0,0,0,0.45),
+      0 55px 120px -25px rgba(0,0,0,0.42),
+      0 22px 48px -15px rgba(0,0,0,0.28);
+  }
+  .phone.light-chassis {
+    background: linear-gradient(145deg, #ffffff 0%, #e7eaf0 55%, #f5f7fa 100%);
+    box-shadow:
+      0 0 0 2px rgba(255,255,255,0.95) inset,
+      0 0 0 3px rgba(15,23,42,0.08),
+      0 55px 115px -28px rgba(15,23,42,0.28),
+      0 22px 46px -14px rgba(15,23,42,0.16);
+  }
+  /* Side hardware buttons */
+  .phone::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 380px;
+    width: 5px;
+    height: 110px;
+    border-radius: 4px 0 0 4px;
+    background: linear-gradient(180deg, #4b505d, #1f222a);
+    box-shadow: 0 140px 0 0 #2f333e;
+  }
+  .phone.light-chassis::before {
+    background: linear-gradient(180deg, #d7dbe4, #c5cad4);
+    box-shadow: 0 140px 0 0 #cbd0da;
+  }
+  .phone::after {
+    content: '';
+    position: absolute;
+    right: -5px;
+    top: 440px;
+    width: 5px;
+    height: 155px;
+    border-radius: 0 4px 4px 0;
+    background: linear-gradient(180deg, #4b505d, #1f222a);
+  }
+  .phone.light-chassis::after {
+    background: linear-gradient(180deg, #d7dbe4, #c5cad4);
+  }
+
+  .screen {
+    position: relative;
+    width: 896px;
+    height: 1999px; /* exact 1280:2856 aspect ratio! */
+    border-radius: 62px;
+    overflow: hidden;
+    background: #000;
+  }
+  .screen img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  /* Diagonal split: Light left, AMOLED right */
+  .screen .img-light-clip {
+    clip-path: polygon(0 0, 29% 0, 71% 100%, 0 100%);
+    z-index: 2;
+  }
+  .screen .img-dark { z-index: 1; }
+  .split-seam {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+    pointer-events: none;
+  }
+  /* Subtle camera punch-hole */
+  .cam-dot {
+    position: absolute;
+    top: 31px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #2c3446, #07090d 65%);
+    box-shadow: 0 0 0 2px rgba(255,255,255,0.08);
+    z-index: 8;
+  }
+  /* Subtle screen glass sheen */
+  .screen-sheen {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 32%);
+    z-index: 7;
+    pointer-events: none;
+  }
+
+  /* Floating Glassmorphic UI Callout Chips (bold, legible at thumbnail size) */
+  .float-chip {
+    position: absolute;
+    z-index: 25;
+    display: inline-flex;
+    align-items: center;
+    gap: 18px;
+    padding: 22px 34px;
+    border-radius: 32px;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    backdrop-filter: blur(26px);
+    -webkit-backdrop-filter: blur(26px);
+    box-shadow:
+      0 26px 58px -12px rgba(0,0,0,0.32),
+      0 0 0 1.5px rgba(255,255,255,0.75) inset;
+    white-space: nowrap;
+  }
+  .float-chip.light {
+    background: rgba(255,255,255,0.93);
+    color: #14171f;
+  }
+  .float-chip.dark {
+    background: rgba(16,22,30,0.90);
+    color: #f4f7fb;
+    box-shadow:
+      0 28px 64px -12px rgba(0,0,0,0.66),
+      0 0 0 1.5px rgba(255,255,255,0.20) inset;
+  }
+  .float-chip .icon-dot {
+    width: 56px;
+    height: 56px;
+    border-radius: 17px;
+    display: grid;
+    place-items: center;
+    font-size: 28px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .float-chip .icon-dot svg {
+    width: 30px;
+    height: 30px;
+  }
+  .float-chip .meta {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+    gap: 3px;
+  }
+  .float-chip .meta .k {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    opacity: 0.68;
+  }
+  .float-chip .meta .v {
+    font-size: 35px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+  .float-chip.compact {
+    gap: 14px;
+    padding: 15px 24px;
+    border-radius: 26px;
+  }
+  .float-chip.compact .icon-dot {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .float-chip.compact .icon-dot svg {
+    width: 24px;
+    height: 24px;
+  }
+  .float-chip.compact .meta .k {
+    font-size: 19px;
+  }
+  .float-chip.compact .meta .v {
+    font-size: 28px;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 1 — HOME TOP (Hero Diagonal Split · Warm Studio Obsidian + Cream)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-1 {
+    background:
+      radial-gradient(950px 720px at 14% 12%, rgba(235, 118, 66, 0.24), transparent 65%),
+      radial-gradient(900px 850px at 88% 36%, rgba(88, 126, 255, 0.14), transparent 62%),
+      linear-gradient(170deg, #faf6f0 0%, #f1e9dd 48%, #e9dfd1 100%);
+  }
+  #card-1 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.82), rgba(255,246,238,0.68));
+    color: #a9401a;
+    border: 1.5px solid rgba(200,84,38,0.28);
+  }
+  #card-1 .eyebrow .dot { background: #d45b2b; box-shadow: 0 0 0 5px rgba(200,84,38,0.18); }
+  #card-1 .headline { color: #191512; }
+  #card-1 .serif-accent { color: #c85426; }
+  #card-1 .sub { color: #5b5148; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 2 — BALANCE TREND & FX (Light Swiss Offset · Mint Sage)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-2 {
+    background:
+      radial-gradient(900px 800px at 82% 16%, rgba(52, 168, 108, 0.20), transparent 64%),
+      radial-gradient(850px 900px at 10% 85%, rgba(92, 152, 128, 0.16), transparent 65%),
+      linear-gradient(165deg, #f3f8f4 0%, #e4efe6 55%, #d7e6da 100%);
+  }
+  #card-2 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.84), rgba(232,248,238,0.70));
+    color: #185132;
+    border: 1.5px solid rgba(36,99,63,0.28);
+  }
+  #card-2 .eyebrow .dot { background: #22a05b; box-shadow: 0 0 0 5px rgba(34,160,91,0.18); }
+  #card-2 .headline { color: #11261a; }
+  #card-2 .serif-accent { color: #24633f; }
+  #card-2 .sub { color: #3d5a48; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 3 — REVIEW & INBOX (AMOLED Dark Hero · Deep Obsidian + Emerald)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-3 {
+    background:
+      radial-gradient(880px 700px at 78% 18%, rgba(45, 212, 165, 0.22), transparent 62%),
+      radial-gradient(950px 850px at 15% 78%, rgba(20, 120, 110, 0.24), transparent 65%),
+      linear-gradient(175deg, #0b1113 0%, #0d1619 52%, #070b0d 100%);
+  }
+  #card-3 .eyebrow {
+    background: linear-gradient(180deg, rgba(45,212,165,0.22), rgba(20,120,110,0.14));
+    color: #7df0d2;
+    border: 1.5px solid rgba(94,234,212,0.42);
+    box-shadow: 0 12px 32px -10px rgba(0,0,0,0.55), 0 1px 0 rgba(255,255,255,0.16) inset;
+  }
+  #card-3 .eyebrow .dot { background: #34d399; box-shadow: 0 0 0 5px rgba(52,211,153,0.22); }
+  #card-3 .headline { color: #f5faf8; }
+  #card-3 .serif-accent { color: #5eead4; }
+  #card-3 .sub { color: #9ab3ad; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 4 — PLANNED PAYMENTS (Inverted Bottom-Text · Warm Amber Split)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-4 {
+    background:
+      radial-gradient(920px 800px at 20% 82%, rgba(217, 138, 36, 0.24), transparent 64%),
+      radial-gradient(800px 680px at 88% 20%, rgba(255, 198, 98, 0.22), transparent 64%),
+      linear-gradient(175deg, #fbf6ec 0%, #f4ead7 58%, #ebd9bc 100%);
+  }
+  #card-4 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.88), rgba(255,244,218,0.72));
+    color: #924e08;
+    border: 1.5px solid rgba(180,101,18,0.34);
+    box-shadow: 0 14px 30px -12px rgba(146,78,8,0.24), 0 1px 0 rgba(255,255,255,0.9) inset;
+  }
+  #card-4 .eyebrow .dot { background: #d97706; box-shadow: 0 0 0 5px rgba(217,119,6,0.20); }
+  #card-4 .headline { color: #241808; }
+  #card-4 .serif-accent { color: #b46512; }
+  #card-4 .sub { color: #5c462b; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 5 — TRANSACTIONS (Editorial Split · Warm Terracotta / Coral)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-5 {
+    background:
+      radial-gradient(880px 760px at 88% 12%, rgba(212, 92, 62, 0.20), transparent 64%),
+      radial-gradient(900px 900px at 10% 85%, rgba(226, 138, 108, 0.16), transparent 62%),
+      linear-gradient(170deg, #fcf6f2 0%, #f5e8e0 55%, #ecdad0 100%);
+  }
+  #card-5 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.84), rgba(255,235,228,0.72));
+    color: #9e321c;
+    border: 1.5px solid rgba(189,70,43,0.30);
+  }
+  #card-5 .eyebrow .dot { background: #cf4e31; box-shadow: 0 0 0 5px rgba(207,78,49,0.18); }
+  #card-5 .headline { color: #241511; }
+  #card-5 .serif-accent { color: #bd462b; }
+  #card-5 .sub { color: #5d433b; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 6 — CALENDAR (AMOLED Dark · Midnight Sapphire Glow)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-6 {
+    background:
+      radial-gradient(900px 720px at 16% 14%, rgba(72, 132, 255, 0.24), transparent 62%),
+      radial-gradient(860px 800px at 88% 72%, rgba(124, 92, 255, 0.18), transparent 65%),
+      linear-gradient(175deg, #0b101b 0%, #0e1628 55%, #070b14 100%);
+  }
+  #card-6 .eyebrow {
+    background: linear-gradient(180deg, rgba(96,165,250,0.22), rgba(59,130,246,0.12));
+    color: #a8d0ff;
+    border: 1.5px solid rgba(96,165,250,0.42);
+    box-shadow: 0 12px 32px -10px rgba(0,0,0,0.55), 0 1px 0 rgba(255,255,255,0.16) inset;
+  }
+  #card-6 .eyebrow .dot { background: #60a5fa; box-shadow: 0 0 0 5px rgba(96,165,250,0.22); }
+  #card-6 .headline { color: #f4f7ff; }
+  #card-6 .serif-accent { color: #7db4ff; }
+  #card-6 .sub { color: #98abc7; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 7 — ADD RECORD (Split + Angled Showcase · Rich Rose / Burgundy)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-7 {
+    background:
+      radial-gradient(920px 760px at 80% 24%, rgba(190, 56, 86, 0.20), transparent 64%),
+      radial-gradient(860px 820px at 14% 78%, rgba(235, 118, 128, 0.16), transparent 65%),
+      linear-gradient(168deg, #fcf4f5 0%, #f5e5e7 54%, #ebd4d7 100%);
+  }
+  #card-7 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.86), rgba(255,232,238,0.72));
+    color: #8c1f38;
+    border: 1.5px solid rgba(167,46,72,0.30);
+  }
+  #card-7 .eyebrow .dot { background: #be3252; box-shadow: 0 0 0 5px rgba(190,50,82,0.18); }
+  #card-7 .headline { color: #241016; }
+  #card-7 .serif-accent { color: #a72e48; }
+  #card-7 .sub { color: #5d3a43; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     SLIDE 8 — ACCOUNTS & MULTI-CURRENCY (Light Finale · Lavender Indigo)
+     ═══════════════════════════════════════════════════════════════════════ */
+  #card-8 {
+    background:
+      radial-gradient(960px 780px at 50% 10%, rgba(124, 92, 232, 0.20), transparent 64%),
+      radial-gradient(920px 880px at 85% 82%, rgba(79, 70, 229, 0.14), transparent 64%),
+      linear-gradient(172deg, #f7f5fc 0%, #ebe6f6 56%, #dfd7f0 100%);
+  }
+  #card-8 .eyebrow {
+    background: linear-gradient(180deg, rgba(255,255,255,0.86), rgba(239,233,255,0.72));
+    color: #462a9b;
+    border: 1.5px solid rgba(93,63,184,0.30);
+  }
+  #card-8 .eyebrow .dot { background: #7c5ce8; box-shadow: 0 0 0 5px rgba(124,92,232,0.18); }
+  #card-8 .headline { color: #19122e; }
+  #card-8 .serif-accent { color: #5d3fb8; }
+  #card-8 .sub { color: #4b4166; }
+
+  /* Currency floating badges for Slide 8 */
+  .ccy-badge {
+    position: absolute;
+    z-index: 26;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 17px 28px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.94);
+    color: #1c1533;
+    font-size: 31px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    box-shadow: 0 22px 48px -10px rgba(45,31,87,0.24), 0 0 0 1.5px rgba(255,255,255,0.95) inset;
+  }
+  .ccy-badge .sym {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    color: #fff;
+    font-size: 26px;
+    font-weight: 800;
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════ CARD 1: HOME TOP (SPLIT) ═══════════════════════ -->
+<section id="card-1" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 680 C 320 440, 820 920, 1380 580" stroke="rgba(200,84,38,0.16)" stroke-width="5"/>
+    <path d="M -60 725 C 340 485, 840 965, 1380 625" stroke="rgba(200,84,38,0.09)" stroke-width="3"/>
+    <circle cx="1140" cy="240" r="210" stroke="rgba(28,24,22,0.06)" stroke-width="2" stroke-dasharray="10 12"/>
+  </svg>
+  <div class="copy center" style="top: 128px;">
+    <div class="eyebrow"><span class="dot"></span>Offline-first · AES-256</div>
+    <h1 class="headline">
+      <span class="line">One wallet,</span>
+      <span class="serif-accent">every balance.</span>
+    </h1>
+    <p class="sub">Private ledger with live multi-currency net worth.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 680px;">
+    <div class="phone">
+      <div class="screen">
+        <img class="img-dark" src="/store_assets/raw_screenshots_dark/screenshot_phone_1.png" />
+        <img class="img-light-clip" src="/store_assets/raw_screenshots_light/screenshot_phone_1.png" />
+        <svg class="split-seam" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <line x1="29" y1="0" x2="71" y2="100" stroke="rgba(255,255,255,0.92)" stroke-width="0.55"/>
+        </svg>
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Split theme indicator pills hugging phone edge -->
+  <div class="float-chip light" style="left: 48px; top: 1090px; padding: 14px 22px; border-radius: 999px;">
+    <span class="icon-dot" style="width:36px;height:36px;border-radius:50%;background:#fff3e0;color:#c85426;font-size:20px;">☀</span>
+    <span style="font-size:23px;font-weight:800;">Light</span>
+  </div>
+  <div class="float-chip dark" style="right: 48px; top: 1090px; padding: 14px 22px; border-radius: 999px;">
+    <span class="icon-dot" style="width:36px;height:36px;border-radius:50%;background:#262c38;color:#f5c563;font-size:20px;">☾</span>
+    <span style="font-size:23px;font-weight:800;">AMOLED</span>
+  </div>
+  <div class="float-chip dark compact" style="left: 36px; top: 920px; background: rgba(20,26,38,0.90); border: 1.5px solid rgba(167,139,250,0.45);">
+    <span class="icon-dot" style="background:rgba(167,139,250,0.22);color:#c4b5fd;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#c4b5fd;opacity:0.9;">AI Ready</span>
+      <span class="v">Built-in MCP server</span>
+    </div>
+  </div>
+  <div class="float-chip dark compact" style="right: 36px; top: 920px; border: 1.5px solid rgba(255,255,255,0.24);">
+    <span class="icon-dot" style="background:rgba(232,122,69,0.24);color:#fdba74;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#fdba74;opacity:0.9;">Default currency</span>
+      <span class="v">Tap GBP to switch</span>
+    </div>
+  </div>
+  <div class="float-chip light" style="left: 40px; top: 1510px;">
+    <span class="icon-dot" style="background:#c85426;color:#fff;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k">Encrypted locally</span>
+      <span class="v">14 accounts · Multi-currency</span>
+    </div>
+  </div>
+  <div class="float-chip dark" style="right: 40px; bottom: 88px; background: rgba(25,30,42,0.58); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); border: 1.5px solid rgba(255,255,255,0.28);">
+    <span class="icon-dot" style="background:rgba(255,255,255,0.16);color:#fff;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5"/><path d="M12 12v9"/><path d="M12 12L4 7.5"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k">Glass theme</span>
+      <span class="v">Frosted glass panels</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 2: BALANCE TREND (LIGHT) ═══════════════════════ -->
+<section id="card-2" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 580 C 380 340, 860 760, 1380 420" stroke="rgba(36,99,63,0.14)" stroke-width="5"/>
+    <path d="M -80 625 C 380 385, 860 805, 1380 465" stroke="rgba(36,99,63,0.08)" stroke-width="3"/>
+    <path d="M 880 120 Q 1080 240 1240 160" stroke="rgba(36,99,63,0.22)" stroke-width="4" stroke-dasharray="12 10"/>
+  </svg>
+  <div class="copy left" style="top: 132px; right: 80px;">
+    <div class="eyebrow"><span class="dot"></span>Forecast &amp; FX</div>
+    <h1 class="headline">
+      <span class="line">Track past.</span>
+      <span class="serif-accent">Project ahead.</span>
+    </h1>
+    <p class="sub" style="max-width: 1020px;">Actual, projected balances &amp; live FX conversion.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 650px;">
+    <div class="phone light-chassis">
+      <div class="screen" style="background:#f3f6fa;">
+        <img src="/store_assets/raw_screenshots_light/screenshot_phone_2.png" />
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Left: Past / Actual curve callout -->
+  <div class="float-chip light" style="left: 36px; top: 1470px;">
+    <span class="icon-dot" style="background:#e3ecf5;color:#274469;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 20 9 4 6 12 2 12"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k">Past trend</span>
+      <span class="v">Actual balance</span>
+    </div>
+  </div>
+  <!-- Right: Projected / Future curve callout -->
+  <div class="float-chip dark" style="right: 36px; top: 1300px; background: rgba(20,62,42,0.92); border: 1.5px solid rgba(74,222,128,0.45);">
+    <span class="icon-dot" style="background:rgba(74,222,128,0.22);color:#4ade80;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#a7f3c6;opacity:0.9;">Projected</span>
+      <span class="v">Where you'll be</span>
+    </div>
+  </div>
+  <!-- Currency calculator live rate chip -->
+  <div class="float-chip light" style="left: 36px; bottom: 88px;">
+    <span class="icon-dot" style="background:#24633f;color:#fff;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k">Live FX rate</span>
+      <span class="v">1 EUR = 91.2 INR</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 3: REVIEW & INBOX (AMOLED DARK) ═══════════════════════ -->
+<section id="card-3" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 420 C 340 720, 820 340, 1380 610" stroke="rgba(94,234,212,0.16)" stroke-width="4"/>
+    <circle cx="1120" cy="300" r="240" stroke="rgba(94,234,212,0.10)" stroke-width="2" stroke-dasharray="8 10"/>
+  </svg>
+  <div class="dot-grid" style="background-image: radial-gradient(rgba(94,234,212,0.14) 2px, transparent 2px); background-size: 46px 46px; mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 45%); -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 45%);"></div>
+
+  <div class="copy left" style="top: 132px;">
+    <div class="eyebrow"><span class="dot"></span>Auto Capture</div>
+    <h1 class="headline">
+      <span class="line">Smart alerts,</span>
+      <span class="serif-accent">ready to review.</span>
+    </h1>
+    <p class="sub">Bank SMS, app alerts, upcoming bills &amp; overdue cards.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 695px;">
+    <div class="phone" style="box-shadow: 0 0 0 2px rgba(94,234,212,0.22) inset, 0 55px 130px -20px rgba(0,0,0,0.72), 0 0 120px -20px rgba(45,212,165,0.22);">
+      <div class="screen">
+        <img src="/store_assets/raw_screenshots_dark/screenshot_phone_7.png" />
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. Upcoming salary deposit (top card) -->
+  <div class="float-chip dark" style="right: 36px; top: 825px; border: 1.5px solid rgba(96,165,250,0.42);">
+    <span class="icon-dot" style="background:rgba(96,165,250,0.22);color:#93c5fd;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#93c5fd;opacity:0.9;">Upcoming</span>
+      <span class="v">Salary · 1 Jan</span>
+    </div>
+  </div>
+  <!-- 2. Uber Eats (Email) -->
+  <div class="float-chip dark" style="left: 36px; top: 1320px; border: 1.5px solid rgba(167,139,250,0.45);">
+    <span class="icon-dot" style="background:rgba(167,139,250,0.22);color:#c4b5fd;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 6 12 13 2 6"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#c4b5fd;opacity:0.9;">From Email</span>
+      <span class="v">Uber Eats · $18.50</span>
+    </div>
+  </div>
+  <!-- 3. HDFC Bank (SMS) -->
+  <div class="float-chip dark" style="right: 36px; top: 1850px; border: 1.5px solid rgba(52,211,153,0.45);">
+    <span class="icon-dot" style="background:rgba(52,211,153,0.22);color:#34d399;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#6ee7b7;opacity:0.9;">From SMS</span>
+      <span class="v">HDFC · ₹450.00</span>
+    </div>
+  </div>
+  <!-- 4. Planned payment / overdue card (bottom card) -->
+  <div class="float-chip dark" style="left: 36px; bottom: 88px; border: 1.5px solid rgba(251,146,60,0.45);">
+    <span class="icon-dot" style="background:rgba(251,146,60,0.22);color:#fdba74;">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#fdba74;opacity:0.9;">Planned payment</span>
+      <span class="v">Card bill overdue</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 4: PLANNED PAYMENTS (INVERTED BOTTOM TEXT · SPLIT) ═══════════════════════ -->
+<section id="card-4" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 2210 C 340 2020, 860 2320, 1380 2050" stroke="rgba(180,101,18,0.16)" stroke-width="5"/>
+    <circle cx="160" cy="2420" r="240" stroke="rgba(180,101,18,0.10)" stroke-width="2" stroke-dasharray="10 12"/>
+  </svg>
+
+  <!-- Phone dramatically anchored from TOP (breaks monotony!) -->
+  <div class="phone-wrap" style="left: 172px; top: 120px;">
+    <div class="phone">
+      <div class="screen">
+        <img class="img-dark" src="/store_assets/raw_screenshots_dark/screenshot_phone_6.png" />
+        <img class="img-light-clip" src="/store_assets/raw_screenshots_light/screenshot_phone_6.png" />
+        <svg class="split-seam" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <line x1="29" y1="0" x2="71" y2="100" stroke="rgba(255,255,255,0.92)" stroke-width="0.55"/>
+        </svg>
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scheduled summary pill (top right beside Planned summary) -->
+  <div class="float-chip dark compact" style="right: 34px; top: 380px; border: 1.5px solid rgba(245,158,11,0.45);">
+    <span class="icon-dot" style="background:rgba(245,158,11,0.22);color:#fbbf24;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#fcd34d;opacity:0.9;">Scheduled</span>
+      <span class="v">28 bills · £2,045 net</span>
+    </div>
+  </div>
+  <!-- Overdue pill (left beside Due 2 days ago) -->
+  <div class="float-chip light compact" style="left: 34px; top: 730px; border: 1.5px solid rgba(220,38,38,0.28);">
+    <span class="icon-dot" style="background:#fee2e2;color:#dc2626;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#b91c1c;opacity:0.9;">Overdue</span>
+      <span class="v">Due 2 days ago</span>
+    </div>
+  </div>
+  <!-- Upcoming pill (right beside Due in 2 days) -->
+  <div class="float-chip dark compact" style="right: 34px; top: 960px; border: 1.5px solid rgba(251,191,36,0.42);">
+    <span class="icon-dot" style="background:rgba(251,191,36,0.22);color:#fde68a;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#fde68a;opacity:0.9;">Upcoming</span>
+      <span class="v">Due in 2 days</span>
+    </div>
+  </div>
+  <!-- Flexible cadence pill (left beside Every 1 week) -->
+  <div class="float-chip light compact" style="left: 34px; top: 1290px; border: 1.5px solid rgba(180,101,18,0.28);">
+    <span class="icon-dot" style="background:#fef3c7;color:#b45309;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#92400e;opacity:0.9;">Flexible cadence</span>
+      <span class="v">Every week · month</span>
+    </div>
+  </div>
+
+  <!-- Inverted tight editorial lockup at bottom -->
+  <div class="copy center" style="bottom: 138px;">
+    <div class="eyebrow"><span class="dot"></span>Due Reminders</div>
+    <h1 class="headline">
+      <span class="line">Never miss</span>
+      <span class="serif-accent">the next bill.</span>
+    </h1>
+    <p class="sub">Recurring bills, subscriptions &amp; transfers on schedule.</p>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 5: TRANSACTIONS (SPLIT · TERRACOTTA) ═══════════════════════ -->
+<section id="card-5" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 650 C 320 820, 820 420, 1380 680" stroke="rgba(189,70,43,0.16)" stroke-width="5"/>
+    <path d="M -80 695 C 320 865, 820 465, 1380 725" stroke="rgba(189,70,43,0.08)" stroke-width="3"/>
+  </svg>
+  <div class="copy center" style="top: 128px;">
+    <div class="eyebrow"><span class="dot"></span>Search &amp; Filters</div>
+    <h1 class="headline">
+      <span class="line">Every record,</span>
+      <span class="serif-accent">found instantly.</span>
+    </h1>
+    <p class="sub">Filter by account, category, tag, status, or period.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 685px;">
+    <div class="phone">
+      <div class="screen">
+        <img class="img-dark" src="/store_assets/raw_screenshots_dark/screenshot_phone_3.png" />
+        <img class="img-light-clip" src="/store_assets/raw_screenshots_light/screenshot_phone_3.png" />
+        <svg class="split-seam" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <line x1="29" y1="0" x2="71" y2="100" stroke="rgba(255,255,255,0.92)" stroke-width="0.55"/>
+        </svg>
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right top: beside Filter chips -->
+  <div class="float-chip light compact" style="right: 34px; top: 965px; border: 1.5px solid rgba(189,70,43,0.28);">
+    <span class="icon-dot" style="background:#bd462b;color:#fff;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#9e321c;opacity:0.9;">Filter total</span>
+      <span class="v">+£69.6k · -£44.0k</span>
+    </div>
+  </div>
+  <!-- Left: beside DEC 2026 period summary -->
+  <div class="float-chip light compact" style="left: 34px; top: 1210px; border: 1.5px solid rgba(189,70,43,0.24);">
+    <span class="icon-dot" style="background:#fee8e3;color:#bd462b;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#9e321c;opacity:0.9;">Period total</span>
+      <span class="v">Balance £55.1k · Σ £3k</span>
+    </div>
+  </div>
+  <!-- Right: beside dual-currency row (-₹1,200 ≈ -£11.06) -->
+  <div class="float-chip dark compact" style="right: 34px; top: 1625px; border: 1.5px solid rgba(255,255,255,0.2);">
+    <span class="icon-dot" style="background:rgba(255,138,108,0.22);color:#ffab91;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#ffccbc;opacity:0.9;">Default + actual</span>
+      <span class="v">-₹1,200 ≈ -£11.06</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 6: CALENDAR (AMOLED DARK · SAPPHIRE) ═══════════════════════ -->
+<section id="card-6" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 620 C 360 390, 860 760, 1380 480" stroke="rgba(125,180,255,0.16)" stroke-width="4"/>
+  </svg>
+  <div class="dot-grid" style="background-image: radial-gradient(rgba(125,180,255,0.14) 2px, transparent 2px); background-size: 46px 46px; mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 45%); -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 45%);"></div>
+
+  <div class="copy left" style="top: 132px;">
+    <div class="eyebrow"><span class="dot"></span>Calendar &amp; Forecast</div>
+    <h1 class="headline">
+      <span class="line">Your whole month,</span>
+      <span class="serif-accent">mapped &amp; forecast.</span>
+    </h1>
+    <p class="sub">Daily totals — tap ahead to forecast future balances.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 260px; top: 670px;">
+    <div class="phone" style="box-shadow: 0 0 0 2px rgba(125,180,255,0.22) inset, 0 55px 130px -20px rgba(0,0,0,0.72), 0 0 120px -20px rgba(72,132,255,0.24);">
+      <div class="screen">
+        <img src="/store_assets/raw_screenshots_dark/screenshot_phone_4.png" />
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="float-chip dark compact" style="left: 36px; top: 1090px; border: 1.5px solid rgba(96,165,250,0.42);">
+    <span class="icon-dot" style="background:rgba(96,165,250,0.22);color:#93c5fd;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#93c5fd;opacity:0.9;">Future balance</span>
+      <span class="v">Tap &gt; to forecast</span>
+    </div>
+  </div>
+  <div class="float-chip dark compact" style="left: 36px; top: 1620px; border: 1.5px solid rgba(167,139,250,0.42);">
+    <span class="icon-dot" style="background:rgba(167,139,250,0.22);color:#c4b5fd;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#c4b5fd;opacity:0.9;">Per-day view</span>
+      <span class="v">Tap any day</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 7: ADD RECORD (SPLIT + ANGLED · BURGUNDY) ═══════════════════════ -->
+<section id="card-7" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 560 C 320 790, 840 420, 1380 710" stroke="rgba(167,46,72,0.16)" stroke-width="5"/>
+    <circle cx="150" cy="700" r="190" stroke="rgba(167,46,72,0.10)" stroke-width="2" stroke-dasharray="10 12"/>
+  </svg>
+
+  <div class="copy center" style="top: 128px;">
+    <div class="eyebrow"><span class="dot"></span>Fast Entry · OCR</div>
+    <h1 class="headline">
+      <span class="line">Log in seconds.</span>
+      <span class="serif-accent">Convert live.</span>
+    </h1>
+    <p class="sub">Receipt OCR, notes, tags, photos &amp; instant FX rates.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 695px; transform: rotate(-1.8deg);">
+    <div class="phone">
+      <div class="screen">
+        <img class="img-dark" src="/store_assets/raw_screenshots_dark/screenshot_phone_8.png" />
+        <img class="img-light-clip" src="/store_assets/raw_screenshots_light/screenshot_phone_8.png" />
+        <svg class="split-seam" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <line x1="29" y1="0" x2="71" y2="100" stroke="rgba(255,255,255,0.92)" stroke-width="0.55"/>
+        </svg>
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-left: Expense / Income / Transfer -->
+  <div class="float-chip light compact" style="left: 34px; top: 940px; border: 1.5px solid rgba(167,46,72,0.28);">
+    <span class="icon-dot" style="background:#ffe4ea;color:#a72e48;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#8c1f38;opacity:0.9;">3 entry types</span>
+      <span class="v">Expense · Income · Transfer</span>
+    </div>
+  </div>
+  <!-- Right top: Change currency beside GBP dropdown -->
+  <div class="float-chip dark compact" style="right: 34px; top: 1120px; border: 1.5px solid rgba(253,164,175,0.40);">
+    <span class="icon-dot" style="background:rgba(253,164,175,0.22);color:#fda4af;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 2-5 2-5 4a2.5 2.5 0 0 0 5 0"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#fda4af;opacity:0.9;">Change currency</span>
+      <span class="v">Tap GBP to switch</span>
+    </div>
+  </div>
+  <!-- Right: Auto-converted beside 67 GBP -> 79.6 EUR -->
+  <div class="float-chip light compact" style="right: 34px; top: 1380px; border: 1.5px solid rgba(167,46,72,0.28);">
+    <span class="icon-dot" style="background:#a72e48;color:#fff;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#8c1f38;opacity:0.9;">Auto-converted</span>
+      <span class="v">67 GBP → 79.6 EUR</span>
+    </div>
+  </div>
+  <!-- Left: Notes & Tags beside Notes/Tags fields -->
+  <div class="float-chip light compact" style="left: 34px; top: 1850px; border: 1.5px solid rgba(167,46,72,0.24);">
+    <span class="icon-dot" style="background:#ffe4ea;color:#a72e48;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+    </span>
+    <div class="meta">
+      <span class="k" style="color:#8c1f38;opacity:0.9;">Easy lookup</span>
+      <span class="v">Notes &amp; tags</span>
+    </div>
+  </div>
+  <div class="grain"></div>
+</section>
+
+<!-- ═══════════════════════ CARD 8: ACCOUNTS & MULTI-CURRENCY (LIGHT FINALE) ═══════════════════════ -->
+<section id="card-8" class="card">
+  <svg class="ribbon-svg" viewBox="0 0 1280 2856" fill="none">
+    <path d="M -80 620 C 380 420, 860 800, 1380 560" stroke="rgba(93,63,184,0.16)" stroke-width="5"/>
+    <circle cx="1140" cy="240" r="210" stroke="rgba(93,63,184,0.10)" stroke-width="2" stroke-dasharray="10 12"/>
+  </svg>
+
+  <div class="copy center" style="top: 128px;">
+    <div class="eyebrow"><span class="dot"></span>Multi-currency · Private</div>
+    <h1 class="headline">
+      <span class="line">Multi-currency.</span>
+      <span class="serif-accent">One calm ledger.</span>
+    </h1>
+    <p class="sub">USD, EUR, GBP, JPY, INR &amp; more — encrypted on your device.</p>
+  </div>
+
+  <div class="phone-wrap" style="left: 172px; top: 710px;">
+    <div class="phone light-chassis">
+      <div class="screen" style="background:#f3f6fa;">
+        <img src="/store_assets/raw_screenshots_light/screenshot_phone_5.png" />
+        <div class="cam-dot"></div>
+        <div class="screen-sheen"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cascading currency badges closing the carousel -->
+  <div class="ccy-badge" style="left: 44px; top: 960px; transform: rotate(-4deg);">
+    <span class="sym" style="background:#4f46e5;">₹</span>INR
+  </div>
+  <div class="ccy-badge" style="right: 44px; top: 990px; transform: rotate(3.5deg);">
+    <span class="sym" style="background:#0f766e;">€</span>EUR
+  </div>
+  <div class="ccy-badge" style="left: 52px; top: 1380px; transform: rotate(2.5deg);">
+    <span class="sym" style="background:#1d4ed8;">$</span>USD
+  </div>
+  <div class="ccy-badge" style="right: 52px; top: 1410px; transform: rotate(-3deg);">
+    <span class="sym" style="background:#b45309;">£</span>GBP
+  </div>
+  <div class="ccy-badge" style="left: 52px; bottom: 250px; transform: rotate(-2deg);">
+    <span class="sym" style="background:#15803d;">¥</span>JPY
+  </div>
+  <div class="grain"></div>
+</section>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const id = params.get('card') || '1';
+  const el = document.getElementById('card-' + id);
+  if (el) el.classList.add('active');
+</script>
+</body>
+</html>

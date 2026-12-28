@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>1Wallet Play Store Feature Graphic (1024x500)</title>
+<style>
+  @font-face {
+    font-family: 'Playfair';
+    src: url('/store_assets/fonts/PlayfairDisplay-Bold.ttf') format('truetype');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-Medium.ttf') format('truetype');
+    font-weight: 500;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-SemiBold.ttf') format('truetype');
+    font-weight: 600;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-Bold.ttf') format('truetype');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'Jakarta';
+    src: url('/store_assets/fonts/PlusJakartaSans-ExtraBold.ttf') format('truetype');
+    font-weight: 800;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 1024px;
+    height: 500px;
+    overflow: hidden;
+    font-family: 'Jakarta', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  .banner {
+    position: relative;
+    width: 1024px;
+    height: 500px;
+    overflow: hidden;
+    background:
+      radial-gradient(560px 420px at 78% 22%, rgba(56, 189, 148, 0.24), transparent 65%),
+      radial-gradient(480px 380px at 14% 12%, rgba(96, 140, 255, 0.20), transparent 64%),
+      radial-gradient(420px 340px at 88% 88%, rgba(232, 122, 69, 0.18), transparent 66%),
+      linear-gradient(135deg, #0b1017 0%, #0d151c 52%, #080c12 100%);
+  }
+
+  /* Subtle dot grid on left studio */
+  .dot-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(148, 197, 255, 0.12) 1.2px, transparent 1.2px);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(90deg, rgba(0,0,0,0.7) 0%, transparent 62%);
+    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.7) 0%, transparent 62%);
+    pointer-events: none;
+  }
+
+  /* Flowing accent ribbon */
+  .ribbon {
+    position: absolute;
+    inset: 0;
+    width: 1024px;
+    height: 500px;
+    pointer-events: none;
+  }
+
+  /* Left copy lockup */
+  .left {
+    position: absolute;
+    left: 100px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 470px;
+    z-index: 20;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 15px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #7df0d2;
+    background: linear-gradient(180deg, rgba(45,212,165,0.22), rgba(20,120,110,0.12));
+    border: 1px solid rgba(94,234,212,0.40);
+    box-shadow: 0 8px 20px -8px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.16) inset;
+    margin-bottom: 20px;
+  }
+  .eyebrow .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 0 3px rgba(52,211,153,0.22);
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 14px;
+  }
+  .app-icon {
+    width: 66px;
+    height: 66px;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow:
+      0 14px 32px -6px rgba(0,0,0,0.6),
+      0 0 0 1.5px rgba(255,255,255,0.18);
+    flex-shrink: 0;
+  }
+  .app-icon img { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+  .wordmark {
+    font-size: 72px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.95;
+    color: #f7fafc;
+  }
+
+  .tagline {
+    font-family: 'Playfair', serif;
+    font-weight: 700;
+    font-size: 40px;
+    line-height: 1.08;
+    letter-spacing: -0.015em;
+    color: #7ee7cc;
+    margin-bottom: 24px;
+  }
+  .tagline span {
+    color: #e2e8f0;
+    font-family: 'Jakarta', sans-serif;
+    font-weight: 600;
+    font-size: 18px;
+    display: block;
+    margin-top: 10px;
+    letter-spacing: -0.01em;
+    opacity: 0.80;
+  }
+
+  .pills {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #eef5f8;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(14px);
+    white-space: nowrap;
+  }
+  .pill svg { width: 14px; height: 14px; color: #5eead4; flex-shrink: 0; }
+
+  /* Right fanned phones */
+  .phones {
+    position: absolute;
+    right: -12px;
+    top: 0;
+    width: 470px;
+    height: 500px;
+    z-index: 10;
+  }
+  .mini-phone {
+    position: absolute;
+    padding: 6px;
+    border-radius: 26px;
+    background: linear-gradient(145deg, #2d3340, #0d1016 55%, #1d222c);
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.18) inset,
+      0 26px 56px -12px rgba(0,0,0,0.72);
+  }
+  .mini-screen {
+    position: relative;
+    width: 214px;
+    height: 477px; /* exact 1280:2856 */
+    border-radius: 20px;
+    overflow: hidden;
+    background: #000;
+  }
+  .mini-screen img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .mini-screen .light-clip {
+    clip-path: polygon(0 0, 30% 0, 72% 100%, 0 100%);
+    z-index: 2;
+  }
+  .mini-screen .seam {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 4;
+  }
+  .phone-back {
+    left: 196px;
+    top: 76px;
+    transform: rotate(9deg);
+    opacity: 0.94;
+  }
+  .phone-front {
+    left: 34px;
+    top: 36px;
+    transform: rotate(-4.5deg);
+    z-index: 14;
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.22) inset,
+      0 32px 68px -12px rgba(0,0,0,0.78),
+      0 0 44px -10px rgba(45,212,165,0.24);
+  }
+
+  /* Floating frosted currency badge */
+  .float-ccy {
+    position: absolute;
+    right: 112px;
+    bottom: 38px;
+    z-index: 25;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    border-radius: 999px;
+    background: rgba(15, 22, 30, 0.84);
+    border: 1px solid rgba(255,255,255,0.22);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 14px 32px -8px rgba(0,0,0,0.62);
+    color: #f4f7fb;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+  .float-ccy .syms {
+    color: #5eead4;
+    font-size: 14px;
+    letter-spacing: 0.14em;
+  }
+
+  .grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div class="dot-grid"></div>
+    <svg class="ribbon" viewBox="0 0 1024 500" fill="none">
+      <path d="M -40 430 C 240 310, 520 510, 1080 260" stroke="rgba(94,234,212,0.14)" stroke-width="2.5"/>
+      <path d="M -40 456 C 240 336, 520 536, 1080 286" stroke="rgba(94,234,212,0.08)" stroke-width="1.5"/>
+    </svg>
+
+    <div class="left">
+      <div class="eyebrow"><span class="dot"></span>Offline-First · AES-256</div>
+      <div class="brand-row">
+        <div class="app-icon"><img src="/android/fastlane/metadata/android/en-US/images/icon_512x512.png" /></div>
+        <div class="wordmark">1Wallet</div>
+      </div>
+      <div class="tagline">
+        One wallet, every balance.
+        <span>Private ledger with AI &amp; MCP integration — track everything in one place.</span>
+      </div>
+      <div class="pills">
+        <div class="pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
+          AI &amp; MCP
+        </div>
+        <div class="pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Auto capture
+        </div>
+        <div class="pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+          Multi-currency
+        </div>
+      </div>
+    </div>
+
+    <div class="phones">
+      <div class="mini-phone phone-back">
+        <div class="mini-screen">
+          <img src="/store_assets/raw_screenshots_dark/screenshot_phone_4.png" />
+        </div>
+      </div>
+      <div class="mini-phone phone-front" style="background: linear-gradient(145deg, #ffffff 0%, #e4e8f0 55%, #f5f7fa 100%);">
+        <div class="mini-screen" style="background:#f3f6fa;">
+          <img src="/store_assets/raw_screenshots_light/screenshot_phone_1.png" />
+        </div>
+      </div>
+      <div class="float-ccy">
+        <span class="syms">₹ $ € £ ¥</span>
+        <span>LIVE FX</span>
+      </div>
+    </div>
+
+    <div class="grain"></div>
+  </div>
+</body>
+</html>

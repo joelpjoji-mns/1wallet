@@ -23,6 +23,7 @@ def get_sans_bold(size):
 THEMES = [
     {
         "index": 1,
+        "raw_index": 1,
         "mode": "split",
         "base_bg": (247, 244, 237),
         "patch_bg": (238, 233, 222),
@@ -34,29 +35,67 @@ THEMES = [
         "badge_angle": 0,
         "title_1": "All your wealth,",
         "title_2": "gathered here",
-        "subtitle": "Small-batch, privacy-first ledger for mindful wealth.",
+        "subtitle": "Privacy-first ledger with real-time balances at a glance.",
         "inverted": False,
         "art_doodle": "spiral",
     },
     {
         "index": 2,
+        "raw_index": 2,
         "mode": "light",
         "base_bg": (238, 243, 237),
         "patch_bg": (224, 232, 222),
         "accent": (62, 105, 74),
         "text_dark": (20, 32, 24),
-        "badge_text": "ZERO CLOUD LOCK-IN",
+        "badge_text": "BALANCE TREND",
         "badge_bg": (62, 105, 74),
         "badge_fg": (255, 255, 255),
         "badge_angle": 0,
-        "title_1": "Every account,",
-        "title_2": "photographed clearly",
-        "subtitle": "Real balances, true cash velocity, crystal visibility.",
+        "title_1": "Track trends",
+        "title_2": "as money moves",
+        "subtitle": "Past and projected balance, plus live currency conversion.",
         "inverted": False,
         "art_doodle": "waves_grid",
     },
     {
         "index": 3,
+        "raw_index": 7,
+        "mode": "dark",
+        "base_bg": (246, 245, 242),
+        "patch_bg": (236, 234, 228),
+        "accent": (42, 115, 98),
+        "text_dark": (24, 30, 28),
+        "badge_text": "AUTO CAPTURE",
+        "badge_bg": (42, 115, 98),
+        "badge_fg": (255, 255, 255),
+        "badge_angle": 0,
+        "title_1": "Smart alerts,",
+        "title_2": "ready to review",
+        "subtitle": "SMS & app alerts, upcoming bills, and overdue reminders.",
+        "inverted": False,
+        "art_doodle": "waves_grid",
+    },
+    {
+        "index": 4,
+        "raw_index": 6,
+        "mode": "split",
+        "base_bg": (248, 245, 238),
+        "patch_bg": (238, 232, 220),
+        "accent": (180, 115, 32),
+        "text_dark": (35, 28, 18),
+        "badge_text": "DUE REMINDERS",
+        "badge_bg": (180, 115, 32),
+        "badge_fg": (255, 255, 255),
+        "badge_angle": 0,
+        "title_1": "Never miss",
+        "title_2": "the next bill",
+        "subtitle": "Recurring bills, subscriptions, and scheduled transfers.",
+        "inverted": False,
+        "art_doodle": "spiral",
+    },
+    {
+        "index": 5,
+        "raw_index": 3,
         "mode": "split",
         "base_bg": (250, 246, 242),
         "patch_bg": (242, 234, 226),
@@ -67,47 +106,32 @@ THEMES = [
         "badge_fg": (255, 255, 255),
         "badge_angle": 0,
         "title_1": "Every transaction,",
-        "title_2": "balanced honest",
-        "subtitle": "Strict mathematical consistency with instant search.",
+        "title_2": "clear & searchable",
+        "subtitle": "Instant search and filters with strict ledger accuracy.",
         "inverted": False,
         "art_doodle": "waves",
     },
     {
-        "index": 4,
+        "index": 6,
+        "raw_index": 4,
         "mode": "dark",
         "base_bg": (240, 244, 248),
         "patch_bg": (228, 235, 242),
         "accent": (48, 88, 145),
         "text_dark": (22, 28, 38),
-        "badge_text": "DUE REMINDERS",
+        "badge_text": "CALENDAR VIEW",
         "badge_bg": (48, 88, 145),
         "badge_fg": (255, 255, 255),
         "badge_angle": 0,
-        "title_1": "Never miss,",
-        "title_2": "the next bill",
-        "subtitle": "Recurring subscriptions and scheduled transfers.",
+        "title_1": "See every day",
+        "title_2": "mapped clearly",
+        "subtitle": "Daily balance, income, and expenses at a glance.",
         "inverted": False,
         "art_doodle": "grid",
     },
     {
-        "index": 5,
-        "mode": "split",
-        "base_bg": (248, 245, 238),
-        "patch_bg": (238, 232, 220),
-        "accent": (180, 115, 32),
-        "text_dark": (35, 28, 18),
-        "badge_text": "AMORTIZATION",
-        "badge_bg": (180, 115, 32),
-        "badge_fg": (255, 255, 255),
-        "badge_angle": 0,
-        "title_1": "Master your",
-        "title_2": "active loans",
-        "subtitle": "Payoff schedules and monthly EMI tracking at ease.",
-        "inverted": False,
-        "art_doodle": "spiral",
-    },
-    {
-        "index": 6,
+        "index": 7,
+        "raw_index": 5,
         "mode": "light",
         "base_bg": (245, 243, 248),
         "patch_bg": (235, 232, 242),
@@ -119,41 +143,25 @@ THEMES = [
         "badge_angle": 0,
         "title_1": "Any currency,",
         "title_2": "the way you live",
-        "subtitle": "USD, EUR, GBP, JPY, INR with integer precision.",
+        "subtitle": "Track USD, EUR, GBP, JPY, and INR in one unified balance.",
         "inverted": False,
         "art_doodle": "waves",
     },
     {
-        "index": 7,
-        "mode": "split",
-        "base_bg": (246, 245, 242),
-        "patch_bg": (236, 234, 228),
-        "accent": (42, 115, 98),
-        "text_dark": (24, 30, 28),
-        "badge_text": "LOCAL AES-256",
-        "badge_bg": (42, 115, 98),
-        "badge_fg": (255, 255, 255),
-        "badge_angle": 0,
-        "title_1": "Your data,",
-        "title_2": "owned solely by you",
-        "subtitle": "Hardware biometrics and zero telemetry tracking.",
-        "inverted": False,
-        "art_doodle": "waves_grid",
-    },
-    {
         "index": 8,
-        "mode": "dark",
+        "raw_index": 8,
+        "mode": "split",
         "base_bg": (248, 243, 242),
         "patch_bg": (238, 230, 228),
         "accent": (168, 62, 75),
         "text_dark": (35, 20, 24),
-        "badge_text": "ON-DEVICE ML",
+        "badge_text": "RICH ENTRIES",
         "badge_bg": (168, 62, 75),
         "badge_fg": (255, 255, 255),
         "badge_angle": 0,
-        "title_1": "Scan receipts,",
-        "title_2": "effortless ingress",
-        "subtitle": "Fast on-device OCR, SMS alerts, and PDF statement parser.",
+        "title_1": "Log every detail",
+        "title_2": "in seconds",
+        "subtitle": "Receipt OCR, notes, tags, photos, and live currency rates.",
         "inverted": False,
         "art_doodle": "spiral",
     },
@@ -310,6 +318,21 @@ def build_phone_frame(screen_img, dark_theme=False, scale_w=820):
 
 # ─── Render Card ─────────────────────────────────────────────────────────────
 
+def draw_centered_text(draw, text, font, cursor_y, fill, max_width=1120):
+    """Draw horizontally centered text with visual top aligned exactly at cursor_y.
+
+    Returns the visual bottom y coordinate so stacked lines never overlap descenders.
+    """
+    bbox = font.getbbox(text)
+    tw = bbox[2] - bbox[0]
+    if tw > max_width:
+        raise ValueError(f"Text exceeds max_width ({tw} > {max_width}): {text!r}")
+    x = (W - tw) // 2 - bbox[0]
+    y = cursor_y - bbox[1]
+    draw.text((x, y), text, font=font, fill=fill)
+    return cursor_y + (bbox[3] - bbox[1])
+
+
 def render_editorial_card(theme, raw_light_path, raw_dark_path):
     img_light = Image.open(raw_light_path).convert("RGBA")
     img_dark = Image.open(raw_dark_path).convert("RGBA")
@@ -363,67 +386,49 @@ def render_editorial_card(theme, raw_light_path, raw_dark_path):
     phone_x = (W - phone_w) // 2
 
     if not inverted:
-        # Layout A: Text Top, Phone Bottom
-        cursor_y = 180
-        
-        # Line 1: Dark
-        bbox1 = f_title1.getbbox(t1)
-        w1 = bbox1[2] - bbox1[0]
-        h1 = bbox1[3] - bbox1[1]
-        draw.text(((W - w1) // 2, cursor_y), t1, font=f_title1, fill=(*theme["text_dark"], 255))
-        cursor_y += h1 + 16
-        
-        # Line 2: Big Accent
-        bbox2 = f_title2.getbbox(t2)
-        w2 = bbox2[2] - bbox2[0]
-        h2 = bbox2[3] - bbox2[1]
-        draw.text(((W - w2) // 2, cursor_y), t2, font=f_title2, fill=(*theme["accent"], 255))
-        cursor_y += h2 + 24
-        
-        # Subtitle
-        bbox_sub = f_sub.getbbox(sub)
-        w_sub = bbox_sub[2] - bbox_sub[0]
-        draw.text(((W - w_sub) // 2, cursor_y), sub, font=f_sub, fill=(108, 102, 98, 255))
-        cursor_y += 75
-        
+        # Layout A: Text Top, Phone Bottom (bbox-aligned so glyphs never overlap)
+        cursor_y = 165
+        cursor_y = draw_centered_text(
+            draw, t1, f_title1, cursor_y, (*theme["text_dark"], 255)
+        ) + 22
+        cursor_y = draw_centered_text(
+            draw, t2, f_title2, cursor_y, (*theme["accent"], 255)
+        ) + 34
+        cursor_y = draw_centered_text(
+            draw, sub, f_sub, cursor_y, (108, 102, 98, 255)
+        ) + 46
+
         # Perfectly Centered Sticker Pill Badge
-        badge_y = cursor_y + 16
+        badge_bbox = f_badge.getbbox(theme["badge_text"])
+        badge_h = (badge_bbox[3] - badge_bbox[1]) + 32
+        badge_y = cursor_y + badge_h // 2
         draw_sticker_pill(canvas, theme["badge_text"], cx=W // 2, cy=badge_y,
                           bg_color=theme["badge_bg"], fg_color=theme["badge_fg"],
                           font=f_badge, angle=theme["badge_angle"])
 
-        phone_y = 740 - margin
+        phone_top = max(760, cursor_y + badge_h + 70)
+        phone_y = phone_top - margin
         canvas.paste(phone_comp, (phone_x, phone_y), phone_comp)
-        
+
     else:
         # Layout B: Phone Top, Text Bottom
         phone_y = 90 - margin
         canvas.paste(phone_comp, (phone_x, phone_y), phone_comp)
-        
+
         cursor_y = 1990
-        
-        # Line 1: Dark
-        bbox1 = f_title1.getbbox(t1)
-        w1 = bbox1[2] - bbox1[0]
-        h1 = bbox1[3] - bbox1[1]
-        draw.text(((W - w1) // 2, cursor_y), t1, font=f_title1, fill=(*theme["text_dark"], 255))
-        cursor_y += h1 + 16
-        
-        # Line 2: Big Accent
-        bbox2 = f_title2.getbbox(t2)
-        w2 = bbox2[2] - bbox2[0]
-        h2 = bbox2[3] - bbox2[1]
-        draw.text(((W - w2) // 2, cursor_y), t2, font=f_title2, fill=(*theme["accent"], 255))
-        cursor_y += h2 + 24
-        
-        # Subtitle
-        bbox_sub = f_sub.getbbox(sub)
-        w_sub = bbox_sub[2] - bbox_sub[0]
-        draw.text(((W - w_sub) // 2, cursor_y), sub, font=f_sub, fill=(108, 102, 98, 255))
-        cursor_y += 70
-        
-        # Perfectly Centered Sticker Pill Badge
-        badge_y = cursor_y + 16
+        cursor_y = draw_centered_text(
+            draw, t1, f_title1, cursor_y, (*theme["text_dark"], 255)
+        ) + 22
+        cursor_y = draw_centered_text(
+            draw, t2, f_title2, cursor_y, (*theme["accent"], 255)
+        ) + 34
+        cursor_y = draw_centered_text(
+            draw, sub, f_sub, cursor_y, (108, 102, 98, 255)
+        ) + 46
+
+        badge_bbox = f_badge.getbbox(theme["badge_text"])
+        badge_h = (badge_bbox[3] - badge_bbox[1]) + 32
+        badge_y = cursor_y + badge_h // 2
         draw_sticker_pill(canvas, theme["badge_text"], cx=W // 2, cy=badge_y,
                           bg_color=theme["badge_bg"], fg_color=theme["badge_fg"],
                           font=f_badge, angle=theme["badge_angle"])
@@ -446,12 +451,13 @@ def main():
     print("=== Re-rendering Cards with Exact Raw Aspect Ratio & Centered Badges ===")
     for t in THEMES:
         idx = t["index"]
-        raw_l = str(base_dir / "raw_screenshots_light" / f"screenshot_phone_{idx}.png")
-        raw_d = str(base_dir / "raw_screenshots_dark" / f"screenshot_phone_{idx}.png")
+        raw_idx = t.get("raw_index", idx)
+        raw_l = str(base_dir / "raw_screenshots_light" / f"screenshot_phone_{raw_idx}.png")
+        raw_d = str(base_dir / "raw_screenshots_dark" / f"screenshot_phone_{raw_idx}.png")
         out_file = target_dir / f"playstore_promo_{idx}.png"
         fl_file = fastlane_dir / f"playstore_promo_{idx}.png"
         
-        print(f"Rendering slide {idx} [{t['mode']}] -> {out_file.name}...")
+        print(f"Rendering slide {idx} (raw #{raw_idx}) [{t['mode']}] -> {out_file.name}...")
         img = render_editorial_card(t, raw_l, raw_d)
         save_image_safely(img, out_file)
         save_image_safely(img, fl_file)
