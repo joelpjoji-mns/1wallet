@@ -66,7 +66,15 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     if (ref.read(appLockProvider).locked ||
         ref.read(playStoreUpdateProvider).promptPending ||
         ref.read(offlineModeControllerProvider).stage !=
-            OfflineUpgradeStage.idle) {
+            OfflineUpgradeStage.idle ||
+        _pendingSmsRoute != null ||
+        _pendingNotificationRoute != null ||
+        _processingSpooledForRoute) {
+      return;
+    }
+    final router = ref.read(appRouterProvider);
+    final currentPath = router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath.isNotEmpty && currentPath != '/') {
       return;
     }
     final prefs = ref.read(sharedPreferencesProvider);
@@ -74,11 +82,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       _batteryPromptCheckedThisSession = true;
       return;
     }
-    final dialogContext = ref
-        .read(appRouterProvider)
-        .routerDelegate
-        .navigatorKey
-        .currentContext;
+    final dialogContext = router.routerDelegate.navigatorKey.currentContext;
     if (dialogContext == null || !dialogContext.mounted) return;
     _batteryPromptCheckedThisSession = true;
     final exempt = await getAndroidBatteryOptimizationExempt();
@@ -96,8 +100,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       title: 'Allow background activity?',
       message:
           'To keep bank alert capture and sync running reliably without Android '
-          'stopping 1Wallet in the background, set battery use to Unrestricted. '
-          'You will only be asked this once.',
+          'stopping 1Wallet in the background, find 1Wallet in the list and '
+          'set battery use to Unrestricted. You will only be asked this once.',
       confirmLabel: 'Open settings',
       cancelLabel: 'Not now',
       icon: Icons.battery_saver_rounded,
@@ -364,6 +368,14 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     ref.listen(appLockProvider, (prev, next) {
       if (prev?.enabled != next.enabled) _syncNativeWidgets();
       if ((prev?.locked ?? false) && !next.locked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
+        });
+      }
+    });
+
+    ref.listen(playStoreUpdateProvider, (prev, next) {
+      if ((prev?.promptPending ?? false) && !next.promptPending) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
         });

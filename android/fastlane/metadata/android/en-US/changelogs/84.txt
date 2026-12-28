@@ -1,0 +1,4 @@
+• Added adaptive icons for all 42 alternate Android app icons so launchers mask them cleanly without white borders
+• Faster, cleaner icon switching by only disabling the previously active launcher alias
+• Protected offline recovery reset with confirmation and foreign-account guards, plus full wallet-data detection during Google upgrades
+• Deferred the one-time background activity prompt past deep links and update dialogs, and decoupled Battery settings from SMS availability

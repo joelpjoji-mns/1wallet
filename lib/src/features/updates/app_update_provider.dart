@@ -181,6 +181,35 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.84',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.84',
+    versionCode: 84,
+    runtimeVersion: '1.0.84',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-28T17:50:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added full-bleed Android adaptive icons (background + safe-zone foreground) for all 42 alternate app icons so Pixel and Samsung launchers mask them cleanly without white rings',
+      ],
+      bugFixes: const [
+        'App icon switcher now only disables currently active Android aliases instead of broadcasting all 42 changes per switch',
+        'Hid the Android-only App icon row on non-Android platforms and simplified the update alert to a single OK button',
+        'Hardened offline recovery Reset local wallet with confirmation, foreign-account protection, and local owner re-claim',
+        'Expanded offline upgrade wallet detection to include custom categories, saved tags, automation rules, and future rules, and persisted ownership before clearing disk storage during cloud reset',
+        'Deferred the one-time background activity prompt until after pending deep links and Play update prompts, clarified instructions to pick Unrestricted, and decoupled Battery settings from SMS availability',
+      ],
+      notes: const [
+        'All edge-case fixes are covered by automated unit, widget, and regression guard tests.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.83',
     platform: 'android',
     channel: 'stable',

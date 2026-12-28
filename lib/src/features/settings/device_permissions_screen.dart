@@ -71,7 +71,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
       final notificationGranted = notificationAvailable
           ? await getAndroidNotificationPermissionState()
           : false;
-      final batteryExempt = notificationAvailable
+      final batteryExempt = _isAndroid
           ? await getAndroidBatteryOptimizationExempt()
           : false;
       if (!mounted) return;
@@ -268,22 +268,16 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
                         InfoRow(
                           icon: Icons.battery_saver_rounded,
                           label: 'Unrestricted battery',
-                          value: !_notificationAvailable
-                              ? 'Android only'
-                              : (_batteryExempt ? 'Allowed' : 'Restricted'),
-                          tone: !_notificationAvailable
-                              ? MetricTone.warning
-                              : (_batteryExempt
-                                    ? MetricTone.positive
-                                    : MetricTone.warning),
+                          value: _batteryExempt ? 'Allowed' : 'Restricted',
+                          tone: _batteryExempt
+                              ? MetricTone.positive
+                              : MetricTone.warning,
                         ),
                         const Gap(AppSpacing.xs),
                         AppActionGroup(
                           children: [
                             FilledButton.icon(
-                              onPressed:
-                                  (!_notificationAvailable ||
-                                      _requestingBattery)
+                              onPressed: _requestingBattery
                                   ? null
                                   : _requestBatteryExemption,
                               icon: const Icon(Icons.settings_outlined),

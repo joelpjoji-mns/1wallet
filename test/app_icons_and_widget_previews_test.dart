@@ -78,7 +78,49 @@ void main() {
         lessThan(source.indexOf('COMPONENT_ENABLED_STATE_DISABLED')),
         reason: 'Enable chosen alias before disabling others.',
       );
+      expect(
+        source,
+        contains('if (isCurrentlyActive)'),
+        reason: 'Only disable currently active aliases to avoid redundant launcher broadcasts.',
+      );
     });
+
+    test('all 42 alternate icons have adaptive-icon XML and bg/fg layers', () {
+      for (final option in kAppIconOptions) {
+        if (option.isDefault) continue;
+        final xmlFile = File(
+          'android/app/src/main/res/mipmap-anydpi-v26/ic_alt_${option.id}.xml',
+        );
+        final bgFile = File(
+          'android/app/src/main/res/drawable-nodpi/ic_alt_bg_${option.id}.png',
+        );
+        final fgFile = File(
+          'android/app/src/main/res/drawable-nodpi/ic_alt_fg_${option.id}.png',
+        );
+        expect(xmlFile.existsSync(), isTrue, reason: 'Missing ${xmlFile.path}');
+        expect(bgFile.existsSync(), isTrue, reason: 'Missing ${bgFile.path}');
+        expect(fgFile.existsSync(), isTrue, reason: 'Missing ${fgFile.path}');
+        expect(bgFile.lengthSync(), greaterThan(300));
+        expect(fgFile.lengthSync(), greaterThan(300));
+      }
+    });
+
+    test(
+      'App icon row in Settings is Android-only and dialog is single-button',
+      () {
+        final settings = File('lib/src/features/settings/settings_screen.dart')
+            .readAsStringSync();
+        expect(settings, contains('!kIsWeb &&'));
+        expect(
+          settings,
+          contains('defaultTargetPlatform == TargetPlatform.android'),
+        );
+        final screen = File('lib/src/features/settings/app_icon_screen.dart')
+            .readAsStringSync();
+        expect(screen, contains('showCancel: false'));
+        expect(screen, isNot(contains("cancelLabel: 'Close'")));
+      },
+    );
 
     testWidgets('AppIconScreen renders header and icon grid cleanly', (
       tester,

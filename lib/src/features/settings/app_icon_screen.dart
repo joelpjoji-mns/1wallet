@@ -51,7 +51,7 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
           title: 'Could not change icon',
           message: 'Could not change the app icon on this device.',
           confirmLabel: 'OK',
-          cancelLabel: 'Close',
+          showCancel: false,
           icon: Icons.error_outline_rounded,
         );
         return;
@@ -68,7 +68,7 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
             ? '${option.label} is selected. Return to your home screen or restart the app to see the new icon.'
             : '${option.label} saved. Launcher icon switching applies on Android.',
         confirmLabel: 'OK',
-        cancelLabel: 'Close',
+        showCancel: false,
         icon: Icons.check_circle_outline_rounded,
       );
     } finally {

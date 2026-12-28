@@ -113,18 +113,32 @@ class MainActivity : FlutterFragmentActivity() {
         return try {
             val pm = packageManager
             // Enable the target alias first so there is never a window with zero launchers.
-            pm.setComponentEnabledSetting(
-                ComponentName(this, "$packageName.MainActivityAlias_$iconId"),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-            for (id in APP_ICON_IDS) {
-                if (id == iconId) continue
+            val target = ComponentName(this, "$packageName.MainActivityAlias_$iconId")
+            val targetState = pm.getComponentEnabledSetting(target)
+            val targetAlreadyActive = targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                (targetState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && iconId == "107_fusion_flared_1w")
+            if (!targetAlreadyActive) {
                 pm.setComponentEnabledSetting(
-                    ComponentName(this, "$packageName.MainActivityAlias_$id"),
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    target,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP,
                 )
+            }
+            // Only disable aliases that are currently active to avoid ~41 redundant
+            // PACKAGE_CHANGED broadcasts per switch on Samsung/Pixel launchers.
+            for (id in APP_ICON_IDS) {
+                if (id == iconId) continue
+                val candidate = ComponentName(this, "$packageName.MainActivityAlias_$id")
+                val state = pm.getComponentEnabledSetting(candidate)
+                val isCurrentlyActive = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                    (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == "107_fusion_flared_1w")
+                if (isCurrentlyActive) {
+                    pm.setComponentEnabledSetting(
+                        candidate,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP,
+                    )
+                }
             }
             true
         } catch (_: Exception) {

@@ -1372,22 +1372,39 @@ class LedgerController extends StateNotifier<LedgerState> {
     _checkSession();
     final previousActiveUser = _activeUser;
     final previousState = state;
+    final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
+    final previousUnsynced = prefs.getBool('has_unsynced_changes');
+    final previousModifiedAt = prefs.getString('last_local_modified_at');
     try {
+      // Persist ownership before clearing disk storage so a failed preference
+      // write never leaves the local wallet wiped behind an offline owner.
+      if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
+        throw StateError('Could not persist wallet ownership.');
+      }
+      _checkSession();
       _activeUser = owner;
       state = emptyLedgerState(userId: owner.userId);
       await _repository.clear();
       _checkSession();
       await prefs.remove('has_unsynced_changes');
       await prefs.remove('last_local_modified_at');
-      if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
-        throw StateError('Could not persist wallet ownership.');
-      }
       _checkSession();
       _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
     } catch (error) {
       if (error is! StaleLedgerSessionException) {
         _activeUser = previousActiveUser;
         state = previousState;
+        if (previousLastOwnerId == null) {
+          await prefs.remove(_lastActiveUserIdKey);
+        } else {
+          await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
+        }
+        if (previousUnsynced != null) {
+          await prefs.setBool('has_unsynced_changes', previousUnsynced);
+        }
+        if (previousModifiedAt != null) {
+          await prefs.setString('last_local_modified_at', previousModifiedAt);
+        }
       }
       rethrow;
     }

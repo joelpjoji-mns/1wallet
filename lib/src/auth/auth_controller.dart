@@ -318,7 +318,7 @@ class AuthController extends StateNotifier<AuthState> {
         state = state.copyWith(localOwnershipVerified: true);
         return;
       }
-      if (firebaseUser != null && firebaseUser.id == ledgerOwner) {
+      if (firebaseUser != null && firebaseUser.id == normalizedOwner) {
         await completeOfflineUpgrade(firebaseUser);
         return;
       }

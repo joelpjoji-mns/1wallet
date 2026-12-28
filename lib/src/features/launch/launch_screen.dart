@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/app_mode.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/auth_session_teardown.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_providers.dart';
 import '../../startup/startup_state.dart';
+import '../../widgets/app_kit.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../settings/offline_mode_section.dart';
 import 'brand_widgets.dart';
@@ -59,6 +61,9 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
 
     if (startup.isRecoverableError) {
       if (auth.isLocalOnly) {
+        final ledgerOwner = ref.read(ledgerProvider).userId.trim();
+        final foreignOwned =
+            ledgerOwner.isNotEmpty && ledgerOwner != localOwnerId;
         return RecoveryState(
           title: startup.title ?? 'Offline wallet needs attention',
           body:
@@ -73,11 +78,30 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
           },
           secondaryLabel: 'Import a backup file',
           onSecondaryAction: () => context.push('/data-backup'),
-          tertiaryLabel: 'Reset local wallet',
-          onTertiaryAction: () async {
-            await ref.read(ledgerProvider.notifier).clearLocalWallet();
-            ref.invalidate(ledgerProvider);
-          },
+          tertiaryLabel: foreignOwned ? null : 'Reset local wallet',
+          onTertiaryAction: foreignOwned
+              ? null
+              : () async {
+                  final confirmed = await showAppConfirmDialog(
+                    context,
+                    title: 'Reset local wallet?',
+                    message:
+                        'This permanently erases your offline wallet on this '
+                        'device. Export or keep a backup first if you need '
+                        'your records.',
+                    confirmLabel: 'Reset wallet',
+                    destructive: true,
+                    icon: Icons.warning_amber_rounded,
+                  );
+                  if (!confirmed || !mounted) return;
+                  final currentOwner = ref.read(ledgerProvider).userId.trim();
+                  if (currentOwner.isNotEmpty && currentOwner != localOwnerId) {
+                    return;
+                  }
+                  await ref.read(ledgerProvider.notifier).clearLocalWallet();
+                  await ref.read(ledgerProvider.notifier).claimForLocalOwner();
+                  if (mounted) ref.invalidate(ledgerProvider);
+                },
           onSignOut: onSignOut,
         );
       }

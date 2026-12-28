@@ -548,6 +548,48 @@ void main() {
       },
     );
 
+    test('offline wallet with only custom categories asks before choosing cloud wallet', () async {
+      final base = emptyLedgerState();
+      final customCategoryWallet = base.copyWith(
+        categories: [
+          ...base.categories,
+          const Category(
+            id: 'cat-custom-offline',
+            name: 'Custom Offline',
+            kind: 'expense',
+            color: Color(0xFF2563EB),
+          ),
+        ],
+      );
+      final h = await _setUp(initialLedger: customCategoryWallet);
+      h.gateway.probeResult = CloudWalletProbe(
+        exists: true,
+        live: _cloudVersion,
+      );
+
+      await h.offline.startGoogleUpgrade();
+
+      expect(h.upgrade.stage, OfflineUpgradeStage.awaitingChoice);
+    });
+
+    test(
+      'offline wallet with only saved tags asks before choosing cloud wallet',
+      () async {
+        final tagOnlyWallet = emptyLedgerState().copyWith(
+          preferences: const LedgerPreferences(savedTags: ['vacation']),
+        );
+        final h = await _setUp(initialLedger: tagOnlyWallet);
+        h.gateway.probeResult = CloudWalletProbe(
+          exists: true,
+          live: _cloudVersion,
+        );
+
+        await h.offline.startGoogleUpgrade();
+
+        expect(h.upgrade.stage, OfflineUpgradeStage.awaitingChoice);
+      },
+    );
+
     test(
       'capture queue errors during upgrade do not abort moving the wallet',
       () async {

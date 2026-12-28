@@ -3740,6 +3740,7 @@ class AppConfirmDialog extends StatelessWidget {
     this.content,
     this.confirmLabel = 'Confirm',
     this.cancelLabel = 'Cancel',
+    this.showCancel = true,
     this.destructive = false,
     this.icon,
     this.confirmKey,
@@ -3754,6 +3755,7 @@ class AppConfirmDialog extends StatelessWidget {
   final Widget? content;
   final String confirmLabel;
   final String cancelLabel;
+  final bool showCancel;
   final bool destructive;
   final IconData? icon;
   final Key? confirmKey;
@@ -3770,11 +3772,12 @@ class AppConfirmDialog extends StatelessWidget {
       title: Text(title),
       content: content ?? (message == null ? null : Text(message!)),
       actions: appDialogActions([
-        TextButton(
-          key: cancelKey,
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(cancelLabel),
-        ),
+        if (showCancel)
+          TextButton(
+            key: cancelKey,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(cancelLabel),
+          ),
         FilledButton(
           key: confirmKey,
           style: destructive
@@ -3796,6 +3799,7 @@ Future<bool> showAppConfirmDialog(
   Widget? content,
   String confirmLabel = 'Confirm',
   String cancelLabel = 'Cancel',
+  bool showCancel = true,
   bool destructive = false,
   IconData? icon,
   bool barrierDismissible = true,
@@ -3811,6 +3815,7 @@ Future<bool> showAppConfirmDialog(
       content: content,
       confirmLabel: confirmLabel,
       cancelLabel: cancelLabel,
+      showCancel: showCancel,
       destructive: destructive,
       icon: icon,
       confirmKey: confirmKey,

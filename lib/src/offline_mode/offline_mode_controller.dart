@@ -8,6 +8,7 @@ import '../auth/auth_user.dart';
 import '../cloud_sync/cloud_sync_controller.dart';
 import '../cloud_sync/cloud_sync_metadata.dart';
 import '../cloud_sync/cloud_sync_write_guard.dart';
+import '../data/ledger_defaults.dart';
 import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
@@ -354,7 +355,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       debugPrintStack(stackTrace: stack);
       // The wallet move is a single serialized mutation: unless it already
       // committed, offline mode and the local wallet are exactly as before.
-      if (_ref.read(ledgerProvider).userId != user.id ||
+      if (_ref.read(ledgerProvider).userId.trim() != user.id.trim() ||
           (startedAsSameOwner && !migrationCompleted)) {
         if (metadataPrimed && previousMetadata != null) {
           try {
@@ -410,11 +411,19 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   }
 }
 
-bool _hasWalletData(LedgerState ledger) =>
-    ledger.accounts.isNotEmpty ||
-    ledger.transactions.isNotEmpty ||
-    ledger.captureCandidates.isNotEmpty ||
-    ledger.importBatches.isNotEmpty;
+bool _hasWalletData(LedgerState ledger) {
+  if (ledger.accounts.isNotEmpty ||
+      ledger.transactions.isNotEmpty ||
+      ledger.captureCandidates.isNotEmpty ||
+      ledger.importBatches.isNotEmpty ||
+      ledger.preferences.savedTags.isNotEmpty ||
+      ledger.preferences.automationRules.isNotEmpty ||
+      (ledger.preferences.futureGenerationRules?.isNotEmpty ?? false)) {
+    return true;
+  }
+  final defaultIds = defaultCategories().map((c) => c.id).toSet();
+  return ledger.categories.any((c) => !defaultIds.contains(c.id));
+}
 
 String _describe(Object error) {
   if (error is AuthFailure) return error.message;

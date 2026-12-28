@@ -113,6 +113,15 @@ void main() {
         devicePermissions,
         contains('openAndroidBatteryOptimizationSettings'),
       );
+      // Battery optimization must not depend on SMS inbox availability.
+      expect(
+        devicePermissions,
+        contains(
+          'final batteryExempt = _isAndroid\n'
+          '          ? await getAndroidBatteryOptimizationExempt()\n'
+          '          : false;',
+        ),
+      );
 
       final app = File('lib/src/app/one_wallet_app.dart').readAsStringSync();
       expect(app, contains('_maybePromptBatteryOptimizationOnce'));
@@ -121,6 +130,11 @@ void main() {
         lessThan(app.indexOf('title: \'Allow background activity?\'')),
         reason: 'Mark battery prompt shown before opening dialog so declining never re-prompts.',
       );
+      expect(app, contains('_pendingSmsRoute != null'));
+      expect(app, contains('_pendingNotificationRoute != null'));
+      expect(app, contains("currentPath != '/'"));
+      expect(app, contains('ref.listen(playStoreUpdateProvider'));
+      expect(app, contains('find 1Wallet in the list'));
     });
 
     test('Offline mode never watches cloudSyncControllerProvider or shows cloud recovery on launch', () {
@@ -137,6 +151,12 @@ void main() {
           .readAsStringSync();
       expect(launch, contains('if (auth.isLocalOnly)'));
       expect(launch, contains("'Offline wallet needs attention'"));
+      expect(launch, contains("'Reset local wallet?'"));
+      expect(launch, contains('foreignOwned ? null :'));
+      expect(launch, contains('claimForLocalOwner()'));
+
+      final auth = File('lib/src/auth/auth_controller.dart').readAsStringSync();
+      expect(auth, contains('firebaseUser.id == normalizedOwner'));
 
       final app = File('lib/src/app/one_wallet_app.dart').readAsStringSync();
       expect(

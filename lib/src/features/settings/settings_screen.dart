@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -148,42 +149,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           }
                         },
                       ),
-                      const GlassDivider(),
-                      AppGroupedTile(
-                        key: const Key('settings-app-icon-tile'),
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(AppRadii.sm),
-                          child: Image.asset(
-                            findAppIconOption(
-                              ref
-                                  .read(sharedPreferencesProvider)
-                                  .getString(kAppIconStorageKey),
-                            ).assetPath,
-                            width: 28,
-                            height: 28,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.apps_rounded),
+                      if (!kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android) ...[
+                        const GlassDivider(),
+                        AppGroupedTile(
+                          key: const Key('settings-app-icon-tile'),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
+                            child: Image.asset(
+                              findAppIconOption(
+                                ref
+                                    .read(sharedPreferencesProvider)
+                                    .getString(kAppIconStorageKey),
+                              ).assetPath,
+                              width: 28,
+                              height: 28,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  const Icon(Icons.apps_rounded),
+                            ),
                           ),
+                          title: const Text('App icon'),
+                          subtitle: Text(
+                            '${findAppIconOption(ref.read(sharedPreferencesProvider).getString(kAppIconStorageKey)).label} · Choose from ${kAppIconOptions.length} icons',
+                          ),
+                          showChevron: true,
+                          onTap: () async {
+                            if (GoRouter.maybeOf(context) != null) {
+                              await context.push('/settings/app-icon');
+                            } else {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const AppIconScreen(),
+                                ),
+                              );
+                            }
+                            if (mounted) setState(() {});
+                          },
                         ),
-                        title: const Text('App icon'),
-                        subtitle: Text(
-                          '${findAppIconOption(ref.read(sharedPreferencesProvider).getString(kAppIconStorageKey)).label} · Choose from ${kAppIconOptions.length} icons',
-                        ),
-                        showChevron: true,
-                        onTap: () async {
-                          if (GoRouter.maybeOf(context) != null) {
-                            await context.push('/settings/app-icon');
-                          } else {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const AppIconScreen(),
-                              ),
-                            );
-                          }
-                          if (mounted) setState(() {});
-                        },
-                      ),
+                      ],
                       const GlassDivider(),
                       AppGroupedTile(
                         leading: const Icon(Icons.dashboard_customize_outlined),
