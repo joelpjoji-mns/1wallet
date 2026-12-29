@@ -126,11 +126,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             const SizedBox(height: AppSpacing.md),
           ],
 
-          if (offline) ...[
-            const OfflineModeCard(),
-            const SizedBox(height: AppSpacing.md),
-          ],
-
           // --- CLOUD SYNC SECTION ---
           SectionCard(
             title: 'Cloud Sync',

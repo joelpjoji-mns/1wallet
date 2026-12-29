@@ -196,6 +196,9 @@ class GlassDropdownPill<T> extends ConsumerWidget {
     final settings = LiquidGlassSettings(
       blur: optics.blur,
       glassColor: glassColor,
+      thickness: 8 + optics.refractionLevel.clamp(0.0, 2.0) * 6,
+      refractiveIndex: 1.0 + optics.refractionLevel.clamp(0.0, 2.0) * 0.25,
+      lightIntensity: optics.specularOpacity.clamp(0.0, 1.0),
     );
 
     return GlassMenu(
@@ -552,38 +555,7 @@ class AppTopFadeMask extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) {
-    final surfaceColor = Theme.of(context).colorScheme.surface;
-
-    return Stack(
-      fit: StackFit.passthrough,
-      alignment: Alignment.center,
-      children: [
-        child,
-        if (enabled)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: fadeHeight,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      surfaceColor.withValues(alpha: 0),
-                      surfaceColor.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 class AppScreen extends StatelessWidget {
@@ -940,16 +912,29 @@ class AppMenuAction extends StatelessWidget {
           width: 0.5,
         ),
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: buttonRadius,
-          onTap: onPressed,
-          child: Center(
-            child: Icon(Icons.menu_rounded, size: 22, color: scheme.onSurface),
+      child: Semantics(
+        button: true,
+        label: 'Menu',
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: buttonRadius,
+            onTap: onPressed,
+            child: Center(
+              child: Icon(
+                Icons.menu_rounded,
+                size: 22,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
         ),
       ),
+    );
+    menuButton = SizedBox(
+      width: 48,
+      height: 48,
+      child: Center(child: menuButton),
     );
 
     // If caller explicitly passed a non-zero badge, show it; otherwise do not show
@@ -2016,20 +2001,29 @@ class GlassTabSegmentedControl extends StatelessWidget {
                     children: [
                       for (int i = 0; i < total; i++)
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (segments[i].enabled) {
-                                tabController.animateTo(i);
-                              }
-                            },
-                            child: Center(
-                              child: _buildSegmentItem(
-                                context,
-                                segments[i],
-                                i,
-                                animValue,
-                                scheme,
+                          child: Semantics(
+                            button: true,
+                            selected: (animValue - i).abs() < 0.5,
+                            enabled: segments[i].enabled,
+                            label: segments[i].label,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: GlassDefaults.safeBorderRadius(
+                                  GlassDefaults.capsuleRadius,
+                                ),
+                                onTap: segments[i].enabled
+                                    ? () => tabController.animateTo(i)
+                                    : null,
+                                child: Center(
+                                  child: _buildSegmentItem(
+                                    context,
+                                    segments[i],
+                                    i,
+                                    animValue,
+                                    scheme,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

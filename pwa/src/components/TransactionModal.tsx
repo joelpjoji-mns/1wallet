@@ -92,7 +92,7 @@ export function transactionToFormValue(
 
 interface Props {
   accounts: Account[];
-  categories: { id: string; name: string; kind: string }[];
+  categories: { id: string; name: string; kind: string; isArchived?: boolean }[];
   initial: TransactionFormValue;
   isEditing: boolean;
   onCancel: () => void;

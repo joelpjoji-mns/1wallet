@@ -762,10 +762,10 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
                   vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.tertiary.withAlphaFactor(0.15),
+                  color: scheme.positive.withAlphaFactor(0.15),
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: Border.all(
-                    color: scheme.tertiary.withAlphaFactor(0.4),
+                    color: scheme.positive.withAlphaFactor(0.4),
                   ),
                 ),
                 child: Row(
@@ -774,14 +774,14 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
                     Icon(
                       Icons.local_fire_department_rounded,
                       size: 16,
-                      color: scheme.tertiary,
+                      color: scheme.positive,
                     ),
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
                       '$streak day streak',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w900,
-                        color: scheme.tertiary,
+                        color: scheme.positive,
                       ),
                     ),
                   ],
@@ -797,7 +797,11 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
               for (int i = 6; i >= 0; i--) ...[
                 Builder(
                   builder: (context) {
-                    final dayDate = today.subtract(Duration(days: i));
+                    final dayDate = DateTime(
+                      today.year,
+                      today.month,
+                      today.day - i,
+                    );
                     final isNoSpend = !expenseDays.contains(dayDate.day);
                     final dayLabel = [
                       'M',
@@ -966,7 +970,7 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
                       if (weekendPct > 0)
                         Expanded(
                           flex: weekendPct,
-                          child: Container(height: 8, color: scheme.tertiary),
+                          child: Container(height: 8, color: scheme.secondary),
                         ),
                     ],
                   ),

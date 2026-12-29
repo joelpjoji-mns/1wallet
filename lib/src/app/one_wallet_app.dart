@@ -28,6 +28,56 @@ import '../security/app_lock.dart';
 import '../features/updates/play_store_update_service.dart';
 import '../features/updates/play_update_sheet.dart';
 
+@visibleForTesting
+String? sanitizeInternalRoute(String route) {
+  final trimmed = route.trim();
+  if (trimmed.isEmpty || trimmed.length > 512) return null;
+  var decoded = trimmed;
+  for (var pass = 0; pass < 10; pass++) {
+    if (!decoded.contains('%')) break;
+    try {
+      final next = Uri.decodeFull(decoded);
+      if (next == decoded) break;
+      decoded = next;
+    } catch (_) {
+      return null;
+    }
+  }
+  // Reject residual percent-encoding that keeps expanding or malformed escapes.
+  if (decoded.contains('%')) {
+    try {
+      if (Uri.decodeFull(decoded) != decoded) return null;
+    } catch (_) {
+      return null;
+    }
+  }
+  for (final candidate in [trimmed, decoded]) {
+    if (!candidate.startsWith('/') ||
+        candidate.startsWith('//') ||
+        candidate.contains('://') ||
+        candidate.contains('..') ||
+        candidate.contains(r'\') ||
+        candidate.runes.any((r) => r < 0x20 || r == 0x7f)) {
+      return null;
+    }
+  }
+  final parsed = Uri.tryParse(decoded);
+  if (parsed == null) return null;
+  if (parsed.path.contains('//')) return null;
+  if (parsed.path.split('/').any((s) => s == '.' || s == '..')) return null;
+  final collapsed = parsed.path.replaceAll(RegExp(r'/+'), '/');
+  final normalizedPath = Uri(path: collapsed)
+      .normalizePath()
+      .path
+      .toLowerCase();
+  if (RegExp(r'^/account/[^/]+/secure(?:/|$)').hasMatch(normalizedPath) ||
+      normalizedPath == '/account-deletion' ||
+      normalizedPath.startsWith('/account-deletion/')) {
+    return null;
+  }
+  return trimmed;
+}
+
 class OneWalletApp extends ConsumerStatefulWidget {
   const OneWalletApp({super.key});
 
@@ -67,6 +117,9 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     }
     if (ref.read(appLockProvider).locked ||
         ref.read(playStoreUpdateProvider).promptPending ||
+        ref.read(playStoreUpdateProvider).status ==
+            PlayStoreUpdateStatus.checking ||
+        ref.read(playStoreUpdateProvider).isBusy ||
         ref.read(offlineModeControllerProvider).stage !=
             OfflineUpgradeStage.idle ||
         _pendingSmsRoute != null ||
@@ -94,8 +147,13 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       return;
     }
     final postAwaitPath = router.routerDelegate.currentConfiguration.uri.path;
-    if (ref.read(appLockProvider).locked ||
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if ((lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
+        ref.read(appLockProvider).locked ||
         ref.read(playStoreUpdateProvider).promptPending ||
+        ref.read(playStoreUpdateProvider).status ==
+            PlayStoreUpdateStatus.checking ||
+        ref.read(playStoreUpdateProvider).isBusy ||
         ref.read(offlineModeControllerProvider).stage !=
             OfflineUpgradeStage.idle ||
         _pendingSmsRoute != null ||
@@ -121,7 +179,19 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       icon: Icons.battery_saver_rounded,
     );
     if (openSettings) {
-      await openAndroidBatteryOptimizationSettings();
+      final opened = await openAndroidBatteryOptimizationSettings();
+      if (!opened && dialogContext.mounted) {
+        await showAppConfirmDialog(
+          dialogContext,
+          title: 'Open Settings manually',
+          message:
+              'Could not open battery settings directly. Go to Settings > Apps > '
+              '1Wallet > Battery and choose Unrestricted.',
+          confirmLabel: 'OK',
+          showCancel: false,
+          icon: Icons.settings_outlined,
+        );
+      }
     }
   }
 
@@ -132,21 +202,39 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     final privacyMode = ledger.preferences.privacyModeEnabled;
     final secureEnabled = lockEnabled || privacyMode;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (_lastPrivacyModeEnabled != privacyMode) {
+      final ledgerReady = ref.read(ledgerLoadStateProvider).isReady;
+      if (ledgerReady && _lastPrivacyModeEnabled != privacyMode) {
         _lastPrivacyModeEnabled = privacyMode;
         unawaited(
           ref
               .read(sharedPreferencesProvider)
               .setBool('one_wallet.device.privacy_mode.v1', privacyMode)
-              .catchError((_) => false),
+              .then((saved) {
+                if (!saved && _lastPrivacyModeEnabled == privacyMode) {
+                  _lastPrivacyModeEnabled = null;
+                }
+              })
+              .catchError((Object error) {
+                debugPrint('privacy_mode persist failed: ${error.runtimeType}');
+                if (_lastPrivacyModeEnabled == privacyMode) {
+                  _lastPrivacyModeEnabled = null;
+                }
+              }),
         );
       }
-      if (_lastSecureWindowEnabled != secureEnabled) {
-        _lastSecureWindowEnabled = secureEnabled;
+      final shouldSecure = ledgerReady ? secureEnabled : lockEnabled;
+      if ((ledgerReady || lockEnabled) &&
+          _lastSecureWindowEnabled != shouldSecure) {
+        _lastSecureWindowEnabled = shouldSecure;
         unawaited(
           const MethodChannel('com.joelpjoji.one.wallet/sms')
-              .invokeMethod<void>('setSecureWindow', {'enabled': secureEnabled})
-              .catchError((_) {}),
+              .invokeMethod<void>('setSecureWindow', {'enabled': shouldSecure})
+              .catchError((Object error) {
+                debugPrint('setSecureWindow failed: ${error.runtimeType}');
+                if (_lastSecureWindowEnabled == shouldSecure) {
+                  _lastSecureWindowEnabled = null;
+                }
+              }),
         );
       }
     }
@@ -219,11 +307,14 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           _tryPushPendingRoute();
         }
       },
-      onCaptureDismissed: (candidateId) {
+      onCaptureDismissed: (candidateId, owner) {
         if (mounted) {
           ref
               .read(ledgerProvider.notifier)
-              .dismissCaptureFromSystemNotification(candidateId);
+              .dismissCaptureFromSystemNotification(
+                candidateId,
+                expectedOwner: owner,
+              );
         }
       },
     );
@@ -232,20 +323,23 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   void _tryPushPendingRoute() {
     if (!mounted) return;
     final startup = ref.read(startupStateProvider);
-    if (startup.isPending || startup.destination != StartupDestination.home) {
+    if (startup.isPending ||
+        startup.destination != StartupDestination.home ||
+        ref.read(appLockProvider).locked) {
       return;
     }
 
-    final String? route;
+    final String? rawRoute;
     if (_pendingNotificationRoute != null) {
-      route = _pendingNotificationRoute;
+      rawRoute = _pendingNotificationRoute;
       _pendingNotificationRoute = null;
     } else if (_pendingSmsRoute != null) {
-      route = _pendingSmsRoute;
+      rawRoute = _pendingSmsRoute;
       _pendingSmsRoute = null;
     } else {
-      route = null;
+      rawRoute = null;
     }
+    final route = rawRoute == null ? null : sanitizeInternalRoute(rawRoute);
     if (route != null) {
       final parsedRoute = Uri.tryParse(route);
       final isCaptureRoute =
@@ -266,42 +360,9 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     }
   }
 
-  String? _sanitizeInternalRoute(String route) {
-    final trimmed = route.trim();
-    if (trimmed.isEmpty || trimmed.length > 512) return null;
-    var decoded = trimmed;
-    for (var pass = 0; pass < 2; pass++) {
-      if (!decoded.contains('%')) break;
-      try {
-        final next = Uri.decodeFull(decoded);
-        if (next == decoded) break;
-        decoded = next;
-      } catch (_) {
-        return null;
-      }
-    }
-    for (final candidate in [trimmed, decoded]) {
-      if (!candidate.startsWith('/') ||
-          candidate.startsWith('//') ||
-          candidate.contains('://') ||
-          candidate.contains('..') ||
-          candidate.contains(r'\') ||
-          candidate.runes.any((r) => r < 0x20 || r == 0x7f)) {
-        return null;
-      }
-    }
-    final normalizedPath = Uri.tryParse(decoded)?.path ?? '';
-    if (RegExp(r'^/account/[^/]+/secure(?:/|$)').hasMatch(normalizedPath) ||
-        normalizedPath == '/account-deletion' ||
-        normalizedPath.startsWith('/account-deletion/')) {
-      return null;
-    }
-    return trimmed;
-  }
-
   Future<void> _pushRoute(String route) async {
     if (!mounted) return;
-    final trimmed = _sanitizeInternalRoute(route);
+    final trimmed = sanitizeInternalRoute(route);
     if (trimmed == null) return;
     final startup = ref.read(startupStateProvider);
     final lock = ref.read(appLockProvider);
@@ -392,8 +453,10 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       if (!startup.isPending &&
           startup.destination == StartupDestination.home) {
         _syncNativeWidgets();
-        ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
-        unawaited(_maybePromptBatteryOptimizationOnce());
+        if (!ref.read(appLockProvider).locked) {
+          ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
+          unawaited(_maybePromptBatteryOptimizationOnce());
+        }
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -413,10 +476,12 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       _syncNativeWidgets();
       if (!next.isPending && next.destination == StartupDestination.home) {
         _tryPushPendingRoute();
-        ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
-        });
+        if (!ref.read(appLockProvider).locked) {
+          ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
+          });
+        }
       }
     });
 
@@ -446,6 +511,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       if (prev?.enabled != next.enabled) _syncNativeWidgets();
       if ((prev?.locked ?? false) && !next.locked) {
         _tryPushPendingRoute();
+        final startup = ref.read(startupStateProvider);
+        if (!startup.isPending &&
+            startup.destination == StartupDestination.home) {
+          ref.read(playStoreUpdateProvider.notifier).checkOnAppOpen();
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
         });
@@ -474,8 +544,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
         ),
       ),
     );
-    final blur = (glass.blur + glass.progressiveBlur * 8).clamp(0.0, 24.0);
-    final fill = glass.fill.clamp(0.0, 0.5);
+    final blur = (glass.blur + glass.progressiveBlur * 8).clamp(0.0, 35.0);
+    final fill = glass.fill.clamp(0.0, 0.85);
     final interaction = glass.interaction.clamp(0.0, 1.0);
 
     final scaledContrast = themeState.surfaceContrast * 0.30;
@@ -484,10 +554,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       const Color(0xFF383A44),
       scaledContrast,
     )!;
-    final darkGlassAlpha = (fill * 0.75 * scaledContrast.clamp(0.0, 1.5)).clamp(
-      0.0,
-      0.55,
-    );
+    final darkGlassAlpha =
+        (fill * 0.75 * (0.45 + scaledContrast * 0.55).clamp(0.45, 1.5)).clamp(
+          0.0,
+          0.65,
+        );
     final effectiveDarkGlassColor = darkSurfaceGrey.withValues(
       alpha: darkGlassAlpha,
     );
@@ -495,7 +566,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     final specular = glass.specular.clamp(0.0, 1.0);
     final refraction = glass.refraction.clamp(0.0, 2.0);
     final lightGlassColor = Colors.white.withValues(
-      alpha: (fill * 0.85).clamp(0.02, 0.72),
+      alpha: (fill * 0.85).clamp(0.0, 0.72),
     );
 
     return LiquidGlassWidgets.wrap(

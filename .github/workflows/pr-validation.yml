@@ -6,6 +6,9 @@ on:
       - main
       - development
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     name: Flutter Analyze, Format, and Test
@@ -60,6 +63,13 @@ jobs:
 
       - name: Test release resource validator
         run: node --test scripts/validate-android-notification-resources.test.mjs scripts/android-apk-tools.test.mjs
+
+      - name: Validate PWA TypeScript, lint, and tests
+        run: |
+          npm --prefix pwa ci
+          npx --prefix pwa tsc -b --noEmit
+          npm --prefix pwa test
+          npx --prefix pwa oxlint
 
       - name: Build shrunk release and validate notification resources
         run: |

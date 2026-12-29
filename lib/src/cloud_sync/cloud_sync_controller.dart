@@ -716,7 +716,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final bool shouldPull;
       if (!userDoc.exists) {
-        shouldPull = false;
+        final legacyPrefs = await _firestore
+            .doc('users/${user.id}/metadata/preferences')
+            .get(_serverGetOptions)
+            .timeout(cloudSyncReadTimeout);
+        _ensureCurrent(user.id, epoch);
+        shouldPull = hasCloudWalletData(
+          userDocExists: false,
+          legacyPreferencesDocExists: legacyPrefs.exists,
+        );
       } else {
         shouldPull = shouldPullCloudSnapshot(
           hasLocalUserData: _walletHasUserData(localLedger),
@@ -817,7 +825,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       // discovers that another device wrote after the fresh server read.
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(user.id, epoch);
-      await prefs.setBool('has_unsynced_changes', true);
+      if (!await prefs.setBool('has_unsynced_changes', true)) {
+        throw StateError('Could not mark local changes unsynced.');
+      }
       _ensureCurrent(user.id, epoch);
       state = state.copyWith(metadata: adopted, phase: CloudSyncPhase.idle);
       final result = await uploadSnapshot(reason: 'user-overwrite');
@@ -984,11 +994,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
     final prefs = await SharedPreferences.getInstance();
     _ensureCurrent(userId, epoch);
-    await prefs.setBool('has_unsynced_changes', true);
-    await prefs.setString(
+    if (!await prefs.setBool('has_unsynced_changes', true)) {
+      throw StateError('Could not mark merged changes unsynced.');
+    }
+    if (!await prefs.setString(
       'last_local_modified_at',
       DateTime.now().toUtc().toIso8601String(),
-    );
+    )) {
+      throw StateError('Could not record merge modification timestamp.');
+    }
     _ensureCurrent(userId, epoch);
 
     final syncSettings = restoreData['syncSettings'] as Map<String, dynamic>?;
@@ -1054,7 +1068,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         // A failed cloud read must never turn a local-only wallet into an
         // apparent clean state; otherwise a later background upload might
         // replace the cloud wallet without another explicit choice.
-        await prefs.setBool('has_unsynced_changes', true);
+        if (!await prefs.setBool('has_unsynced_changes', true)) {
+          debugPrint(
+            'Could not restore has_unsynced_changes after failed read',
+          );
+        }
         state = state.copyWith(pendingUpload: true);
       }
     } catch (error, stack) {
@@ -1106,6 +1124,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
 
       final userData = userDoc.data() ?? {};
+      final preCloudState = _cloudWriteStateFromDocData(userDoc.data());
       final cloudRevision = userData['cloudRevision'] as int?;
       DateTime? cloudUpdatedAt;
       final rawUpdated = userData['updatedAt'];
@@ -1163,22 +1182,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         compressedBytes.addAll(blob.bytes);
       }
 
-      final decompressedBytes = const GZipDecoder().decodeBytes(
-        compressedBytes,
-      );
-      if (decompressedBytes.length > 64 * 1024 * 1024) {
-        throw const FormatException(
-          'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
-        );
-      }
+      final decompressedBytes = _decodeGzipBytes(compressedBytes);
       _ensureCurrent(user.id, epoch);
       final postUserDoc = await _firestore
           .doc('users/${user.id}')
           .get(const GetOptions(source: Source.server))
           .timeout(cloudSyncReadTimeout);
       _ensureCurrent(user.id, epoch);
-      final postRevision = (postUserDoc.data() ?? {})['cloudRevision'] as int?;
-      if (postRevision != cloudRevision) {
+      final postCloudState = _cloudWriteStateFromDocData(postUserDoc.data());
+      if (!isCloudSyncVersionStable(
+        before: preCloudState,
+        after: postCloudState,
+      )) {
         state = state.copyWith(
           isVerifyingCloud: false,
           cloudVerificationStatus:
@@ -1198,7 +1213,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final isMatched = (cloudTxCount == localTxCount);
       final status = isMatched
-          ? '100% In Sync: $cloudTxCount transactions verified on Firebase.'
+          ? 'Verified on Firebase: $cloudTxCount transactions and $cloudAccCount accounts matched.'
           : 'Verified on Firebase: $cloudTxCount transactions (Device has $localTxCount).';
 
       state = state.copyWith(
@@ -2517,8 +2532,27 @@ Map<String, dynamic> _encodeCloudSnapshotData(
   };
 }
 
+const int _kMaxCloudBackupBytes = 64 * 1024 * 1024;
+
 List<int> _decodeGzipBytes(List<int> bytes) {
-  return const GZipDecoder().decodeBytes(bytes);
+  final output = OutputMemoryStream();
+  final ok = const GZipDecoder().decodeStream(
+    InputMemoryStream(bytes),
+    output,
+    maxOutputSize: _kMaxCloudBackupBytes,
+  );
+  if (!ok) {
+    throw const FormatException(
+      'Cloud backup is corrupt or exceeds maximum safe uncompressed size (64 MiB).',
+    );
+  }
+  final decoded = output.getBytes();
+  if (decoded.length > _kMaxCloudBackupBytes) {
+    throw const FormatException(
+      'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
+    );
+  }
+  return decoded;
 }
 
 Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(

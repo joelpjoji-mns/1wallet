@@ -62,22 +62,28 @@ List<TransactionRecord> forecastRecurringTransactions(
         Money forecastBaseAmount = template.baseAmount;
 
         if (template.originalAmount != null) {
-          forecastAmount = convertMoneyForDisplay(
-            state,
-            template.originalAmount!,
-            template.amount.currency,
-          );
-          forecastBaseAmount = convertMoneyForDisplay(
-            state,
-            template.originalAmount!,
-            state.preferences.baseCurrency,
-          );
+          forecastAmount =
+              tryConvertMoney(
+                state,
+                template.originalAmount!,
+                template.amount.currency,
+              ) ??
+              template.amount;
+          forecastBaseAmount =
+              tryConvertMoney(
+                state,
+                template.originalAmount!,
+                state.preferences.baseCurrency,
+              ) ??
+              template.baseAmount;
         } else {
-          forecastBaseAmount = convertMoneyForDisplay(
-            state,
-            template.amount,
-            state.preferences.baseCurrency,
-          );
+          forecastBaseAmount =
+              tryConvertMoney(
+                state,
+                template.amount,
+                state.preferences.baseCurrency,
+              ) ??
+              template.baseAmount;
         }
 
         occurrences.add(

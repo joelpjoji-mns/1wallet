@@ -23,7 +23,8 @@ class NotificationCaptureScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationCaptureScreenState
-    extends ConsumerState<NotificationCaptureScreen> {
+    extends ConsumerState<NotificationCaptureScreen>
+    with WidgetsBindingObserver {
   final _testController = TextEditingController();
   CaptureImportResult? _preview;
   bool _permissionGranted = false;
@@ -37,11 +38,20 @@ class _NotificationCaptureScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_isAndroid) _refreshPermission();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isAndroid && mounted) {
+      _refreshPermission();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _testController.dispose();
     super.dispose();
   }
@@ -176,12 +186,6 @@ class _NotificationCaptureScreenState
                       child: FilledButton.icon(
                         onPressed: () async {
                           await requestAndroidNotificationPermission();
-                          // Permission settings requires navigating away, so we just check on resume,
-                          // but for now we'll do a delayed check.
-                          Future.delayed(
-                            const Duration(seconds: 3),
-                            _refreshPermission,
-                          );
                         },
                         icon: const Icon(Icons.settings_suggest_outlined),
                         label: const Text(

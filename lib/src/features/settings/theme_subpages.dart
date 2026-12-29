@@ -95,6 +95,8 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                               ? null
                               : 'Invalid hex color',
                         );
+                      } else if (errorText != null) {
+                        setDialogState(() => errorText = null);
                       }
                     },
                   ),
@@ -163,6 +165,11 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
+            previewAccentColor: Color.lerp(
+              scheme.outline,
+              scheme.primary,
+              _intensity.clamp(0.0, 1.0),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -372,6 +379,17 @@ class _ThemeSurfaceContrastScreenState
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
+            previewCardColor: Theme.of(context).brightness == Brightness.dark
+                ? Color.lerp(
+                    AppColors.amoledBackground,
+                    AppColors.amoledSurfaceHighest,
+                    (_surfaceContrast * 0.55).clamp(0.0, 1.0),
+                  )
+                : Color.lerp(
+                    Colors.white,
+                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                    (_surfaceContrast * 0.35).clamp(0.0, 1.0),
+                  ),
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -383,7 +401,7 @@ class _ThemeSurfaceContrastScreenState
                 title: 'Card & Surface Elevation',
                 subtitle: _surfaceContrast == 0.0
                     ? 'Pure black (0%) · Cards match background seamlessly'
-                    : 'Adjusts grey elevation of cards and widgets in dark mode.',
+                    : 'Adjusts surface elevation and card contrast in Light and Dark modes.',
                 valueDisplay: '$contrastPercent%',
                 value: _surfaceContrast,
                 min: 0.0,
@@ -626,7 +644,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_outlineThickness.toStringAsFixed(1)} px',
                 value: _outlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setCardThickness(v, persist: false),
                 onChangeEnd: (v) => _setCardThickness(v, persist: true),
@@ -661,7 +679,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_islandOutlineThickness.toStringAsFixed(1)} px',
                 value: _islandOutlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setIslandThickness(v, persist: false),
                 onChangeEnd: (v) => _setIslandThickness(v, persist: true),
@@ -696,7 +714,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_fabOutlineThickness.toStringAsFixed(1)} px',
                 value: _fabOutlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setFabThickness(v, persist: false),
                 onChangeEnd: (v) => _setFabThickness(v, persist: true),
@@ -931,7 +949,7 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                     valueDisplay: '${_refractionLevel.toStringAsFixed(2)}x',
                     value: _refractionLevel,
                     min: 0.0,
-                    max: 2.0,
+                    max: 2.5,
                     divisions: 40,
                     onChanged: (val) => _updateLens(refractionLevel: val),
                     onChangeEnd: (_) => _commitImmediately(),
@@ -1098,13 +1116,18 @@ class _ThemeSliderBlock extends StatelessWidget {
               overlayColor: scheme.primary.withAlphaFactor(0.15),
               trackHeight: 4,
             ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
+            child: Semantics(
+              label: title,
+              value: valueDisplay,
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                semanticFormatterCallback: (_) => valueDisplay,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
             ),
           ),
           if (footer != null) ...[
@@ -1193,18 +1216,24 @@ class _CustomColorButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: scheme.surfaceContainerHighest,
-            border: Border.all(color: scheme.outlineVariant, width: 1.5),
-          ),
-          child: Icon(
-            Icons.colorize_rounded,
-            size: 20,
-            color: scheme.onSurface,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: scheme.surfaceContainerHighest,
+                border: Border.all(color: scheme.outlineVariant, width: 1.5),
+              ),
+              child: Icon(
+                Icons.colorize_rounded,
+                size: 20,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
         ),
       ),

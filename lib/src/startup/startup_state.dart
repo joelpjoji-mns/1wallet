@@ -245,7 +245,8 @@ StartupState _offlineStartupState(
   }
 
   // Already confirmed locally owned: mark verified in the background without
-  // flashing a "checking" splash screen on every reopen.
+  // flashing a "checking" splash screen on every reopen, UNLESS
+  // `last_active_user_id` points to a Google account (interrupted keepCloud).
   if (!auth.localOwnershipVerified) {
     if (auth.errorMessage != null) {
       return StartupState.recoverableError(
@@ -259,6 +260,23 @@ StartupState _offlineStartupState(
           .read(authControllerProvider.notifier)
           .verifyLocalOwnership(normalizedOwner),
     );
+    String? lastActiveOwner;
+    try {
+      lastActiveOwner = ref
+          .read(sharedPreferencesProvider)
+          .getString('last_active_user_id')
+          ?.trim();
+    } catch (_) {
+      lastActiveOwner = null;
+    }
+    if (lastActiveOwner != null &&
+        lastActiveOwner.isNotEmpty &&
+        lastActiveOwner != ownerId) {
+      return const StartupState.pending(
+        stage: StartupStage.wallet,
+        message: 'Checking your offline wallet',
+      );
+    }
   }
 
   if (hasWalletData) {

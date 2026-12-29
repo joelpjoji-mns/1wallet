@@ -61,11 +61,14 @@ LedgerState decodeLedgerArchive(String source) {
 
 String fnv1a32Hex(String source) {
   const offsetBasis = 0x811c9dc5;
-  const prime = 0x01000193;
   var hash = offsetBasis;
   for (final byte in utf8.encode(source)) {
     hash ^= byte;
-    hash = (hash * prime) & 0xffffffff;
+    // Split 32-bit FNV prime (0x01000193 = 0x01000000 + 0x0193) to stay strictly
+    // inside JS Number.MAX_SAFE_INTEGER (2^53 - 1) on Flutter Web (dart2js).
+    final low = (hash & 0xffff) * 0x0193;
+    final high = ((hash >> 16) & 0xffff) * 0x0193 + ((hash & 0xffff) << 8);
+    hash = ((low + ((high & 0xffff) << 16)) & 0xffffffff);
   }
   return hash.toRadixString(16).padLeft(8, '0');
 }

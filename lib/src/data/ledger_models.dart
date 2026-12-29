@@ -1000,6 +1000,8 @@ class AccountLoanDetails {
     int? recurrenceLimit,
     bool? hideInterestInLedger,
     bool clearRepaymentSourceAccountId = false,
+    bool clearRecurrenceEndDate = false,
+    bool clearRecurrenceLimit = false,
   }) {
     return AccountLoanDetails(
       loanKind: loanKind ?? this.loanKind,
@@ -1016,8 +1018,12 @@ class AccountLoanDetails {
       recurrenceDaysOfWeek: recurrenceDaysOfWeek ?? this.recurrenceDaysOfWeek,
       recurrenceDaysOfMonth:
           recurrenceDaysOfMonth ?? this.recurrenceDaysOfMonth,
-      recurrenceEndDate: recurrenceEndDate ?? this.recurrenceEndDate,
-      recurrenceLimit: recurrenceLimit ?? this.recurrenceLimit,
+      recurrenceEndDate: clearRecurrenceEndDate
+          ? null
+          : (recurrenceEndDate ?? this.recurrenceEndDate),
+      recurrenceLimit: clearRecurrenceLimit
+          ? null
+          : (recurrenceLimit ?? this.recurrenceLimit),
       hideInterestInLedger: hideInterestInLedger ?? this.hideInterestInLedger,
     );
   }

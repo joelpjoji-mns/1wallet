@@ -13,14 +13,7 @@ import android.os.Build
 
 class SmsReceiver : BroadcastReceiver() {
     companion object {
-        private val DEFAULT_TRIGGERS = listOf(
-            "debited", "credited", "spent", "paid", "received", "withdrawn",
-            "deposited", "sent", "charged", "transferred", "refund"
-        )
-        private val DEFAULT_IGNORES = listOf(
-            "otp", "code", "requested", "failed", "declined", "pending",
-            "due", "statement", "bill", "reminder"
-        )
+        // Canonical defaults live in CaptureNotificationHelper.
     }
 
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -47,6 +40,7 @@ class SmsReceiver : BroadcastReceiver() {
         var smsTimestamp: Long? = null
 
         for (message in messages) {
+            if (message == null) continue
             sender = message.displayOriginatingAddress ?: "Unknown"
             combinedBody.append(message.displayMessageBody ?: "")
             if (smsTimestamp == null && message.timestampMillis > 0) {
@@ -63,7 +57,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         val triggers = CaptureQueue.words(captureConfiguration.settings, "smsTriggerWords", CaptureNotificationHelper.DEFAULT_TRIGGER_WORDS)
         val ignores = CaptureQueue.words(captureConfiguration.settings, "smsIgnoreWords", CaptureNotificationHelper.DEFAULT_IGNORE_WORDS)
-        val lowerBody = body.lowercase()
+        val lowerBody = body.lowercase(java.util.Locale.ROOT)
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
         val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
@@ -88,7 +82,16 @@ class SmsReceiver : BroadcastReceiver() {
             "statement is ready", "total amount due", "minimum amount due", "total due",
             "min due", "payment due", "bill due", "amount due", "e-statement", "e-bill"
         )
-        val matchedBillNotice = CaptureNotificationHelper.findMatchingWord(lowerBody, builtInBillIgnores)
+        val matchedBillNotice =
+            CaptureNotificationHelper.findMatchingWord(lowerBody, builtInBillIgnores)
+                ?: if (
+                    CaptureNotificationHelper.findMatchingWord(lowerBody, listOf("statement")) != null &&
+                    CaptureNotificationHelper.findMatchingWord(lowerBody, listOf("balance")) != null
+                ) {
+                    "statement balance"
+                } else {
+                    null
+                }
         if (matchedBillNotice != null) {
             val amount = CaptureNotificationHelper.extractAmount(body)
             val last4 = CaptureNotificationHelper.extractLast4(body)

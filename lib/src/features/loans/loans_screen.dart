@@ -21,6 +21,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
 import '../../utils/currency_utils.dart';
+import '../../utils/date_range_utils.dart';
 import '../accounts/account_delete_dialog.dart';
 import '../common/full_screen_picker.dart';
 import '../transactions/transaction_row.dart';
@@ -69,12 +70,12 @@ class LoansScreen extends ConsumerWidget {
               record.type == 'loan_repayment' && record.status == 'scheduled',
         )
         .fold<int>(0, (sum, record) {
-          final converted = convertMoneyForDisplay(
+          final converted = tryConvertMoney(
             state,
             record.amount,
             displayCurrency,
           );
-          return sum + converted.amountMinor;
+          return converted == null ? sum : sum + converted.amountMinor;
         });
     return RouteScaffold(
       discoveryFeature: mode == 'forecast' ? 'loan-forecast' : 'loans',
@@ -301,10 +302,17 @@ class _LoanFormState extends ConsumerState<LoanForm> {
         _frequency == 'monthly' &&
         _interval == 1) {
       final monthlyRate = rate / 100 / 12;
-      final numerator =
-          principalMinor * monthlyRate * math.pow(1 + monthlyRate, tenure);
-      final denominator = math.pow(1 + monthlyRate, tenure) - 1;
-      final emiMinor = (numerator / denominator).round();
+      final factor = math.pow(1 + monthlyRate, tenure).toDouble();
+      final double emiDouble;
+      if (!factor.isFinite) {
+        emiDouble = principalMinor * monthlyRate;
+      } else {
+        final denominator = factor - 1;
+        if (denominator <= 0) return;
+        emiDouble = (principalMinor * monthlyRate * factor) / denominator;
+      }
+      if (!emiDouble.isFinite || emiDouble <= 0 || emiDouble > 9e15) return;
+      final emiMinor = emiDouble.round();
 
       final newText = _formatAmountInput(emiMinor, _currency);
       // Only auto-fill when the field is empty or still shows the last
@@ -542,6 +550,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         for (var i = 1; i <= 7; i++)
                           GlassToggle.button(
                             label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+                            labelStyle: Theme.of(context).textTheme.labelMedium,
                             value: _daysOfWeek.contains(i),
                             activeColor: Theme.of(context)
                                 .colorScheme
@@ -578,6 +587,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         for (var i = 1; i <= 31; i++)
                           GlassToggle.button(
                             label: '$i',
+                            labelStyle: Theme.of(context).textTheme.labelMedium,
                             value: _daysOfMonth.contains(i),
                             activeColor: Theme.of(context)
                                 .colorScheme
@@ -599,6 +609,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                           ),
                         GlassToggle.button(
                           label: 'Last day',
+                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfMonth.contains(32),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -2268,8 +2279,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                     now.month,
                                     now.day,
                                   );
-                                  final date = today.add(
-                                    Duration(days: spot.x.toInt()),
+                                  final date = addCalendarDays(
+                                    today,
+                                    spot.x.toInt(),
                                   );
                                   final dateStr = DateFormat('dd MMM yyyy')
                                       .format(date);
@@ -2340,9 +2352,7 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                   now.month,
                                   now.day,
                                 );
-                                final date = today.add(
-                                  Duration(days: x.toInt()),
-                                );
+                                final date = addCalendarDays(today, x.toInt());
                                 final dateStr = DateFormat('dd MMM yy')
                                     .format(date);
 
@@ -2437,8 +2447,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                     now.month,
                                     now.day,
                                   );
-                                  final date = today.add(
-                                    Duration(days: value.toInt()),
+                                  final date = addCalendarDays(
+                                    today,
+                                    value.toInt(),
                                   );
 
                                   final dateStr = DateFormat(datePattern)
@@ -3602,7 +3613,7 @@ MetricTone _scheduleTone(DateTime date) {
   final today = DateTime.now();
   final startToday = DateTime(today.year, today.month, today.day);
   final startDate = DateTime(date.year, date.month, date.day);
-  final diff = startDate.difference(startToday).inDays;
+  final diff = calendarDaysBetween(startToday, startDate);
   if (diff < 0) return MetricTone.danger;
   if (diff <= 7) return MetricTone.warning;
   return MetricTone.standard;

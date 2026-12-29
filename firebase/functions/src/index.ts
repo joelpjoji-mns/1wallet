@@ -336,6 +336,22 @@ export const mcpTokens = onRequest(
           !Array.isArray(request.body)
             ? request.body
             : {};
+        const requestedScope = body.scope === "write" ? "write" : "read";
+        const hasExplicitExpiry =
+          (typeof body.expiresAt === "string" && body.expiresAt.length > 0) ||
+          typeof body.expiresInDays === "number" ||
+          typeof body.expiresInMinutes === "number";
+        if (requestedScope === "write" || !hasExplicitExpiry) {
+          const authTimeSec = typeof auth.auth_time === "number" ? auth.auth_time : 0;
+          const ageSec = Math.floor(Date.now() / 1000) - authTimeSec;
+          if (!authTimeSec || ageSec > 900) {
+            response.status(401).json({
+              error: "recent_auth_required",
+              message: "Sign in again within the last 15 minutes to create write or non-expiring tokens.",
+            });
+            return;
+          }
+        }
         const created = await tokenStore.createForUser(auth.uid, {
           name: body.name,
           scope: body.scope,
@@ -500,6 +516,10 @@ export const mcp = onRequest(
           return;
         }
         if (payload.length > 1) {
+          ipRateLimiter.consume(
+            `mcp-ip:${extractClientIp(request)}`,
+            payload.length - 1,
+          );
           tokenRateLimiter.consume(tokenRecord.id, payload.length - 1);
         }
         // Execute sequentially to avoid parallel write conflicts/retry storms.

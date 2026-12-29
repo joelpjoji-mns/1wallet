@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:g1455/g1455.dart' as g1455;
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../design/tokens.dart';
 import '../theme/app_theme.dart';
@@ -50,9 +49,6 @@ class BottomIslandNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isTest = WidgetsBinding.instance.runtimeType.toString().contains(
-      'Test',
-    );
     final labelStyle = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w700,
@@ -85,7 +81,6 @@ class BottomIslandNavBar extends StatelessWidget {
             context,
             currentScheme,
             currentIsDark,
-            isTest,
             page,
             labelWidths,
           );
@@ -96,7 +91,6 @@ class BottomIslandNavBar extends StatelessWidget {
       context,
       scheme,
       isDark,
-      isTest,
       selectedIndex.toDouble(),
       labelWidths,
     );
@@ -106,7 +100,6 @@ class BottomIslandNavBar extends StatelessWidget {
     BuildContext context,
     ColorScheme scheme,
     bool isDark,
-    bool isTest,
     double page,
     List<double> labelWidths,
   ) {
@@ -201,258 +194,170 @@ class BottomIslandNavBar extends StatelessWidget {
                       bottom: 0,
                       width: islandWidth,
                       height: AppSizes.bottomBar,
-                      child: isTest && canDockAction
-                          // In widget tests, render GlassTabBar directly for geometry & swipe verification
-                          ? GlassTabBar.bottom(
-                              tabs: [
-                                for (final item in items)
-                                  GlassTab(
-                                    label: item.title,
-                                    icon: Icon(item.icon),
-                                  ),
-                              ],
-                              selectedIndex: selectedIndex,
-                              onTabSelected: (index) =>
-                                  onSelected(items[index].pageIndex ?? index),
-                              barHeight: AppSizes.bottomBarContentHeight,
-                              settings: const LiquidGlassSettings(
-                                whitenStrength: 0,
+                      child: () {
+                        final blur = finish?.blurSigmaLogical ?? 0.0;
+                        final finishName =
+                            finish?.name.toLowerCase() ?? 'clear';
+                        final isFrosted =
+                            finishName.contains('frosted') || blur >= 20.0;
+                        final isClear =
+                            finishName.contains('clear') || blur == 0.0;
+                        final isRegular = !isFrosted && !isClear;
+                        final custom =
+                            Theme.of(context)
+                                .extension<AppThemeCustomization>() ??
+                            const AppThemeCustomization();
+                        final borderWidth = custom.islandOutlineThickness;
+                        final hasIslandBorder =
+                            borderWidth > 0 && custom.islandOutlineOpacity > 0;
+                        final borderColor =
+                            (isDark ? Colors.white : Colors.black).withValues(
+                              alpha: (custom.islandOutlineOpacity * 0.45).clamp(
+                                0.0,
+                                1.0,
                               ),
-                            )
-                          // In live app: pure g1455 liquid glass island pill with adaptive finish!
-                          : () {
-                              final blur = finish?.blurSigmaLogical ?? 0.0;
-                              final finishName =
-                                  finish?.name.toLowerCase() ?? 'clear';
-                              final isFrosted =
-                                  finishName.contains('frosted') ||
-                                  blur >= 20.0;
-                              final isClear =
-                                  finishName.contains('clear') || blur == 0.0;
-                              final isRegular = !isFrosted && !isClear;
+                            );
+                        final shadowAlpha = isFrosted
+                            ? (isDark ? 0.30 : 0.14)
+                            : (isRegular
+                                  ? (isDark ? 0.22 : 0.08)
+                                  : (isDark ? 0.16 : 0.06));
 
-                              final tintAlpha = finish?.tint.a;
-                              final fillAlphaTop = tintAlpha != null
-                                  ? tintAlpha.clamp(0.0, 0.85)
-                                  : (isFrosted
-                                        ? (isDark ? 0.10 : 0.30)
-                                        : (isRegular
-                                              ? (isDark ? 0.05 : 0.22)
-                                              : (isDark ? 0.02 : 0.12)));
-                              final fillAlphaBottom = tintAlpha != null
-                                  ? (tintAlpha * 0.65).clamp(0.0, 0.75)
-                                  : (isFrosted
-                                        ? (isDark ? 0.04 : 0.20)
-                                        : (isRegular
-                                              ? (isDark ? 0.02 : 0.14)
-                                              : (isDark ? 0.01 : 0.08)));
-                              final custom =
-                                  Theme.of(context)
-                                      .extension<AppThemeCustomization>() ??
-                                  const AppThemeCustomization();
-                              final borderWidth = custom.islandOutlineThickness;
-                              final hasIslandBorder =
-                                  borderWidth > 0 &&
-                                  custom.islandOutlineOpacity > 0;
-                              final borderColor =
-                                  (isDark
-                                          ? Colors.white
-                                          : scheme.outlineVariant)
-                                      .withValues(
-                                        alpha:
-                                            (custom.islandOutlineOpacity *
-                                                    (isDark ? 0.45 : 1.0))
-                                                .clamp(0.0, 1.0),
-                                      );
-                              final shadowAlpha = isFrosted
-                                  ? (isDark ? 0.30 : 0.14)
-                                  : (isRegular
-                                        ? (isDark ? 0.22 : 0.08)
-                                        : (isDark ? 0.16 : 0.06));
+                        final pillRadius = BorderRadius.circular(
+                          AppSizes.bottomBarContentHeight / 2,
+                        );
 
-                              final pillRadius = BorderRadius.circular(
-                                AppSizes.bottomBarContentHeight / 2,
-                              );
+                        final effectiveFinish =
+                            finish ?? g1455.GlassFinish.clear;
 
-                              final effectiveFinish =
-                                  finish ?? g1455.GlassFinish.clear;
-
-                              Widget islandSurface = DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: pillRadius,
-                                  border: hasIslandBorder
-                                      ? Border.all(
-                                          color: borderColor,
-                                          width: borderWidth,
-                                        )
-                                      : null,
-                                ),
-                                child: g1455.GlassSurface(
-                                  borderRadius: pillRadius,
-                                  finish: effectiveFinish,
-                                  labelled: false,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      borderRadius: pillRadius,
-                                      gradient:
-                                          (fillAlphaTop > 0 ||
-                                              fillAlphaBottom > 0)
-                                          ? LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: isDark
-                                                  ? [
-                                                      const Color(0xFF1E2026)
-                                                          .withAlphaFactor(
-                                                            fillAlphaTop,
-                                                          ),
-                                                      const Color(0xFF121418)
-                                                          .withAlphaFactor(
-                                                            fillAlphaBottom,
-                                                          ),
-                                                    ]
-                                                  : [
-                                                      Colors.white.withValues(
-                                                        alpha: fillAlphaTop,
-                                                      ),
-                                                      Colors.white.withValues(
-                                                        alpha: fillAlphaBottom,
-                                                      ),
-                                                    ],
-                                            )
-                                          : null,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withAlphaFactor(
-                                            isDark ? shadowAlpha : 0.08,
-                                          ),
-                                          blurRadius: isDark ? 18 : 16,
-                                          offset: Offset(0, isDark ? 6 : 4),
-                                        ),
-                                      ],
+                        Widget islandSurface = DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: pillRadius,
+                            border: hasIslandBorder
+                                ? Border.all(
+                                    color: borderColor,
+                                    width: borderWidth,
+                                  )
+                                : null,
+                          ),
+                          child: g1455.GlassSurface(
+                            borderRadius: pillRadius,
+                            finish: effectiveFinish,
+                            labelled: false,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: pillRadius,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withAlphaFactor(
+                                      isDark ? shadowAlpha : 0.08,
                                     ),
-                                    child: Stack(
-                                      children: [
-                                        // Smooth animated active tab indicator pill following page drag in real-time
-                                        if (items.isNotEmpty)
-                                          Align(
-                                            alignment: Alignment(
-                                              indicatorAlignment,
-                                              0.0,
-                                            ),
-                                            child: FractionallySizedBox(
-                                              widthFactor:
-                                                  compactLabels &&
-                                                      islandWidth > 0
-                                                  ? selectedWidth / islandWidth
-                                                  : 1.0 / items.length,
-                                              heightFactor: 1.0,
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 3,
-                                                      vertical: 5,
-                                                    ),
-                                                child: DecoratedBox(
-                                                  decoration: BoxDecoration(
-                                                    gradient: LinearGradient(
-                                                      begin: Alignment.topLeft,
-                                                      end:
-                                                          Alignment.bottomRight,
-                                                      colors: [
-                                                        brightPrimary
-                                                            .withAlphaFactor(
-                                                              isDark
-                                                                  ? 0.30
-                                                                  : 0.20,
-                                                            ),
-                                                        brightPrimary
-                                                            .withAlphaFactor(
-                                                              isDark
-                                                                  ? 0.16
-                                                                  : 0.10,
-                                                            ),
-                                                      ],
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          (AppSizes.bottomBarContentHeight -
-                                                                  8) /
-                                                              2,
-                                                        ),
-                                                    border: Border.all(
-                                                      color: brightPrimary
-                                                          .withAlphaFactor(
-                                                            isDark
-                                                                ? 0.25
-                                                                : 0.20,
-                                                          ),
-                                                      width: 0.5,
-                                                    ),
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: brightPrimary
-                                                            .withAlphaFactor(
-                                                              isDark
-                                                                  ? 0.18
-                                                                  : 0.10,
-                                                            ),
-                                                        blurRadius: 8,
-                                                      ),
-                                                    ],
+                                    blurRadius: isDark ? 18 : 16,
+                                    offset: Offset(0, isDark ? 6 : 4),
+                                  ),
+                                ],
+                              ),
+                              child: Stack(
+                                children: [
+                                  // Smooth animated active tab indicator pill following page drag in real-time
+                                  if (items.isNotEmpty)
+                                    Align(
+                                      alignment: Alignment(
+                                        indicatorAlignment,
+                                        0.0,
+                                      ),
+                                      child: FractionallySizedBox(
+                                        widthFactor:
+                                            compactLabels && islandWidth > 0
+                                            ? selectedWidth / islandWidth
+                                            : 1.0 / items.length,
+                                        heightFactor: 1.0,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                            vertical: 5,
+                                          ),
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [
+                                                  brightPrimary.withAlphaFactor(
+                                                    isDark ? 0.30 : 0.20,
                                                   ),
+                                                  brightPrimary.withAlphaFactor(
+                                                    isDark ? 0.16 : 0.10,
+                                                  ),
+                                                ],
+                                              ),
+                                              borderRadius: BorderRadius.circular(
+                                                (AppSizes.bottomBarContentHeight -
+                                                        8) /
+                                                    2,
+                                              ),
+                                              border: Border.all(
+                                                color: brightPrimary
+                                                    .withAlphaFactor(
+                                                      isDark ? 0.25 : 0.20,
+                                                    ),
+                                                width: 0.5,
+                                              ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: brightPrimary
+                                                      .withAlphaFactor(
+                                                        isDark ? 0.18 : 0.10,
+                                                      ),
+                                                  blurRadius: 8,
                                                 ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  // Tab items row
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (int i = 0; i < items.length; i++)
+                                        if (compactLabels && i == activeTab)
+                                          SizedBox(
+                                            width: selectedWidth,
+                                            child: _IslandTabButton(
+                                              item: items[i],
+                                              isSelected: true,
+                                              onTap: () => onSelected(
+                                                items[i].pageIndex ?? i,
+                                              ),
+                                            ),
+                                          )
+                                        else
+                                          Expanded(
+                                            child: _IslandTabButton(
+                                              item: items[i],
+                                              isSelected: activeTab == i,
+                                              showLabel: !compactLabels,
+                                              onTap: () => onSelected(
+                                                items[i].pageIndex ?? i,
                                               ),
                                             ),
                                           ),
-                                        // Tab items row
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            for (
-                                              int i = 0;
-                                              i < items.length;
-                                              i++
-                                            )
-                                              if (compactLabels &&
-                                                  i == activeTab)
-                                                SizedBox(
-                                                  width: selectedWidth,
-                                                  child: _IslandTabButton(
-                                                    item: items[i],
-                                                    isSelected: true,
-                                                    onTap: () => onSelected(
-                                                      items[i].pageIndex ?? i,
-                                                    ),
-                                                  ),
-                                                )
-                                              else
-                                                Expanded(
-                                                  child: _IslandTabButton(
-                                                    item: items[i],
-                                                    isSelected: activeTab == i,
-                                                    showLabel: !compactLabels,
-                                                    onTap: () => onSelected(
-                                                      items[i].pageIndex ?? i,
-                                                    ),
-                                                  ),
-                                                ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
-                                ),
-                              );
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
 
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 2,
-                                ),
-                                child: islandSurface,
-                              );
-                            }(),
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: islandSurface,
+                        );
+                      }(),
                     ),
                     if (action != null)
                       // FAB dynamically glides down into docking position with Calendar in real time
@@ -522,39 +427,49 @@ class _IslandTabButton extends StatelessWidget {
     return Semantics(
       label: item.title,
       value: item.badgeCount != null && item.badgeCount! > 0
-          ? '${item.badgeCount}'
+          ? '${item.badgeCount} pending'
           : null,
       selected: isSelected,
       button: true,
       onTap: onTap,
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              iconWidget,
-              if (showLabel) ...[
-                const SizedBox(height: 2),
-                Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: color,
-                    fontFamily: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.fontFamily,
-                  ),
-                ),
-              ],
-            ],
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(
+            AppSizes.bottomBarContentHeight / 2,
+          ),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  iconWidget,
+                  if (showLabel) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: color,
+                        fontFamily: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.fontFamily,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

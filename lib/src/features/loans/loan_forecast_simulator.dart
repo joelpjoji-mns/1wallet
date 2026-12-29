@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../../data/ledger_models.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../utils/date_range_utils.dart';
 import '../calendar/calendar_forecast.dart';
 
 class ForecastDataPoint {
@@ -184,7 +185,13 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
     }
   }
 
-  // Process Past Transactions
+  final endOfToday = DateTime(
+    startDate.year,
+    startDate.month,
+    startDate.day + 1,
+  );
+  // Process Past Transactions (including posted entries occurring later today
+  // so initialNetLiquidBalance stays aligned with futureDeltas).
   for (final tx in state.transactions) {
     if (tx.status == 'scheduled' ||
         tx.status == 'paused' ||
@@ -193,7 +200,8 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
         tx.status == 'forecast') {
       continue;
     }
-    if (tx.occurredAt.isBefore(pastStart) || tx.occurredAt.isAfter(startDate)) {
+    if (tx.occurredAt.isBefore(pastStart) ||
+        !tx.occurredAt.isBefore(endOfToday)) {
       continue;
     }
     addDelta(tx, pastDeltas, false);
@@ -213,17 +221,17 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
     addDelta(tx, futureDeltas, true);
   }
 
-  // Process Future One-Off Transactions (Scheduled, Pending, or Completed in the future)
+  // Process Future One-Off Transactions (unexecuted scheduled/pending only;
+  // posted/cleared entries are already reflected in initialNetLiquidBalance).
   for (final tx in state.transactions) {
-    if (tx.status == 'paused' ||
-        tx.status == 'finished' ||
-        tx.status == 'void' ||
-        tx.status == 'forecast') {
+    if (tx.status != 'scheduled' && tx.status != 'pending') {
       continue;
     }
     // Recurring templates are already handled by forecastRecurringTransactions above
     if (tx.status == 'scheduled' &&
-        (tx.source == 'recurring' || tx.recurrenceFrequency != null)) {
+        (tx.source == 'recurring' ||
+            (tx.recurrenceFrequency != null &&
+                tx.recurrenceFrequency != 'once'))) {
       continue;
     }
 
@@ -369,9 +377,10 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
         // allocated extra cash to cover the ENTIRE remaining balance.
         if (loan.balance <= extraCashAvailable) {
           loan.readyToPayoffDate ??= date;
-          final daysSinceReady = date
-              .difference(loan.readyToPayoffDate!)
-              .inDays;
+          final daysSinceReady = calendarDaysBetween(
+            loan.readyToPayoffDate!,
+            date,
+          );
 
           if (daysSinceReady >= payoffDelayDays) {
             final payment = loan.balance;

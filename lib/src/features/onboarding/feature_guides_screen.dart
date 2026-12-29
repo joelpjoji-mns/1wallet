@@ -166,7 +166,7 @@ class _GuidesHeroCard extends StatelessWidget {
             onPressed: onStartTour,
             child: AppButtonLabel(
               icon: Icons.play_arrow_rounded,
-              label: 'Start from the beginning',
+              label: 'Start guide',
             ),
           ),
         ],

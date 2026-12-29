@@ -106,6 +106,7 @@ class ExchangeRateService {
           final apiValue = rawRate.toDouble();
           if (apiValue <= 0 || !apiValue.isFinite) continue;
           final rateValue = 1.0 / apiValue;
+          if (!rateValue.isFinite || rateValue <= 0) continue;
 
           final existingIndex = updatedRecords.indexWhere(
             (r) =>

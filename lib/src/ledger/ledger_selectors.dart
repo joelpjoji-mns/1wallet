@@ -308,14 +308,17 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
 
   final heldCurrencies = cashHeldCurrenciesForAccount(state, account);
   final balancesByCurrency = <String, Money>{};
-  void addMoney(Money? money, int direction) {
+  void addMoney(Money? money, int direction, {bool preserveSign = false}) {
     if (money == null || money.amountMinor == 0) return;
     final currency = money.currency.toUpperCase();
     final current =
         balancesByCurrency[currency] ??
         Money(amountMinor: 0, currency: currency);
+    final delta = preserveSign
+        ? money.amountMinor * direction
+        : money.amountMinor.abs() * direction;
     balancesByCurrency[currency] = current.copyWith(
-      amountMinor: current.amountMinor + (money.amountMinor.abs() * direction),
+      amountMinor: current.amountMinor + delta,
     );
   }
 
@@ -325,7 +328,7 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
       currency,
       () => Money(amountMinor: 0, currency: currency),
     );
-    addMoney(opening, 1);
+    addMoney(opening, 1, preserveSign: true);
   }
 
   for (final transaction in state.transactions) {
@@ -584,11 +587,7 @@ Money totalBalance(
     final range = parseCustomDateRange(period);
     if (range != null) {
       start = range.start;
-      end = DateTime(
-        range.end.year,
-        range.end.month,
-        range.end.day,
-      ).add(const Duration(days: 1));
+      end = addCalendarDays(range.end, 1);
     } else {
       start = DateTime(now.year, now.month);
       end = DateTime(now.year, now.month + 1);
@@ -598,16 +597,18 @@ Money totalBalance(
       case 'Today':
       case 'today':
         start = today;
-        end = today.add(const Duration(days: 1));
+        end = addCalendarDays(today, 1);
         break;
       case 'This week':
       case 'thisWeek':
+      case 'this_week':
         final diff = now.weekday - 1; // 0 for Monday
-        start = today.subtract(Duration(days: diff));
-        end = start.add(const Duration(days: 7));
+        start = DateTime(today.year, today.month, today.day - diff);
+        end = DateTime(start.year, start.month, start.day + 7);
         break;
       case 'This month':
       case 'thisMonth':
+      case 'this_month':
         start = DateTime(now.year, now.month);
         end = DateTime(now.year, now.month + 1);
         break;
@@ -620,23 +621,31 @@ Money totalBalance(
       case '30 days':
       case '30_days':
       case '30Days':
-        start = today.subtract(const Duration(days: 30));
-        end = today.add(const Duration(days: 1));
+        start = DateTime(today.year, today.month, today.day - 30);
+        end = DateTime(today.year, today.month, today.day + 1);
         break;
       case '6 months':
       case '6_months':
       case '6Months':
-        start = DateTime(now.year, now.month - 6, now.day);
-        end = today.add(const Duration(days: 1));
+        final targetMonth = now.month - 6;
+        final targetYear = now.year;
+        final lastDay = DateTime(targetYear, targetMonth + 1, 0).day;
+        start = DateTime(
+          targetYear,
+          targetMonth,
+          now.day > lastDay ? lastDay : now.day,
+        );
+        end = DateTime(today.year, today.month, today.day + 1);
         break;
       case '1 year':
       case '1_year':
       case '1Year':
-        start = today.subtract(const Duration(days: 365));
-        end = today.add(const Duration(days: 1));
+        start = DateTime(today.year, today.month, today.day - 365);
+        end = DateTime(today.year, today.month, today.day + 1);
         break;
       case 'This year':
       case 'thisYear':
+      case 'this_year':
         start = DateTime(now.year, 1, 1);
         end = DateTime(now.year + 1, 1, 1);
         break;
@@ -656,7 +665,10 @@ Money totalBalance(
   var income = 0;
   var expense = 0;
   final cashAccountIds = accountId == 'cash_group'
-      ? state.accounts.where((a) => a.type == 'cash').map((a) => a.id).toSet()
+      ? state.accounts
+            .where((a) => a.type == 'cash' && !a.isDeleted)
+            .map((a) => a.id)
+            .toSet()
       : const <String>{};
 
   for (final transaction in state.transactions) {
@@ -1170,7 +1182,11 @@ String formatCompactMoney(Money money, String locale) {
   if (amount >= 1000) {
     return '$sign$symbol${(amount / 1000).toStringAsFixed(1)}k';
   }
-  return '$sign$symbol${amount.round()}';
+  final rounded = amount.round();
+  if (rounded == 0) {
+    return '${symbol}0';
+  }
+  return '$sign$symbol$rounded';
 }
 
 String formatLedgerDate(
@@ -1182,7 +1198,7 @@ String formatLedgerDate(
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(localDate.year, localDate.month, localDate.day);
-  final diff = target.difference(today).inDays;
+  final diff = calendarDaysBetween(today, target);
 
   if (diff == 0) return 'Today';
   if (diff == -1) return 'Yesterday';
@@ -1204,7 +1220,7 @@ String formatDueDate(DateTime date, String locale) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(localDate.year, localDate.month, localDate.day);
-  final diff = target.difference(today).inDays;
+  final diff = calendarDaysBetween(today, target);
 
   if (diff == 0) return 'Due today';
   if (diff == 1) return 'Due tomorrow';
@@ -1551,7 +1567,7 @@ Color categoryColor(Category? category, BuildContext context) {
   if (category?.color != null) return category!.color!;
   final colorScheme = Theme.of(context).colorScheme;
   if (category == null) return colorScheme.secondary;
-  if (category.kind == 'income') return colorScheme.tertiary;
+  if (category.kind == 'income') return colorScheme.positive;
   if (category.kind == 'transfer') return colorScheme.primary;
   final source = '${category.id}|${category.name}|${category.parentId ?? ''}';
   var hash = 0;
@@ -1678,10 +1694,30 @@ LoanProjection loanProjection(LedgerState state, Account loan) {
   final remaining = bal < 0 ? -bal : 0;
   final details = effectiveLoanDetails(state, loan);
   final emiTx = existingLoanEmi(state, loan.id);
-  final rawEmi =
-      emiTx?.amount.amountMinor.abs() ??
-      details.repaymentAmount?.amountMinor.abs() ??
-      0;
+  int rawEmi = 0;
+  if (emiTx != null) {
+    final loanCurrency = loan.currency.toUpperCase();
+    final counter = emiTx.counterAmount;
+    if (counter != null && counter.currency.toUpperCase() == loanCurrency) {
+      rawEmi = counter.amountMinor.abs();
+    } else if (emiTx.amount.currency.toUpperCase() == loanCurrency) {
+      rawEmi = emiTx.amount.amountMinor.abs();
+    } else {
+      rawEmi =
+          tryConvertMoney(
+            state,
+            emiTx.amount,
+            loanCurrency,
+          )?.amountMinor.abs() ??
+          0;
+    }
+  } else if (details.repaymentAmount != null) {
+    final rep = details.repaymentAmount!;
+    final loanCurrency = loan.currency.toUpperCase();
+    rawEmi = rep.currency.toUpperCase() == loanCurrency
+        ? rep.amountMinor.abs()
+        : (tryConvertMoney(state, rep, loanCurrency)?.amountMinor.abs() ?? 0);
+  }
   final frequency = emiTx?.recurrenceFrequency ?? details.recurrenceFrequency;
   final interval = emiTx?.recurrenceInterval ?? details.recurrenceInterval;
 
@@ -1943,13 +1979,13 @@ CreditCardDueStatus? creditCardDueStatus(
     }
 
     // Default 20-day grace period after statement generation
-    targetDueDate = statementDate.add(const Duration(days: 20));
+    targetDueDate = addCalendarDays(statementDate, 20);
     cycleKey =
         '${statementDate.year}-${statementDate.month.toString().padLeft(2, '0')}';
   }
 
   final isPaid = account.lastPaidBillMonth == cycleKey;
-  final daysDiff = targetDueDate.difference(today).inDays;
+  final daysDiff = calendarDaysBetween(today, targetDueDate);
   final notifyDays =
       account.notifyDaysBeforeDue ?? (account.statementDay != null ? 3 : 7);
 

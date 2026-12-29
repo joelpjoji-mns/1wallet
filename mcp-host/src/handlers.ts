@@ -268,6 +268,22 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
     }
 
     if (method === "POST" && path === "/") {
+      const requestedScope = body.scope === "write" ? "write" : "read";
+      const hasExplicitExpiry =
+        (typeof body.expiresAt === "string" && body.expiresAt.length > 0) ||
+        typeof body.expiresInDays === "number" ||
+        typeof body.expiresInMinutes === "number";
+      if (requestedScope === "write" || !hasExplicitExpiry) {
+        const authTimeSec = typeof decoded.auth_time === "number" ? decoded.auth_time : 0;
+        const ageSec = Math.floor(Date.now() / 1000) - authTimeSec;
+        if (!authTimeSec || ageSec > 900) {
+          sendJson(res, 401, {
+            error: "recent_auth_required",
+            message: "Sign in again within the last 15 minutes to create write or non-expiring tokens.",
+          });
+          return;
+        }
+      }
       const created = await tokenStore.createForUser(decoded.uid, {
         name: body.name,
         scope: body.scope,

@@ -78,7 +78,10 @@ object CaptureNotificationHelper {
         for (pattern in AMOUNT_PATTERNS) {
             val match = pattern.find(sanitized) ?: continue
             val value = match.value.trim()
-            if (CaptureNotificationTracker.normalizeAmount(value)?.let { it > 0L } == true) {
+            val normalized = CaptureNotificationTracker.normalizeAmount(value) ?: continue
+            val minorDigits = CaptureNotificationTracker.minorUnitsForRaw(value)
+            val scale = if (minorDigits == 0) 100L else Math.pow(10.0, minorDigits.toDouble()).toLong()
+            if (normalized > 0L && normalized < 10_000_000L * scale) {
                 return value
             }
         }
@@ -101,7 +104,7 @@ object CaptureNotificationHelper {
      */
     fun findMatchingWord(lowerText: String, words: List<String>): String? {
         for (raw in words) {
-            val word = raw.trim().lowercase()
+            val word = raw.trim().lowercase(java.util.Locale.ROOT)
             if (word.isEmpty()) continue
             val matched = Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(word)}(?=[^\\p{L}\\p{N}]|$)")
                 .containsMatchIn(lowerText)

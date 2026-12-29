@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
+import '../../data/backup_codec.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
@@ -119,8 +120,12 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     try {
       await ref.read(ledgerProvider.notifier).flushAutoBackupBeforeSignOut();
       await _checkLatestAutoBackup();
+      if (!mounted) return;
+      setState(() => _status = 'Auto-backup saved on this device.');
     } catch (e) {
-      debugPrint('Failed to create auto-backup: $e');
+      debugPrint('Failed to create auto-backup: ${e.runtimeType}');
+      if (!mounted) return;
+      setState(() => _status = 'Auto-backup failed: ${e.runtimeType}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -363,7 +368,9 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
       fileText = file.text;
       if (!mounted) return;
       if (!fileText.startsWith('v2:')) {
-        final envelope = jsonDecode(fileText);
+        ensureSupportedBackupSize(fileText.length);
+        final envelope = await compute(jsonDecode, fileText);
+        if (!mounted) return;
         if (envelope is Map &&
             envelope['format'] == 'onewallet.encrypted.backup') {
           passphrase = await showDialog<String>(
@@ -372,12 +379,14 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           );
           if (passphrase == null || !mounted) return;
         } else {
+          final isLocalOnly = ref.read(authControllerProvider).isLocalOnly;
           final confirmed = await showAppConfirmDialog(
             context,
             title: 'Restore backup from file?',
-            message:
-                'After validation, this backup will replace this device\'s wallet '
-                'and, when signed in, the cloud wallet used on other devices. Continue?',
+            message: isLocalOnly
+                ? 'After validation, this backup will replace this device\'s offline wallet. Continue?'
+                : 'After validation, this backup will replace this device\'s wallet '
+                      'and, when signed in, the cloud wallet used on other devices. Continue?',
             confirmLabel: 'Restore',
           );
           if (!confirmed || !mounted) return;
@@ -430,15 +439,22 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     }
   }
 
-  Future<bool> _confirmWalletReplacement() => showAppConfirmDialog(
-    context,
-    title: 'Replace local and cloud wallet?',
-    message:
-        'Once validation succeeds, this backup replaces the wallet on this device '
-        'and, when signed in, the cloud wallet used on your other devices. '
-        'Cancel if you only want to inspect the file.',
-    confirmLabel: 'Replace wallet',
-  );
+  Future<bool> _confirmWalletReplacement() {
+    final isLocalOnly = ref.read(authControllerProvider).isLocalOnly;
+    return showAppConfirmDialog(
+      context,
+      title: isLocalOnly
+          ? 'Replace offline wallet?'
+          : 'Replace local and cloud wallet?',
+      message: isLocalOnly
+          ? 'Once validation succeeds, this backup replaces the offline wallet on this device. '
+                'Cancel if you only want to inspect the file.'
+          : 'Once validation succeeds, this backup replaces the wallet on this device '
+                'and, when signed in, the cloud wallet used on your other devices. '
+                'Cancel if you only want to inspect the file.',
+      confirmLabel: 'Replace wallet',
+    );
+  }
 
   Future<void> _reportRestore() async {
     if (ref.read(authControllerProvider).isLocalOnly) {

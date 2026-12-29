@@ -519,6 +519,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         institution: { type: "string" },
         groupName: { type: "string" },
         creditLimitMinor: { type: "integer" },
+        loanKind: { type: "string", enum: ["borrowed", "lent", "loan", "overdraft"] },
         interestRatePercent: { type: "number" },
         repaymentSourceAccountId: { type: "string" },
         includeInTotals: { type: "boolean" },

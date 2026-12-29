@@ -73,7 +73,7 @@ class NotificationService {
     if (launchDetails?.didNotificationLaunchApp ?? false) {
       final payload = launchDetails?.notificationResponse?.payload;
       if (payload != null && payload.trim().isNotEmpty) {
-        pendingNotificationRoute = payload;
+        _handleNotificationTap(payload);
       }
     }
 

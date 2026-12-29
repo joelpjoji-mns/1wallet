@@ -217,6 +217,17 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
                 final unselectedBorderColor = AppSurfaces.panelBorderColor(
                   context,
                 );
+                final cellWidth =
+                    (width - AppSpacing.xs * (crossAxisCount - 1)) /
+                    crossAxisCount;
+                final labelStyle = theme.textTheme.labelSmall;
+                final labelHeight =
+                    MediaQuery.textScalerOf(context).scale(
+                      (labelStyle?.fontSize ?? 11) *
+                          (labelStyle?.height ?? 1.4),
+                    ) +
+                    4;
+                final tileExtent = (cellWidth - 4) + 6 + labelHeight + 8;
                 return GridView.builder(
                   shrinkWrap: true,
                   primary: false,
@@ -226,7 +237,7 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: AppSpacing.xs,
                     mainAxisSpacing: AppSpacing.sm,
-                    childAspectRatio: 0.78,
+                    mainAxisExtent: tileExtent,
                   ),
                   itemBuilder: (context, index) {
                     final option = kAppIconOptions[index];

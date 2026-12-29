@@ -75,7 +75,17 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
           .read(sharedPreferencesProvider)
           .setBool(kBatteryOptimizationPromptShownKey, true);
     } catch (_) {}
-    await openAndroidBatteryOptimizationSettings();
+    final opened = await openAndroidBatteryOptimizationSettings();
+    if (!opened && mounted) {
+      await showAppConfirmDialog(
+        context,
+        title: 'Open Settings manually',
+        message: 'Go to Settings > Apps > 1Wallet > Battery and choose Unrestricted.',
+        confirmLabel: 'OK',
+        showCancel: false,
+        icon: Icons.settings_outlined,
+      );
+    }
     if (!mounted) return;
     await _refreshAndroidAccess();
   }
@@ -98,8 +108,9 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
         final permissions = [
           Permission.notification,
           Permission.camera,
-          if (!kIsWeb) Permission.photos,
-          if (_isAndroid) ...[Permission.storage, Permission.sms],
+          // Android 13+ uses system Photo Picker / SAF (no READ_MEDIA_* / storage).
+          if (!kIsWeb && !_isAndroid) Permission.photos,
+          if (_isAndroid) Permission.sms,
         ];
         await permissions.request();
         if (_isAndroid && mounted) {

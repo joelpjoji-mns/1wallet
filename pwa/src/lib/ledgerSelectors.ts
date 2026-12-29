@@ -223,7 +223,9 @@ export function cashCurrencyBalancesForAccount(
     if (t.accountId === account.id) {
       const sourceMoney = cashSourceTransactionMoney(t, held);
       if (INCOME_TYPES.has(t.type) || t.type === 'adjustment') {
-        add(sourceMoney, 1);
+        const direction =
+          t.type === 'adjustment' && t.amount.amountMinor < 0 ? -1 : 1;
+        add({ ...sourceMoney, amountMinor: Math.abs(sourceMoney.amountMinor) }, direction);
       } else if (
         EXPENSE_TYPES.has(t.type) ||
         TRANSFER_TYPES.has(t.type) ||
@@ -407,7 +409,13 @@ export function dailyCashflow(
   const normalizedTarget = targetCurrency?.trim().toUpperCase();
   const byDate = new Map<string, DailyCashflowBucket>();
   for (const t of transactions) {
-    if (INACTIVE_STATUSES.has(t.status) || TRANSFER_TYPES.has(t.type)) continue;
+    if (
+      INACTIVE_STATUSES.has(t.status) ||
+      TRANSFER_TYPES.has(t.type) ||
+      t.isExcludedFromReports
+    ) {
+      continue;
+    }
     if (!INCOME_TYPES.has(t.type) && !EXPENSE_TYPES.has(t.type)) continue;
     const dateKey = toLocalDateKey(t.occurredAt);
     const bucket = byDate.get(dateKey) ?? {
@@ -459,6 +467,9 @@ export function isPastLoan(
 ): boolean {
   if (loan.isArchived || loan.isDeleted) return true;
   const remaining = accountBalance(balances, loan).amountMinor;
+  if (loan.loanDetails?.loanKind === 'lent') {
+    return remaining <= 0;
+  }
   if (remaining >= 0) {
     const principalMinor = Math.abs(
       loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,

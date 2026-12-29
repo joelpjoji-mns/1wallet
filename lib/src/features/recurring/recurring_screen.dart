@@ -16,6 +16,7 @@ import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
+import '../../utils/date_range_utils.dart';
 import '../../utils/number_formatter.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/category_hierarchy_picker.dart';
@@ -55,13 +56,11 @@ class RecurringScreen extends ConsumerWidget {
 
     for (final t in listed) {
       if (t.status == 'paused') continue;
+      if (t.recurrenceFrequency == 'once') continue;
 
       final moneyToConvert = t.originalAmount ?? t.amount;
-      final converted = convertMoneyForDisplay(
-        state,
-        moneyToConvert,
-        targetCurrency,
-      );
+      final converted = tryConvertMoney(state, moneyToConvert, targetCurrency);
+      if (converted == null) continue;
       final amount = converted.amountMinor.abs();
 
       double monthlyMultiplier = 1.0;
@@ -411,7 +410,7 @@ class _RecurringCompactCard extends StatelessWidget {
       transaction.occurredAt.month,
       transaction.occurredAt.day,
     );
-    final daysUntilDue = dueDay.difference(today).inDays;
+    final daysUntilDue = calendarDaysBetween(today, dueDay);
     final isUrgent =
         !historyMode && transaction.status == 'scheduled' && daysUntilDue < 3;
     final isOverdue = isUrgent && daysUntilDue < 0;
@@ -992,6 +991,7 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                       for (var i = 1; i <= 7; i++)
                         GlassToggle.button(
                           label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfWeek.contains(i),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -1027,6 +1027,7 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                       for (var i = 1; i <= 31; i++)
                         GlassToggle.button(
                           label: '$i',
+                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfMonth.contains(i),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -1047,6 +1048,7 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                         ),
                       GlassToggle.button(
                         label: 'Last day',
+                        labelStyle: Theme.of(context).textTheme.labelMedium,
                         value: _daysOfMonth.contains(32),
                         activeColor: Theme.of(context)
                             .colorScheme
@@ -1389,7 +1391,17 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                 account.currency.toUpperCase()) {
           finalAmountMinor = existing.amount.amountMinor;
         } else {
-          finalAmountMinor = 0;
+          if (mounted) {
+            await showAppConfirmDialog(
+              context,
+              title: 'Exchange rate required',
+              message:
+                  'Add an exchange rate from $originalCurrency to ${account.currency} before saving this plan.',
+              confirmLabel: 'OK',
+              showCancel: false,
+            );
+          }
+          return;
         }
       }
 
@@ -1412,7 +1424,17 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                   counterAccount.currency.toUpperCase()) {
             counterAmountMinor = existing.counterAmount!.amountMinor;
           } else {
-            counterAmountMinor = 0;
+            if (mounted) {
+              await showAppConfirmDialog(
+                context,
+                title: 'Exchange rate required',
+                message:
+                    'Add an exchange rate from ${account.currency} to ${counterAccount.currency} before saving this plan.',
+                confirmLabel: 'OK',
+                showCancel: false,
+              );
+            }
+            return;
           }
         }
       }
@@ -2262,7 +2284,7 @@ String? _recurringCardNotes(TransactionRecord transaction) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(date.year, date.month, date.day);
-  final diff = target.difference(today).inDays;
+  final diff = calendarDaysBetween(today, target);
   if (diff < 0) {
     return (
       label: formatDueDate(date, locale),

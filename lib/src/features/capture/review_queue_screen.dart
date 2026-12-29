@@ -903,10 +903,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                         label: Text(word),
                         labelStyle: Theme.of(context).textTheme.labelMedium,
                         onPressed: () {
+                          final escaped = RegExp.escape(word);
                           final text = controller.text;
                           controller.text = text.isEmpty
-                              ? word
-                              : '$text.*$word';
+                              ? escaped
+                              : '$text.*$escaped';
                         },
                       );
                     }).toList(),
@@ -977,7 +978,16 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
             .updateCaptureCandidateStatus(id, status);
       }
     } catch (e) {
-      debugPrint('Update capture candidate status failed: $e');
+      debugPrint('Update capture candidate status failed: ${e.runtimeType}');
+      if (context.mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Could not update item',
+          message: 'Please try again.',
+          confirmLabel: 'OK',
+          showCancel: false,
+        );
+      }
     }
   }
 

@@ -105,10 +105,13 @@ function numList(value: unknown): number[] | null {
     .map((v) => Math.round(v));
 }
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function stringMap(value: unknown, fallback: Record<string, string> = {}): Record<string, string> {
   if (!isPlainObject(value)) return fallback;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(value)) {
+    if (DANGEROUS_KEYS.has(k)) continue;
     if (typeof v === 'string') out[k] = v;
   }
   return out;
@@ -615,6 +618,7 @@ export function isIncomingSnapshotSafer(
   local: LedgerSnapshot,
   incoming: LedgerSnapshot,
 ): boolean {
+  if (incoming.accounts.length === 0 && local.accounts.length > 0) return false;
   if (incoming.transactions.length === 0 && local.transactions.length > 0) return false;
   if (incoming.transactions.length < local.transactions.length) return false;
 

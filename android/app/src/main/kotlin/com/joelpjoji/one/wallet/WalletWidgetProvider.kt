@@ -213,13 +213,15 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
         val config = context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
         val revision = preferences.getString("native_widgets_v2", null)
         val locked = device.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false)
+        val privacy = device.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
         val hidden = config.getBoolean("hidden_$id", false)
-        val theme = config.getString("theme_$id", "system")
+        val theme = config.getString("theme_$id", "app")
         fun publish(views: RemoteViews) {
             if (revision != preferences.getString("native_widgets_v2", null) ||
                 locked != device.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false) ||
+                privacy != device.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false) ||
                 hidden != config.getBoolean("hidden_$id", false) ||
-                theme != config.getString("theme_$id", "system")
+                theme != config.getString("theme_$id", "app")
             ) return
             try {
                 manager.updateAppWidget(id, views)
@@ -302,7 +304,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 null
             }
             val appThemeMode = appearance?.optString("themeMode", "")?.takeIf { it.isNotEmpty() }
-            val widgetTheme = config.getString("theme_$id", null)?.takeIf { it.isNotEmpty() }
+            val widgetTheme = config.getString("theme_$id", null)?.takeIf { it.isNotEmpty() && it != "app" }
             val theme = themeOverride ?: widgetTheme ?: appThemeMode ?: "system"
             val isAmoled = theme == "amoled"
             val dark = isAmoled || theme == "dark" || (
@@ -1046,8 +1048,12 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
 
             // Render smooth sparkline chart (with X/Y axes), daily bar chart, or 7-day no-spend streak strip.
             if (chartVisible) {
-                val bitmapW = (textWidth * 2f).toInt().coerceAtLeast(320)
-                val bitmapH = (chartHeightDp * 2f).toInt().coerceAtLeast(116)
+                val rawW = (textWidth * 2f).toInt().coerceAtLeast(320)
+                val rawH = (chartHeightDp * 2f).toInt().coerceAtLeast(116)
+                // Keep chart bitmaps bounded so responsive RemoteViews stay safely inside Binder IPC limits.
+                val scaleDown = minOf(1f, 640f / rawW.toFloat())
+                val bitmapW = (rawW * scaleDown).toInt().coerceAtLeast(240)
+                val bitmapH = (rawH * scaleDown).toInt().coerceAtLeast(96)
                 if (hasStreakStrip) {
                     views.setImageViewBitmap(
                         R.id.wallet_chart,

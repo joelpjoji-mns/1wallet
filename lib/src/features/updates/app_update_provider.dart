@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.89',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.89',
+    versionCode: 89,
+    runtimeVersion: '1.0.89',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-29T22:50:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added reorder Move up/Move down controls to the Home Balance Hero card and expanded app icon and route-matrix layout safety across 320px/200% text scaling',
+      ],
+      bugFixes: const [
+        'Fixed PWA TypeScript build error, offline/Google upgrade rollback atomicity, account deletion recovery order, and cross-user MCP token isolation',
+        'Fixed negative cash opening balances, missing-FX sums, European comma decimal parsing, JPY/KWD statement parsing, DST date differences, and recurring anchor preservation',
+        'Fixed Turkish-locale capture matching, Android 11+ LAUNCHER/market queries, ic_notification_large R8 retention, Samsung PIN-fallback App Lock, and light-mode splash theme',
+        'Fixed calibrated Dark/Light glass tints, Light rim sheen, semantic color roles (positive/warning vs red tertiary), Privacy Mode TalkBack masking, and Firestore rules hardening',
+      ],
+      notes: const [
+        'Verified with flutter analyze (0 issues), Android unit tests (31/31), Firestore emulator rules (43/43), PWA (95/95 + tsc/lint/build), MCP host (16/16), Functions (20/20), and scripts (8/8).',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.88',
     platform: 'android',
     channel: 'stable',

@@ -28,23 +28,39 @@ class WalletWidgetConfigActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        WindowCompat.enableEdgeToEdge(window)
-        super.onCreate(savedInstanceState)
+    private fun syncSecureWindowFlag() {
         try {
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             if (prefs.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false) ||
                 prefs.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
             ) {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         } catch (error: Exception) {
             android.util.Log.w("1WalletWidgets", "FLAG_SECURE sync failed: ${error.javaClass.simpleName}")
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncSecureWindowFlag()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.enableEdgeToEdge(window)
+        super.onCreate(savedInstanceState)
+        syncSecureWindowFlag()
         setResult(RESULT_CANCELED)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val manager = AppWidgetManager.getInstance(this)
-        val provider = manager.getAppWidgetInfo(id)?.provider?.shortClassName?.substringAfterLast('.')
+        val info = manager.getAppWidgetInfo(id)
+        val provider = if (info?.provider?.packageName == packageName) {
+            info.provider.shortClassName.substringAfterLast('.')
+        } else {
+            null
+        }
         val spec = WalletWidgets.specs[provider]
         if (spec == null) {
             android.util.Log.w("1WalletWidgets", "Configuration requested for an invalid widget")
@@ -75,13 +91,14 @@ class WalletWidgetConfigActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, (240 * dp).toInt()))
         body.addView(text(R.string.widget_config_appearance, 20f))
         val choices = listOf(
-            "system" to R.string.widget_config_system,
+            "app" to R.string.widget_config_system,
             "light" to R.string.widget_config_light,
             "dark" to R.string.widget_config_dark,
             "amoled" to R.string.widget_config_amoled,
         )
         val radios = RadioGroup(this)
-        var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "system")!!
+        var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "app")!!
+        if (theme == "system") theme = "app"
         selectedTheme = theme
         for ((value, label) in choices) {
             radios.addView(RadioButton(this).apply {

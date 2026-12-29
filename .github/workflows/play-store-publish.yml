@@ -255,6 +255,7 @@ jobs:
           name: app-release-aab
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+          retention-days: 14
 
       - name: Archive ProGuard/R8 Mapping
         uses: actions/upload-artifact@v7
@@ -262,6 +263,7 @@ jobs:
           name: app-release-mapping
           path: build/app/outputs/mapping/release/mapping.txt
           if-no-files-found: error
+          retention-days: 14
 
   deploy:
     name: "4 · Deploy · ${{ needs.preflight.outputs.track_label }}"
@@ -294,7 +296,7 @@ jobs:
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           mappingFile: build/app/outputs/mapping/release/mapping.txt
           tracks: ${{ needs.preflight.outputs.tracks }}
-          status: ${{ inputs.status || 'draft' }}
+          status: ${{ inputs.status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
 
       - name: Write Final Deployment Summary

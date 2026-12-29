@@ -151,8 +151,14 @@ abstract final class FirebaseEnv {
       'MCP_SERVER_URL': _value('MCP_SERVER_URL'),
     }.entries) {
       final url = entry.value;
-      if (_hasValue(url) && !url!.startsWith('https://')) {
-        missing.add('${entry.key} must use https://');
+      if (_hasValue(url)) {
+        final parsed = Uri.tryParse(url!.trim());
+        if (parsed == null ||
+            parsed.scheme != 'https' ||
+            parsed.host.isEmpty ||
+            parsed.userInfo.isNotEmpty) {
+          missing.add('${entry.key} must be a valid https:// URL');
+        }
       }
     }
     if (missing.isNotEmpty) {

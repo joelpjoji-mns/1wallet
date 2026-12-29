@@ -83,18 +83,25 @@ ParsedWalletCsvResult parseWalletCsv(
       continue;
     }
 
-    final typeValue = _value(values, indexes['type']).toLowerCase();
+    final typeValue = _value(
+      values,
+      indexes['type'],
+    ).toLowerCase().replaceAll(' ', '_');
     // Prefer an explicit type column; only fall back to the amount sign when
     // the type column doesn't say income/expense.
-    final String inferredType;
-    if (typeValue.contains('income')) {
-      inferredType = 'income';
+    final String type;
+    if (typeValue == 'transfer' ||
+        typeValue == 'card_payment' ||
+        typeValue == 'loan_repayment' ||
+        typeValue == 'adjustment') {
+      type = typeValue;
+    } else if (typeValue.contains('income')) {
+      type = 'income';
     } else if (typeValue.contains('expense')) {
-      inferredType = 'expense';
+      type = 'expense';
     } else {
-      inferredType = amountMinor > 0 ? 'income' : 'expense';
+      type = amountMinor > 0 ? 'income' : 'expense';
     }
-    final type = typeValue == 'transfer' ? 'transfer' : inferredType;
     final accountName = _value(values, indexes['account']);
     final date = _parseDate(_value(values, indexes['date']));
 
@@ -102,7 +109,10 @@ ParsedWalletCsvResult parseWalletCsv(
       ParsedWalletCsvRow(
         rowNumber: rowNumber,
         accountName: accountName,
-        amount: Money(amountMinor: amountMinor.abs(), currency: currency),
+        amount: Money(
+          amountMinor: type == 'adjustment' ? amountMinor : amountMinor.abs(),
+          currency: currency,
+        ),
         type: type,
         categoryName: _blankToNull(_value(values, indexes['category'])),
         notes: _blankToNull(_value(values, indexes['notes'])),
@@ -205,8 +215,10 @@ String _value(List<String> values, int? index) {
 }
 
 int? _parseAmountMinor(String value, String currency) {
+  // Keep commas so European decimal notation (e.g. "12,50" / "1.234,56")
+  // is interpreted accurately by parseDecimalMinorUnits instead of inflating 100x.
   final cleaned = value
-      .replaceAll(RegExp(r'[^0-9.\-]'), '')
+      .replaceAll(RegExp(r'[^0-9.,\-]'), '')
       .replaceAll(RegExp(r'(?<!^)-'), '');
   if (cleaned.isEmpty || cleaned == '-') return null;
   return parseDecimalMinorUnits(cleaned, _minorDigits(currency));
@@ -269,7 +281,13 @@ DateTime? _parseDate(String value) {
   if (month > 12 || month < 1) return null;
   if (day > 31 || day < 1) return null;
 
-  return DateTime(year, month, day);
+  final candidate = DateTime(year, month, day);
+  if (candidate.year != year ||
+      candidate.month != month ||
+      candidate.day != day) {
+    return null;
+  }
+  return candidate;
 }
 
 String? _blankToNull(String value) {

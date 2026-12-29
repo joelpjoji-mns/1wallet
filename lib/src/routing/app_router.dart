@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../auth/app_mode.dart';
+import '../data/ledger_providers.dart';
 import '../design/tokens.dart';
 
 import '../features/launch/launch_screen.dart';
@@ -71,10 +74,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       if (startup.isPending || startup.isRecoverableError) {
         final auth = ref.read(authControllerProvider);
-        if (startup.isRecoverableError &&
-            location == '/data-backup' &&
-            (auth.isAuthenticated || auth.isLocalOnly)) {
-          return null;
+        if (startup.isRecoverableError && location == '/data-backup') {
+          if (auth.isAuthenticated) return null;
+          if (auth.isLocalOnly) {
+            final ledgerOwner = ref.read(ledgerProvider).userId;
+            final foreignOwned =
+                ledgerOwner.isNotEmpty && ledgerOwner != localOwnerId;
+            if (!foreignOwned) return null;
+          }
         }
         return isLaunch ? null : '/launch';
       }
@@ -241,6 +248,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: 'secure',
+            redirect: (context, state) {
+              if (kIsWeb) {
+                return '/account/${state.pathParameters['id']}';
+              }
+              return null;
+            },
             builder: (context, state) => AppGlassPage(
               child: SecureAccountDetailsScreen(
                 accountId: state.pathParameters['id']!,

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
+import '../../utils/secure_clipboard.dart';
 import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/credit_card_view.dart';
@@ -39,9 +39,8 @@ class _SecureAccountDetailsScreenState
   final List<MapEntry<String, TextEditingController>> _customFields = [];
   bool _decryptionFailed = false;
   bool _saving = false;
-  bool _unlocked = kIsWeb;
+  bool _unlocked = false;
   bool _authenticating = false;
-  Timer? _clipboardClearTimer;
 
   @override
   void initState() {
@@ -159,7 +158,6 @@ class _SecureAccountDetailsScreenState
     _expiryController.dispose();
     _ccvController.dispose();
     _accountNumberController.dispose();
-    _clipboardClearTimer?.cancel();
     for (final field in _customFields) {
       field.value.dispose();
     }
@@ -169,11 +167,7 @@ class _SecureAccountDetailsScreenState
   void _copyToClipboard(String text) {
     if (text.isEmpty) return;
     final sanitized = text.replaceAll(RegExp(r'\s+'), '');
-    Clipboard.setData(ClipboardData(text: sanitized));
-    _clipboardClearTimer?.cancel();
-    _clipboardClearTimer = Timer(const Duration(seconds: 30), () {
-      Clipboard.setData(const ClipboardData(text: ''));
-    });
+    unawaited(SecureClipboard.copySensitive(sanitized));
   }
 
   Future<void> _addCustomField() async {
@@ -213,9 +207,10 @@ class _SecureAccountDetailsScreenState
       ),
     );
 
+    final trimmedName = nameCtrl.text.trim();
     if (result == true &&
         mounted &&
-        (statementMetadataKeys.contains(nameCtrl.text) ||
+        (statementMetadataKeys.contains(trimmedName) ||
             const {
               'number',
               'account_number',
@@ -224,15 +219,17 @@ class _SecureAccountDetailsScreenState
               'routing_number',
               'name',
               'bank_name',
-            }.contains(nameCtrl.text) ||
-            _customFields.any((field) => field.key == nameCtrl.text))) {
+            }.contains(trimmedName.toLowerCase()) ||
+            _customFields.any(
+              (field) => field.key.toLowerCase() == trimmedName.toLowerCase(),
+            ))) {
       valueCtrl.dispose();
       nameCtrl.dispose();
       return;
     }
-    if (result == true && nameCtrl.text.isNotEmpty && mounted) {
+    if (result == true && trimmedName.isNotEmpty && mounted) {
       setState(() {
-        _customFields.add(MapEntry(nameCtrl.text, valueCtrl));
+        _customFields.add(MapEntry(trimmedName, valueCtrl));
       });
     } else {
       // Not kept in _customFields (cancelled or left blank), so dispose here
@@ -580,7 +577,8 @@ class _SecureAccountDetailsScreenState
                     color: Theme.of(context).colorScheme.error,
                     onPressed: () {
                       setState(() {
-                        _customFields.removeAt(i);
+                        final removed = _customFields.removeAt(i);
+                        removed.value.dispose();
                       });
                     },
                   ),

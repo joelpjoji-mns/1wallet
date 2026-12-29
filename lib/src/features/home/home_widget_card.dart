@@ -359,12 +359,29 @@ class HomeWidgetReorderableIcon extends StatelessWidget {
       );
     }
 
-    return Tooltip(
-      message: 'Long press ${reorderScope.label} to reorder widgets',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onLongPress: reorderScope.onEnterReorderMode,
-        child: leadingIcon,
+    return Semantics(
+      button: true,
+      label: 'Reorder ${reorderScope.label} widget',
+      hint: 'Activate or long press to reorder widgets',
+      onTap: reorderScope.onEnterReorderMode,
+      onLongPress: reorderScope.onEnterReorderMode,
+      child: FocusableActionDetector(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              reorderScope.onEnterReorderMode();
+              return null;
+            },
+          ),
+        },
+        child: Tooltip(
+          message: 'Long press ${reorderScope.label} to reorder widgets',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: reorderScope.onEnterReorderMode,
+            child: leadingIcon,
+          ),
+        ),
       ),
     );
   }

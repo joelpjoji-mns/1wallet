@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -209,20 +210,52 @@ void main() {
       final versionName = versionMatch!.group(1)!;
       final versionCode = versionMatch.group(2)!;
 
-      final mcpPkg = File('mcp-host/package.json').readAsStringSync();
-      expect(mcpPkg, contains('"version": "$versionName"'));
+      final mcpPkg = jsonDecode(
+        File('mcp-host/package.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(mcpPkg['version'], versionName);
 
-      final mcpLock = File('mcp-host/package-lock.json').readAsStringSync();
-      expect(mcpLock, contains('"version": "$versionName"'));
+      final mcpLock = jsonDecode(
+        File('mcp-host/package-lock.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(mcpLock['version'], versionName);
+      expect(
+        (mcpLock['packages'] as Map<String, dynamic>)['']['version'],
+        versionName,
+      );
 
-      final pwaPkg = File('pwa/package.json').readAsStringSync();
-      expect(pwaPkg, contains('"version": "$versionName"'));
+      final pwaPkg = jsonDecode(
+        File('pwa/package.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(pwaPkg['version'], versionName);
 
-      final fnPkg = File('firebase/functions/package.json').readAsStringSync();
-      expect(fnPkg, contains('"version": "$versionName"'));
+      final pwaLock = jsonDecode(
+        File('pwa/package-lock.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(pwaLock['version'], versionName);
+      expect(
+        (pwaLock['packages'] as Map<String, dynamic>)['']['version'],
+        versionName,
+      );
 
-      final manifest = File('.release-please-manifest.json').readAsStringSync();
-      expect(manifest, contains('".": "$versionName"'));
+      final fnPkg = jsonDecode(
+        File('firebase/functions/package.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(fnPkg['version'], versionName);
+
+      final fnLock = jsonDecode(
+        File('firebase/functions/package-lock.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(fnLock['version'], versionName);
+      expect(
+        (fnLock['packages'] as Map<String, dynamic>)['']['version'],
+        versionName,
+      );
+
+      final manifest = jsonDecode(
+        File('.release-please-manifest.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(manifest['.'], versionName);
 
       final changelog = File('CHANGELOG.md').readAsStringSync();
       expect(changelog, contains('## [$versionName]'));
@@ -237,10 +270,15 @@ void main() {
 
       final whatsNew = File('distribution/whatsnew/whatsnew-en-US')
           .readAsStringSync();
+      final versionedNotes = File(
+        'android/fastlane/metadata/android/en-US/changelogs/$versionCode.txt',
+      ).readAsStringSync();
       final defaultNotes = File(
         'android/fastlane/metadata/android/en-US/changelogs/default.txt',
       ).readAsStringSync();
       expect(whatsNew.trim(), isNotEmpty);
+      expect(whatsNew.trim().length, lessThanOrEqualTo(500));
+      expect(versionedNotes.trim(), whatsNew.trim());
       expect(defaultNotes.trim(), whatsNew.trim());
 
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();

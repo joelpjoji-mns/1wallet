@@ -11,6 +11,7 @@ import '../features/onboarding/onboarding_controller.dart';
 import '../features/onboarding/discovery_controller.dart';
 import '../services/notification_service.dart';
 import 'app_mode.dart';
+import '../features/settings/mcp_api.dart';
 import '../features/settings/permission_setup_controller.dart';
 import '../utils/secure_key_store.dart';
 import 'auth_controller.dart';
@@ -28,20 +29,22 @@ Future<void> _clearDeviceSessionArtifacts({
   }
   try {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('balance_trend_period');
-    await prefs.remove(kUncategorizedRepairDoneKey);
-    await prefs.remove('one_wallet.device.privacy_mode.v1');
-    if (clearOfflineSetup) {
-      await prefs.remove(
+    for (final key in [
+      'balance_trend_period',
+      kUncategorizedRepairDoneKey,
+      'one_wallet.device.privacy_mode.v1',
+      if (clearOfflineSetup) ...[
         'one_wallet_flutter.onboarding.completed.$localOwnerId',
-      );
-      await prefs.remove(
         'one_wallet_flutter.permissions_setup.completed.$localOwnerId',
-      );
-      await prefs.remove('last_active_user_id');
+        'last_active_user_id',
+      ],
+    ]) {
+      if (!await prefs.remove(key)) {
+        debugPrint('Session preference cleanup returned false for $key');
+      }
     }
   } catch (e) {
-    debugPrint('Session preference cleanup failed: $e');
+    debugPrint('Session preference cleanup failed: ${e.runtimeType}');
   }
 }
 
@@ -64,6 +67,11 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
   await discovery.clearLocal();
   await _clearDeviceSessionArtifacts(clearOfflineSetup: true);
   try {
+    await SecureKeyStore.clear(userId: localOwnerId);
+  } catch (e) {
+    debugPrint('Offline SecureKeyStore clear failed: ${e.runtimeType}');
+  }
+  try {
     await CloudSyncMetadata.clear();
   } catch (e) {
     debugPrint('CloudSyncMetadata clear failed on offline sign-out: $e');
@@ -71,6 +79,7 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
   await auth.leaveOfflineMode();
   onboarding.clear();
   permissions.clear();
+  ref.invalidate(mcpTokensControllerProvider);
 }
 
 /// Safely tears down all session data, queues, sync subscriptions, and signs out.
@@ -124,6 +133,7 @@ Future<void> signOutAppSession(WidgetRef ref) async {
     await _clearDeviceSessionArtifacts(clearOfflineSetup: false);
     onboarding.clear();
     permissions.clear();
+    ref.invalidate(mcpTokensControllerProvider);
   } catch (e) {
     debugPrint('clear onboarding/permissions failed: $e');
   }

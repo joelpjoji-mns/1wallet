@@ -166,10 +166,14 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     // Validate inputs before using selectors that intentionally retain the
     // original currency when a rate is missing.
     for (final a in state.accounts) {
+      if (a.isDeleted || a.isArchived) continue;
       converted(accountBalanceFromMap(balances, a));
       if (a.creditLimit != null) converted(a.creditLimit!);
     }
     for (final t in records) {
+      if (t.isExcludedFromReports || isHiddenInterest(state, t)) continue;
+      final acc = accountById[t.accountId];
+      if (acc == null || acc.isDeleted || !acc.includeInReports) continue;
       converted(t.amount);
       if (t.counterAmount != null) converted(t.counterAmount!);
     }
@@ -921,6 +925,9 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     final tags = <String, int>{};
     final tagCounts = <String, int>{};
     for (final t in records) {
+      if (t.isExcludedFromReports || isHiddenInterest(state, t)) continue;
+      final acc = accountById[t.accountId];
+      if (acc == null || acc.isDeleted || !acc.includeInReports) continue;
       final isInc = incomeTypes.contains(t.type);
       final isExp = expenseTypes.contains(t.type);
       if (!isInc && !isExp) continue;

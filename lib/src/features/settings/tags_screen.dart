@@ -368,7 +368,7 @@ class _TagEditorDialogState extends State<_TagEditorDialog> {
           ],
         ],
       ),
-      actions: [
+      actions: appDialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
@@ -378,7 +378,7 @@ class _TagEditorDialogState extends State<_TagEditorDialog> {
           onPressed: _submit,
           child: Text(_isEditing ? 'Save' : 'Create'),
         ),
-      ],
+      ]),
     );
   }
 }

@@ -214,6 +214,7 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
       homeCurrencyBreakdownProvider(selectedAccountId),
     );
 
+    final reorderScope = HomeWidgetCardReorderScope.maybeOf(context);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
@@ -250,124 +251,154 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
               const SizedBox(width: AppSpacing.xs),
               // Period and currency always share the title line; they scale
               // down on narrow phones instead of wrapping below it.
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      () {
-                        final isCustom = _period.startsWith('custom:');
-                        final activeCustomLabel = isCustom
-                            ? homeWidgetDateLabel(_period)
-                            : 'Custom range';
-                        final options = [
-                          for (final opt in standardHomeDateFilterOptions)
-                            if (opt == 'Custom range' || opt == 'custom')
+              if (reorderScope?.reorderMode ?? false)
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GlassIconButton(
+                          semanticLabel: 'Move up ${reorderScope!.label}',
+                          icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                          onPressed: reorderScope.canMoveUp
+                              ? reorderScope.onMoveUp
+                              : null,
+                          quality: GlassQuality.minimal,
+                        ),
+                        GlassIconButton(
+                          semanticLabel: 'Move down ${reorderScope.label}',
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                          onPressed: reorderScope.canMoveDown
+                              ? reorderScope.onMoveDown
+                              : null,
+                          quality: GlassQuality.minimal,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        () {
+                          final isCustom = _period.startsWith('custom:');
+                          final activeCustomLabel = isCustom
+                              ? homeWidgetDateLabel(_period)
+                              : 'Custom range';
+                          final options = [
+                            for (final opt in standardHomeDateFilterOptions)
+                              if (opt == 'Custom range' || opt == 'custom')
+                                GlassDropdownOption(
+                                  isCustom ? _period : 'custom',
+                                  activeCustomLabel,
+                                  icon: Icons.date_range_rounded,
+                                )
+                              else
+                                GlassDropdownOption(
+                                  opt,
+                                  homeWidgetDateLabel(opt),
+                                ),
+                            if (isCustom &&
+                                !standardHomeDateFilterOptions.contains(
+                                  'Custom range',
+                                ) &&
+                                !standardHomeDateFilterOptions.contains(
+                                  'custom',
+                                ))
                               GlassDropdownOption(
-                                isCustom ? _period : 'custom',
+                                _period,
                                 activeCustomLabel,
                                 icon: Icons.date_range_rounded,
-                              )
-                            else
-                              GlassDropdownOption(
-                                opt,
-                                homeWidgetDateLabel(opt),
                               ),
-                          if (isCustom &&
-                              !standardHomeDateFilterOptions.contains(
-                                'Custom range',
-                              ) &&
-                              !standardHomeDateFilterOptions.contains('custom'))
-                            GlassDropdownOption(
-                              _period,
-                              activeCustomLabel,
-                              icon: Icons.date_range_rounded,
-                            ),
-                        ];
-                        final matchedOption = standardHomeDateFilterOptions
-                            .cast<String?>()
-                            .firstWhere((opt) {
-                              if (opt == null) return false;
-                              if (opt == _period) return true;
-                              final o = opt.toLowerCase().replaceAll(
-                                RegExp(r'[\s_]'),
-                                '',
-                              );
-                              final f = _period.toLowerCase().replaceAll(
-                                RegExp(r'[\s_]'),
-                                '',
-                              );
-                              return o == f;
-                            }, orElse: () => null);
-                        final resolvedValue = isCustom
-                            ? _period
-                            : (matchedOption ??
-                                  (standardHomeDateFilterOptions.contains(
-                                        _period,
-                                      )
-                                      ? _period
-                                      : 'This month'));
-                        return GlassDropdownPill<String>(
-                          scale: kHomeCornerControlScale,
-                          value: resolvedValue,
-                          options: options,
-                          onChanged: _onPeriodChanged,
-                          onPrevious: () {
-                            final shifted =
-                                (resolvedValue == 'All time' ||
-                                    resolvedValue == 'all' ||
-                                    resolvedValue == 'allTime')
-                                ? shiftDateFilter('This month', -1)
-                                : shiftDateFilter(resolvedValue, -1);
-                            _onPeriodChanged(shifted);
-                          },
-                          onNext: () {
-                            final shifted =
-                                (resolvedValue == 'All time' ||
-                                    resolvedValue == 'all' ||
-                                    resolvedValue == 'allTime')
-                                ? 'This month'
-                                : shiftDateFilter(resolvedValue, 1);
-                            _onPeriodChanged(shifted);
-                          },
-                          icon: Icons.calendar_month_rounded,
-                          semanticLabel: 'Balance period',
-                        );
-                      }(),
-                      const SizedBox(
-                        width: AppSpacing.xs * kHomeCornerControlScale,
-                      ),
-                      if (allCurrencies.length > 1 && forcedCurrency == null)
-                        GlassDropdownPill<String>(
-                          scale: kHomeCornerControlScale,
-                          value: displayCurrency,
-                          options: [
-                            for (final currency in allCurrencies)
-                              GlassDropdownOption(currency, currency),
-                          ],
-                          onChanged: (val) {
-                            ref
-                                .read(ledgerProvider.notifier)
-                                .setDisplayCurrency(val);
-                          },
-                          icon: Icons.currency_exchange_rounded,
-                          semanticLabel: 'Display currency',
-                          maxLabelWidth: 50,
-                        )
-                      else
-                        HomeBalancePill(
-                          label: displayCurrency,
-                          icon: Icons.currency_exchange_rounded,
-                          onTap: forcedCurrency == null
-                              ? () => context.push('/currencies')
-                              : null,
+                          ];
+                          final matchedOption = standardHomeDateFilterOptions
+                              .cast<String?>()
+                              .firstWhere((opt) {
+                                if (opt == null) return false;
+                                if (opt == _period) return true;
+                                final o = opt.toLowerCase().replaceAll(
+                                  RegExp(r'[\s_]'),
+                                  '',
+                                );
+                                final f = _period.toLowerCase().replaceAll(
+                                  RegExp(r'[\s_]'),
+                                  '',
+                                );
+                                return o == f;
+                              }, orElse: () => null);
+                          final resolvedValue = isCustom
+                              ? _period
+                              : (matchedOption ??
+                                    (standardHomeDateFilterOptions.contains(
+                                          _period,
+                                        )
+                                        ? _period
+                                        : 'This month'));
+                          return GlassDropdownPill<String>(
+                            scale: kHomeCornerControlScale,
+                            value: resolvedValue,
+                            options: options,
+                            onChanged: _onPeriodChanged,
+                            onPrevious: () {
+                              final shifted =
+                                  (resolvedValue == 'All time' ||
+                                      resolvedValue == 'all' ||
+                                      resolvedValue == 'allTime')
+                                  ? shiftDateFilter('This month', -1)
+                                  : shiftDateFilter(resolvedValue, -1);
+                              _onPeriodChanged(shifted);
+                            },
+                            onNext: () {
+                              final shifted =
+                                  (resolvedValue == 'All time' ||
+                                      resolvedValue == 'all' ||
+                                      resolvedValue == 'allTime')
+                                  ? 'This month'
+                                  : shiftDateFilter(resolvedValue, 1);
+                              _onPeriodChanged(shifted);
+                            },
+                            icon: Icons.calendar_month_rounded,
+                            semanticLabel: 'Balance period',
+                          );
+                        }(),
+                        const SizedBox(
+                          width: AppSpacing.xs * kHomeCornerControlScale,
                         ),
-                    ],
+                        if (allCurrencies.length > 1 && forcedCurrency == null)
+                          GlassDropdownPill<String>(
+                            scale: kHomeCornerControlScale,
+                            value: displayCurrency,
+                            options: [
+                              for (final currency in allCurrencies)
+                                GlassDropdownOption(currency, currency),
+                            ],
+                            onChanged: (val) {
+                              ref
+                                  .read(ledgerProvider.notifier)
+                                  .setDisplayCurrency(val);
+                            },
+                            icon: Icons.currency_exchange_rounded,
+                            semanticLabel: 'Display currency',
+                            maxLabelWidth: 50,
+                          )
+                        else
+                          HomeBalancePill(
+                            label: displayCurrency,
+                            icon: Icons.currency_exchange_rounded,
+                            onTap: forcedCurrency == null
+                                ? () => context.push('/currencies')
+                                : null,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: AppSpacing.xxxs * 0.75),
@@ -2380,14 +2411,18 @@ class _UpcomingTransactionRow extends StatelessWidget {
       transaction.occurredAt.month,
       transaction.occurredAt.day,
     );
-    final daysUntilDue = dueDay.difference(today).inDays;
+    final daysUntilDue = DateTime.utc(
+      dueDay.year,
+      dueDay.month,
+      dueDay.day,
+    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
     final isOverdue = daysUntilDue < 0;
     final isToday = daysUntilDue == 0;
 
     final (badgeText, badgeColor, badgeTextColor) = switch (daysUntilDue) {
       < 0 => ('OVERDUE', scheme.errorContainer, scheme.onErrorContainer),
       0 => ('TODAY', scheme.errorContainer, scheme.onErrorContainer),
-      1 => ('TOMORROW', scheme.tertiaryContainer, scheme.onTertiaryContainer),
+      1 => ('TOMORROW', scheme.warning.withValues(alpha: 0.16), scheme.warning),
       _ => (
         'IN ${daysUntilDue}D',
         scheme.surfaceContainerHighest,
@@ -3858,7 +3893,7 @@ class CreditUtilizationWidget extends ConsumerWidget {
 
 Color _utilizationColor(ColorScheme scheme, double util) {
   if (util >= 0.7) return scheme.error;
-  if (util >= 0.3) return scheme.tertiary;
+  if (util >= 0.3) return scheme.warning;
   return scheme.primary;
 }
 

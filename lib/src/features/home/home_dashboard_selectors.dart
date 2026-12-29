@@ -98,17 +98,26 @@ List<BalanceTrendPoint> balanceTrendForRange(
   var running = state.accounts
       .where((account) => includedAccounts.contains(account.id))
       .fold<int>(0, (sum, account) {
-        final converted = convertMoneyForDisplay(
-          state,
-          account.openingBalance,
-          displayCurrency,
-        );
-        return sum + converted.amountMinor;
+        final openings = account.type == 'cash'
+            ? account.effectiveOpeningBalances
+            : [account.openingBalance];
+        var accountSum = 0;
+        for (final opening in openings) {
+          final converted = tryConvertMoney(state, opening, displayCurrency);
+          if (converted != null) accountSum += converted.amountMinor;
+        }
+        return sum + accountSum;
       });
 
   final txs =
       state.transactions
-          .where((tx) => tx.status != 'scheduled' && tx.status != 'void')
+          .where(
+            (tx) =>
+                tx.status != 'scheduled' &&
+                tx.status != 'paused' &&
+                tx.status != 'finished' &&
+                tx.status != 'void',
+          )
           .where(
             (tx) =>
                 includedAccounts.contains(tx.accountId) ||
@@ -197,17 +206,26 @@ List<BalanceTrendPoint> balanceFutureTrendForRange(
   var running = state.accounts
       .where((account) => includedAccounts.contains(account.id))
       .fold<int>(0, (sum, account) {
-        final converted = convertMoneyForDisplay(
-          state,
-          account.openingBalance,
-          displayCurrency,
-        );
-        return sum + converted.amountMinor;
+        final openings = account.type == 'cash'
+            ? account.effectiveOpeningBalances
+            : [account.openingBalance];
+        var accountSum = 0;
+        for (final opening in openings) {
+          final converted = tryConvertMoney(state, opening, displayCurrency);
+          if (converted != null) accountSum += converted.amountMinor;
+        }
+        return sum + accountSum;
       });
 
   final postedTxs =
       state.transactions
-          .where((tx) => tx.status != 'scheduled' && tx.status != 'void')
+          .where(
+            (tx) =>
+                tx.status != 'scheduled' &&
+                tx.status != 'paused' &&
+                tx.status != 'finished' &&
+                tx.status != 'void',
+          )
           .where(
             (tx) =>
                 includedAccounts.contains(tx.accountId) ||
@@ -226,12 +244,15 @@ List<BalanceTrendPoint> balanceFutureTrendForRange(
     );
   }
 
-  // Gather scheduled/paused transactions due in [start..end]
+  // Gather scheduled one-off transactions due in [start..end] (recurring
+  // plans are expanded by forecastRecurringTransactions below).
   final futureTxs = state.transactions
       .where(
         (tx) =>
-            (tx.status == 'scheduled' || tx.status == 'paused') &&
+            tx.status == 'scheduled' &&
             tx.source != 'recurring' &&
+            (tx.recurrenceFrequency == null ||
+                tx.recurrenceFrequency == 'once') &&
             !tx.occurredAt.isBefore(rangeStart) &&
             !tx.occurredAt.isAfter(rangeEnd),
       )
@@ -470,16 +491,18 @@ int _includedTotalDelta(
   Set<String> accountIds, [
   String? targetCurrency,
 ]) {
+  final target = targetCurrency ?? state.preferences.displayCurrency;
   var delta = 0;
   if (accountIds.contains(transaction.accountId)) {
-    delta += convertMoneyForDisplay(
+    final converted = tryConvertMoney(
       state,
       Money(
         amountMinor: sourceDelta(transaction),
         currency: transaction.amount.currency,
       ),
-      targetCurrency,
-    ).amountMinor;
+      target,
+    );
+    if (converted != null) delta += converted.amountMinor;
   }
   if (transaction.counterAccountId != null &&
       accountIds.contains(transaction.counterAccountId)) {

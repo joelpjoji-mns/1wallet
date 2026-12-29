@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'ledger_codec.dart';
 import 'ledger_models.dart';
 
 /// Combines two complete wallets for the offline → Google "merge" choice.
@@ -119,6 +122,30 @@ List<T> _union<T>(List<T> base, List<T> extra, String Function(T) idOf) {
   ];
 }
 
+String _canonicalJson(Object? value) {
+  if (value is Map) {
+    final sortedKeys = value.keys.map((k) => k.toString()).toList()..sort();
+    final entries = <String, Object?>{
+      for (final key in sortedKeys) key: _canonicalValue(value[key]),
+    };
+    return jsonEncode(entries);
+  }
+  return jsonEncode(_canonicalValue(value));
+}
+
+Object? _canonicalValue(Object? value) {
+  if (value is Map) {
+    final sortedKeys = value.keys.map((k) => k.toString()).toList()..sort();
+    return <String, Object?>{
+      for (final key in sortedKeys) key: _canonicalValue(value[key]),
+    };
+  }
+  if (value is List) {
+    return value.map(_canonicalValue).toList();
+  }
+  return value;
+}
+
 /// Detects conflicting modifications to existing records/rules between [cloud]
 /// and [local] that an additive ID-union merge would otherwise overwrite with
 /// [cloud]'s copy silently.
@@ -135,12 +162,8 @@ List<String> detectLedgerMergeConflicts({
   for (final localAcc in local.accounts) {
     final cloudAcc = cloudAccounts[localAcc.id];
     if (cloudAcc == null) continue;
-    if (cloudAcc.name != localAcc.name ||
-        cloudAcc.currency.toUpperCase() != localAcc.currency.toUpperCase() ||
-        cloudAcc.openingBalance.amountMinor !=
-            localAcc.openingBalance.amountMinor ||
-        cloudAcc.isArchived != localAcc.isArchived ||
-        cloudAcc.isDeleted != localAcc.isDeleted) {
+    if (_canonicalJson(accountToJson(cloudAcc)) !=
+        _canonicalJson(accountToJson(localAcc))) {
       conflicts.add('account:${localAcc.id}');
     }
   }
@@ -149,15 +172,8 @@ List<String> detectLedgerMergeConflicts({
   for (final localTx in local.transactions) {
     final remoteTx = cloudTx[localTx.id];
     if (remoteTx == null) continue;
-    if (remoteTx.type != localTx.type ||
-        remoteTx.status != localTx.status ||
-        remoteTx.accountId != localTx.accountId ||
-        remoteTx.amount.amountMinor != localTx.amount.amountMinor ||
-        remoteTx.amount.currency.toUpperCase() !=
-            localTx.amount.currency.toUpperCase() ||
-        remoteTx.categoryId != localTx.categoryId ||
-        remoteTx.notes != localTx.notes ||
-        remoteTx.name != localTx.name) {
+    if (_canonicalJson(transactionToJson(remoteTx)) !=
+        _canonicalJson(transactionToJson(localTx))) {
       conflicts.add('transaction:${localTx.id}');
     }
   }
@@ -166,10 +182,60 @@ List<String> detectLedgerMergeConflicts({
   for (final localCat in local.categories) {
     final remoteCat = cloudCategories[localCat.id];
     if (remoteCat == null) continue;
-    if (remoteCat.name != localCat.name ||
-        remoteCat.kind != localCat.kind ||
-        remoteCat.isArchived != localCat.isArchived) {
+    if (_canonicalJson(categoryToJson(remoteCat)) !=
+        _canonicalJson(categoryToJson(localCat))) {
       conflicts.add('category:${localCat.id}');
+    }
+  }
+
+  final cloudRates = {
+    for (final r in cloud.exchangeRates)
+      '${r.base.toUpperCase()}->${r.quote.toUpperCase()}@${r.asOfDate.toUtc().toIso8601String()}':
+          r,
+  };
+  for (final localRate in local.exchangeRates) {
+    final key =
+        '${localRate.base.toUpperCase()}->${localRate.quote.toUpperCase()}@${localRate.asOfDate.toUtc().toIso8601String()}';
+    final remoteRate = cloudRates[key];
+    if (remoteRate != null &&
+        _canonicalJson(exchangeRateToJson(remoteRate)) !=
+            _canonicalJson(exchangeRateToJson(localRate))) {
+      conflicts.add('exchangeRate:$key');
+    }
+  }
+
+  final cloudCandidates = {for (final c in cloud.captureCandidates) c.id: c};
+  for (final localCandidate in local.captureCandidates) {
+    final remoteCandidate = cloudCandidates[localCandidate.id];
+    if (remoteCandidate != null &&
+        _canonicalJson(captureCandidateToJson(remoteCandidate)) !=
+            _canonicalJson(captureCandidateToJson(localCandidate))) {
+      conflicts.add('captureCandidate:${localCandidate.id}');
+    }
+  }
+
+  final cloudAutomation = {
+    for (final r in cloud.preferences.automationRules) r.id: r,
+  };
+  for (final localRule in local.preferences.automationRules) {
+    final remoteRule = cloudAutomation[localRule.id];
+    if (remoteRule != null &&
+        _canonicalJson(remoteRule.toJson()) !=
+            _canonicalJson(localRule.toJson())) {
+      conflicts.add('automationRule:${localRule.id}');
+    }
+  }
+
+  final cloudFuture = {
+    for (final r in cloud.preferences.futureGenerationRules ?? const [])
+      r.id: r,
+  };
+  for (final localRule in local.preferences.futureGenerationRules ?? const []) {
+    final remoteRule = cloudFuture[localRule.id];
+    if (remoteRule != null &&
+        _canonicalJson(remoteRule.toJson()) !=
+            _canonicalJson(localRule.toJson())) {
+      conflicts.add('futureRule:${localRule.id}');
     }
   }
 

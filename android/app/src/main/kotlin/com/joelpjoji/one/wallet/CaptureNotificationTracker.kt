@@ -14,7 +14,9 @@ object CaptureNotificationTracker {
     private const val DEDUPE_WINDOW_MS = 120_000L // 2 minutes
     private const val CLEANUP_WINDOW_MS = 300_000L // 5 minutes
     private const val SBN_DEDUPE_WINDOW_MS = 60_000L // 1 minute
-    private val NUMERIC_TOKEN_REGEX = Regex("[0-9][0-9.,]*")
+    private val NUMERIC_TOKEN_REGEX = Regex(
+        "[0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9][0-9.,]*",
+    )
     private val ZERO_DECIMAL_CURRENCY_REGEX = Regex(
         "\\b(?:JPY|KRW|VND|CLP|ISK|PYG|UGX|RWF|XAF|XOF|XPF|DJF|GNF|KMF|BIF|VUV)\\b",
         RegexOption.IGNORE_CASE,
@@ -147,6 +149,8 @@ object CaptureNotificationTracker {
         }
     }
 
+    internal fun minorUnitsForRaw(raw: String): Int = detectMinorUnits(raw)
+
     private fun detectMinorUnits(raw: String): Int = when {
         THREE_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) -> 3
         CNY_REGEX.containsMatchIn(raw) -> 2
@@ -156,7 +160,7 @@ object CaptureNotificationTracker {
 
     fun normalizeAmount(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
-        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.trimEnd('.', ',') ?: return null
+        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.replace(" ", "")?.trimEnd('.', ',') ?: return null
         if (token.isEmpty()) return null
 
         val minorDigits = detectMinorUnits(raw)
@@ -172,7 +176,7 @@ object CaptureNotificationTracker {
             }
             hasComma -> {
                 val parts = token.split(',')
-                if (parts.size == 2 && parts[1].length in 1..2 && minorDigits > 0) {
+                if (parts.size == 2 && parts[1].length in 1..minorDigits && minorDigits > 0) {
                     "${parts[0]}.${parts[1]}"
                 } else {
                     token.replace(",", "")
@@ -218,7 +222,7 @@ object CaptureNotificationTracker {
         if (creditMatch != null && debitMatch == null) return "credit"
         if (debitMatch != null && creditMatch == null) return "debit"
         if (creditMatch != null && debitMatch != null) {
-            val creditText = creditMatch.value.lowercase()
+            val creditText = creditMatch.value.lowercase(java.util.Locale.ROOT)
             if (creditText.contains("refund") || creditText.contains("revers") || creditText.contains("you")) {
                 return "credit"
             }

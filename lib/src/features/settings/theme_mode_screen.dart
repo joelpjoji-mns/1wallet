@@ -147,8 +147,8 @@ class ThemeModeScreen extends ConsumerWidget {
                 title: const Text('Surface contrast'),
                 subtitle: Text(
                   contrastPercent == 0
-                      ? 'Pure black · Cards match background'
-                      : '$contrastPercent% dark card elevation',
+                      ? 'Pure black in dark mode · Flat cards'
+                      : '$contrastPercent% card contrast',
                 ),
                 showChevron: true,
                 onTap: () => _open(
@@ -307,6 +307,8 @@ class ThemeLivePreview extends StatelessWidget {
     required this.islandOutlineOpacity,
     required this.fabOutlineThickness,
     required this.fabOutlineOpacity,
+    this.previewAccentColor,
+    this.previewCardColor,
     super.key,
   });
 
@@ -318,220 +320,229 @@ class ThemeLivePreview extends StatelessWidget {
   final double islandOutlineOpacity;
   final double fabOutlineThickness;
   final double fabOutlineOpacity;
+  final Color? previewAccentColor;
+  final Color? previewCardColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final customBorderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor(outlineOpacity.clamp(0.0, 1.0));
-    final islandBorderColor = (isDark ? Colors.white : scheme.outlineVariant)
+    final accent = previewAccentColor ?? scheme.primary;
+    final customBorderColor = (isDark ? Colors.white : Colors.black)
         .withAlphaFactor(
-          (islandOutlineOpacity * (isDark ? 0.20 : 1.0)).clamp(0.0, 1.0),
+          (outlineOpacity * (isDark ? 1.0 : 0.45)).clamp(0.0, 1.0),
         );
-    final fabBorderColor = scheme.primary.withAlphaFactor(
+    final islandBorderColor = (isDark ? Colors.white : Colors.black)
+        .withAlphaFactor((islandOutlineOpacity * 0.45).clamp(0.0, 1.0));
+    final fabBorderColor = accent.withAlphaFactor(
       (fabOutlineOpacity * (isDark ? 0.40 : 0.80)).clamp(0.0, 1.0),
     );
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        borderRadius: BorderRadius.circular(AppRadii.xl),
-        border: Border.all(
-          color: scheme.primary.withAlphaFactor(0.30),
-          width: 1.4,
+    return Semantics(
+      label: 'Theme live preview, $modeLabel mode, $contrastPercent% contrast',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: previewCardColor ?? theme.scaffoldBackgroundColor,
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+          border: Border.all(color: accent.withAlphaFactor(0.30), width: 1.4),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              Text(
-                'Live Preview',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxxs,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.primary.withAlphaFactor(0.16),
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                ),
-                child: Text(
-                  '$modeLabel · $contrastPercent% Depth · ${outlineThickness.toStringAsFixed(1)}px Border',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: scheme.primary,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                Text(
+                  'Live Preview',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-
-          // Mini account balance card (using actual surfaceContainerLow)
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(AppRadii.lg),
-              border: outlineThickness > 0
-                  ? Border.all(
-                      color: customBorderColor,
-                      width: outlineThickness,
-                    )
-                  : null,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    Text(
-                      'Total Balance',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs,
-                        vertical: AppSpacing.xxxs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withAlphaFactor(0.20),
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.trending_up_rounded,
-                            size: 14,
-                            color: scheme.primary,
-                          ),
-                          const SizedBox(width: AppSpacing.xxs),
-                          Text(
-                            '+12.4%',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                    vertical: AppSpacing.xxxs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withAlphaFactor(0.16),
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                  ),
                   child: Text(
-                    '\$12,450.00',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      color: scheme.onSurface,
+                    '$modeLabel · $contrastPercent% Depth · ${outlineThickness.toStringAsFixed(1)}px Border',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
                     ),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: AppSpacing.sm),
 
-          // Component & Island Bar live preview strip
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHigh.withAlphaFactor(
-                      isDark ? 0.35 : 0.65,
-                    ),
-                    borderRadius: BorderRadius.circular(AppRadii.lg),
-                    border:
-                        (islandOutlineThickness > 0 && islandOutlineOpacity > 0)
-                        ? Border.all(
-                            color: islandBorderColor,
-                            width: islandOutlineThickness,
-                          )
-                        : null,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+            // Mini account balance card (using actual surfaceContainerLow)
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                border: outlineThickness > 0
+                    ? Border.all(
+                        color: customBorderColor,
+                        width: outlineThickness,
+                      )
+                    : null,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
                     children: [
-                      Icon(Icons.home_rounded, size: 18, color: scheme.primary),
-                      Icon(
-                        Icons.receipt_long_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
+                      Text(
+                        'Total Balance',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                      Icon(
-                        Icons.calendar_month_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      Icon(
-                        Icons.wallet_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                          vertical: AppSpacing.xxxs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withAlphaFactor(0.20),
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.trending_up_rounded,
+                              size: 14,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: AppSpacing.xxs),
+                            Text(
+                              '+12.4%',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.primary,
-                  border: (fabOutlineThickness > 0 && fabOutlineOpacity > 0)
-                      ? Border.all(
-                          color: fabBorderColor,
-                          width: fabOutlineThickness,
-                        )
-                      : null,
-                  boxShadow: [
-                    BoxShadow(
-                      color: scheme.primary.withAlphaFactor(0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+                  const SizedBox(height: AppSpacing.xxs),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '\$12,450.00',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w900,
+                        color: scheme.onSurface,
+                      ),
                     ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.add_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+
+            // Component & Island Bar live preview strip
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh.withAlphaFactor(
+                        isDark ? 0.35 : 0.65,
+                      ),
+                      borderRadius: BorderRadius.circular(AppRadii.lg),
+                      border:
+                          (islandOutlineThickness > 0 &&
+                              islandOutlineOpacity > 0)
+                          ? Border.all(
+                              color: islandBorderColor,
+                              width: islandOutlineThickness,
+                            )
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Icon(
+                          Icons.home_rounded,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                        Icon(
+                          Icons.receipt_long_rounded,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        Icon(
+                          Icons.calendar_month_rounded,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        Icon(
+                          Icons.wallet_rounded,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.primary,
+                    border: (fabOutlineThickness > 0 && fabOutlineOpacity > 0)
+                        ? Border.all(
+                            color: fabBorderColor,
+                            width: fabOutlineThickness,
+                          )
+                        : null,
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.primary.withAlphaFactor(0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.add_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

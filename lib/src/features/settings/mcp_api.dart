@@ -638,9 +638,29 @@ class McpTokensState {
 }
 
 class McpTokensController extends StateNotifier<McpTokensState> {
-  McpTokensController(this._ref) : super(const McpTokensState());
+  McpTokensController(this._ref) : super(const McpTokensState()) {
+    _lastOwnerId = _currentOwnerId();
+    _ref.listen<AuthState>(authControllerProvider, (previous, next) {
+      final nextOwner = next.isLocalOnly ? null : next.user?.id;
+      if (nextOwner != _lastOwnerId) {
+        _lastOwnerId = nextOwner;
+        state = const McpTokensState();
+      }
+    });
+  }
 
   final Ref _ref;
+  String? _lastOwnerId;
+
+  String? _currentOwnerId() {
+    final auth = _ref.read(authControllerProvider);
+    return auth.isLocalOnly ? null : auth.user?.id;
+  }
+
+  void reset() {
+    _lastOwnerId = _currentOwnerId();
+    state = const McpTokensState();
+  }
 
   McpTokensApi get _api => _ref.read(mcpTokensApiProvider);
 
@@ -655,16 +675,33 @@ class McpTokensController extends StateNotifier<McpTokensState> {
     return reader();
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool clearRevealedToken = false}) async {
     final configErr = _api.configErrorMessage;
     if (configErr != null) {
-      state = state.copyWith(loading: false, loaded: true, error: configErr);
+      state = state.copyWith(
+        loading: false,
+        loaded: true,
+        error: configErr,
+        clearRevealedToken: clearRevealedToken,
+      );
       return;
     }
-    state = state.copyWith(loading: true, clearError: true);
+    final owner = _currentOwnerId();
+    final ownerChanged = owner != _lastOwnerId;
+    if (ownerChanged) {
+      _lastOwnerId = owner;
+      state = const McpTokensState(loading: true);
+    } else {
+      state = state.copyWith(
+        loading: true,
+        clearError: true,
+        clearRevealedToken: clearRevealedToken,
+      );
+    }
     try {
       final idToken = await _requireIdToken();
       final result = await _api.listTokens(idToken);
+      if (_currentOwnerId() != owner) return;
       state = state.copyWith(
         tokens: result.tokens,
         maxActiveTokens: result.maxActiveTokens,
@@ -674,8 +711,10 @@ class McpTokensController extends StateNotifier<McpTokensState> {
         clearError: true,
       );
     } on McpApiException catch (e) {
+      if (_currentOwnerId() != owner) return;
       state = state.copyWith(loading: false, loaded: true, error: e.message);
     } catch (e) {
+      if (_currentOwnerId() != owner) return;
       state = state.copyWith(loading: false, loaded: true, error: e.toString());
     }
   }
@@ -687,6 +726,7 @@ class McpTokensController extends StateNotifier<McpTokensState> {
     int? expiresInDays,
     DateTime? expiresAt,
   }) async {
+    final owner = _currentOwnerId();
     state = state.copyWith(submitting: true, clearError: true);
     try {
       final idToken = await _requireIdToken();
@@ -698,6 +738,7 @@ class McpTokensController extends StateNotifier<McpTokensState> {
         expiresInDays: expiresInDays,
         expiresAt: expiresAt,
       );
+      if (_currentOwnerId() != owner) return null;
       state = state.copyWith(
         tokens: [created.record, ...state.tokens],
         submitting: false,
@@ -707,9 +748,11 @@ class McpTokensController extends StateNotifier<McpTokensState> {
       );
       return created;
     } on McpApiException catch (e) {
+      if (_currentOwnerId() != owner) return null;
       state = state.copyWith(submitting: false, error: e.message);
       return null;
     } catch (e) {
+      if (_currentOwnerId() != owner) return null;
       state = state.copyWith(submitting: false, error: e.toString());
       return null;
     }

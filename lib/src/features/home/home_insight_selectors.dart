@@ -1,6 +1,9 @@
 import '../../data/ledger_models.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../utils/date_range_utils.dart' show calendarDaysBetween;
 import '../../utils/recurrence_utils.dart';
+
+export '../../utils/date_range_utils.dart' show calendarDaysBetween;
 
 /// Pinned salary plan id for the Payday widget, stored alongside the other
 /// per-widget settings in `LedgerPreferences.homeWidgetFilters`.
@@ -25,13 +28,6 @@ const _inactiveStatuses = {'scheduled', 'paused', 'void', 'finished'};
 DateTime _dateOnly(DateTime value) {
   final local = value.toLocal();
   return DateTime(local.year, local.month, local.day);
-}
-
-/// Calendar-day difference that ignores daylight-saving hour shifts.
-int calendarDaysBetween(DateTime from, DateTime to) {
-  final a = DateTime.utc(from.year, from.month, from.day);
-  final b = DateTime.utc(to.year, to.month, to.day);
-  return b.difference(a).inDays;
 }
 
 bool _accountUsable(Account? account) =>
@@ -234,15 +230,17 @@ PaydayInfo? paydayInfo(LedgerState state, {DateTime? now}) {
   );
   Money? left;
   if (account != null) {
-    final balance = convertMoneyForDisplay(
+    final balance = tryConvertMoney(
       state,
       accountBalance(state, account),
       displayCurrency,
     );
-    left = Money(
-      amountMinor: balance.amountMinor - billsTotalMinor,
-      currency: displayCurrency,
-    );
+    if (balance != null) {
+      left = Money(
+        amountMinor: balance.amountMinor - billsTotalMinor,
+        currency: displayCurrency,
+      );
+    }
   }
 
   return PaydayInfo(
@@ -285,15 +283,24 @@ List<PaydayBill> paydayBillsBefore(
       final due = _dateOnly(cursor);
       if (!due.isBefore(payday)) break;
       if (!_planRunsOn(plan, due, posted)) break;
+      final converted = tryConvertMoney(
+        state,
+        plan.amount.copyWith(amountMinor: plan.amount.amountMinor.abs()),
+        displayCurrency,
+      );
+      if (converted == null) {
+        posted++;
+        if (!_isRecurring(plan)) break;
+        final next = advanceTransactionRecurrence(cursor, plan);
+        if (!next.isAfter(cursor)) break;
+        cursor = next;
+        continue;
+      }
       bills.add(
         PaydayBill(
           name: planDisplayName(state, plan),
           dueDate: due,
-          amount: convertMoneyForDisplay(
-            state,
-            plan.amount.copyWith(amountMinor: plan.amount.amountMinor.abs()),
-            displayCurrency,
-          ),
+          amount: converted,
           planId: plan.id,
         ),
       );
@@ -311,11 +318,13 @@ List<PaydayBill> paydayBillsBefore(
     if (coveredCards.contains(card.status.account.id)) continue;
     if (card.status.isPaid || card.owed.amountMinor <= 0) continue;
     if (!_dateOnly(card.status.dueDate).isBefore(payday)) continue;
+    final converted = tryConvertMoney(state, card.owed, displayCurrency);
+    if (converted == null) continue;
     bills.add(
       PaydayBill(
         name: card.status.account.name,
         dueDate: _dateOnly(card.status.dueDate),
-        amount: convertMoneyForDisplay(state, card.owed, displayCurrency),
+        amount: converted,
         cardAccountId: card.status.account.id,
       ),
     );
@@ -418,6 +427,11 @@ CategorySpikeResult categorySpikes(
     final totals = <String, int>{};
     for (final t in state.transactions) {
       if (_inactiveStatuses.contains(t.status)) continue;
+      if (!t.isExcludedFromReports && isHiddenInterest(state, t)) continue;
+      final account = accountById(state, t.accountId);
+      if (account == null || account.isDeleted || !account.includeInReports) {
+        continue;
+      }
       final isSpend = _spendTypes.contains(t.type);
       final isRefund = t.type == 'refund';
       if (!isSpend && !isRefund) continue;
@@ -426,12 +440,14 @@ CategorySpikeResult categorySpikes(
       }
       final category = categoryById(state, t.categoryId);
       if (category == null) continue;
-      final root = rootCategoryFor(state, category);
-      final amount = convertMoneyForDisplay(
+      final converted = tryConvertMoney(
         state,
         t.amount.copyWith(amountMinor: t.amount.amountMinor.abs()),
         displayCurrency,
-      ).amountMinor;
+      );
+      if (converted == null) continue;
+      final root = rootCategoryFor(state, category);
+      final amount = converted.amountMinor;
       totals[root.id] = (totals[root.id] ?? 0) + (isSpend ? amount : -amount);
     }
     totals.updateAll((_, value) => value < 0 ? 0 : value);

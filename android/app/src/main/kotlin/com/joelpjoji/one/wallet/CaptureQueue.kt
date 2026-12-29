@@ -69,13 +69,21 @@ object CaptureQueue {
         lowercase: Boolean = true,
     ): List<String> {
         if (!settings.has(key)) return fallback
-        val values = settings.getJSONArray(key)
-        return (0 until values.length()).map {
-            val value = values.get(it)
-            require(value is String) { "Invalid capture word list" }
-            val trimmed = value.trim()
-            if (lowercase) trimmed.lowercase() else trimmed
-        }.filter { it.isNotEmpty() }
+        return try {
+            val values = settings.getJSONArray(key)
+            val result = mutableListOf<String>()
+            for (i in 0 until values.length()) {
+                val value = values.get(i)
+                if (value !is String) continue
+                val trimmed = value.trim()
+                if (trimmed.isEmpty()) continue
+                result.add(if (lowercase) trimmed.lowercase(java.util.Locale.ROOT) else trimmed)
+            }
+            result
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Invalid word list for $key: ${error.javaClass.simpleName}")
+            fallback
+        }
     }
     fun configure(context: Context, owner: String?, settings: String? = null) {
         val db = database(context)

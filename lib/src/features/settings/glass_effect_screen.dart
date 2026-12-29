@@ -118,12 +118,17 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   void _selectFinish(AppGlassFinish finish) {
     HapticFeedback.selectionClick();
+    final targetDefault = GlassComponentOptics.defaultFor(_selectedTarget);
     final targetBlur =
         (finish == AppGlassFinish.clear &&
             _selectedTarget == GlassComponentTarget.fab)
         ? 1.0
+        : finish == AppGlassFinish.regular
+        ? targetDefault.blur
         : finish.defaultBlur;
-    final targetOpacity = finish.defaultBackgroundOpacity;
+    final targetOpacity = finish == AppGlassFinish.regular
+        ? targetDefault.backgroundOpacity
+        : finish.defaultBackgroundOpacity;
     setState(() {
       _currentFinish = finish;
       _blur = targetBlur;
@@ -525,13 +530,18 @@ class GlassOpticsSliderTile extends StatelessWidget {
               overlayColor: scheme.primary.withAlphaFactor(0.15),
               trackHeight: 4,
             ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
+            child: Semantics(
+              label: title,
+              value: valueDisplay,
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                semanticFormatterCallback: (_) => valueDisplay,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
             ),
           ),
         ],
@@ -953,13 +963,9 @@ class LiveGlassPreview extends StatelessWidget {
         const AppThemeCustomization();
     final borderWidth = custom.islandOutlineThickness;
     final hasIslandBorder = borderWidth > 0 && custom.islandOutlineOpacity > 0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withValues(
-          alpha: (custom.islandOutlineOpacity * (isDark ? 0.45 : 1.0)).clamp(
-            0.0,
-            1.0,
-          ),
-        );
+    final borderColor = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: (custom.islandOutlineOpacity * 0.45).clamp(0.0, 1.0),
+    );
     final pillRadius = BorderRadius.circular(30);
 
     return g1455.GlassSurface(
@@ -1054,7 +1060,7 @@ class LiveGlassPreview extends StatelessWidget {
           height: 64,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: fabBorderWidth > 0
+            border: fabBorderWidth > 0 && custom.fabOutlineOpacity > 0
                 ? Border.all(color: fabBorderColor, width: fabBorderWidth)
                 : null,
             gradient: LinearGradient(
@@ -1095,8 +1101,9 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final menuRadius = BorderRadius.circular(16);
 
     return g1455.GlassSurface(
@@ -1163,10 +1170,11 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final toolbarRadius = BorderRadius.circular(18);
-    final stacked = MediaQuery.textScalerOf(context).scale(12) > 12 * 1.2;
+    final stacked = MediaQuery.textScalerOf(context).scale(12) >= 12 * 1.2;
     final segments = [
       _toolbarSegment('All', true, centered: !stacked),
       _toolbarSegment('Income', false, centered: !stacked),
@@ -1255,8 +1263,9 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final cardRadius = BorderRadius.circular(20);
 
     return g1455.GlassSurface(

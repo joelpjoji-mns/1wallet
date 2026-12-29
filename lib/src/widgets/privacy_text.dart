@@ -66,8 +66,21 @@ class PrivacyText extends ConsumerWidget {
     final hidden = ref.watch(
       ledgerProvider.select((state) => state.preferences.privacyModeEnabled),
     );
+    if (hidden) {
+      return Semantics(
+        label: 'Amount hidden',
+        excludeSemantics: true,
+        child: Text(
+          mask ?? maskAmountDigits(text),
+          style: style,
+          textAlign: textAlign,
+          overflow: overflow,
+          maxLines: maxLines,
+        ),
+      );
+    }
     return Text(
-      hidden ? (mask ?? maskAmountDigits(text)) : text,
+      text,
       style: style,
       textAlign: textAlign,
       overflow: overflow,

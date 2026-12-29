@@ -44,7 +44,7 @@ class AddRecordTypeTabs extends StatelessWidget {
         ];
         final colors = [
           scheme.error,
-          scheme.tertiary,
+          scheme.positive,
           scheme.primary,
           scheme.primary,
         ];
@@ -117,7 +117,7 @@ class AddRecordTypeTabs extends StatelessWidget {
                   Icon(
                     Icons.arrow_downward_rounded,
                     size: 16,
-                    color: scheme.tertiary,
+                    color: scheme.positive,
                   ),
                   const SizedBox(width: AppSpacing.xxs),
                   Text(
@@ -127,7 +127,7 @@ class AddRecordTypeTabs extends StatelessWidget {
                           ? FontWeight.w700
                           : FontWeight.w600,
                       color: selectedIndex == 1
-                          ? scheme.tertiary
+                          ? scheme.positive
                           : scheme.onSurfaceVariant,
                     ),
                   ),

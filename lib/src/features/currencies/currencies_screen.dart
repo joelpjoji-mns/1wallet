@@ -125,6 +125,31 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
                     direction: currency == state.preferences.baseCurrency
                         ? DismissDirection.none
                         : DismissDirection.endToStart,
+                    confirmDismiss: (_) async {
+                      final inUse =
+                          state.accounts.any(
+                            (a) =>
+                                !a.isDeleted &&
+                                a.currency.toUpperCase() ==
+                                    currency.toUpperCase(),
+                          ) ||
+                          state.transactions.any(
+                            (t) =>
+                                t.amount.currency.toUpperCase() ==
+                                    currency.toUpperCase() ||
+                                t.originalAmount?.currency.toUpperCase() ==
+                                    currency.toUpperCase(),
+                          );
+                      if (!inUse) return true;
+                      return showAppConfirmDialog(
+                        context,
+                        title: 'Remove $currency?',
+                        message:
+                            '$currency is used by existing accounts or transactions. Removing it only hides it from enabled currencies.',
+                        confirmLabel: 'Remove',
+                        destructive: true,
+                      );
+                    },
                     onDismissed: (_) {
                       ref
                           .read(ledgerProvider.notifier)
@@ -350,7 +375,15 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
         currency,
         state.preferences.baseCurrency,
       );
-      if (rate != null) controller.text = rate.rate.toString();
+      if (rate != null) {
+        final raw = rate.rate.toString();
+        controller.text = raw.contains('e') || raw.contains('E')
+            ? rate.rate
+                  .toStringAsFixed(10)
+                  .replaceAll(RegExp(r'0+$'), '')
+                  .replaceAll(RegExp(r'\.$'), '')
+            : raw;
+      }
 
       final result = await showDialog<String>(
         context: context,
@@ -379,7 +412,7 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
 
       if (result != null && result.isNotEmpty) {
         final value = double.tryParse(result.replaceAll(',', ''));
-        if (value != null && value > 0) {
+        if (value != null && value.isFinite && value > 0) {
           await ref
               .read(ledgerProvider.notifier)
               .setExchangeRate(

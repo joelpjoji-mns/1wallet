@@ -207,6 +207,9 @@ Future<LedgerState> decodeBackup(
     saltText,
   ));
   final ledger = await compute(decodeLedgerArchive, archive);
+  if (!rewrapForImport) {
+    return ledger;
+  }
   return _rewrapFields(
     ledger,
     exporting: false,

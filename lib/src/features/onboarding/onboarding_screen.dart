@@ -347,6 +347,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (error, stack) {
       debugPrint('Could not finish setup: ${error.runtimeType}');
       debugPrintStack(stackTrace: stack);
+      if (mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Could not finish setup',
+          message: 'Something went wrong while saving your wallet. Please try again.',
+          confirmLabel: 'OK',
+          showCancel: false,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isFinishing = false);
     }

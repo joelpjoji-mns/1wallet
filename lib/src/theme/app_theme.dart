@@ -417,8 +417,9 @@ abstract final class AppTheme {
                   ),
         );
 
-    final customBorderColor = (dark ? Colors.white : scheme.outlineVariant)
-        .withValues(alpha: outlineOpacity.clamp(0.0, 1.0));
+    final customBorderColor = (dark ? Colors.white : Colors.black).withValues(
+      alpha: (outlineOpacity * (dark ? 1.0 : 0.45)).clamp(0.0, 1.0),
+    );
     final customBorderSide = outlineThickness > 0
         ? BorderSide(color: customBorderColor, width: outlineThickness)
         : BorderSide.none;

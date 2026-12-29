@@ -63,15 +63,23 @@ class SettingsProfileSection extends StatelessWidget {
                     ),
                     if (onEditName != null) ...[
                       const SizedBox(width: AppSpacing.xxs),
-                      InkWell(
-                        onTap: onEditName,
-                        borderRadius: BorderRadius.circular(AppRadii.sm),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.xxxs),
-                          child: Icon(
-                            Icons.edit_outlined,
-                            size: 16,
-                            color: theme.colorScheme.onSurfaceVariant,
+                      Semantics(
+                        button: true,
+                        label: 'Edit display name',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          onTap: onEditName,
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(
+                              child: Icon(
+                                Icons.edit_outlined,
+                                size: 16,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -233,14 +241,22 @@ class SettingsPreferencesSection extends StatelessWidget {
           leading: const Icon(Icons.calendar_today_outlined),
           title: const Text('Month starts on day'),
           subtitle: startDayValidationError != null
-              ? Text(
-                  startDayValidationError!,
-                  style: TextStyle(color: theme.colorScheme.error),
+              ? Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    startDayValidationError!,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
                 )
               : null,
-          trailing: SizedBox(
-            width: 48,
-            height: 32,
+          trailing: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: 52,
+              maxWidth: MediaQuery.textScalerOf(context)
+                  .scale(56)
+                  .clamp(56.0, 96.0),
+              minHeight: 40,
+            ),
             child: Semantics(
               label: 'Month start day, 1 to 28',
               child: TextField(
@@ -253,7 +269,10 @@ class SettingsPreferencesSection extends StatelessWidget {
                 ],
                 decoration: const InputDecoration(
                   isDense: true,
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xxs,
+                    vertical: AppSpacing.xxs,
+                  ),
                   border: OutlineInputBorder(),
                 ),
                 onChanged: onStartDayChanged,

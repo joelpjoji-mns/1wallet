@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../design/tokens.dart';
+import '../utils/secure_clipboard.dart';
 
 class CreditCardView extends StatelessWidget {
   final String cardNumber;
@@ -33,7 +34,9 @@ class CreditCardView extends StatelessWidget {
 
   void _copyToClipboard(BuildContext context, String text, String label) {
     if (text.isEmpty || text == '***' || text.contains('****')) return;
-    Clipboard.setData(ClipboardData(text: text.replaceAll(RegExp(r'\s+'), '')));
+    unawaited(
+      SecureClipboard.copySensitive(text.replaceAll(RegExp(r'\s+'), '')),
+    );
   }
 
   /// Contrast colour for text/icons drawn on the user-chosen card colour.
@@ -63,17 +66,25 @@ class CreditCardView extends StatelessWidget {
     if (!isUnlocked || text.isEmpty || text == '***' || text.contains('****')) {
       return const SizedBox.shrink();
     }
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        onTap: () => _copyToClipboard(context, text, label),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xxs),
-          child: Icon(
-            Icons.copy_rounded,
-            color: color ?? _foreground.withValues(alpha: 0.7),
-            size: 16,
+    return Semantics(
+      button: true,
+      label: 'Copy $label',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          onTap: () => _copyToClipboard(context, text, label),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Icon(
+                Icons.copy_rounded,
+                color: color ?? _foreground.withValues(alpha: 0.7),
+                size: 16,
+              ),
+            ),
           ),
         ),
       ),
@@ -109,12 +120,18 @@ class CreditCardView extends StatelessWidget {
     final foreground = _foreground;
     final mutedForeground = foreground.withValues(alpha: 0.54);
 
+    final last4 = cardNumber.isNotEmpty
+        ? cardNumber.substring(math.max(0, cardNumber.length - 4))
+        : '0000';
+    final numberSemanticLabel = isUnlocked
+        ? '${type == 'bank' ? 'Account' : 'Card'} number $displayNumber'
+        : '${type == 'bank' ? 'Account' : 'Card'} ending in $last4';
     return Container(
       width: 400,
       constraints: const BoxConstraints(minHeight: 230),
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
         gradient: LinearGradient(
           colors: [gradientStart, gradientEnd],
           begin: Alignment.topLeft,
@@ -152,15 +169,21 @@ class CreditCardView extends StatelessWidget {
                             'VALID THRU',
                             style: TextStyle(
                               color: mutedForeground,
-                              fontSize: 8,
+                              fontSize: 10,
                             ),
                           ),
-                          Text(
-                            displayExpiry,
-                            style: TextStyle(
-                              color: foreground,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                          Semantics(
+                            label: isUnlocked
+                                ? 'Expiry $displayExpiry'
+                                : 'Expiry hidden',
+                            excludeSemantics: true,
+                            child: Text(
+                              displayExpiry,
+                              style: TextStyle(
+                                color: foreground,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
@@ -181,18 +204,25 @@ class CreditCardView extends StatelessWidget {
                       if (type == 'bank')
                         Text(
                           'ACCOUNT NO.',
-                          style: TextStyle(color: mutedForeground, fontSize: 8),
-                        ),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          displayNumber,
                           style: TextStyle(
-                            color: foreground,
-                            fontSize: 22,
-                            letterSpacing: 2,
-                            fontWeight: FontWeight.w700,
+                            color: mutedForeground,
+                            fontSize: 10,
+                          ),
+                        ),
+                      Semantics(
+                        label: numberSemanticLabel,
+                        excludeSemantics: true,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            displayNumber,
+                            style: TextStyle(
+                              color: foreground,
+                              fontSize: 22,
+                              letterSpacing: 2,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -216,7 +246,7 @@ class CreditCardView extends StatelessWidget {
                     children: [
                       Text(
                         type == 'bank' ? 'ACCOUNT HOLDER' : 'CARD HOLDER',
-                        style: TextStyle(color: mutedForeground, fontSize: 8),
+                        style: TextStyle(color: mutedForeground, fontSize: 10),
                       ),
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -252,15 +282,21 @@ class CreditCardView extends StatelessWidget {
                                   entry.key,
                                   style: TextStyle(
                                     color: mutedForeground,
-                                    fontSize: 8,
+                                    fontSize: 10,
                                   ),
                                 ),
-                                Text(
-                                  entry.value,
-                                  style: TextStyle(
-                                    color: foreground,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
+                                Semantics(
+                                  label: isUnlocked
+                                      ? '${entry.key} ${entry.value}'
+                                      : '${entry.key} hidden',
+                                  excludeSemantics: true,
+                                  child: Text(
+                                    entry.value,
+                                    style: TextStyle(
+                                      color: foreground,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],

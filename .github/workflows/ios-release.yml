@@ -57,14 +57,21 @@ jobs:
           xcode-version: latest-stable
 
       - name: Validate release signing secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}
+          APP_STORE_CONNECT_API_KEY_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_PRIVATE_KEY }}
         run: |
           missing=()
-          [ -z "${{ secrets.APPLE_TEAM_ID }}" ] && missing+=("APPLE_TEAM_ID")
-          [ -z "${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}" ] && missing+=("IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64")
-          [ -z "${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}" ] && missing+=("IOS_DISTRIBUTION_CERTIFICATE_PASSWORD")
-          [ -z "${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}" ] && missing+=("APP_STORE_CONNECT_API_KEY_ISSUER_ID")
-          [ -z "${{ secrets.APP_STORE_CONNECT_API_KEY_KEY_ID }}" ] && missing+=("APP_STORE_CONNECT_API_KEY_KEY_ID")
-          [ -z "${{ secrets.APP_STORE_CONNECT_API_KEY_PRIVATE_KEY }}" ] && missing+=("APP_STORE_CONNECT_API_KEY_PRIVATE_KEY")
+          [ -z "$APPLE_TEAM_ID" ] && missing+=("APPLE_TEAM_ID")
+          [ -z "$IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64" ] && missing+=("IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64")
+          [ -z "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" ] && missing+=("IOS_DISTRIBUTION_CERTIFICATE_PASSWORD")
+          [ -z "$APP_STORE_CONNECT_API_KEY_ISSUER_ID" ] && missing+=("APP_STORE_CONNECT_API_KEY_ISSUER_ID")
+          [ -z "$APP_STORE_CONNECT_API_KEY_KEY_ID" ] && missing+=("APP_STORE_CONNECT_API_KEY_KEY_ID")
+          [ -z "$APP_STORE_CONNECT_API_KEY_PRIVATE_KEY" ] && missing+=("APP_STORE_CONNECT_API_KEY_PRIVATE_KEY")
           if [ ${#missing[@]} -ne 0 ]; then
             echo "::error::Missing required repository secret(s): ${missing[*]}. Configure them in repo Settings > Secrets before running this workflow."
             exit 1
@@ -175,6 +182,7 @@ jobs:
           key_dir="$RUNNER_TEMP/private_keys"
           mkdir -p "$key_dir"
           key_path="$key_dir/AuthKey_${API_KEY_KEY_ID}.p8"
+          trap 'rm -f "$key_path"' EXIT
           printf '%s' "$API_KEY_PRIVATE_KEY" > "$key_path"
           chmod 600 "$key_path"
 

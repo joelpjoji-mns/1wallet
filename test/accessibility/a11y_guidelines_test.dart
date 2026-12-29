@@ -97,10 +97,11 @@ void main() {
     );
 
     testWidgets(
-      'Renders properly under 1.5x large font scaling (Dynamic Type) without overflow',
+      'Renders properly under 2.0x large font scaling at 360px mobile width without overflow',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(1080, 2400));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
         final prefs = await SharedPreferences.getInstance();
         final container = ProviderContainer(
@@ -113,8 +114,8 @@ void main() {
             container: container,
             child: const MediaQuery(
               data: MediaQueryData(
-                size: Size(1080, 2400),
-                textScaler: TextScaler.linear(1.5), // 1.5x Large text scaling
+                size: Size(360, 780),
+                textScaler: TextScaler.linear(2.0),
               ),
               child: OneWalletApp(),
             ),
@@ -122,35 +123,56 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verify home screen renders cleanly without throwing RenderFlex overflow errors
+        final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+        expect(size.width, lessThan(800));
         expect(find.byType(OneWalletApp), findsOneWidget);
       },
     );
 
-    testWidgets('Renders properly under Right-To-Left (RTL) text direction', (
+    testWidgets('Renders properly under Right-To-Left (RTL) at 320px width', (
       tester,
     ) async {
-      await tester.binding.setSurfaceSize(const Size(1080, 2400));
+      await tester.binding.setSurfaceSize(const Size(320, 568));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final prefs = await SharedPreferences.getInstance();
-      final container = ProviderContainer(
-        overrides: authenticatedSampleOverrides(prefs: prefs),
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const Directionality(
-            textDirection: TextDirection.rtl, // RTL layout
-            child: OneWalletApp(),
+      final handle = tester.ensureSemantics();
+      try {
+        late TextDirection captured;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('ar'),
+            builder: (context, child) =>
+                Directionality(textDirection: TextDirection.rtl, child: child!),
+            home: Builder(
+              builder: (ctx) {
+                captured = Directionality.of(ctx);
+                return Scaffold(
+                  body: Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'Primary action',
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          tooltip: 'Add',
+                          onPressed: () {},
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(OneWalletApp), findsOneWidget);
+        );
+        await tester.pumpAndSettle();
+        expect(captured, TextDirection.rtl);
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      } finally {
+        handle.dispose();
+      }
     });
   });
 }

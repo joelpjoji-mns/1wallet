@@ -50,9 +50,12 @@ g1455.GlassFinish resolveGlassFinish(
 
   final resolvedRim = specularAlpha <= 0
       ? Colors.transparent
-      : isDark
-      ? Color.fromRGBO(255, 255, 255, (specularAlpha * 0.5).clamp(0.01, 0.95))
-      : Color.fromRGBO(0, 0, 0, (specularAlpha * 0.5).clamp(0.01, 0.95));
+      : Color.fromRGBO(
+          255,
+          255,
+          255,
+          (specularAlpha * (isDark ? 0.5 : 0.65)).clamp(0.01, 0.95),
+        );
 
   return switch (optics.finish) {
     AppGlassFinish.regular =>
@@ -61,16 +64,16 @@ g1455.GlassFinish resolveGlassFinish(
       ).copyWith(
         blurSigmaLogical: blur,
         tint: isDark
-            ? Color.fromRGBO(255, 255, 255, fillAlpha.clamp(0.01, 0.90))
-            : Color.fromRGBO(0, 0, 0, (fillAlpha * 0.7).clamp(0.01, 0.90)),
+            ? Color.fromRGBO(29, 29, 32, fillAlpha.clamp(0.01, 0.90))
+            : Color.fromRGBO(252, 252, 252, fillAlpha.clamp(0.01, 0.90)),
         rim: resolvedRim,
         optics: glassOptics,
       ),
     AppGlassFinish.clear => g1455.GlassFinish.clear.copyWith(
       blurSigmaLogical: blur,
       tint: isDark
-          ? Color.fromRGBO(255, 255, 255, fillAlpha.clamp(0.0, 0.90))
-          : Color.fromRGBO(0, 0, 0, (fillAlpha * 0.7).clamp(0.0, 0.90)),
+          ? Color.fromRGBO(29, 29, 32, fillAlpha.clamp(0.0, 0.90))
+          : Color.fromRGBO(252, 252, 252, fillAlpha.clamp(0.0, 0.90)),
       rim: resolvedRim,
       optics: glassOptics,
     ),
@@ -360,22 +363,41 @@ final ledgerProvider = StateNotifierProvider<LedgerController, LedgerState>((
     final nextUser = next.user;
     if (nextUser != null) {
       unawaited(
-        controller.setActiveUser(
-          LedgerUserIdentity(
-            userId: nextUser.id,
-            displayName: nextUser.displayName,
-            email: nextUser.email,
-          ),
-        ),
+        controller
+            .setActiveUser(
+              LedgerUserIdentity(
+                userId: nextUser.id,
+                displayName: nextUser.displayName,
+                email: nextUser.email,
+              ),
+            )
+            .catchError((_) {}, test: (e) => e is StaleLedgerSessionException),
       );
     } else if (next.isLocalOnly) {
       if (previous?.isLocalOnly != true) {
-        unawaited(controller.setActiveUser(LedgerUserIdentity.localOwner));
+        unawaited(
+          controller
+              .setActiveUser(LedgerUserIdentity.localOwner)
+              .catchError(
+                (_) {},
+                test: (e) => e is StaleLedgerSessionException,
+              ),
+        );
       }
     } else if (previous?.user != null) {
-      unawaited(controller.clearSessionOnSignOut());
+      unawaited(
+        controller.clearSessionOnSignOut().catchError(
+          (_) {},
+          test: (e) => e is StaleLedgerSessionException,
+        ),
+      );
     } else if (previous?.isLocalOnly == true) {
-      unawaited(controller.releaseLocalOwner());
+      unawaited(
+        controller.releaseLocalOwner().catchError(
+          (_) {},
+          test: (e) => e is StaleLedgerSessionException,
+        ),
+      );
     }
   });
   return controller;
@@ -486,41 +508,103 @@ class LedgerRepository {
   Future<void> save(LedgerState state) async {
     final payload = await foundation.compute(encodeLocalLedgerSnapshot, state);
 
-    // Persist the atomic mirror file first so a disk-full failure never leaves
-    // SharedPreferences ahead of disk (breaking rollback on upgrade/migration).
+    // Keep a rollback copy of the existing mirror file so if SharedPreferences
+    // rejects or throws, the mirror file is restored instead of drifting ahead.
     final file = await (localFile?.call() ?? _getLocalLedgerFile());
+    File? backupFile;
+    var wroteMirror = false;
     if (file != null) {
       try {
         final tempFile = File('${file.path}.tmp');
         await tempFile.writeAsString(payload, flush: true);
+        if (await file.exists()) {
+          backupFile = File('${file.path}.bak');
+          if (await backupFile.exists()) {
+            await backupFile.delete();
+          }
+          await file.rename(backupFile.path);
+        }
         await tempFile.rename(file.path);
+        wroteMirror = true;
       } catch (e) {
+        if (backupFile != null &&
+            !await file.exists() &&
+            await backupFile.exists()) {
+          try {
+            await backupFile.rename(file.path);
+          } catch (_) {}
+        }
         debugPrint('Failed to write atomic local ledger file: $e');
         rethrow;
       }
     }
 
-    final preferences = await SharedPreferences.getInstance();
-    if (!await preferences.setString(_ledgerStorageKey, payload)) {
-      throw StateError('Could not persist the local wallet.');
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!await preferences.setString(_ledgerStorageKey, payload)) {
+        throw StateError('Could not persist the local wallet.');
+      }
+    } catch (_) {
+      if (file != null && wroteMirror) {
+        try {
+          if (backupFile != null && await backupFile.exists()) {
+            await backupFile.rename(file.path);
+          } else if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (rollbackError) {
+          debugPrint('Failed to roll back local ledger mirror: $rollbackError');
+        }
+      }
+      rethrow;
+    }
+
+    if (backupFile != null && await backupFile.exists()) {
+      try {
+        await backupFile.delete();
+      } catch (_) {}
     }
   }
 
   Future<void> clear() async {
     final file = await (localFile?.call() ?? _getLocalLedgerFile());
+    File? pendingDelete;
     if (file != null && await file.exists()) {
       try {
-        await file.delete();
+        pendingDelete = File('${file.path}.del');
+        if (await pendingDelete.exists()) {
+          await pendingDelete.delete();
+        }
+        await file.rename(pendingDelete.path);
       } catch (error) {
         if (error is! PathNotFoundException) {
           debugPrint('Could not delete the local wallet file: $error');
           rethrow;
         }
+        pendingDelete = null;
       }
     }
-    final preferences = await SharedPreferences.getInstance();
-    if (!await preferences.remove(_ledgerStorageKey)) {
-      throw StateError('Could not clear the local wallet.');
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!await preferences.remove(_ledgerStorageKey)) {
+        throw StateError('Could not clear the local wallet.');
+      }
+    } catch (_) {
+      if (file != null &&
+          pendingDelete != null &&
+          await pendingDelete.exists()) {
+        try {
+          await pendingDelete.rename(file.path);
+        } catch (rollbackError) {
+          debugPrint('Failed to restore local ledger mirror: $rollbackError');
+        }
+      }
+      rethrow;
+    }
+    if (pendingDelete != null && await pendingDelete.exists()) {
+      try {
+        await pendingDelete.delete();
+      } catch (_) {}
     }
   }
 }
@@ -548,11 +632,29 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
   }
 
   // 1. Build initial history count for auto-posting
+  bool countsTowardRecurrenceLimit(TransactionRecord t) =>
+      t.status != 'scheduled' &&
+      t.status != 'paused' &&
+      t.status != 'finished' &&
+      t.status != 'void';
+  bool sameCalendarDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+  bool hasOccurrenceOnDate(String planId, DateTime date, String autoId) =>
+      ledger.transactions.any(
+        (t) =>
+            t.id == autoId ||
+            (t.originalTransactionId == planId &&
+                sameCalendarDay(t.occurredAt, date)),
+      ) ||
+      newAutoPosted.any(
+        (t) =>
+            t.id == autoId ||
+            (t.originalTransactionId == planId &&
+                sameCalendarDay(t.occurredAt, date)),
+      );
   final Map<String, int> initialHistoryCount = {};
   for (final t in updatedTransactions) {
-    if (t.originalTransactionId != null &&
-        t.status != 'scheduled' &&
-        t.status != 'void') {
+    if (t.originalTransactionId != null && countsTowardRecurrenceLimit(t)) {
       initialHistoryCount[t.originalTransactionId!] =
           (initialHistoryCount[t.originalTransactionId!] ?? 0) + 1;
     }
@@ -567,14 +669,40 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
           final dateStr =
               '${scheduled.occurredAt.year}${scheduled.occurredAt.month.toString().padLeft(2, '0')}${scheduled.occurredAt.day.toString().padLeft(2, '0')}';
           final autoId = '${scheduled.id}-auto-$dateStr';
-          final alreadyExists = ledger.transactions.any((t) => t.id == autoId);
-          if (!alreadyExists && !newAutoPosted.any((t) => t.id == autoId)) {
+          if (!hasOccurrenceOnDate(
+            scheduled.id,
+            scheduled.occurredAt,
+            autoId,
+          )) {
             changed = true;
             newAutoPosted.add(
-              scheduled.copyWith(
+              TransactionRecord(
                 id: autoId,
+                type: scheduled.type,
                 status: 'cleared',
+                source: scheduled.source,
+                accountId: scheduled.accountId,
+                counterAccountId: scheduled.counterAccountId,
+                amount: scheduled.amount,
+                baseAmount: scheduled.baseAmount,
+                counterAmount: scheduled.counterAmount,
+                originalAmount: scheduled.originalAmount,
+                fxRate: scheduled.fxRate,
+                originalFxRate: scheduled.originalFxRate,
+                categoryId: scheduled.categoryId,
                 occurredAt: scheduled.occurredAt,
+                locationLabel: scheduled.locationLabel,
+                paymentMethod: scheduled.paymentMethod,
+                name: scheduled.name,
+                notes: scheduled.notes,
+                importBatchId: scheduled.importBatchId,
+                attachments: scheduled.attachments,
+                tags: scheduled.tags,
+                isReimbursable: scheduled.isReimbursable,
+                isTaxDeductible: scheduled.isTaxDeductible,
+                isExcludedFromReports: scheduled.isExcludedFromReports,
+                sourceConfidence: scheduled.sourceConfidence,
+                externalRef: scheduled.externalRef,
                 originalTransactionId: scheduled.id,
               ),
             );
@@ -602,8 +730,7 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
             '${nextDate.year}${nextDate.month.toString().padLeft(2, '0')}${nextDate.day.toString().padLeft(2, '0')}';
         final autoId = '${scheduled.id}-auto-$dateStr';
 
-        final alreadyExists = ledger.transactions.any((t) => t.id == autoId);
-        if (!alreadyExists && !newAutoPosted.any((t) => t.id == autoId)) {
+        if (!hasOccurrenceOnDate(scheduled.id, nextDate, autoId)) {
           changed = true;
           currentCount++;
           newAutoPosted.add(
@@ -653,9 +780,7 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
   final Map<String, DateTime> latestHistory = {};
   final Map<String, int> finalHistoryCount = {};
   for (final t in combinedTransactions) {
-    if (t.originalTransactionId != null &&
-        t.status != 'scheduled' &&
-        t.status != 'void') {
+    if (t.originalTransactionId != null && countsTowardRecurrenceLimit(t)) {
       finalHistoryCount[t.originalTransactionId!] =
           (finalHistoryCount[t.originalTransactionId!] ?? 0) + 1;
       final currentLatest = latestHistory[t.originalTransactionId!];
@@ -712,7 +837,17 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
           nextDate.isAfter(scheduled.recurrenceEndDate!)) {
         return scheduled.copyWith(status: 'finished');
       }
-      return scheduled.copyWith(occurredAt: nextDate);
+      final preservedDaysOfMonth =
+          (scheduled.recurrenceDaysOfMonth == null ||
+                  scheduled.recurrenceDaysOfMonth!.isEmpty) &&
+              scheduled.recurrenceFrequency == 'monthly' &&
+              scheduled.occurredAt.day >= 29
+          ? <int>[scheduled.occurredAt.day]
+          : scheduled.recurrenceDaysOfMonth;
+      return scheduled.copyWith(
+        occurredAt: nextDate,
+        recurrenceDaysOfMonth: preservedDaysOfMonth,
+      );
     }
 
     return scheduled;
@@ -980,9 +1115,15 @@ class LedgerController extends StateNotifier<LedgerState> {
 
         if (isForeignLedger) {
           await _repository.clear();
-          await prefs.remove('has_unsynced_changes');
-          await prefs.remove('last_local_modified_at');
-          await prefs.setString(_lastActiveUserIdKey, active.userId);
+          if (!await prefs.remove('has_unsynced_changes')) {
+            throw StateError('Could not clear unsynced flag.');
+          }
+          if (!await prefs.remove('last_local_modified_at')) {
+            throw StateError('Could not clear local modified timestamp.');
+          }
+          if (!await prefs.setString(_lastActiveUserIdKey, active.userId)) {
+            throw StateError('Could not persist wallet ownership.');
+          }
           if (!mounted || loadEpoch != _sessionEpoch) return;
           state = emptyLedgerState(userId: active.userId);
           _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
@@ -1111,9 +1252,15 @@ class LedgerController extends StateNotifier<LedgerState> {
       state = emptyLedgerState(userId: user.userId);
       await _repository.clear();
       _checkSession();
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
-      await prefs.setString(_lastActiveUserIdKey, user.userId);
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
+      if (!await prefs.setString(_lastActiveUserIdKey, user.userId)) {
+        throw StateError('Could not persist wallet ownership.');
+      }
       _checkSession();
       _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
       return;
@@ -1121,7 +1268,9 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     _activeUser = user;
     if (user.isAuthenticated) {
-      await prefs.setString(_lastActiveUserIdKey, user.userId);
+      if (!await prefs.setString(_lastActiveUserIdKey, user.userId)) {
+        throw StateError('Could not persist wallet ownership.');
+      }
       _checkSession();
       if (state.userId.isEmpty || state.userId == 'local-user') {
         state = state.copyWith(userId: user.userId);
@@ -1176,9 +1325,15 @@ class LedgerController extends StateNotifier<LedgerState> {
     await _repository.clear();
     _checkSession();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('has_unsynced_changes');
-    await prefs.remove('last_local_modified_at');
-    await prefs.remove(_lastActiveUserIdKey);
+    if (!await prefs.remove('has_unsynced_changes')) {
+      throw StateError('Could not clear unsynced flag.');
+    }
+    if (!await prefs.remove('last_local_modified_at')) {
+      throw StateError('Could not clear local modified timestamp.');
+    }
+    if (!await prefs.remove(_lastActiveUserIdKey)) {
+      throw StateError('Could not clear wallet ownership.');
+    }
     _checkSession();
     _activeUser = null;
     state = emptyLedgerState();
@@ -1209,8 +1364,12 @@ class LedgerController extends StateNotifier<LedgerState> {
   /// restore refuse to overwrite the (empty) local wallet.
   Future<void> _clearLocalSyncFlags() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('has_unsynced_changes');
-    await prefs.remove('last_local_modified_at');
+    if (!await prefs.remove('has_unsynced_changes')) {
+      throw StateError('Could not clear unsynced flag.');
+    }
+    if (!await prefs.remove('last_local_modified_at')) {
+      throw StateError('Could not clear local modified timestamp.');
+    }
   }
 
   /// Prepares this device's wallet for offline mode and makes the local owner
@@ -1229,8 +1388,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       state = emptyLedgerState();
       await _repository.clear();
       _checkSession();
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
       _checkSession();
     } else if (state.userId != 'local-user') {
       state = state.copyWith(userId: 'local-user');
@@ -1349,9 +1512,11 @@ class LedgerController extends StateNotifier<LedgerState> {
     final prefs = await SharedPreferences.getInstance();
     _checkSession();
     final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
+    final previousUnsynced = prefs.getBool('has_unsynced_changes');
+    final previousModifiedAt = prefs.getString('last_local_modified_at');
     try {
       _activeUser = owner;
-      await _commit(next, publishAfterSave: true);
+      await _commit(next, publishAfterSave: true, runAutomations: false);
     } catch (error) {
       if (error is! StaleLedgerSessionException) {
         _activeUser = previousActiveUser;
@@ -1360,6 +1525,16 @@ class LedgerController extends StateNotifier<LedgerState> {
           await prefs.remove(_lastActiveUserIdKey);
         } else {
           await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
+        }
+        if (previousUnsynced == null) {
+          await prefs.remove('has_unsynced_changes');
+        } else {
+          await prefs.setBool('has_unsynced_changes', previousUnsynced);
+        }
+        if (previousModifiedAt == null) {
+          await prefs.remove('last_local_modified_at');
+        } else {
+          await prefs.setString('last_local_modified_at', previousModifiedAt);
         }
       }
       rethrow;
@@ -1419,6 +1594,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
     final previousUnsynced = prefs.getBool('has_unsynced_changes');
     final previousModifiedAt = prefs.getString('last_local_modified_at');
+    var clearedRepository = false;
     try {
       // Persist ownership before clearing disk storage so a failed preference
       // write never leaves the local wallet wiped behind an offline owner.
@@ -1429,24 +1605,42 @@ class LedgerController extends StateNotifier<LedgerState> {
       _activeUser = owner;
       state = emptyLedgerState(userId: owner.userId);
       await _repository.clear();
+      clearedRepository = true;
       _checkSession();
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
       _checkSession();
       _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
     } catch (error) {
       if (error is! StaleLedgerSessionException) {
         _activeUser = previousActiveUser;
         state = previousState;
+        if (clearedRepository) {
+          try {
+            await _repository.save(previousState);
+          } catch (restoreError) {
+            debugPrint(
+              'Could not restore local wallet after failed reset: ${restoreError.runtimeType}',
+            );
+          }
+        }
         if (previousLastOwnerId == null) {
           await prefs.remove(_lastActiveUserIdKey);
         } else {
           await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
         }
-        if (previousUnsynced != null) {
+        if (previousUnsynced == null) {
+          await prefs.remove('has_unsynced_changes');
+        } else {
           await prefs.setBool('has_unsynced_changes', previousUnsynced);
         }
-        if (previousModifiedAt != null) {
+        if (previousModifiedAt == null) {
+          await prefs.remove('last_local_modified_at');
+        } else {
           await prefs.setString('last_local_modified_at', previousModifiedAt);
         }
       }
@@ -1640,7 +1834,7 @@ class LedgerController extends StateNotifier<LedgerState> {
               : preferences.notificationIgnoreWords,
           receivedAt: receivedAt,
           nativeAccepted: true,
-          notificationShown: true,
+          notificationShown: payload['notificationShown'] == true,
           forceQueue: true,
           additionalCandidates: newCandidates,
           nativeMatchedAmount: payload['nativeMatchedAmount'] as String?,
@@ -1725,13 +1919,18 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (active == null || !active.ownsDeviceWallet) return;
     final owner = state.userId;
     if (expectedOwner != null && expectedOwner != owner) return;
+    var foundInState = false;
     var changed = false;
     final nextCandidates = [
       for (final candidate in state.captureCandidates)
-        if (candidate.id == candidateId && candidate.status == 'pending')
+        if (candidate.id == candidateId)
           () {
-            changed = true;
-            return candidate.copyWith(status: 'rejected');
+            foundInState = true;
+            if (candidate.status == 'pending') {
+              changed = true;
+              return candidate.copyWith(status: 'rejected');
+            }
+            return candidate;
           }()
         else
           candidate,
@@ -1739,7 +1938,12 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (changed) {
       await _commit(state.copyWith(captureCandidates: nextCandidates));
     }
-    await CaptureQueue.client.acknowledgeDismissals(owner, [candidateId]);
+    // Only acknowledge in native storage once the candidate actually exists in
+    // Flutter state; an early dismiss before spool drain stays recorded so the
+    // drain path still sees and rejects it if needed.
+    if (foundInState) {
+      await CaptureQueue.client.acknowledgeDismissals(owner, [candidateId]);
+    }
     _checkSession();
   });
 
@@ -1800,11 +2004,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       throw StateError('Invalid onboarding account IDs.');
     }
     if (state.hasAuthoritativeEmptyWallet ||
-        state.transactions.isNotEmpty ||
-        state.captureCandidates.isNotEmpty ||
-        state.importBatches.isNotEmpty ||
-        state.accounts.any(
-          (account) => !attemptedAccountIds.contains(account.id),
+        hasWalletUserData(
+          state.copyWith(
+            accounts: state.accounts
+                .where((account) => !attemptedAccountIds.contains(account.id))
+                .toList(),
+          ),
         )) {
       return false;
     }
@@ -1864,9 +2069,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         : incoming;
     await _commit(
       stamped.copyWith(
-        hasAuthoritativeEmptyWallet:
-            stamped.accounts.isEmpty && stamped.transactions.isEmpty,
+        hasAuthoritativeEmptyWallet: !hasWalletUserData(stamped),
       ),
+      runAutomations: false,
     );
     _setLoadState(
       LedgerLoadState.ready(hasPersistedLedger: _hasWalletData(state)),
@@ -2266,11 +2471,13 @@ class LedgerController extends StateNotifier<LedgerState> {
       amountMinor: effectiveAmountMinor,
       currency: sourceAccount.currency,
     );
-    final baseAmount = convertMoneyForDisplay(
-      state,
-      amount,
-      state.preferences.baseCurrency,
-    );
+    final baseCurrency = state.preferences.baseCurrency.toUpperCase();
+    final baseAmount =
+        (existing != null &&
+            existing.amount == amount &&
+            existing.baseAmount.currency.toUpperCase() == baseCurrency)
+        ? existing.baseAmount
+        : convertMoneyForDisplay(state, amount, baseCurrency);
 
     Money? originalAmount;
     if (clearOriginalAmount) {
@@ -2297,6 +2504,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         throw StateError('Source and destination accounts must be different.');
       }
       if (counterAmountMinor != null) {
+        if (effectiveAmountMinor != 0 && counterAmountMinor <= 0) {
+          throw StateError('Destination amount must be greater than zero.');
+        }
         counterAmount = Money(
           amountMinor: counterAmountMinor,
           currency: counterAccount.currency,
@@ -2421,14 +2631,26 @@ class LedgerController extends StateNotifier<LedgerState> {
       if (loanIndex != -1) {
         final loan = accounts[loanIndex];
         if (loan.loanDetails != null) {
-          final loanCurrencyRepayment =
-              transaction.counterAmount != null &&
-                  transaction.counterAmount!.currency.toUpperCase() ==
-                      loan.currency.toUpperCase() &&
-                  transaction.counterAmount!.currency.toUpperCase() !=
-                      transaction.amount.currency.toUpperCase()
-              ? transaction.counterAmount!
-              : (transaction.originalAmount ?? transaction.amount);
+          final loanCurrency = loan.currency.toUpperCase();
+          Money? loanCurrencyRepayment;
+          if (transaction.counterAmount != null &&
+              transaction.counterAmount!.currency.toUpperCase() ==
+                  loanCurrency) {
+            loanCurrencyRepayment = transaction.counterAmount!;
+          } else if (transaction.originalAmount != null &&
+              transaction.originalAmount!.currency.toUpperCase() ==
+                  loanCurrency) {
+            loanCurrencyRepayment = transaction.originalAmount!;
+          } else if (transaction.amount.currency.toUpperCase() ==
+              loanCurrency) {
+            loanCurrencyRepayment = transaction.amount;
+          } else {
+            loanCurrencyRepayment = tryConvertMoney(
+              state,
+              transaction.amount,
+              loanCurrency,
+            );
+          }
           final updatedDetails = loan.loanDetails!.copyWith(
             repaymentAmount: loanCurrencyRepayment,
             recurrenceFrequency: transaction.recurrenceFrequency,
@@ -2437,6 +2659,8 @@ class LedgerController extends StateNotifier<LedgerState> {
             recurrenceDaysOfMonth: transaction.recurrenceDaysOfMonth,
             recurrenceEndDate: transaction.recurrenceEndDate,
             recurrenceLimit: transaction.recurrenceLimit,
+            clearRecurrenceEndDate: clearRecurrenceEndDate,
+            clearRecurrenceLimit: clearRecurrenceLimit,
             repaymentStartsOn: existing == null
                 ? transaction.occurredAt
                 : (loan.loanDetails!.repaymentStartsOn ??
@@ -2579,10 +2803,11 @@ class LedgerController extends StateNotifier<LedgerState> {
           t.status == 'scheduled' ||
           t.status == 'paused' ||
           t.status == 'void' ||
+          t.status == 'skipped' ||
           t.status == 'finished',
     )) {
       throw ArgumentError(
-        'Scheduled, paused, void, or finished transactions cannot be merged.',
+        'Scheduled, paused, void, skipped, or finished transactions cannot be merged.',
       );
     }
 
@@ -2596,6 +2821,7 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     int netDeltaMinor = 0;
     int netBaseDeltaMinor = 0;
+    var hasUnconvertedBase = false;
     for (final t in targetList) {
       final delta = sourceDelta(t);
       netDeltaMinor += delta;
@@ -2611,9 +2837,12 @@ class LedgerController extends StateNotifier<LedgerState> {
                   state,
                   t.amount,
                   targetBaseCurrency,
-                )?.amountMinor.abs() ??
-                t.baseAmount.amountMinor.abs());
-      netBaseDeltaMinor += delta >= 0 ? convertedBase : -convertedBase;
+                )?.amountMinor.abs());
+      if (convertedBase == null) {
+        hasUnconvertedBase = true;
+      } else {
+        netBaseDeltaMinor += delta >= 0 ? convertedBase : -convertedBase;
+      }
     }
 
     final String mergedType;
@@ -2633,26 +2862,45 @@ class LedgerController extends StateNotifier<LedgerState> {
       );
     }
 
-    // Sum baseAmount (preserving adjustment sign and converting differing base currencies when possible)
-    final totalBaseAmountMinor = allSameType
-        ? targetList.fold<int>(0, (sum, t) {
-            final convertedBase =
-                t.baseAmount.currency.toUpperCase() == targetBaseCurrency
-                ? t.baseAmount.amountMinor
-                : (tryConvertMoney(
-                        state,
-                        t.baseAmount,
-                        targetBaseCurrency,
-                      )?.amountMinor ??
-                      t.baseAmount.amountMinor);
-            return firstType == 'adjustment'
-                ? sum +
-                      (t.amount.amountMinor >= 0
-                          ? convertedBase.abs()
-                          : -convertedBase.abs())
-                : sum + convertedBase;
-          })
-        : netBaseDeltaMinor.abs();
+    // Sum baseAmount (never mix incompatible currencies; keep sign consistent with mergedType)
+    final baseSignDrifted =
+        !allSameType &&
+        ((netDeltaMinor > 0 && netBaseDeltaMinor < 0) ||
+            (netDeltaMinor < 0 && netBaseDeltaMinor > 0));
+    final int totalBaseAmountMinor;
+    if (hasUnconvertedBase || baseSignDrifted) {
+      final recomputed = tryConvertMoney(
+        state,
+        Money(amountMinor: totalAmountMinor, currency: firstCurrency),
+        targetBaseCurrency,
+      );
+      if (recomputed == null) {
+        throw ArgumentError(
+          'Cannot merge transactions with different base currencies without an exchange rate to $targetBaseCurrency.',
+        );
+      }
+      totalBaseAmountMinor = recomputed.amountMinor;
+    } else {
+      totalBaseAmountMinor = allSameType
+          ? targetList.fold<int>(0, (sum, t) {
+              final convertedBase =
+                  t.baseAmount.currency.toUpperCase() == targetBaseCurrency
+                  ? t.baseAmount.amountMinor
+                  : (tryConvertMoney(
+                          state,
+                          t.baseAmount,
+                          targetBaseCurrency,
+                        )?.amountMinor ??
+                        t.baseAmount.amountMinor);
+              return firstType == 'adjustment'
+                  ? sum +
+                        (t.amount.amountMinor >= 0
+                            ? convertedBase.abs()
+                            : -convertedBase.abs())
+                  : sum + convertedBase;
+            })
+          : netBaseDeltaMinor.abs();
+    }
 
     // Determine category: if passed explicitly, use it; else if all have same categoryId, use that
     final effectiveCategoryId =
@@ -2791,8 +3039,9 @@ class LedgerController extends StateNotifier<LedgerState> {
   }) => _runMutation(() async {
     final existing = accountById(state, id);
     final isCash = type == 'cash';
-    final resolvedOpeningBalances =
-        openingBalances ?? existing?.openingBalances ?? const [];
+    final resolvedOpeningBalances = isCash
+        ? (openingBalances ?? existing?.openingBalances ?? const [])
+        : const <Money>[];
     final effectiveCurrency = isCash
         ? (resolvedOpeningBalances.isNotEmpty
               ? resolvedOpeningBalances.first.currency
@@ -2803,8 +3052,8 @@ class LedgerController extends StateNotifier<LedgerState> {
               ? currency
               : existing?.currency ?? state.preferences.baseCurrency);
     if (existing != null &&
-        !isCash &&
-        effectiveCurrency.toUpperCase() != existing.currency.toUpperCase()) {
+        effectiveCurrency.toUpperCase() != existing.currency.toUpperCase() &&
+        (!isCash || existing.type != 'cash')) {
       final hasHistory = state.transactions.any(
         (t) => t.accountId == existing.id || t.counterAccountId == existing.id,
       );
@@ -2954,6 +3203,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           status: 'cleared',
           source: 'manual',
           accountId: account.id,
+          isExcludedFromReports: true,
           amount: absMoney,
           baseAmount: baseMoney,
           categoryId: categoryId,
@@ -3085,9 +3335,6 @@ class LedgerController extends StateNotifier<LedgerState> {
               ? account.copyWith(
                   isDeleted: true,
                   isArchived: true,
-                  includeInTotals: true,
-                  includeInReports: true,
-                  includeInNetWorth: true,
                   showOnHome: false,
                 )
               : account,
@@ -3472,9 +3719,22 @@ class LedgerController extends StateNotifier<LedgerState> {
     final isUsedInCaptures = state.captureCandidates.any(
       (c) => c.suggestedCategoryId == id,
     );
+    final isUsedInAutomations = state.preferences.automationRules.any(
+      (r) =>
+          r.categoryId == id ||
+          r.categoryIds.contains(id) ||
+          r.excludeCategoryIds.contains(id),
+    );
+    final isUsedInMerchantRules = state.preferences.merchantCategoryRules.values
+        .any((categoryId) => categoryId == id);
     final hasChildren = state.categories.any((c) => c.parentId == id);
     final isUsed =
-        isUsedInTx || isUsedInRules || isUsedInCaptures || hasChildren;
+        isUsedInTx ||
+        isUsedInRules ||
+        isUsedInCaptures ||
+        isUsedInAutomations ||
+        isUsedInMerchantRules ||
+        hasChildren;
 
     if (isUsed) {
       await archiveCategory(id, archived: true);
@@ -3752,10 +4012,12 @@ class LedgerController extends StateNotifier<LedgerState> {
     final parsedCurrency = candidate.parsedAmount!.currency.toUpperCase();
     final accountCurrency = account.currency.toUpperCase();
     if (parsedCurrency != accountCurrency) {
-      originalAmount = candidate.parsedAmount!;
+      originalAmount = candidate.parsedAmount!.copyWith(
+        amountMinor: candidate.parsedAmount!.amountMinor.abs(),
+      );
       final converted = tryConvertMoney(
         state,
-        candidate.parsedAmount!,
+        originalAmount,
         account.currency,
       );
       if (converted == null) {
@@ -3765,13 +4027,50 @@ class LedgerController extends StateNotifier<LedgerState> {
       }
       amount = converted;
     } else {
-      amount = candidate.parsedAmount!;
+      amount = candidate.parsedAmount!.copyWith(
+        amountMinor: candidate.parsedAmount!.amountMinor.abs(),
+      );
     }
-    final baseAmount = convertMoneyForDisplay(
-      state,
-      amount,
-      state.preferences.baseCurrency,
-    );
+    String? transferCounterAccountId;
+    Money? transferCounterAmount;
+    double? transferFxRate;
+    if (type == 'transfer') {
+      transferCounterAccountId = candidate.suggestedCounterAccountId;
+      if (transferCounterAccountId == null ||
+          transferCounterAccountId.isEmpty) {
+        throw StateError('Select a destination account before approving.');
+      }
+      if (transferCounterAccountId == account.id) {
+        throw StateError('Source and destination accounts must be different.');
+      }
+      final counterAccount = accountById(state, transferCounterAccountId);
+      if (counterAccount == null) {
+        throw StateError('Destination account no longer exists.');
+      }
+      final counterCurrency = counterAccount.currency.toUpperCase();
+      if (counterCurrency != accountCurrency) {
+        final convertedCounter = tryConvertMoney(
+          state,
+          amount,
+          counterCurrency,
+        );
+        if (convertedCounter == null) {
+          throw StateError(
+            'No exchange rate found between $accountCurrency and $counterCurrency. Add an FX rate before approving.',
+          );
+        }
+        transferCounterAmount = convertedCounter;
+        if (amount.amountMinor > 0) {
+          transferFxRate = convertedCounter.amountMinor / amount.amountMinor;
+        }
+      } else {
+        transferCounterAmount = amount;
+        transferFxRate = 1.0;
+      }
+    }
+    final baseAmount =
+        tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
+        amount;
     final cleanMerchant = resolveCleanMerchant(
       candidate.merchant,
       rawText: candidate.rawText,
@@ -3782,9 +4081,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       status: 'cleared',
       source: candidate.source,
       accountId: account.id,
-      counterAccountId: type == 'transfer'
-          ? candidate.suggestedCounterAccountId
-          : null,
+      counterAccountId: transferCounterAccountId,
+      counterAmount: transferCounterAmount,
+      fxRate: transferFxRate,
       amount: amount,
       baseAmount: baseAmount,
       originalAmount: originalAmount,
@@ -4677,8 +4976,28 @@ class LedgerController extends StateNotifier<LedgerState> {
     for (final row in rows) {
       final account = _matchAccount(state, row.accountName) ?? fallbackAccount;
       final category = _matchCategory(state, row.categoryName, row.type);
-      final amount = row.amount.copyWith(currency: account.currency);
-      final signature = _rowSignature(row, account.id, category?.id);
+      Money amount;
+      Money? originalAmount;
+      final rowCurrency = row.amount.currency.toUpperCase();
+      final accCurrency = account.currency.toUpperCase();
+      if (rowCurrency != accCurrency) {
+        final converted = tryConvertMoney(state, row.amount, accCurrency);
+        if (converted == null) {
+          throw StateError(
+            'Row ${row.rowNumber}: no exchange rate found from $rowCurrency to $accCurrency. Add a rate before importing.',
+          );
+        }
+        originalAmount = row.amount;
+        amount = converted;
+      } else {
+        amount = row.amount.copyWith(currency: accCurrency);
+      }
+      final signature = _rowSignature(
+        row,
+        account.id,
+        category?.id,
+        normalizedAmount: amount,
+      );
       if (seenSignatures.contains(signature)) {
         duplicateCount++;
         continue;
@@ -4691,12 +5010,12 @@ class LedgerController extends StateNotifier<LedgerState> {
           status: 'cleared',
           source: 'import',
           accountId: account.id,
+          counterAccountId: null,
           amount: amount,
-          baseAmount: convertMoneyForDisplay(
-            state,
-            amount,
-            state.preferences.baseCurrency,
-          ),
+          originalAmount: originalAmount,
+          baseAmount:
+              tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
+              amount,
           categoryId:
               row.type == 'transfer' ||
                   row.type == 'adjustment' ||
@@ -4795,6 +5114,13 @@ class LedgerController extends StateNotifier<LedgerState> {
     required String quote,
     required double rate,
   }) => _runMutation(() async {
+    if (!rate.isFinite || rate <= 0) {
+      throw ArgumentError.value(
+        rate,
+        'rate',
+        'Exchange rate must be finite and greater than zero.',
+      );
+    }
     final normalizedBase = base.trim().toUpperCase();
     final normalizedQuote = quote.trim().toUpperCase();
     if (normalizedBase == normalizedQuote) return;
@@ -4842,6 +5168,15 @@ class LedgerController extends StateNotifier<LedgerState> {
 
   Future<void> setExchangeRatesDirectly(List<ExchangeRateRecord> rates) =>
       _runMutation(() async {
+        for (final rate in rates) {
+          if (!rate.rate.isFinite || rate.rate <= 0) {
+            throw ArgumentError.value(
+              rate.rate,
+              'rate',
+              'Exchange rate must be finite and greater than zero.',
+            );
+          }
+        }
         await _commit(state.copyWith(exchangeRates: rates));
       });
 
@@ -4883,10 +5218,10 @@ class LedgerController extends StateNotifier<LedgerState> {
       final remaining = accountBalance(next, account).amountMinor;
       if (remaining < 0) continue;
 
-      // Only archive on the change that pays the loan off, so a paid-off
-      // loan the user deliberately unarchives or restores stays open.
+      // Only archive on the transition from owed (< 0) to paid off (>= 0), so
+      // a fresh 0-opening-balance loan or an unarchived loan stays open.
       final previous = accountById(state, account.id);
-      if (previous != null &&
+      if (previous == null ||
           accountBalance(state, previous).amountMinor >= 0) {
         continue;
       }
@@ -4928,6 +5263,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     LedgerState next, {
     bool publishAfterSave = false,
     bool markUnsynced = true,
+    bool runAutomations = true,
   }) async {
     _assertEditableForCurrentSession();
     final active = _activeUser;
@@ -4941,7 +5277,9 @@ class LedgerController extends StateNotifier<LedgerState> {
     // Auto-archive any loan accounts that have been fully paid off before
     // normalizing, so the rest of the system sees them as archived immediately.
     final withAutoArchived = _applyAutoArchiveForPaidOffLoans(
-      _isRestoring ? withOwner : _applyAutomationsToNewRecords(withOwner),
+      (_isRestoring || !runAutomations)
+          ? withOwner
+          : _applyAutomationsToNewRecords(withOwner),
     );
 
     // Skip the expensive category taxonomy rebuild once the ledger is
@@ -4959,13 +5297,11 @@ class LedgerController extends StateNotifier<LedgerState> {
         ...withAutoArchived.ingressReceipts,
       }),
       hasAuthoritativeEmptyWallet:
-          withAutoArchived.accounts.isEmpty &&
-          withAutoArchived.transactions.isEmpty &&
+          !hasWalletUserData(withAutoArchived) &&
           (_isRestoring ||
               state.hasAuthoritativeEmptyWallet ||
               withAutoArchived.hasAuthoritativeEmptyWallet ||
-              state.accounts.isNotEmpty ||
-              state.transactions.isNotEmpty),
+              hasWalletUserData(state)),
     );
     _checkSession();
     if (active != null &&
@@ -5410,20 +5746,24 @@ class LedgerController extends StateNotifier<LedgerState> {
       final file = candidate.file;
       try {
         if (await file.exists()) {
-          if (isAuthenticatedUser) {
+          if (candidate.isLegacyUnsuffixed || isAuthenticatedUser) {
             final content = await file.readAsString();
             final decoded = await decodeBackup(
               content,
-              targetUserId: user.userId,
+              targetUserId: user?.userId ?? 'local-user',
               allowLegacy: true,
             );
-            if (decoded.userId.isEmpty || decoded.userId == 'local-user') {
-              throw StateError(
-                'A legacy backup has no verified owner. '
-                'Review it before claiming deletion is complete.',
-              );
+            final backupOwner = decoded.userId.trim();
+            final isLocalBackup =
+                backupOwner.isEmpty || backupOwner == 'local-user';
+            if (isAuthenticatedUser) {
+              // Skip legacy local-only backups left over from a prior offline
+              // session rather than permanently blocking Google deletion.
+              if (isLocalBackup || backupOwner != user.userId) continue;
+            } else if (!isLocalBackup) {
+              // Never delete a Google user's unsuffixed backup from offline mode.
+              continue;
             }
-            if (decoded.userId != user.userId) continue;
           }
           try {
             await file.delete();
@@ -5434,7 +5774,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           }
         }
       } catch (e) {
-        debugPrint('Error deleting backup file ${file.path}: $e');
+        debugPrint('Error deleting backup file ${file.path}: ${e.runtimeType}');
         rethrow;
       }
     }
@@ -6019,14 +6359,16 @@ bool _digitsSuffixMatch(String? accountDigits, String smsDigits) {
 String _rowSignature(
   ParsedWalletCsvRow row,
   String accountId,
-  String? categoryId,
-) {
+  String? categoryId, {
+  Money? normalizedAmount,
+}) {
+  final effectiveAmount = normalizedAmount ?? row.amount;
   final date = row.occurredAt == null ? 'no-date' : _dateKey(row.occurredAt!);
   return [
     accountId,
     row.type,
-    row.amount.amountMinor,
-    row.amount.currency,
+    effectiveAmount.amountMinor,
+    effectiveAmount.currency,
     categoryId ?? '',
     date,
     row.notes?.trim().toLowerCase() ?? '',

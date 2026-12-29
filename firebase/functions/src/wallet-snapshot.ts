@@ -40,7 +40,7 @@ export interface Account extends Extra {
   currency: string;
   openingBalance: Money;
   openingBalances?: Money[];
-  color?: number | null;
+  color?: number | string | null;
   institution?: string | null;
   groupName?: string | null;
   cardLast4?: string | null;
@@ -65,7 +65,7 @@ export interface Category extends Extra {
   id: string;
   name: string;
   kind: string;
-  color?: number | null;
+  color?: number | string | null;
   parentId?: string | null;
   isArchived: boolean;
   sortOrder: number;
@@ -579,7 +579,10 @@ export function accountFromJson(json: unknown): Account {
     openingBalances: Array.isArray(value.openingBalances)
       ? value.openingBalances.map((m) => moneyFromJson(m, currency))
       : undefined,
-    color: nullableNum(value.color),
+    color:
+      typeof value.color === "number" || typeof value.color === "string"
+        ? value.color
+        : null,
     institution: nullableStr(value.institution),
     groupName: nullableStr(value.groupName),
     cardLast4: nullableStr(value.cardLast4),
@@ -611,7 +614,10 @@ export function categoryFromJson(json: unknown): Category {
     id: str(value.id),
     name: str(value.name),
     kind: str(value.kind, "expense"),
-    color: nullableNum(value.color),
+    color:
+      typeof value.color === "number" || typeof value.color === "string"
+        ? value.color
+        : null,
     parentId: nullableStr(value.parentId),
     isArchived: bool(value.isArchived, false),
     sortOrder: int(value.sortOrder, 0),
@@ -758,7 +764,18 @@ export function preferencesFromJson(json: unknown): LedgerPreferences {
 
 export function decodeSnapshot(json: unknown): LedgerSnapshot {
   const value = isPlainObject(json) ? json : {};
+  const known = [
+    "syncSettings",
+    "preferences",
+    "accounts",
+    "categories",
+    "transactions",
+    "captureCandidates",
+    "importBatches",
+    "exchangeRates",
+  ];
   return {
+    ...extraKeys(value, known),
     syncSettings: isPlainObject(value.syncSettings) ? (value.syncSettings as Extra) : null,
     preferences: preferencesFromJson(value.preferences),
     accounts: Array.isArray(value.accounts) ? value.accounts.map(accountFromJson) : [],
@@ -781,7 +798,18 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
 }
 
 export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown> {
+  const known = [
+    "syncSettings",
+    "preferences",
+    "accounts",
+    "categories",
+    "transactions",
+    "captureCandidates",
+    "importBatches",
+    "exchangeRates",
+  ];
   return {
+    ...extraKeys(snapshot as unknown as Record<string, unknown>, known),
     syncSettings: snapshot.syncSettings,
     preferences: snapshot.preferences,
     accounts: snapshot.accounts,
@@ -1035,9 +1063,14 @@ export function tryConvertMoneyMinor(
     return null;
   }
   const sourceValue = money.amountMinor / 10 ** minorUnitsForCurrency(source);
-  const convertedMinor = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
+  const rawConverted = sourceValue * rate * 10 ** minorUnitsForCurrency(target);
+  const convertedMinor =
+    (rawConverted < 0 ? -1 : 1) * Math.round(Math.abs(rawConverted));
+  if (!Number.isSafeInteger(convertedMinor)) {
+    return null;
+  }
   return {
-    amountMinor: convertedMinor,
+    amountMinor: Object.is(convertedMinor, -0) ? 0 : convertedMinor,
     currency: target,
   };
 }
@@ -1104,10 +1137,17 @@ export function cashCurrencyBalancesForAccount(
   if (account.type !== "cash") return [];
   const heldCurrencies = cashHeldCurrenciesForAccount(snapshot, account);
   const totals = new Map<string, number>();
-    const addMoney = (money: Money | null | undefined, direction: number) => {
+  const addMoney = (
+    money: Money | null | undefined,
+    direction: number,
+    preserveSign = false,
+  ) => {
     if (!money || money.amountMinor === 0) return;
     const code = money.currency.toUpperCase();
-    totals.set(code, (totals.get(code) ?? 0) + Math.abs(money.amountMinor) * direction);
+    const delta = preserveSign
+      ? money.amountMinor * direction
+      : Math.abs(money.amountMinor) * direction;
+    totals.set(code, (totals.get(code) ?? 0) + delta);
   };
 
   const baseCurrency = account.currency.toUpperCase();
@@ -1120,7 +1160,7 @@ export function cashCurrencyBalancesForAccount(
   for (const seed of seeds) {
     const code = (seed.currency || baseCurrency).toUpperCase();
     if (!totals.has(code)) totals.set(code, 0);
-    addMoney(seed, 1);
+    addMoney(seed, 1, true);
   }
   if (!totals.has(baseCurrency)) totals.set(baseCurrency, 0);
 
@@ -1203,6 +1243,13 @@ export function isPastLoan(
   balances?: Map<string, Money>,
 ): boolean {
   if (loan.isArchived) return true;
+  if (loan.loanDetails?.loanKind === "lent") {
+    const bal = (balances ?? accountBalanceMap(snapshot)).get(loan.id)?.amountMinor ?? 0;
+    const principalMinor = Math.abs(
+      loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,
+    );
+    return principalMinor > 0 && bal <= 0;
+  }
   const bal = (balances ?? accountBalanceMap(snapshot)).get(loan.id)?.amountMinor ?? 0;
   if (bal >= 0) {
     const principalMinor = Math.abs(
@@ -1918,10 +1965,10 @@ export function applyCreateTransaction(
         "Source and destination accounts must be different.",
       );
     }
-    if (type === "card_payment" && counter.type !== "credit_card") {
+    if (type === "card_payment" && counter.type !== "credit_card" && counter.type !== "card") {
       throw new WalletValidationError(
         "invalid_counter_account_type",
-        `card_payment destination account "${counter.name}" must be a "credit_card" account (got "${counter.type}").`,
+        `card_payment destination account "${counter.name}" must be a "credit_card" or "card" account (got "${counter.type}").`,
       );
     }
     counterAccountId = counter.id;
@@ -2079,10 +2126,14 @@ export function applyUpdateTransaction(
           "Source and destination accounts must be different.",
         );
       }
-      if (existing.type === CARD_PAYMENT_TYPE && counter.type !== "credit_card") {
+      if (
+        existing.type === CARD_PAYMENT_TYPE &&
+        counter.type !== "credit_card" &&
+        counter.type !== "card"
+      ) {
         throw new WalletValidationError(
           "invalid_counter_account_type",
-          `card_payment destination account "${counter.name}" must be a "credit_card" account.`,
+          `card_payment destination account "${counter.name}" must be a "credit_card" or "card" account.`,
         );
       }
       counterAccountChanged = counter.id !== existing.counterAccountId;
@@ -2158,11 +2209,14 @@ export function applyUpdateTransaction(
     nextStatus = input.status;
   }
 
-  const baseAmount = convertMoneyMinor(
-    snapshot,
-    amount,
-    snapshot.preferences.baseCurrency,
-  );
+  const amountUnchanged =
+    amount.amountMinor === existing.amount.amountMinor &&
+    amount.currency.toUpperCase() === existing.amount.currency.toUpperCase() &&
+    existing.baseAmount.currency.toUpperCase() ===
+      snapshot.preferences.baseCurrency.toUpperCase();
+  const baseAmount = amountUnchanged
+    ? existing.baseAmount
+    : convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency);
   const updated: TransactionRecord = {
     ...existing,
     accountId,
@@ -2402,6 +2456,15 @@ export function applyMergeTransactions(
   targets.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   const latestTx = targets[0];
 
+  const targetBaseCurrency = targets[0].baseAmount.currency.toUpperCase();
+  for (const t of targets) {
+    if (t.baseAmount.currency.toUpperCase() !== targetBaseCurrency) {
+      throw new WalletValidationError(
+        "mixed_base_currency",
+        "Cannot merge transactions with different base currencies.",
+      );
+    }
+  }
   const firstType = targets[0].type;
   const allSameType = targets.every((t) => t.type === firstType);
 
@@ -2417,6 +2480,12 @@ export function applyMergeTransactions(
   const totalAmountMinor = allSameType
     ? targets.reduce((sum, t) => sum + t.amount.amountMinor, 0)
     : Math.abs(netDeltaMinor);
+  if (!Number.isSafeInteger(totalAmountMinor)) {
+    throw new WalletValidationError(
+      "amount_overflow",
+      "Merged transaction amount exceeds safe integer range.",
+    );
+  }
   if (totalAmountMinor === 0) {
     throw new WalletValidationError(
       "merge_zero_amount",
@@ -2430,18 +2499,34 @@ export function applyMergeTransactions(
       ? "income"
       : "expense";
 
-  const totalBaseAmountMinor = allSameType
-    ? firstType === "adjustment"
-      ? targets.reduce(
-          (sum, t) =>
-            sum +
-            (t.amount.amountMinor >= 0
-              ? Math.abs(t.baseAmount.amountMinor)
-              : -Math.abs(t.baseAmount.amountMinor)),
-          0,
-        )
-      : targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
-    : Math.abs(netBaseDeltaMinor);
+  const baseSignDrifted =
+    !allSameType &&
+    ((netDeltaMinor > 0 && netBaseDeltaMinor < 0) ||
+      (netDeltaMinor < 0 && netBaseDeltaMinor > 0));
+  const totalBaseAmountMinor = baseSignDrifted
+    ? convertMoneyMinor(
+        snapshot,
+        { amountMinor: totalAmountMinor, currency: targets[0].amount.currency },
+        targetBaseCurrency,
+      ).amountMinor
+    : allSameType
+      ? firstType === "adjustment"
+        ? targets.reduce(
+            (sum, t) =>
+              sum +
+              (t.amount.amountMinor >= 0
+                ? Math.abs(t.baseAmount.amountMinor)
+                : -Math.abs(t.baseAmount.amountMinor)),
+            0,
+          )
+        : targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
+      : Math.abs(netBaseDeltaMinor);
+  if (!Number.isSafeInteger(totalBaseAmountMinor)) {
+    throw new WalletValidationError(
+      "amount_overflow",
+      "Merged base amount exceeds safe integer range.",
+    );
+  }
 
   let effectiveCategoryId: string | null = null;
   if (input.categoryId !== undefined) {

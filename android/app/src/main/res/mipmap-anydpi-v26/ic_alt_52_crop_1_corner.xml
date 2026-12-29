@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_52_crop_1_corner" />
-  <foreground android:drawable="@drawable/ic_alt_fg_52_crop_1_corner" />
-  <monochrome android:drawable="@drawable/ic_alt_fg_52_crop_1_corner" />
+  <foreground>
+    <inset android:drawable="@drawable/ic_alt_fg_52_crop_1_corner" android:inset="10%" />
+  </foreground>
+  <monochrome>
+    <inset android:drawable="@drawable/ic_alt_fg_52_crop_1_corner" android:inset="10%" />
+  </monochrome>
 </adaptive-icon>

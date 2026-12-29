@@ -99,13 +99,13 @@ StatementParseResult parseStatement(
   int skippedCount = 0;
 
   // ─────────────────────────────────────────────────────────────
-  // PASS 1: Date-Anchored Table Block Strategy (Strict & Delta Verified)
-  // ─────────────────────────────────────────────────────────────
+  // Pass 1: Strict Date-Anchored Block Strategy
   if (!forceRelaxedMode) {
     final rawBlocks = _chunkIntoDateBlocks(
       lines,
       fallbackYear: fallbackYear,
       monthFirst: monthFirst,
+      currency: detectedCurrency,
     );
 
     if (rawBlocks.isNotEmpty) {
@@ -199,7 +199,11 @@ StatementParseResult parseStatement(
   // ─────────────────────────────────────────────────────────────
   String? diagnostics;
   if (bestRows.isEmpty) {
-    diagnostics = _generateDiagnostics(fullText, lines);
+    diagnostics = _generateDiagnostics(
+      fullText,
+      lines,
+      currency: detectedCurrency,
+    );
   }
 
   return StatementParseResult(
@@ -264,6 +268,9 @@ String detectCurrency(String text, {String fallback = 'INR'}) {
   count('AUD', RegExp(r'\bAUD\b', caseSensitive: false));
   count('SGD', RegExp(r'\bSGD\b', caseSensitive: false));
   count('AED', RegExp(r'\bAED\b', caseSensitive: false));
+  count('JPY', RegExp(r'¥|\bJPY\b', caseSensitive: false));
+  count('CHF', RegExp(r'\bCHF\b|₣', caseSensitive: false));
+  count('NZD', RegExp(r'\bNZD\b', caseSensitive: false));
 
   if (counts.isEmpty) return fallback;
 
@@ -303,21 +310,38 @@ String? extractStatementPeriod(String text) {
   return match?.group(1);
 }
 
+RegExp _amountRegexForCurrency(String currency, {bool capture = true}) {
+  final digits = minorUnitsForCurrency(currency);
+  final core = digits == 0
+      ? r'[+\-]?(?:\d{1,3}(?:,\d{2,3})+|\d{2,})'
+      : '[+\\-]?(?:\\d{1,3}(?:,\\d{2,3})*|\\d+)\\.\\d{$digits}';
+  final body = capture ? '($core)' : core;
+  return digits == 0
+      ? RegExp('(?<![\\d/\\-.])$body(?![\\d/\\-.])')
+      : RegExp('(?<!\\d)$body(?!\\d)');
+}
+
+String _stripDateForZeroDecimal(String text, String currency) {
+  if (minorUnitsForCurrency(currency) != 0) return text;
+  return text
+      .replaceAll(_anywhereDateRegex, ' ')
+      .replaceAll(RegExp(r'\b20\d{2}\b'), ' ');
+}
+
 int? _extractOpeningBalance(List<String> lines, {String currency = 'USD'}) {
+  final amountRegex = _amountRegexForCurrency(currency);
   for (final line in lines) {
     if (RegExp(
       r'\b(?:OPENING\s+BALANCE|BROUGHT\s+FORWARD|B/F)\b',
       caseSensitive: false,
     ).hasMatch(line)) {
-      final matches = RegExp(
-        r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-      ).allMatches(line);
+      final matches = amountRegex.allMatches(line);
       if (matches.isNotEmpty) {
         final parsed = parseAmountMinor(
           matches.last.group(1),
           currency: currency,
         );
-        if (parsed != null && parsed > 0) return parsed;
+        if (parsed != null && parsed != 0) return parsed;
       }
     }
   }
@@ -409,16 +433,16 @@ class _DateBlock {
   final List<String> lines;
 }
 
-bool _blockHasMonetaryAmount(List<String> lines) {
+bool _blockHasMonetaryAmount(List<String> lines, {String currency = 'USD'}) {
   final combined = lines.join(' ');
-  return RegExp(r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)')
-      .hasMatch(combined);
+  return _amountRegexForCurrency(currency).hasMatch(combined);
 }
 
 List<_DateBlock> _chunkIntoDateBlocks(
   List<String> lines, {
   int? fallbackYear,
   bool monthFirst = false,
+  String currency = 'USD',
 }) {
   final blocks = <_DateBlock>[];
   _DateBlock? current;
@@ -444,7 +468,8 @@ List<_DateBlock> _chunkIntoDateBlocks(
       if (parsed != null) {
         // If current block exists and doesn't have any monetary amounts yet,
         // this subsequent date is almost certainly a Value Date in the same row.
-        if (current != null && !_blockHasMonetaryAmount(current.lines)) {
+        if (current != null &&
+            !_blockHasMonetaryAmount(current.lines, currency: currency)) {
           current.lines.add(line);
           continue;
         }
@@ -472,7 +497,7 @@ bool _isNoiseOrHeaderLine(String line) {
   }
   // Standalone summary card lines (like "Opening Balance: $5,000" or "Closing Balance: $4,250")
   if (RegExp(
-    r'^(?:Opening|Closing)\s+Balance\s*:\s*[$₹€£]?[\d,]+(?:\.\d{2})?',
+    r'^(?:Opening|Closing)\s+Balance\s*:\s*[$₹€£¥]?[\d,]+(?:\.\d{2,3})?',
     caseSensitive: false,
   ).hasMatch(line)) {
     return true;
@@ -634,9 +659,8 @@ _ParsedBlockCandidate? _parseBlockCandidate(
   if (date == null) return null;
 
   final combined = block.lines.join(' ');
-  final amountMatches = RegExp(
-    r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-  ).allMatches(combined);
+  final amountMatches = _amountRegexForCurrency(currency)
+      .allMatches(_stripDateForZeroDecimal(combined, currency));
 
   if (amountMatches.isEmpty) return null;
 
@@ -918,9 +942,8 @@ List<ParsedWalletCsvRow> _parseViaLooseDateScanner(
     );
     if (date == null) continue;
 
-    final amountMatches = RegExp(
-      r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-    ).allMatches(line);
+    final amountMatches = _amountRegexForCurrency(currency)
+        .allMatches(_stripDateForZeroDecimal(line, currency));
 
     if (amountMatches.isEmpty) continue;
 
@@ -1010,14 +1033,14 @@ List<ParsedWalletCsvRow> _parseViaCreditCardScanner(
     if (date == null) continue;
 
     var combined = line;
+    final amountRegex = _amountRegexForCurrency(currency);
     // Check if amount is on the next line (common in credit card layouts)
-    if (!RegExp(r'\d+\.\d{2}').hasMatch(combined) && i + 1 < lines.length) {
+    if (!amountRegex.hasMatch(combined) && i + 1 < lines.length) {
       combined = '$line ${lines[i + 1]}';
     }
 
-    final amountMatches = RegExp(
-      r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-    ).allMatches(combined);
+    final amountMatches = amountRegex
+        .allMatches(_stripDateForZeroDecimal(combined, currency));
 
     if (amountMatches.isEmpty) continue;
 
@@ -1100,9 +1123,8 @@ List<ParsedWalletCsvRow> _parseViaTabularDelimiter(
         }
       }
 
-      final amtMatch = RegExp(
-        r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
-      ).firstMatch(part);
+      final amtMatch = _amountRegexForCurrency(currency)
+          .firstMatch(_stripDateForZeroDecimal(part, currency));
       if (amtMatch != null && amountMinor == null) {
         final p = parseAmountMinor(amtMatch.group(1)!, currency: currency);
         if (p != null && p != 0) {
@@ -1144,15 +1166,20 @@ List<ParsedWalletCsvRow> _parseViaTabularDelimiter(
 //  Diagnostics Generator
 // ─────────────────────────────────────────────────────────────
 
-String _generateDiagnostics(String fullText, List<String> lines) {
+String _generateDiagnostics(
+  String fullText,
+  List<String> lines, {
+  String currency = 'USD',
+}) {
   if (fullText.trim().length < 100) {
     return 'The PDF contains very little readable text (${fullText.trim().length} characters). '
         'This usually indicates a scanned physical document or an image. Scanned PDFs require OCR text recognition.';
   }
 
   final datesFound = _anywhereDateRegex.allMatches(fullText).length;
-  final amountsFound = RegExp(
-    r'(?<!\d)[+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2}(?!\d)',
+  final amountsFound = _amountRegexForCurrency(
+    currency,
+    capture: false,
   ).allMatches(fullText).length;
 
   if (datesFound == 0) {
@@ -1161,7 +1188,9 @@ String _generateDiagnostics(String fullText, List<String> lines) {
   }
 
   if (amountsFound == 0) {
-    return 'Found $datesFound date(s), but no valid monetary amounts with 2 decimals (e.g. 50.00) '
+    final digits = minorUnitsForCurrency(currency);
+    final example = digits == 0 ? '5000' : '50.${'0' * digits}';
+    return 'Found $datesFound date(s), but no valid monetary amounts ($example for $currency) '
         'could be identified.';
   }
 

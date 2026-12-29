@@ -33,13 +33,16 @@ class MainActivity : FlutterFragmentActivity() {
         @Volatile
         private var activeInstance: java.lang.ref.WeakReference<MainActivity>? = null
 
-        fun notifyCaptureDismissed(candidateId: String) {
+        fun notifyCaptureDismissed(owner: String, candidateId: String) {
             val activity = activeInstance?.get() ?: return
             if (activity.isDestroyed || activity.isFinishing) return
             activity.runOnUiThread {
                 if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
                 try {
-                    activity.methodChannel?.invokeMethod("onCaptureDismissed", candidateId)
+                    activity.methodChannel?.invokeMethod(
+                        "onCaptureDismissed",
+                        mapOf("owner" to owner, "candidateId" to candidateId),
+                    )
                 } catch (_: Exception) {
                 }
             }
@@ -167,6 +170,19 @@ class MainActivity : FlutterFragmentActivity() {
     }
     private var initialRoute: String? = null
     private var methodChannel: MethodChannel? = null
+    private var captureQueueChannel: MethodChannel? = null
+    private var playUpdateEventChannel: EventChannel? = null
+    private var playUpdateManager: com.google.android.play.core.appupdate.AppUpdateManager? = null
+    private var playUpdateListener: InstallStateUpdatedListener? = null
+
+    private fun runOnIo(block: () -> Unit) {
+        if (ioExecutor.isShutdown) return
+        try {
+            ioExecutor.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Activity is tearing down.
+        }
+    }
 
     private fun cancelRequestedNotification(intent: Intent?) {
         val notificationId = intent?.getIntExtra(
@@ -186,13 +202,23 @@ class MainActivity : FlutterFragmentActivity() {
         val trimmed = candidate?.trim() ?: return null
         if (trimmed.isEmpty() || trimmed.length > 512) return null
         var decoded = trimmed
-        repeat(2) {
+        repeat(10) {
             if (!decoded.contains('%')) return@repeat
-            decoded = try {
+            val next = try {
                 java.net.URLDecoder.decode(decoded, Charsets.UTF_8.name())
             } catch (_: Exception) {
                 return null
             }
+            if (next == decoded) return@repeat
+            decoded = next
+        }
+        if (decoded.contains('%')) {
+            val probe = try {
+                java.net.URLDecoder.decode(decoded, Charsets.UTF_8.name())
+            } catch (_: Exception) {
+                return null
+            }
+            if (probe != decoded) return null
         }
         for (value in listOf(trimmed, decoded)) {
             if (!value.startsWith("/") || value.startsWith("//") ||
@@ -202,9 +228,15 @@ class MainActivity : FlutterFragmentActivity() {
                 return null
             }
         }
-        val path = decoded.substringBefore('?').substringBefore('#')
-        if (Regex("^/account/[^/]+/secure(?:/|$)").containsMatchIn(path) ||
-            path == "/account-deletion" || path.startsWith("/account-deletion/")
+        val rawPath = decoded.substringBefore('?').substringBefore('#')
+        val collapsed = rawPath.replace(Regex("/+"), "/")
+        val normalizedPath = try {
+            java.net.URI(collapsed).normalize().path.lowercase(java.util.Locale.ROOT)
+        } catch (_: Exception) {
+            return null
+        }
+        if (Regex("^/account/[^/]+/secure(?:/|$)").containsMatchIn(normalizedPath) ||
+            normalizedPath == "/account-deletion" || normalizedPath.startsWith("/account-deletion/")
         ) {
             return null
         }
@@ -261,6 +293,17 @@ class MainActivity : FlutterFragmentActivity() {
         if (activeInstance?.get() === this) {
             activeInstance = null
         }
+        playUpdateListener?.let { listener ->
+            runCatching { playUpdateManager?.unregisterListener(listener) }
+        }
+        playUpdateListener = null
+        playUpdateManager = null
+        playUpdateEventChannel?.setStreamHandler(null)
+        playUpdateEventChannel = null
+        captureQueueChannel?.setMethodCallHandler(null)
+        captureQueueChannel = null
+        methodChannel?.setMethodCallHandler(null)
+        methodChannel = null
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -322,8 +365,9 @@ class MainActivity : FlutterFragmentActivity() {
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
         WalletWidgetPublisher.register(applicationContext, flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
-            "com.joelpjoji.one.wallet/capture_queue").setMethodCallHandler { call, result ->
+        captureQueueChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "com.joelpjoji.one.wallet/capture_queue")
+        captureQueueChannel!!.setMethodCallHandler { call, result ->
             CaptureQueue.executor.execute {
                 try {
                     val owner = call.argument<String>("owner")
@@ -364,14 +408,22 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
-		EventChannel(flutterEngine.dartExecutor.binaryMessenger,
-			"com.joelpjoji.one.wallet/play_update_progress").setStreamHandler(
+		playUpdateEventChannel = EventChannel(flutterEngine.dartExecutor.binaryMessenger,
+			"com.joelpjoji.one.wallet/play_update_progress")
+		playUpdateEventChannel!!.setStreamHandler(
 			object : EventChannel.StreamHandler {
-				private var listener: InstallStateUpdatedListener? = null
-				private val manager by lazy { AppUpdateManagerFactory.create(applicationContext) }
+				private fun manager(): com.google.android.play.core.appupdate.AppUpdateManager {
+					return playUpdateManager ?: AppUpdateManagerFactory.create(applicationContext).also {
+						playUpdateManager = it
+					}
+				}
 
 				override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
 					val sink = events ?: return
+					playUpdateListener?.let { prev ->
+						runCatching { manager().unregisterListener(prev) }
+						playUpdateListener = null
+					}
 					val update = InstallStateUpdatedListener { state ->
 						val payload = mapOf(
 							"status" to state.installStatus(),
@@ -385,10 +437,11 @@ class MainActivity : FlutterFragmentActivity() {
 							}
 						}
 					}
-					listener = update
+					playUpdateListener = update
 					try {
-						manager.registerListener(update)
+						manager().registerListener(update)
 					} catch (error: Exception) {
+						playUpdateListener = null
 						if (!isDestroyed && !isFinishing) {
 							try { sink.error("PLAY_UPDATE_UNAVAILABLE", error.message, null) } catch (_: Exception) {}
 						}
@@ -396,8 +449,8 @@ class MainActivity : FlutterFragmentActivity() {
 				}
 
 				override fun onCancel(arguments: Any?) {
-					listener?.let { runCatching { manager.unregisterListener(it) } }
-					listener = null
+					playUpdateListener?.let { runCatching { manager().unregisterListener(it) } }
+					playUpdateListener = null
 				}
 			}
 		)
@@ -426,6 +479,30 @@ class MainActivity : FlutterFragmentActivity() {
 					}
 					result.success(true)
 				}
+				"copySensitive" -> {
+					val text = call.argument<String>("text") ?: ""
+					if (text.isEmpty()) {
+						result.success(true)
+					} else {
+						try {
+							val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+							val clip = android.content.ClipData.newPlainText("1Wallet", text)
+							if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+								clip.description.extras = android.os.PersistableBundle().apply {
+									putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+								}
+							} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+								clip.description.extras = android.os.PersistableBundle().apply {
+									putBoolean("android.content.extra.IS_SENSITIVE", true)
+								}
+							}
+							clipboard.setPrimaryClip(clip)
+							result.success(true)
+						} catch (_: Exception) {
+							result.success(false)
+						}
+					}
+				}
 				"isAvailable" -> result.success(true)
 				"getAppIconId" -> result.success(getActiveAppIconId())
 				"setAppIcon" -> {
@@ -437,7 +514,7 @@ class MainActivity : FlutterFragmentActivity() {
 					val maxCount = call.argument<Int>("maxCount") ?: 200
 					val minDate = call.argument<Number>("minDate")?.toLong()
 					val maxDate = call.argument<Number>("maxDate")?.toLong()
-					ioExecutor.execute {
+					runOnIo {
 						try {
 							val selectionParts = mutableListOf<String>()
 							val selectionArgsList = mutableListOf<String>()
@@ -452,25 +529,33 @@ class MainActivity : FlutterFragmentActivity() {
 
 							val selection = if (selectionParts.isEmpty()) null else selectionParts.joinToString(" AND ")
 							val selectionArgs = if (selectionArgsList.isEmpty()) null else selectionArgsList.toTypedArray()
-							val sortOrder = if (maxCount > 0) "date DESC LIMIT $maxCount" else "date DESC"
 
 							val cursor = contentResolver.query(
 								Uri.parse("content://sms/inbox"),
 								arrayOf("_id", "address", "body", "date"),
 								selection,
 								selectionArgs,
-								sortOrder
+								"date DESC"
 							)
 
 							val jsonArray = JSONArray()
 							cursor?.use {
+								val idIdx = it.getColumnIndexOrThrow("_id")
+								val addrIdx = it.getColumnIndexOrThrow("address")
+								val bodyIdx = it.getColumnIndexOrThrow("body")
+								val dateIdx = it.getColumnIndexOrThrow("date")
+								var count = 0
 								while (it.moveToNext()) {
+									if (maxCount > 0 && count >= maxCount) break
+									val body = if (it.isNull(bodyIdx)) "" else (it.getString(bodyIdx) ?: "")
+									if (body.isBlank()) continue
 									val obj = JSONObject()
-									obj.put("_id", it.getString(it.getColumnIndexOrThrow("_id")))
-									obj.put("address", it.getString(it.getColumnIndexOrThrow("address")))
-									obj.put("body", it.getString(it.getColumnIndexOrThrow("body")))
-									obj.put("date", it.getLong(it.getColumnIndexOrThrow("date")))
+									obj.put("_id", if (it.isNull(idIdx)) "" else (it.getString(idIdx) ?: ""))
+									obj.put("address", if (it.isNull(addrIdx)) "" else (it.getString(addrIdx) ?: ""))
+									obj.put("body", body)
+									obj.put("date", if (it.isNull(dateIdx)) 0L else it.getLong(dateIdx))
 									jsonArray.put(obj)
+									count++
 								}
 							}
 							val payload = jsonArray.toString()
@@ -512,7 +597,12 @@ class MainActivity : FlutterFragmentActivity() {
 							val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
 							pm.isIgnoringBatteryOptimizations(packageName)
 						} catch (_: Exception) {
-							false
+							try {
+								startActivity(Intent(Settings.ACTION_SETTINGS))
+								true
+							} catch (_: Exception) {
+								false
+							}
 						}
 					} else {
 						true
@@ -536,14 +626,19 @@ class MainActivity : FlutterFragmentActivity() {
 							startActivity(detailsIntent)
 							true
 						} catch (_: Exception) {
-							false
+							try {
+								startActivity(Intent(Settings.ACTION_SETTINGS))
+								true
+							} catch (_: Exception) {
+								false
+							}
 						}
 					}
 					result.success(opened)
 				}
 				"readActiveNotifications" -> {
-					val requestedPackages = call.argument<List<String>>("packageNames")?.map { it.lowercase() }?.toSet()
-					ioExecutor.execute {
+					val requestedPackages = call.argument<List<String>>("packageNames")?.map { it.lowercase(java.util.Locale.ROOT) }?.toSet()
+					runOnIo {
 						try {
 							val hasPermission = NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName)
 							if (!hasPermission) {
@@ -552,7 +647,7 @@ class MainActivity : FlutterFragmentActivity() {
 										try { result.error("PERMISSION_DENIED", "Notification access permission not granted", null) } catch (_: Exception) {}
 									}
 								}
-								return@execute
+								return@runOnIo
 							}
 
 							var instance = NotificationReceiver.instance
@@ -577,7 +672,7 @@ class MainActivity : FlutterFragmentActivity() {
 										try { result.error("SERVICE_UNAVAILABLE", "Notification listener service not connected. Please ensure Notification Access is enabled.", null) } catch (_: Exception) {}
 									}
 								}
-								return@execute
+								return@runOnIo
 							}
 
 							val sbns = instance.activeNotifications ?: emptyArray()
@@ -590,7 +685,7 @@ class MainActivity : FlutterFragmentActivity() {
 								if (CaptureNotificationHelper.shouldSkipStatusBarNotification(sbn, packageName)) continue
 
 								if (requestedPackages != null && requestedPackages.isNotEmpty()) {
-									if (!requestedPackages.contains(pkg.lowercase())) {
+									if (!requestedPackages.contains(pkg.lowercase(java.util.Locale.ROOT))) {
 										continue
 									}
 								}
@@ -657,7 +752,7 @@ class MainActivity : FlutterFragmentActivity() {
 					}
 				}
 				"getInstalledApps" -> {
-					ioExecutor.execute {
+					runOnIo {
 						try {
 							val pm = packageManager
 							val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
@@ -687,7 +782,7 @@ class MainActivity : FlutterFragmentActivity() {
 				}
 				"getAppIcon" -> {
 					val pkg = call.argument<String>("packageName")
-					ioExecutor.execute {
+					runOnIo {
 						try {
 							if (pkg != null) {
 								val pm = packageManager

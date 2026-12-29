@@ -417,7 +417,7 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
         final val = entry.value;
         if (val is Map) {
           final target = GlassComponentTarget.fromString(key);
-          map[key] = GlassComponentOptics.fromJson(
+          map[target.name] = GlassComponentOptics.fromJson(
             val.cast<String, dynamic>(),
             fallback: fallback.opticsFor(target),
           );

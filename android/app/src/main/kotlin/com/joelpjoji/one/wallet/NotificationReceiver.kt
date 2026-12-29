@@ -38,15 +38,7 @@ class NotificationReceiver : NotificationListenerService() {
             "com.yahoo.mobile.client.android.mail"
         )
 
-        private val DEFAULT_TRIGGERS = listOf(
-            "debited", "credited", "spent", "paid", "received", "withdrawn",
-            "deposited", "sent", "charged", "transferred", "refund"
-        )
-
-        private val DEFAULT_IGNORES = listOf(
-            "otp", "code", "requested", "failed", "declined", "pending",
-            "due", "statement", "bill", "reminder"
-        )
+        // (Dead stale DEFAULT_TRIGGERS / DEFAULT_IGNORES removed; see CaptureNotificationHelper.)
 
         fun getSmallNotificationIcon(context: Context): Int {
             return context.resources.getIdentifier("ic_notification", "drawable", context.packageName)
@@ -65,7 +57,9 @@ class NotificationReceiver : NotificationListenerService() {
             try {
                 var bitmap = cachedLargeIcon
                 if (bitmap == null || bitmap.isRecycled) {
-                    val largeIconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
+                    val largeIconId = context.resources.getIdentifier("ic_notification_large", "drawable", context.packageName)
+                        .takeIf { it != 0 }
+                        ?: context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
                     if (largeIconId != 0) {
                         var decoded = android.graphics.BitmapFactory.decodeResource(context.resources, largeIconId)
                         if (decoded == null) {
@@ -249,7 +243,7 @@ class NotificationReceiver : NotificationListenerService() {
             return
         }
         val targetPackages = CaptureQueue.words(captureConfiguration.settings, "notificationTargetPackages", DEFAULT_PACKAGES)
-        if (!targetPackages.contains(packageName.lowercase())) {
+        if (!targetPackages.contains(packageName.lowercase(java.util.Locale.ROOT))) {
             return
         }
 
@@ -264,14 +258,23 @@ class NotificationReceiver : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            ?.joinToString(" ")
+            ?: ""
 
-        // Deduplicate text and bigText if they overlap, and preserve full message cleanly
-        val contentBody = when {
+        // Deduplicate text and bigText if they overlap, and include InboxStyle lines when present
+        val primaryBody = when {
             bigText.isNotBlank() && text.isNotBlank() && bigText.contains(text) -> bigText
             text.isNotBlank() && bigText.isNotBlank() && text.contains(bigText) -> text
             bigText.isNotBlank() && text.isNotBlank() -> "$text $bigText"
             bigText.isNotBlank() -> bigText
             else -> text
+        }.trim()
+        val contentBody = when {
+            textLines.isNotBlank() && primaryBody.isNotBlank() && !primaryBody.contains(textLines) -> "$primaryBody $textLines"
+            textLines.isNotBlank() && primaryBody.isBlank() -> textLines
+            else -> primaryBody
         }.trim()
 
         val combinedText = if (title.isNotBlank()) {
@@ -289,7 +292,7 @@ class NotificationReceiver : NotificationListenerService() {
 
         val triggers = CaptureQueue.words(captureConfiguration.settings, "notificationTriggerWords", CaptureNotificationHelper.DEFAULT_TRIGGER_WORDS)
         val ignores = CaptureQueue.words(captureConfiguration.settings, "notificationIgnoreWords", CaptureNotificationHelper.DEFAULT_IGNORE_WORDS)
-        val lowerText = combinedText.lowercase()
+        val lowerText = combinedText.lowercase(java.util.Locale.ROOT)
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
         val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
