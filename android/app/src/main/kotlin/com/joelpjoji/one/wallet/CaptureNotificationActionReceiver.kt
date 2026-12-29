@@ -29,8 +29,10 @@ class CaptureNotificationActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CaptureQueue.executor.execute {
             try {
-                CaptureQueue.dismiss(context, owner, entryId, candidateId)
-                MainActivity.notifyCaptureDismissed(candidateId)
+                val dismissed = CaptureQueue.dismiss(context, owner, entryId, candidateId)
+                if (dismissed) {
+                    MainActivity.notifyCaptureDismissed(candidateId)
+                }
             } catch (error: Exception) {
                 android.util.Log.e("1WalletCapture", "Dismiss capture action failed", error)
             } finally {

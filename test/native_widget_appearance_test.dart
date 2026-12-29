@@ -35,9 +35,19 @@ void main() {
     );
     expect(lightMode['themeMode'], 'light');
 
-    final darkMode = buildNativeWidgetAppearance(
+    final amoledMode = buildNativeWidgetAppearance(
       light: light,
       dark: dark,
+      themeMode: ThemeMode.dark,
+    );
+    expect(amoledMode['themeMode'], 'amoled');
+
+    final nonAmoledDark = dark.copyWith(
+      colorScheme: dark.colorScheme.copyWith(surface: const Color(0xFF121418)),
+    );
+    final darkMode = buildNativeWidgetAppearance(
+      light: light,
+      dark: nonAmoledDark,
       themeMode: ThemeMode.dark,
     );
     expect(darkMode['themeMode'], 'dark');

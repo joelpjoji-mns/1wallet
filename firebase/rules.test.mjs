@@ -121,7 +121,23 @@ test('discovery completion is owner-only and validates its schema', async () => 
     extra: 'unexpected',
   }));
   await assertFails(owner.doc(`users/${OWNER_UID}/discovery/other`).get());
+  await assertFails(owner.doc(path).delete());
+  const incompletePath = `users/${OWNER_UID}/discovery/intro`;
+  const incompleteOwner = otherDb();
+  await assertFails(incompleteOwner.doc(incompletePath).delete());
+});
+
+test('discovery/intro delete allowed only when completed is false', async () => {
+  const path = `users/${OWNER_UID}/discovery/intro`;
+  const owner = ownerDb();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(path).set({
+      completed: false,
+      updatedAt: new Date(),
+    });
+  });
   await assertSucceeds(owner.doc(path).delete());
+  await assertFails(owner.doc(path).delete());
 });
 
 test('discovery progress is owner-only, bounded, and cannot undo completion', async () => {
@@ -1068,7 +1084,7 @@ test('wallet_backups chunk missing data field returns clean permission-denied', 
 
 test('wallet_backups chunk accepts payload up to 983040 bytes and rejects 983041 bytes with permission-denied', async () => {
   const db = ownerDb();
-  const ref = db.doc(`users/${OWNER_UID}/wallet_backups/chunk_max`);
+  const ref = db.doc(`users/${OWNER_UID}/wallet_backups/chunk_0`);
 
   await assertSucceeds(
     ref.set({
@@ -1090,4 +1106,92 @@ test('wallet_backups chunk accepts payload up to 983040 bytes and rejects 983041
   }
   assert.ok(caught, 'expected write exceeding 983040 bytes to be rejected');
   assert.equal(caught.code, 'permission-denied');
+});
+
+test('wallet_backups rejects non-canonical chunk IDs and index mismatches', async () => {
+  const db = ownerDb();
+  const payload = (index) => ({
+    index,
+    data: Bytes.fromUint8Array(new Uint8Array([1, 2, 3])),
+    updatedAt: new Date(),
+  });
+  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_max`).set(payload(0)));
+  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_00`).set(payload(0)));
+  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_01`).set(payload(1)));
+  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_5`).set(payload(0)));
+  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_10000`).set(payload(10000)));
+  await assertSucceeds(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_1`).set(payload(1)));
+});
+
+test('appUpdates rules validate URL authority, list items, apk fileName, and minimumSupportedVersionCode', async () => {
+  const baseUpdate = {
+    id: 'u1',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.86',
+    versionCode: 86,
+    runtimeVersion: '2.1.0',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 80,
+    publishedAt: new Date().toISOString(),
+    changelog: {
+      newFeatures: ['Valid note'],
+      bugFixes: [],
+      notes: [],
+    },
+    apk: {
+      downloadUrl: 'https://example.com:443/releases/app-release.apk?sig=abc#top',
+      fileName: 'app-release.apk',
+      sizeBytes: 1024,
+      sha256: 'a'.repeat(64),
+      architecture: 'universal',
+    },
+  };
+  const badUrls = [
+    'https:///evil.apk',
+    'https://?foo=1',
+    'https://#frag',
+    'https://:443/a.apk',
+    'https://user:pass@example.com/a.apk',
+    'https://example.com/a b.apk',
+  ];
+  const badNames = ['../evil.apk', '.apk', 'app..apk', 'app.exe', `${'a'.repeat(157)}.apk`];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await f.doc('appUpdates/android/releases/r_valid').set(baseUpdate);
+    for (let i = 0; i < badUrls.length; i++) {
+      await f.doc(`appUpdates/android/releases/r_bad_url_${i}`).set({
+        ...baseUpdate,
+        apk: { ...baseUpdate.apk, downloadUrl: badUrls[i] },
+      });
+    }
+    for (let i = 0; i < badNames.length; i++) {
+      await f.doc(`appUpdates/android/releases/r_bad_name_${i}`).set({
+        ...baseUpdate,
+        apk: { ...baseUpdate.apk, fileName: badNames[i] },
+      });
+    }
+    await f.doc('appUpdates/android/releases/r_bad_min').set({
+      ...baseUpdate,
+      minimumSupportedVersionCode: 87,
+    });
+    await f.doc('appUpdates/android/releases/r_bad_list').set({
+      ...baseUpdate,
+      changelog: { ...baseUpdate.changelog, newFeatures: ['x'.repeat(501)] },
+    });
+  });
+
+  const anon = anonDb();
+  await assertSucceeds(anon.doc('appUpdates/android/releases/r_valid').get());
+  for (let i = 0; i < badUrls.length; i++) {
+    await assertFails(anon.doc(`appUpdates/android/releases/r_bad_url_${i}`).get());
+  }
+  for (let i = 0; i < badNames.length; i++) {
+    await assertFails(anon.doc(`appUpdates/android/releases/r_bad_name_${i}`).get());
+  }
+  await assertFails(anon.doc('appUpdates/android/releases/r_bad_min').get());
+  await assertFails(anon.doc('appUpdates/android/releases/r_bad_list').get());
 });

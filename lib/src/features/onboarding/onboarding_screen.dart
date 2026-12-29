@@ -284,7 +284,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (ref.read(authControllerProvider).ownerId != ownerId) {
         throw StateError('The wallet owner changed during setup.');
       }
-      if (ref.read(cloudSyncControllerProvider).hasCloudWallet) {
+      if (!offline && ref.read(cloudSyncControllerProvider).hasCloudWallet) {
         ref.read(cloudSyncControllerProvider.notifier).retryBootstrap();
         context.go('/launch');
         return;
@@ -353,8 +353,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cloudSync = ref.watch(cloudSyncControllerProvider);
-    if (cloudSync.hasCloudWallet) {
+    final offline = ref.watch(
+      authControllerProvider.select((a) => a.isLocalOnly),
+    );
+    final hasCloudWallet =
+        !offline && ref.watch(cloudSyncControllerProvider).hasCloudWallet;
+    if (hasCloudWallet) {
       return Scaffold(
         body: LaunchBackdrop(
           child: SafeArea(

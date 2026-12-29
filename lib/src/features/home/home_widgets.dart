@@ -1040,8 +1040,9 @@ class _BalanceTrendHomeWidgetState
     var minY = visibleValues.reduce(math.min).toDouble();
     var maxY = visibleValues.reduce(math.max).toDouble();
     if (maxY == minY) {
-      maxY += 100000;
-      minY -= 100000;
+      final pad = math.max(100000.0, maxY.abs() * 0.1);
+      maxY += pad;
+      minY -= pad;
     }
 
     // Nice Y interval
@@ -1083,15 +1084,36 @@ class _BalanceTrendHomeWidgetState
 
     String formatCompact(num amountMinor) {
       if (amountMinor == 0) return '0';
-      final absVal = (amountMinor / 100.0).abs();
+      final divisor = math.pow(
+        10,
+        minorUnitsForCurrency(widget.state.preferences.displayCurrency),
+      );
+      final absVal = (amountMinor / divisor).abs();
+      final majorInterval = niceInterval / divisor;
       final sign = amountMinor < 0 ? '-' : '';
-      if (niceInterval >= 100000) {
-        if (absVal >= 100000) return '$sign${(absVal / 100000).round()}L';
-        if (absVal >= 1000) return '$sign${(absVal / 1000).round()}K';
-      } else if (niceInterval >= 1000) {
-        if (absVal >= 1000) return '$sign${(absVal / 1000).round()}K';
+      String trimUnit(double scaled, double unitStep) {
+        final decimals = unitStep >= 1 ? 0 : (unitStep >= 0.1 ? 1 : 2);
+        if (decimals == 0 || (scaled - scaled.roundToDouble()).abs() < 0.005) {
+          return scaled.round().toString();
+        }
+        return scaled
+            .toStringAsFixed(decimals)
+            .replaceFirst(RegExp(r'\.?0+$'), '');
       }
-      return '$sign${absVal.toInt()}';
+
+      if (majorInterval >= 10000 || absVal >= 100000) {
+        if (absVal >= 100000) {
+          return '$sign${trimUnit(absVal / 100000, majorInterval / 100000)}L';
+        }
+        if (absVal >= 1000) {
+          return '$sign${trimUnit(absVal / 1000, majorInterval / 1000)}K';
+        }
+      } else if (majorInterval >= 100 || absVal >= 1000) {
+        if (absVal >= 1000) {
+          return '$sign${trimUnit(absVal / 1000, majorInterval / 1000)}K';
+        }
+      }
+      return '$sign${absVal.round()}';
     }
 
     // Build spots for past and future portions within visible range.
@@ -1147,15 +1169,15 @@ class _BalanceTrendHomeWidgetState
     final double nowX = nowIndex.toDouble();
 
     int computeXIntervalDays(int zoom) {
-      if (zoom <= 7) return 1;
-      if (zoom <= 14) return 2;
-      if (zoom <= 21) return 3;
-      if (zoom <= 35) return 5;
-      if (zoom <= 60) return 10;
-      if (zoom <= 100) return 15;
-      if (zoom <= 180) return 30;
-      if (zoom <= 365) return 60;
-      return math.max(1, (zoom / 6).round());
+      if (zoom <= 7) return 2;
+      if (zoom <= 14) return 4;
+      if (zoom <= 21) return 7;
+      if (zoom <= 35) return 10;
+      if (zoom <= 60) return 15;
+      if (zoom <= 100) return 25;
+      if (zoom <= 180) return 45;
+      if (zoom <= 365) return 90;
+      return math.max(1, (zoom / 4).round());
     }
 
     final intervalDays = computeXIntervalDays(zoomDays);
@@ -1322,11 +1344,12 @@ class _BalanceTrendHomeWidgetState
                                   leftTitles: AxisTitles(
                                     sideTitles: SideTitles(
                                       showTitles: true,
-                                      reservedSize: 52,
+                                      reservedSize: 56,
                                       interval: niceInterval,
                                       getTitlesWidget: (value, meta) {
                                         return PrivacyText(
                                           formatCompact(value),
+                                          maxLines: 1,
                                           style: Theme.of(context)
                                               .textTheme
                                               .labelSmall
@@ -1350,12 +1373,49 @@ class _BalanceTrendHomeWidgetState
                                           return const SizedBox.shrink();
                                         }
 
-                                        // Only show dates that fall on even intervals aligned with nowIndex.
-                                        // This ensures the current date is always included and intervals are identical.
-                                        if (((idx - nowIndex).abs() %
-                                                intervalDays) !=
+                                        final plotWidth = meta.parentAxisSize;
+                                        final visibleSpan = math.max(
+                                          1.0,
+                                          meta.max - meta.min,
+                                        );
+                                        final maxLabels = (plotWidth / 82)
+                                            .floor()
+                                            .clamp(2, 8);
+                                        final minSpacingDays =
+                                            (visibleSpan / (maxLabels - 1))
+                                                .ceil();
+                                        final effectiveInterval = maxLabels >= 6
+                                            ? math.max(1, minSpacingDays)
+                                            : math.max(
+                                                intervalDays,
+                                                minSpacingDays,
+                                              );
+
+                                        // Only show dates aligned with nowIndex using an interval
+                                        // wide enough for the actual plot width.
+                                        final distFromNow = (idx - nowIndex)
+                                            .abs();
+                                        if (maxLabels <= 2) {
+                                          final firstIdx = meta.min.ceil();
+                                          final lastIdx = meta.max.floor();
+                                          if (idx != firstIdx &&
+                                              idx != lastIdx) {
+                                            return const SizedBox.shrink();
+                                          }
+                                        } else if (distFromNow %
+                                                effectiveInterval !=
                                             0) {
                                           return const SizedBox.shrink();
+                                        } else if (idx != nowIndex) {
+                                          final nowPixel =
+                                              ((nowIndex - meta.min) /
+                                                  visibleSpan) *
+                                              plotWidth;
+                                          if ((meta.axisPosition - nowPixel)
+                                                  .abs() <
+                                              74.0) {
+                                            return const SizedBox.shrink();
+                                          }
                                         }
 
                                         // Hide this static date if it would collide with the touched date badge.
@@ -1890,6 +1950,7 @@ class _CurrencyValuesHomeWidgetState
             (r) =>
                 r.base.toUpperCase() == c &&
                 r.quote.toUpperCase() == _baseCurrency &&
+                r.rate.isFinite &&
                 r.rate > 0,
           )
           .toList();
@@ -2341,10 +2402,12 @@ class _UpcomingTransactionRow extends StatelessWidget {
         ? category!.name.trim()
         : (account?.name ?? 'Scheduled');
 
-    final amountText = formatMoney(
-      transaction.amount,
-      state.preferences.locale,
-    );
+    final isExpense = expenseTypes.contains(transaction.type);
+    final signedPrefix = isExpense
+        ? '-'
+        : (transaction.type == 'income' ? '+' : '');
+    final amountText =
+        '$signedPrefix${formatMoney(transaction.amount, state.preferences.locale)}';
     final titleStyle = Theme.of(context).textTheme.bodyMedium
         ?.copyWith(fontWeight: FontWeight.w700);
     final badgeStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -2357,9 +2420,9 @@ class _UpcomingTransactionRow extends StatelessWidget {
         ?.copyWith(color: scheme.onSurfaceVariant);
     final amountStyle = Theme.of(context).textTheme.titleSmall?.copyWith(
       fontWeight: FontWeight.w800,
-      color: expenseTypes.contains(transaction.type)
+      color: isExpense
           ? scheme.error
-          : scheme.primary,
+          : (transaction.type == 'income' ? scheme.positive : scheme.onSurface),
     );
 
     return InkWell(
@@ -3372,7 +3435,7 @@ List<_AccountGroupSummary> _accountGroupSummaries(LedgerState state) {
   final byType = <String, ({int count, int amountMinor})>{};
   final balancesMap = accountBalanceMap(state);
   for (final account in state.accounts.where(
-    (account) => !account.isArchived,
+    (account) => !account.isArchived && !account.isDeleted,
   )) {
     final balance = _displayAccountBalanceMinor(
       state,
@@ -3657,21 +3720,24 @@ class CreditUtilizationWidget extends ConsumerWidget {
     final accountMetrics =
         creditAccounts
             .map((acc) {
-              final rawBal = convertMoneyForDisplay(
+              final convertedBal = tryConvertMoney(
                 state,
                 accountBalanceFromMap(balances, acc),
                 state.preferences.displayCurrency,
-              ).amountMinor;
+              );
+              if (convertedBal == null) return null;
+              final rawBal = convertedBal.amountMinor;
               final balForDisplay = rawBal.abs();
               final debt = rawBal < 0 ? -rawBal : 0;
 
-              final limit = acc.creditLimit != null
-                  ? convertMoneyForDisplay(
+              final convertedLimit = acc.creditLimit != null
+                  ? tryConvertMoney(
                       state,
                       acc.creditLimit!,
                       state.preferences.displayCurrency,
-                    ).amountMinor
-                  : 0;
+                    )
+                  : null;
+              final limit = convertedLimit?.amountMinor ?? 0;
               final util = limit > 0 ? (debt / limit) : 0.0;
               return (
                 account: acc,
@@ -3682,6 +3748,16 @@ class CreditUtilizationWidget extends ConsumerWidget {
                 hasLimit: limit > 0,
               );
             })
+            .whereType<
+              ({
+                Account account,
+                int balForDisplay,
+                int debt,
+                int limit,
+                double util,
+                bool hasLimit,
+              })
+            >()
             .where((metric) => metric.util > 0)
             .toList()
           ..sort((a, b) {
@@ -3703,17 +3779,20 @@ class CreditUtilizationWidget extends ConsumerWidget {
     var totalUsed = 0;
     for (final acc in creditAccounts) {
       if (acc.creditLimit == null) continue;
-      final limit = convertMoneyForDisplay(
+      final convertedLimit = tryConvertMoney(
         state,
         acc.creditLimit!,
         state.preferences.displayCurrency,
-      ).amountMinor;
-      if (limit <= 0) continue;
-      final raw = convertMoneyForDisplay(
+      );
+      final convertedBal = tryConvertMoney(
         state,
         accountBalanceFromMap(balances, acc),
         state.preferences.displayCurrency,
-      ).amountMinor;
+      );
+      if (convertedLimit == null || convertedBal == null) continue;
+      final limit = convertedLimit.amountMinor;
+      if (limit <= 0) continue;
+      final raw = convertedBal.amountMinor;
       totalLimit += limit;
       totalUsed += raw < 0 ? -raw : 0;
     }

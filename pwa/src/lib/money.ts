@@ -58,30 +58,35 @@ export function currencyInputStep(currency: string): string {
   return (1 / 10 ** decimals).toFixed(decimals);
 }
 
-/** Strictly parses a major-unit decimal string into a safe integer minor-unit amount. */
+/** Strictly parses a major-unit decimal string into a safe integer minor-unit amount without floating-point drift. */
 export function majorToMinor(
   majorInput: string,
   currency: string,
 ): { amountMinor: number } | { error: string } {
-  const trimmed = majorInput.trim();
+  const trimmed = majorInput.trim().replace(/,/g, '');
   if (!trimmed) return { error: 'Please enter an amount.' };
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
     return { error: 'Please enter a valid number.' };
   }
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) {
-    return { error: 'Amount must be a finite number.' };
-  }
+  const negative = trimmed.startsWith('-');
+  const unsigned =
+    trimmed.startsWith('-') || trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
+  const dotIdx = unsigned.indexOf('.');
+  const wholeRaw = dotIdx === -1 ? unsigned : unsigned.slice(0, dotIdx);
+  const fracRaw = dotIdx === -1 ? '' : unsigned.slice(dotIdx + 1);
+  const whole = wholeRaw.length === 0 ? '0' : wholeRaw;
   const decimals = minorUnitsForCurrency(currency);
-  const scaled = parsed * 10 ** decimals;
-  if (!Number.isFinite(scaled)) {
-    return { error: 'Amount is too large.' };
+  const padded = fracRaw.padEnd(decimals, '0').slice(0, decimals);
+  let amount = BigInt(whole + padded);
+  if (fracRaw.length > decimals && fracRaw.charCodeAt(decimals) >= 0x35) {
+    amount += 1n;
   }
-  const rounded = Math.round(scaled);
-  if (!Number.isSafeInteger(rounded)) {
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER)) {
     return { error: 'Amount exceeds safe integer range.' };
   }
-  return { amountMinor: Object.is(rounded, -0) ? 0 : rounded };
+  const result = Number(amount);
+  if (result === 0) return { amountMinor: 0 };
+  return { amountMinor: negative ? -result : result };
 }
 
 /** Checks that a string is a 3-letter ISO currency code. */

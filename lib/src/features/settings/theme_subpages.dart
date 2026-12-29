@@ -61,71 +61,77 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
 
   Future<void> _showCustomColorDialog() async {
     final controller = TextEditingController();
+    final hex6 = RegExp(r'^[0-9a-fA-F]{6}$');
     String? errorText;
-
-    final color = await showDialog<Color>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          return AlertDialog(
-            title: const Text('Custom accent color'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  maxLength: 7,
-                  decoration: InputDecoration(
-                    prefixText: '#',
-                    hintText: 'FA233B',
-                    errorText: errorText,
+    Color? color;
+    try {
+      color = await showDialog<Color>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Custom accent color'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  onChanged: (val) {
-                    final clean = val.replaceAll('#', '').trim();
-                    if (clean.length == 6) {
-                      final parsed = int.tryParse(clean, radix: 16);
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    maxLength: 7,
+                    decoration: InputDecoration(
+                      prefixText: '#',
+                      hintText: 'FA233B',
+                      errorText: errorText,
+                    ),
+                    onChanged: (val) {
+                      final clean = val.replaceAll('#', '').trim();
+                      if (clean.length == 6) {
+                        setDialogState(
+                          () => errorText = hex6.hasMatch(clean)
+                              ? null
+                              : 'Invalid hex color',
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: appDialogActions([
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final clean = controller.text.replaceAll('#', '').trim();
+                    if (hex6.hasMatch(clean)) {
+                      final parsed = int.parse(clean, radix: 16);
+                      final r = (parsed >> 16) & 0xFF;
+                      final g = (parsed >> 8) & 0xFF;
+                      final b = parsed & 0xFF;
+                      Navigator.of(ctx).pop(Color.fromARGB(255, r, g, b));
+                    } else {
                       setDialogState(
-                        () => errorText = parsed == null
-                            ? 'Invalid hex color'
-                            : null,
+                        () => errorText = 'Enter 6 hex characters',
                       );
                     }
                   },
+                  child: const Text('Apply'),
                 ),
-              ],
-            ),
-            actions: appDialogActions([
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final clean = controller.text.replaceAll('#', '').trim();
-                  final parsed = int.tryParse(clean, radix: 16);
-                  if (clean.length == 6 && parsed != null) {
-                    final r = (parsed >> 16) & 0xFF;
-                    final g = (parsed >> 8) & 0xFF;
-                    final b = parsed & 0xFF;
-                    Navigator.of(ctx).pop(Color.fromARGB(255, r, g, b));
-                  } else {
-                    setDialogState(() => errorText = 'Enter 6 hex characters');
-                  }
-                },
-                child: const Text('Apply'),
-              ),
-            ]),
-          );
-        },
-      ),
-    );
+              ]),
+            );
+          },
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
 
     if (color == null || !mounted) return;
     HapticFeedback.selectionClick();
@@ -1136,35 +1142,47 @@ class _AccentSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final checkColor = color.computeLuminance() > 0.179
+        ? Colors.black
+        : Colors.white;
+    final ringColor = Theme.of(context).brightness == Brightness.dark
+        ? Colors.white
+        : Theme.of(context).colorScheme.onSurface;
     return Tooltip(
       message: name,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? Colors.white : Colors.transparent,
-              width: selected ? 3.0 : 1.0,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected ? ringColor : Colors.transparent,
+                  width: selected ? 3.0 : 1.0,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: color.withAlphaFactor(0.40),
+                          blurRadius: 8,
+                          spreadRadius: 2,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: selected
+                  ? Icon(Icons.check_rounded, color: checkColor, size: 22)
+                  : null,
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: color.withAlphaFactor(0.40),
-                      blurRadius: 8,
-                      spreadRadius: 2,
-                    ),
-                  ]
-                : null,
           ),
-          child: selected
-              ? const Icon(Icons.check_rounded, color: Colors.white, size: 22)
-              : null,
         ),
       ),
     );

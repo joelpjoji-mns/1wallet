@@ -341,14 +341,22 @@ export function extractClientIp(req: {
 }): string {
   const clean = (value: unknown): string | null => {
     if (typeof value !== "string") return null;
-    const first = value.split(",")[0]?.replace(/[\r\n]/g, "").trim();
-    return first ? first.slice(0, 64) : null;
+    const trimmed = value.replace(/[\r\n]/g, "").trim();
+    return trimmed ? trimmed.slice(0, 64) : null;
   };
+  const forwarded = req.headers?.["x-forwarded-for"];
+  const lastForwarded =
+    typeof forwarded === "string"
+      ? forwarded
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .pop()
+      : undefined;
   return (
     clean(req.ip) ??
-    clean(req.headers?.["x-real-ip"]) ??
-    clean(req.headers?.["x-forwarded-for"]) ??
     clean(req.socket?.remoteAddress) ??
+    clean(lastForwarded) ??
     "unknown"
   );
 }

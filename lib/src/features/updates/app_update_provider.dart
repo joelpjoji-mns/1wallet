@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.86',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.86',
+    versionCode: 86,
+    runtimeVersion: '1.0.86',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-29T12:50:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added repo-wide Phase 2 security, sync, ledger math, accessibility, and capture hardening across Flutter, Android widgets, PWA, and MCP',
+      ],
+      bugFixes: const [
+        'Fixed Balance Trend chart duplicate Y-axis ticks and overlapping X-axis dates across 390px, 360px, and 320px phone widths',
+        'Fixed multi-currency math, European decimal input, cash pocket FX exposure, cross-currency safety, and capture deduplication across manual and native scans',
+        'Hardened offline/sync atomicity, biometric account-detail lock, Firestore security rules, privacy notification clearing, and 48dp accessibility tap targets',
+        'Fixed accent swatch contrast, custom hex validation, Light/AMOLED divider thickness, exponential sync backoff, and cleartext traffic blocking',
+      ],
+      notes: const [
+        'Verified with full Flutter, Android Kotlin, Firestore rules emulator, PWA, MCP, Functions, and Screen Studio suites.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.85',
     platform: 'android',
     channel: 'stable',
@@ -3518,10 +3546,19 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
     );
 
     final apk = state.latestRelease!.apk!;
+    final safeFileName = apk.fileName.trim();
+    if (!RegExp(r'^[A-Za-z0-9._-]{1,156}\.apk$').hasMatch(safeFileName) ||
+        safeFileName.contains('..')) {
+      state = state.copyWith(
+        status: UpdateStatus.error,
+        errorMessage: 'Update package filename is invalid.',
+      );
+      return;
+    }
 
     try {
       final dir = await getTemporaryDirectory();
-      final savePath = '${dir.path}/${apk.fileName}';
+      final savePath = '${dir.path}/$safeFileName';
 
       await _dio.download(
         apk.downloadUrl,

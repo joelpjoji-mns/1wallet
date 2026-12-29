@@ -32,6 +32,7 @@ class AccountDeletionState {
     this.errorMessage,
     this.operationPending = false,
     this.remoteComplete = false,
+    this.remoteFailed = false,
     this.localComplete = false,
     this.completionMessage,
   });
@@ -40,6 +41,7 @@ class AccountDeletionState {
   final String? errorMessage;
   final bool operationPending;
   final bool remoteComplete;
+  final bool remoteFailed;
   final bool localComplete;
   final String? completionMessage;
 
@@ -168,6 +170,21 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
       if (_operation != null && !remoteComplete) {
         try {
           remoteComplete = await api().isRemoteComplete(_operation!.receipt);
+        } on AccountDeletionRetryableFailureException catch (error) {
+          if (!start) {
+            if (mounted) {
+              state = AccountDeletionState(
+                stage: AccountDeletionStage.error,
+                operationPending: true,
+                remoteFailed: true,
+                errorMessage: error.message,
+              );
+            }
+            return false;
+          }
+          debugPrint(
+            'Remote deletion previously failed; re-authenticating to re-queue: $error',
+          );
         } catch (error) {
           if (!start) rethrow;
           debugPrint(

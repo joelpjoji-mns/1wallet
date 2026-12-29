@@ -297,7 +297,9 @@ service cloud.firestore {
 
     function isValidUpdateList(value, maxItems) {
       // Note: Firestore CEL cannot loop over variable-length lists to validate every element beyond index 0.
-      return value is list && value.size() <= maxItems;
+      return value is list &&
+        value.size() <= maxItems &&
+        (value.size() == 0 || (value[0] is string && value[0].size() <= 500));
     }
 
     function isValidUpdateChangelog(data) {
@@ -310,7 +312,9 @@ service cloud.firestore {
     }
 
     function isValidUpdateUrl(url) {
-      return url is string && url.size() <= 2048 && url.matches('^https://.+');
+      return url is string &&
+        url.size() <= 2048 &&
+        url.matches('^https://[^\\s@/?#:]+(:[0-9]{1,5})?([/?#][^\\s@]*)?$');
     }
 
     function isValidUpdateApk(data) {
@@ -335,6 +339,8 @@ service cloud.firestore {
         isValidUpdateUrl(data.downloadUrl) &&
         (!('url' in data) || isValidUpdateUrl(data.url)) &&
         data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 160 &&
+        data.fileName.matches('^[A-Za-z0-9._-]+\\.apk$') &&
+        !data.fileName.matches('.*\\.\\..*') &&
         data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 250000000 &&
         data.sha256 is string && data.sha256.matches('^(sha256:)?[0-9a-f]{64}$') &&
         data.architecture is string && data.architecture in ['universal', 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'] &&
@@ -395,7 +401,10 @@ service cloud.firestore {
         data.mandatory is bool &&
         data.requirement in ['mandatory', 'optional'] &&
         ((data.mandatory == true && data.requirement == 'mandatory') || (data.mandatory == false && data.requirement == 'optional')) &&
-        data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 0 && data.minimumSupportedVersionCode <= 2147483647 &&
+        data.minimumSupportedVersionCode is int &&
+        data.minimumSupportedVersionCode >= 0 &&
+        data.minimumSupportedVersionCode <= data.versionCode &&
+        data.minimumSupportedVersionCode <= 2147483647 &&
         isTimestampOrIsoString(data.publishedAt) &&
         (!('generatedAt' in data) || isTimestampOrIsoString(data.generatedAt)) &&
         isValidUpdateChangelog(data.changelog) &&
@@ -513,7 +522,9 @@ service cloud.firestore {
           (resource.data.completed != true || request.resource.data.completed == true) &&
           (!resource.data.keys().hasAny(['step']) ||
            request.resource.data.keys().hasAny(['step']));
-        allow delete: if isOwner(userId) && documentId == 'intro';
+        allow delete: if isOwner(userId) && documentId == 'intro' &&
+          resource != null &&
+          resource.data.get('completed', true) == false;
       }
 
       match /metadata/{metadataId} {
@@ -566,7 +577,10 @@ service cloud.firestore {
             data.updatedAt is timestamp;
         }
         allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidBackupChunk(request.resource.data);
+        allow create, update: if isOwner(userId) &&
+          chunkId.matches('^chunk_[0-9]+$') &&
+          isValidBackupChunk(request.resource.data) &&
+          chunkId == 'chunk_' + string(request.resource.data.index);
         allow delete: if isOwner(userId);
       }
 

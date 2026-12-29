@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import '../data/ledger_models.dart';
+import '../utils/currency_utils.dart';
+import '../utils/number_formatter.dart';
 import 'wallet_csv_parser.dart' show ParsedWalletCsvRow;
 
 /// The strategy that successfully extracted transactions.
@@ -85,7 +87,10 @@ StatementParseResult parseStatement(
   );
   final fallbackYear = extractFallbackYear(fullText);
   final statementPeriod = extractStatementPeriod(fullText);
-  final initialBalance = _extractOpeningBalance(lines);
+  final initialBalance = _extractOpeningBalance(
+    lines,
+    currency: detectedCurrency,
+  );
 
   final monthFirst = _detectMonthFirst(lines, currency: detectedCurrency);
 
@@ -213,14 +218,12 @@ StatementParseResult parseStatement(
 // ─────────────────────────────────────────────────────────────
 
 /// Parses any formatted monetary amount string (e.g. "1,23,456.78" or "12,345.50" or "45.00")
-/// into integer minor units (e.g. cents/paise).
-int? parseAmountMinor(String? raw) {
+/// into integer minor units using the currency's decimal precision and exact BigInt math.
+int? parseAmountMinor(String? raw, {String currency = 'USD'}) {
   if (raw == null || raw.trim().isEmpty) return null;
-  final cleaned = raw.replaceAll(RegExp(r'[^0-9.\-]'), '');
+  final cleaned = raw.replaceAll(RegExp(r'[^0-9.,\-]'), '');
   if (cleaned.isEmpty) return null;
-  final parsed = double.tryParse(cleaned);
-  if (parsed == null) return null;
-  return (parsed * 100).round();
+  return parseDecimalMinorUnits(cleaned, minorUnitsForCurrency(currency));
 }
 
 const _validCurrencies = {
@@ -300,7 +303,7 @@ String? extractStatementPeriod(String text) {
   return match?.group(1);
 }
 
-int? _extractOpeningBalance(List<String> lines) {
+int? _extractOpeningBalance(List<String> lines, {String currency = 'USD'}) {
   for (final line in lines) {
     if (RegExp(
       r'\b(?:OPENING\s+BALANCE|BROUGHT\s+FORWARD|B/F)\b',
@@ -310,7 +313,10 @@ int? _extractOpeningBalance(List<String> lines) {
         r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
       ).allMatches(line);
       if (matches.isNotEmpty) {
-        final parsed = parseAmountMinor(matches.last.group(1));
+        final parsed = parseAmountMinor(
+          matches.last.group(1),
+          currency: currency,
+        );
         if (parsed != null && parsed > 0) return parsed;
       }
     }
@@ -637,7 +643,7 @@ _ParsedBlockCandidate? _parseBlockCandidate(
   final extracted = <_ExtractedAmount>[];
   for (final m in amountMatches) {
     final raw = m.group(1)!;
-    final parsed = parseAmountMinor(raw);
+    final parsed = parseAmountMinor(raw, currency: currency);
     if (parsed != null && parsed != 0) {
       extracted.add(
         _ExtractedAmount(
@@ -921,7 +927,7 @@ List<ParsedWalletCsvRow> _parseViaLooseDateScanner(
     final amounts = <_ExtractedAmount>[];
     for (final m in amountMatches) {
       final raw = m.group(1)!;
-      final parsed = parseAmountMinor(raw);
+      final parsed = parseAmountMinor(raw, currency: currency);
       if (parsed != null && parsed != 0) {
         amounts.add(
           _ExtractedAmount(
@@ -1016,7 +1022,7 @@ List<ParsedWalletCsvRow> _parseViaCreditCardScanner(
     if (amountMatches.isEmpty) continue;
 
     final rawAmount = amountMatches.first.group(1)!;
-    final parsed = parseAmountMinor(rawAmount);
+    final parsed = parseAmountMinor(rawAmount, currency: currency);
     if (parsed == null || parsed == 0) continue;
 
     rowNumber++;
@@ -1098,7 +1104,7 @@ List<ParsedWalletCsvRow> _parseViaTabularDelimiter(
         r'(?<!\d)([+\-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2})(?!\d)',
       ).firstMatch(part);
       if (amtMatch != null && amountMinor == null) {
-        final p = parseAmountMinor(amtMatch.group(1)!);
+        final p = parseAmountMinor(amtMatch.group(1)!, currency: currency);
         if (p != null && p != 0) {
           amountMinor = p.abs();
           if (p < 0 || part.toUpperCase().contains('CR')) {

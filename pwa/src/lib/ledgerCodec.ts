@@ -142,11 +142,13 @@ function isoDate(value: unknown, fallback?: string): string {
   return fallback ?? new Date(0).toISOString();
 }
 
+const DANGEROUS_EXTRA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /** Splits an object into (knownKeys extracted by caller) + everything else. */
 function extraKeys(source: Record<string, unknown>, known: string[]): Extra {
   const extra: Extra = {};
   for (const [k, v] of Object.entries(source)) {
-    if (!known.includes(k)) extra[k] = v;
+    if (!known.includes(k) && !DANGEROUS_EXTRA_KEYS.has(k)) extra[k] = v;
   }
   return extra;
 }

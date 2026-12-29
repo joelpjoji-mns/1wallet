@@ -440,9 +440,10 @@ Map<String, Object?> buildNativeWidgetSnapshot(
                 : 10.0;
             return (step * mag).round();
           }();
+    final axisDivisor = math.pow(10, minorUnits(currency));
     String compactAxis(num minorVal) {
       if (minorVal == 0) return '0';
-      final absVal = (minorVal / 100.0).abs();
+      final absVal = (minorVal / axisDivisor).abs();
       final sign = minorVal < 0 ? '-' : '';
       if (absVal >= 1000000) {
         final m = absVal / 1000000;

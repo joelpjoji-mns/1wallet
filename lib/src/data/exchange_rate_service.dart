@@ -83,7 +83,10 @@ class ExchangeRateService {
       }
 
       final rates = data[base] as Map<String, dynamic>;
-      final updatedRecords = <ExchangeRateRecord>[...state.exchangeRates];
+      final fetchNow = DateTime.now();
+      final updatedRecords = <ExchangeRateRecord>[
+        ..._ref.read(ledgerProvider).exchangeRates,
+      ];
       bool changed = false;
 
       // Update explicit rates for all enabled currencies
@@ -120,7 +123,8 @@ class ExchangeRateService {
             base: currency.toUpperCase(),
             quote: state.preferences.baseCurrency.toUpperCase(),
             rate: rateValue,
-            asOfDate: DateTime.now(),
+            asOfDate: fetchNow,
+            updatedAt: fetchNow,
             provider: 'fawazahmed0',
           );
 
@@ -165,7 +169,8 @@ class ExchangeRateService {
             base: state.preferences.baseCurrency.toUpperCase(),
             quote: currency.toUpperCase(),
             rate: rateValue,
-            asOfDate: DateTime.now(),
+            asOfDate: fetchNow,
+            updatedAt: fetchNow,
             provider: 'fawazahmed0',
           );
 

@@ -65,6 +65,7 @@ interface Props {
   initial: AccountFormValue;
   isEditing: boolean;
   hasEncryptedDetails: boolean;
+  hasHistory?: boolean;
   onCancel: () => void;
   /** Returns an error string to keep the modal open, or `null`/`void` on success. */
   onSubmit: (value: AccountFormValue) => string | null | void;
@@ -77,6 +78,7 @@ export function AccountModal({
   initial,
   isEditing,
   hasEncryptedDetails,
+  hasHistory = false,
   onCancel,
   onSubmit,
   onArchiveToggle,
@@ -175,13 +177,14 @@ export function AccountModal({
         </label>
 
         <label className="field">
-          <span>Currency</span>
+          <span>Currency{hasHistory && value.type !== 'cash' ? ' (locked: has history)' : ''}</span>
           <input
             required
             type="text"
             maxLength={3}
             pattern="[A-Za-z]{3}"
             placeholder="USD"
+            disabled={hasHistory && value.type !== 'cash'}
             style={{ textTransform: 'uppercase' }}
             value={value.currency}
             onChange={(e) => set('currency', e.target.value.toUpperCase())}

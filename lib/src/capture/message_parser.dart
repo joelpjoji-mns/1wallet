@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../data/ledger_models.dart';
+import '../utils/number_formatter.dart';
 
 class ParsedTransactionMessage {
   const ParsedTransactionMessage({
@@ -182,14 +183,12 @@ String? _findMatchingWord(String normalizedText, List<String> words) {
   for (final raw in words) {
     final word = raw.trim().toLowerCase();
     if (word.isEmpty) continue;
-    bool matched = false;
-    if (word.contains(' ')) {
-      matched = normalizedText.contains(word);
-    } else {
-      final pattern = RegExp('(^|\\W)${RegExp.escape(word)}(\$|\\W)');
-      matched = pattern.hasMatch(normalizedText);
-    }
-    if (matched) {
+    final pattern = RegExp(
+      '(^|[^\\p{L}\\p{N}])${RegExp.escape(word)}(?=[^\\p{L}\\p{N}]|\$)',
+      unicode: true,
+      caseSensitive: false,
+    );
+    if (pattern.hasMatch(normalizedText)) {
       return raw;
     }
   }
@@ -385,14 +384,14 @@ bool containsWholePhrase(String haystack, String phrase) {
 }
 
 final Map<String, RegExp> _currencyPatterns = {
-  'INR': RegExp(r'\bINR\b|\bRs\.?|₹', caseSensitive: false),
+  'INR': RegExp(r'\bINR\b|\bRs\.?\b|₹', caseSensitive: false),
+  'AUD': RegExp(r'\bAUD\b|A\$', caseSensitive: false),
+  'CAD': RegExp(r'\bCAD\b|C\$', caseSensitive: false),
+  'SGD': RegExp(r'\bSGD\b|S\$', caseSensitive: false),
   'USD': RegExp(r'\bUSD\b|\$', caseSensitive: false),
   'GBP': RegExp(r'\bGBP\b|£', caseSensitive: false),
   'EUR': RegExp(r'\bEUR\b|€', caseSensitive: false),
   'AED': RegExp(r'\bAED\b', caseSensitive: false),
-  'AUD': RegExp(r'\bAUD\b|A\$', caseSensitive: false),
-  'CAD': RegExp(r'\bCAD\b|C\$', caseSensitive: false),
-  'SGD': RegExp(r'\bSGD\b|S\$', caseSensitive: false),
   'JPY': RegExp(r'\bJPY\b|¥', caseSensitive: false),
   'CHF': RegExp(r'\bCHF\b|₣', caseSensitive: false),
   'CNY': RegExp(r'\bCNY\b', caseSensitive: false),
@@ -431,53 +430,78 @@ int _minorDigits(String currency) => switch (currency.toUpperCase()) {
 final List<RegExp> _amountPatterns = [
   // 1. Explicit amount markers with currency codes
   RegExp(
-    r'(?:Amt|Amount|Sum|Value|INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)[:\s]*([0-9]+(?:[.,\s][0-9]+)*)',
+    r'(?:Amt|Amount|Sum|Value|INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)[:\s]*([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
     caseSensitive: false,
   ),
   // 2. Numeric values followed by currency
   RegExp(
-    r'([0-9]+(?:[.,\s][0-9]+)*)\s*(?:INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)',
+    r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)',
     caseSensitive: false,
   ),
   // 3. Action keywords followed by amount
   RegExp(
-    r'(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\D+([0-9]+(?:[.,\s][0-9]+)*)',
+    r'(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\D+([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
     caseSensitive: false,
   ),
 ];
-final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,2}$');
+final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,3}$');
 final RegExp _balanceAndLimitClauseRegex = RegExp(
-  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|Rs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)?\s*[0-9]+(?:[.,\s][0-9]+)*',
+  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)?\s*[0-9]+(?:[.,][0-9]+|\s[0-9]{3})*',
   caseSensitive: false,
 );
 
-int? _extractAmountMinor(String text, {String? currency}) {
-  final sanitized = text.replaceAll(_balanceAndLimitClauseRegex, ' ');
-  final candidates = sanitized.trim().isNotEmpty ? [sanitized, text] : [text];
-  for (final target in candidates) {
-    for (final pattern in _amountPatterns) {
-      final match = pattern.firstMatch(target);
-      if (match == null) continue;
-
-      var value = match.group(1)!;
-      value = value.replaceAll(' ', '');
-      // Handle European comma format vs thousands comma format
-      // If the last non-digit is a comma and there are 1-2 digits after it, it's a decimal comma.
-      if (_europeanDecimalCommaRegex.hasMatch(value)) {
-        value = value.replaceAll('.', '').replaceAll(',', '.');
+int? _parseNormalizedMinorUnits(
+  String raw,
+  String currency, {
+  required int maxMajor,
+}) {
+  var value = raw.replaceAll(' ', '');
+  final digits = _minorDigits(currency);
+  final hasDot = value.contains('.');
+  final hasComma = value.contains(',');
+  if (hasDot && hasComma) {
+    if (value.lastIndexOf(',') > value.lastIndexOf('.')) {
+      value = value.replaceAll('.', '').replaceAll(',', '.');
+    } else {
+      value = value.replaceAll(',', '');
+    }
+  } else if (hasComma) {
+    if (digits > 0 && _europeanDecimalCommaRegex.hasMatch(value)) {
+      final parts = value.split(',');
+      if (parts.length == 2 && parts[1].length <= digits) {
+        value = '${parts[0]}.${parts[1]}';
       } else {
         value = value.replaceAll(',', '');
       }
-
-      final parsed = double.tryParse(value);
-      if (parsed == null) continue;
-
-      // Sanity check: ignore very small or very large amounts that are likely not transactions
-      final digits = _minorDigits(currency ?? 'USD');
-      if (parsed > 0 && parsed < 10000000) {
-        return (parsed * math.pow(10, digits)).round();
-      }
+    } else {
+      value = value.replaceAll(',', '');
     }
+  } else if (hasDot && digits == 0) {
+    final parts = value.split('.');
+    if (parts.length >= 2 && parts.skip(1).every((p) => p.length == 3)) {
+      value = value.replaceAll('.', '');
+    }
+  }
+  final parsedMinor = parseDecimalMinorUnits(value, digits);
+  if (parsedMinor == null || parsedMinor <= 0) return null;
+  final scale = math.pow(10, digits).toInt();
+  final effectiveMax = digits == 0 ? maxMajor * 100 : maxMajor * scale;
+  if (parsedMinor >= effectiveMax) return null;
+  return parsedMinor;
+}
+
+int? _extractAmountMinor(String text, {String? currency}) {
+  final sanitized = text.replaceAll(_balanceAndLimitClauseRegex, ' ');
+  final resolvedCurrency = currency ?? 'USD';
+  for (final pattern in _amountPatterns) {
+    final match = pattern.firstMatch(sanitized);
+    if (match == null) continue;
+    final minor = _parseNormalizedMinorUnits(
+      match.group(1)!,
+      resolvedCurrency,
+      maxMajor: 10000000,
+    );
+    if (minor != null) return minor;
   }
   return null;
 }
@@ -1315,16 +1339,13 @@ BillStatementNotice? parseBillStatementNotice(
   for (final pattern in _statementAmountPatterns) {
     final match = pattern.firstMatch(text);
     if (match != null) {
-      var valStr = match.group(1)!.replaceAll(' ', '');
-      if (_europeanDecimalCommaRegex.hasMatch(valStr)) {
-        valStr = valStr.replaceAll('.', '').replaceAll(',', '.');
-      } else {
-        valStr = valStr.replaceAll(',', '');
-      }
-      final parsed = double.tryParse(valStr);
-      if (parsed != null && parsed > 0 && parsed < 100000000) {
-        final digits = _minorDigits(currency);
-        amountMinor = (parsed * math.pow(10, digits)).round();
+      final parsedMinor = _parseNormalizedMinorUnits(
+        match.group(1)!,
+        currency,
+        maxMajor: 100000000,
+      );
+      if (parsedMinor != null) {
+        amountMinor = parsedMinor;
         break;
       }
     }
@@ -1340,16 +1361,12 @@ BillStatementNotice? parseBillStatementNotice(
   Money? minAmountDue;
   final minMatch = _minAmountPattern.firstMatch(text);
   if (minMatch != null) {
-    var valStr = minMatch.group(1)!.replaceAll(' ', '');
-    if (_europeanDecimalCommaRegex.hasMatch(valStr)) {
-      valStr = valStr.replaceAll('.', '').replaceAll(',', '.');
-    } else {
-      valStr = valStr.replaceAll(',', '');
-    }
-    final parsed = double.tryParse(valStr);
-    if (parsed != null && parsed > 0 && parsed < 100000000) {
-      final digits = _minorDigits(currency);
-      final minMinor = (parsed * math.pow(10, digits)).round();
+    final minMinor = _parseNormalizedMinorUnits(
+      minMatch.group(1)!,
+      currency,
+      maxMajor: 100000000,
+    );
+    if (minMinor != null) {
       minAmountDue = Money(amountMinor: minMinor, currency: currency);
     }
   }

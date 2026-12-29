@@ -258,7 +258,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
           if (_isAndroid) ...[
             SectionCard(
               title: 'Background activity',
-              subtitle: 'Prevents Android battery optimization from stopping bank alert capture or closing 1Wallet in the background.',
+              subtitle: 'Prevents Android battery optimization from stopping bank alert capture or closing 1Wallet in the background. In settings, find 1Wallet in the list and select Unrestricted.',
               child: _loading
                   ? const AppLoadingState(
                       message: 'Checking battery optimization…',

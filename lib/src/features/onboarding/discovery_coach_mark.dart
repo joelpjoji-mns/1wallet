@@ -288,8 +288,8 @@ class _DiscoveryCoachMarkState extends State<DiscoveryCoachMark>
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(
-                              minWidth: 28,
-                              minHeight: 28,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             padding: EdgeInsets.zero,
                             tooltip: 'Close guide',

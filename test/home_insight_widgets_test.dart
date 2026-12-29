@@ -74,6 +74,10 @@ void main() {
   }) {
     final base = sampleLedgerState();
     return base.copyWith(
+      preferences: base.preferences.copyWith(
+        baseCurrency: 'INR',
+        displayCurrency: 'INR',
+      ),
       transactions: transactions,
       accounts: accounts ?? base.accounts,
     );

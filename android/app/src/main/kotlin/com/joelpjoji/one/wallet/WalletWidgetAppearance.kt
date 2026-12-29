@@ -65,12 +65,14 @@ object WalletWidgetAppearance {
             canvas.drawRoundRect(inner, r, r, sheen)
         }
 
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = outline
-            style = Paint.Style.STROKE
-            strokeWidth = stroke.coerceAtLeast(1f)
+        if (stroke > 0f && Color.alpha(outline) != 0) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = outline
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+            }
+            canvas.drawRoundRect(inner, r, r, strokePaint)
         }
-        canvas.drawRoundRect(inner, r, r, strokePaint)
         return bitmap
     }
 
@@ -664,6 +666,19 @@ object WalletWidgetAppearance {
     fun withAlpha(color: Int, alpha: Int): Int =
         (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 
-    fun color(palette: JSONObject?, name: String, fallback: String): Int =
-        if (palette?.has(name) == true) palette.getLong(name).toInt() else Color.parseColor(fallback)
+    fun color(palette: JSONObject?, name: String, fallback: String): Int {
+        if (palette == null || !palette.has(name) || palette.isNull(name)) {
+            return Color.parseColor(fallback)
+        }
+        val raw = palette.opt(name)
+        return when (raw) {
+            is Number -> raw.toLong().toInt()
+            is String -> try {
+                Color.parseColor(raw)
+            } catch (_: Exception) {
+                Color.parseColor(fallback)
+            }
+            else -> Color.parseColor(fallback)
+        }
+    }
 }

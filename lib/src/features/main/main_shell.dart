@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -341,7 +343,6 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeControllerProvider);
     final theme = Theme.of(context);
 
     ref.listen(themeControllerProvider, (prev, next) {
@@ -410,18 +411,14 @@ class _MainShellState extends ConsumerState<MainShell>
               !isReadOnlyWeb && (selectedIndex != 0 || !homeReordering);
           final actionButton = selectedIndex == 3
               ? IslandFloatingActionButton(
-                  key: ValueKey(
-                    'add-account-action_${themeState.fabOutlineThickness}_${themeState.fabOutlineOpacity}',
-                  ),
+                  key: const ValueKey('add-account-action'),
                   icon: Icons.add_rounded,
                   tooltip: 'Add account',
                   finish: fabGlassFinish,
                   onPressed: () => context.push('/account/new'),
                 )
               : IslandFloatingActionButton(
-                  key: ValueKey(
-                    'add-record-action_${themeState.fabOutlineThickness}_${themeState.fabOutlineOpacity}',
-                  ),
+                  key: const ValueKey('add-record-action'),
                   icon: Icons.add_rounded,
                   tooltip: 'Add record',
                   finish: fabGlassFinish,
@@ -464,9 +461,7 @@ class _MainShellState extends ConsumerState<MainShell>
             required Widget? barAction,
             required bool dockAction,
           }) => BottomIslandNavBar(
-            key: ValueKey(
-              'island_nav_${theme.brightness}_${themeState.preference}',
-            ),
+            key: const ValueKey('island_nav'),
             items: tabs,
             selectedIndex: selectedIndex,
             onSelected: _selectTab,
@@ -605,7 +600,9 @@ class AppMainDrawer extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final auth = ref.watch(authControllerProvider);
     final ledger = ref.watch(ledgerProvider);
-    final sync = ref.watch(cloudSyncControllerProvider);
+    final sync = auth.isLocalOnly
+        ? null
+        : ref.watch(cloudSyncControllerProvider);
 
     final pendingReviewCount = _pendingReviewCount(ledger);
     final unreadNotificationCount = buildNotificationInbox(ledger)
@@ -613,7 +610,7 @@ class AppMainDrawer extends ConsumerWidget {
         .length;
     final combinedInboxCount = pendingReviewCount + unreadNotificationCount;
     final upcomingPlannedCount = _upcomingPlannedCount(ledger);
-    final syncBadge = _syncBadge(sync);
+    final syncBadge = sync == null ? null : _syncBadge(sync);
     final profileUser = auth.profileUser;
     final profileName = auth.isLocalOnly && auth.localDisplayName != null
         ? auth.localDisplayName!
@@ -785,11 +782,13 @@ class AppMainDrawer extends ConsumerWidget {
                     icon: Icons.build_circle_outlined,
                     surfaceTint: scheme.primary,
                     rows: [
-                      DrawerRowConfig.route(
-                        'Auto Capture',
-                        Icons.notifications_active_outlined,
-                        '/auto-capture',
-                      ),
+                      if (!kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android)
+                        DrawerRowConfig.route(
+                          'Auto Capture',
+                          Icons.notifications_active_outlined,
+                          '/auto-capture',
+                        ),
                       DrawerRowConfig.route(
                         'Automations',
                         Icons.auto_awesome_outlined,

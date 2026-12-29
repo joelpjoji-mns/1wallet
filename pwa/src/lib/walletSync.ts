@@ -238,10 +238,25 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
 
       const existingChunkIds = snap.docs.map((d) => d.id);
       const parts: Uint8Array[] = [];
+      let expectedIndex = 0;
       for (const d of snap.docs) {
         const data = d.data();
+        const idx = data.index;
+        if (typeof idx !== 'number' || !Number.isInteger(idx) || idx !== expectedIndex) {
+          throw new Error(
+            `Cloud backup chunk sequence is corrupt (expected index ${expectedIndex}, got ${String(idx)}).`,
+          );
+        }
         const bytes = data.data as Bytes | undefined;
-        if (bytes) parts.push(bytes.toUint8Array());
+        if (!bytes) {
+          throw new Error(`Cloud backup chunk ${d.id} is missing binary data.`);
+        }
+        const chunk = bytes.toUint8Array();
+        if (chunk.byteLength === 0) {
+          throw new Error(`Cloud backup chunk ${d.id} is empty (0 bytes).`);
+        }
+        parts.push(chunk);
+        expectedIndex += 1;
       }
       const total = parts.reduce((sum, p) => sum + p.length, 0);
       if (total === 0) {
@@ -256,7 +271,11 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
         offset += part.length;
       }
 
+      const maxUncompressedBytes = 64 * 1024 * 1024;
       const jsonBytes = ungzip(merged);
+      if (jsonBytes.byteLength > maxUncompressedBytes) {
+        throw new Error('Cloud backup exceeds maximum safe uncompressed size (64 MiB).');
+      }
       const jsonStr = new TextDecoder('utf-8').decode(jsonBytes);
       const parsed: unknown = JSON.parse(jsonStr);
 

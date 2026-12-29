@@ -700,20 +700,20 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      final transfer = await controller.upsertTransaction(
-        type: 'transfer',
-        accountId: 'acc-usd',
-        counterAccountId: 'acc-jpy',
-        amountMinor: 1000,
+      await expectLater(
+        () => controller.upsertTransaction(
+          type: 'transfer',
+          accountId: 'acc-usd',
+          counterAccountId: 'acc-jpy',
+          amountMinor: 1000,
+        ),
+        throwsA(isA<StateError>()),
       );
-      expect(transfer.counterAmount?.currency, 'JPY');
-      expect(transfer.counterAmount?.amountMinor, 0);
 
-      final approved = await controller.approveCaptureCandidate('cap-jpy');
-      expect(approved.amount.currency, 'USD');
-      expect(approved.amount.amountMinor, 0);
-      expect(approved.originalAmount?.currency, 'JPY');
-      expect(approved.originalAmount?.amountMinor, 1000);
+      await expectLater(
+        () => controller.approveCaptureCandidate('cap-jpy'),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 }

@@ -63,7 +63,8 @@ void main() {
       final source = File(
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/WalletWidgetProvider.kt',
       ).readAsStringSync();
-      expect(source, contains('sizes.take(4)'));
+      expect(source, contains('sizes.take(2)'));
+      expect(source, isNot(contains('sizes.take(4)')));
       expect(source, isNot(contains('sizes.take(16)')));
       expect(source, contains('catch (error: Throwable)'));
       expect(source, contains('Build.VERSION_CODES.TIRAMISU'));

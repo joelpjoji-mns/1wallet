@@ -153,4 +153,113 @@ class CaptureQueueTest {
         assertEquals(candidateId, dismissIntent.getStringExtra(CaptureNotificationHelper.EXTRA_CANDIDATE_ID))
         assertEquals("owner-a", dismissIntent.getStringExtra(CaptureNotificationHelper.EXTRA_OWNER))
     }
+
+    @Test fun normalizeAmountHandlesRsDotEuropeanMinorUnitsAndOverflow() {
+        assertEquals(50000L, CaptureNotificationTracker.normalizeAmount("Rs. 500.00"))
+        assertEquals(50000L, CaptureNotificationTracker.normalizeAmount("Debited Rs. 500.00"))
+        assertEquals(10000L, CaptureNotificationTracker.normalizeAmount("Rs. 100"))
+        assertEquals(10000L, CaptureNotificationTracker.normalizeAmount("₹100"))
+        assertEquals(
+            CaptureNotificationTracker.normalizeAmount("Rs. 100"),
+            CaptureNotificationTracker.normalizeAmount("₹100"),
+        )
+        assertNotEquals(
+            CaptureNotificationTracker.normalizeAmount("Rs. 100"),
+            CaptureNotificationTracker.normalizeAmount("Rs. 1,000"),
+        )
+        assertEquals(100000L, CaptureNotificationTracker.normalizeAmount("Rs. 1,000"))
+        assertEquals(1050000L, CaptureNotificationTracker.normalizeAmount("Rs. 10,500"))
+        assertEquals(12345678L, CaptureNotificationTracker.normalizeAmount("Rs. 1,23,456.78"))
+        assertEquals(1250L, CaptureNotificationTracker.normalizeAmount("Rs. 12.5"))
+        // European comma decimal
+        assertEquals(123456L, CaptureNotificationTracker.normalizeAmount("EUR 1.234,56"))
+        assertEquals(1250L, CaptureNotificationTracker.normalizeAmount("€12,50"))
+        // Zero-decimal currencies
+        assertEquals(1000L, CaptureNotificationTracker.normalizeAmount("JPY 1000"))
+        assertEquals(50000L, CaptureNotificationTracker.normalizeAmount("PYG 50,000"))
+        assertEquals(50000L, CaptureNotificationTracker.normalizeAmount("VND 50.000"))
+        assertEquals(10050L, CaptureNotificationTracker.normalizeAmount("CNY ¥100.50"))
+        // Three-decimal currencies
+        assertEquals(1234L, CaptureNotificationTracker.normalizeAmount("KWD 1.234"))
+        assertEquals(1239L, CaptureNotificationTracker.normalizeAmount("KWD 1.239"))
+        assertNotEquals(
+            CaptureNotificationTracker.normalizeAmount("KWD 1.234"),
+            CaptureNotificationTracker.normalizeAmount("KWD 1.239"),
+        )
+        // Missing digits or overflow must return null (never 0L)
+        assertNull(CaptureNotificationTracker.normalizeAmount("Rs."))
+        assertNull(CaptureNotificationTracker.normalizeAmount("99999999999999999999.00"))
+    }
+
+    @Test fun blockPatternsPreserveRegexEscapeCasingAcrossReceivers() {
+        val settings = JSONObject("""{"smsBlockPatterns":["\\D{5,}","\\S+@promo","ref\\d+\\B"]}""")
+        // Default words() continues lowercasing literal trigger/ignore lists.
+        val literal = CaptureQueue.words(settings, "smsBlockPatterns", emptyList())
+        assertEquals(listOf("\\d{5,}", "\\s+@promo", "ref\\d+\\b"), literal)
+        // Passing lowercase = false preserves uppercase regex escapes.
+        val preserved = CaptureQueue.words(settings, "smsBlockPatterns", emptyList(), lowercase = false)
+        assertEquals(listOf("\\D{5,}", "\\S+@promo", "ref\\d+\\B"), preserved)
+        // \D{5,} must NOT match a real numeric bank SMS, and must match 5+ non-digits.
+        assertNull(CaptureNotificationHelper.findMatchingBlockPattern("123456", preserved))
+        assertEquals("\\D{5,}", CaptureNotificationHelper.findMatchingBlockPattern("hello", preserved))
+        assertNotNull(CaptureNotificationHelper.findMatchingBlockPattern("123456", literal))
+
+        // Repo-wide check: every receiver reading smsBlockPatterns must pass lowercase = false.
+        val kotlinDir = java.io.File("src/main/kotlin/com/joelpjoji/one/wallet")
+        assertTrue("Expected Kotlin source dir at ${kotlinDir.absolutePath}", kotlinDir.isDirectory)
+        val offenders = mutableListOf<String>()
+        kotlinDir.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            file.readLines().forEachIndexed { idx, line ->
+                if (line.contains("smsBlockPatterns") && line.contains("CaptureQueue.words") && !line.contains("lowercase = false")) {
+                    offenders.add("${file.name}:${idx + 1}: ${line.trim()}")
+                }
+            }
+        }
+        assertTrue("smsBlockPatterns read without lowercase = false:\n${offenders.joinToString("\n")}", offenders.isEmpty())
+    }
+
+    @Test fun detectDirectionUsesWordBoundariesAndIncomingP2PPriority() {
+        assertEquals("unknown", CaptureNotificationTracker.detectDirection("I give my consent for this"))
+        assertEquals("credit", CaptureNotificationTracker.detectDirection("Alice sent you £25"))
+        assertEquals("credit", CaptureNotificationTracker.detectDirection("Bob paid you \$10"))
+        assertEquals("credit", CaptureNotificationTracker.detectDirection("Your purchase refund of \$10 was credited"))
+        assertEquals("debit", CaptureNotificationTracker.detectDirection("INR 500 debited at Coffee Shop"))
+        assertEquals("unknown", CaptureNotificationTracker.detectDirection("Your order is unpaid"))
+    }
+
+    @Test fun notificationIdsAndDismissIntentsAreUniquePerEntry() {
+        val first = CaptureNotificationTracker.notificationIdForEntry("entry-alpha")
+        val second = CaptureNotificationTracker.notificationIdForEntry("entry-beta")
+        assertNotEquals(first, second)
+        assertTrue(first >= 4000)
+        assertTrue(second >= 4000)
+
+        CaptureNotificationHelper.showCaptureNotification(
+            context = context,
+            title = "Detected \$10.00",
+            text = "Card ••1234",
+            amount = "\$10.00",
+            last4 = "1234",
+            owner = "owner-a",
+            entryId = "entry-alpha",
+            candidateId = "cap_entry-alpha",
+        )
+        CaptureNotificationHelper.showCaptureNotification(
+            context = context,
+            title = "Detected \$10.00",
+            text = "Card ••1234",
+            amount = "\$10.00",
+            last4 = "1234",
+            owner = "owner-a",
+            entryId = "entry-beta",
+            candidateId = "cap_entry-beta",
+        )
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
+        assertEquals(2, shadowNm.allNotifications.size)
+        val dismissUris = shadowNm.allNotifications.map {
+            org.robolectric.Shadows.shadowOf(it.actions[1].actionIntent).savedIntent.data?.toString()
+        }.toSet()
+        assertEquals(2, dismissUris.size)
+    }
 }

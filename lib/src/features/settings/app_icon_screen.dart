@@ -78,7 +78,12 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
       if (_isAndroid) {
         try {
           await ref.read(ledgerProvider.notifier).flushPendingWrites();
-        } catch (_) {
+        } catch (error) {
+          if (kDebugMode) {
+            debugPrint(
+              'Pending ledger flush before icon change failed: ${error.runtimeType}',
+            );
+          }
           // Never block icon change if flush fails; persisted ledger stays intact.
         }
       }

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/firebase_env.dart';
 import 'app_mode.dart';
@@ -310,11 +311,30 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final firebaseUser = _repository.currentUser;
       if (ownedLocally) {
-        // A Google session left by an abandoned upgrade is never published
-        // (nothing offline reads it) and the next upgrade replaces it. It is
-        // deliberately not discarded here: this check can run before the
-        // persisted wallet finished loading, and that session is exactly what
-        // finishes an upgrade that was interrupted after the wallet moved.
+        // Recover interrupted `keepCloud` upgrades: if disk storage was cleared
+        // after persisting `last_active_user_id` for a Google account, resume
+        // finishing or signing in to that account instead of opening an empty
+        // offline wallet.
+        final prefs = await SharedPreferences.getInstance();
+        final lastActiveOwner = (prefs.getString('last_active_user_id') ?? '')
+            .trim();
+        if (lastActiveOwner.isNotEmpty && lastActiveOwner != localOwnerId) {
+          if (firebaseUser != null && firebaseUser.id == lastActiveOwner) {
+            await completeOfflineUpgrade(firebaseUser);
+            return;
+          }
+          if (firebaseUser != null) await discardUpgradeSession();
+          await _appModeStore.setMode(AppMode.online);
+          if (!mounted) return;
+          final available = _googleAvailable;
+          state = AuthState(
+            phase: available ? AuthPhase.signedOut : AuthPhase.unavailable,
+            googleSignInAvailable: available,
+            errorMessage:
+                'Sign in to finish linking your Google account to this device.',
+          );
+          return;
+        }
         state = state.copyWith(localOwnershipVerified: true);
         return;
       }
@@ -528,6 +548,7 @@ class AuthController extends StateNotifier<AuthState> {
     // There is no account to leave in offline mode; signing "out" would only
     // strand the device-only wallet behind the sign-in screen.
     if (state.isLocalOnly) return;
+    var failed = false;
     try {
       await _repository.signOut().timeout(
         const Duration(seconds: 6),
@@ -536,19 +557,22 @@ class AuthController extends StateNotifier<AuthState> {
         },
       );
     } catch (error) {
+      failed = true;
       if (!mounted) return;
       state = state.copyWith(errorMessage: _friendlyError(error));
       if (rethrowOnError) rethrow;
     } finally {
-      await _appModeStore.setLocalDisplayName('');
-      if (mounted) {
-        state = state.copyWith(
-          phase: AuthPhase.signedOut,
-          user: null,
-          localDisplayName: null,
-          isSigningIn: false,
-          errorMessage: null,
-        );
+      if (!failed || !rethrowOnError) {
+        await _appModeStore.setLocalDisplayName('');
+        if (mounted) {
+          state = state.copyWith(
+            phase: AuthPhase.signedOut,
+            user: null,
+            localDisplayName: null,
+            isSigningIn: false,
+            errorMessage: null,
+          );
+        }
       }
     }
   }

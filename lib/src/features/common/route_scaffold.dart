@@ -33,6 +33,7 @@ class RouteScaffold extends StatelessWidget {
     this.hasDrawer,
     this.leading,
     this.automaticallyImplyLeading = true,
+    this.fallbackRoute = '/',
     this.overlay,
     this.discoveryFeature,
   }) : assert(
@@ -63,6 +64,7 @@ class RouteScaffold extends StatelessWidget {
   /// the nearest [DrawerConfig] decides; pass `false` to keep a back action
   /// on a route that sits under a drawer-enabled [DrawerConfig].
   final bool? hasDrawer;
+  final String fallbackRoute;
 
   /// Replaces the automatic back/menu action, e.g. for screens with custom
   /// back handling. Use a [HeaderIconButton] so it matches other headers.
@@ -116,10 +118,18 @@ class RouteScaffold extends StatelessWidget {
       ),
     );
 
+    final router = GoRouter.maybeOf(context);
+    final currentPath = router?.routerDelegate.currentConfiguration.uri.path;
+    final canFallback =
+        automaticallyImplyLeading &&
+        router != null &&
+        currentPath != null &&
+        currentPath.isNotEmpty &&
+        currentPath != '/' &&
+        currentPath != fallbackRoute;
     final canPop =
         automaticallyImplyLeading &&
-        (Navigator.of(context).canPop() ||
-            (GoRouter.maybeOf(context)?.canPop() ?? false));
+        (Navigator.of(context).canPop() || (router?.canPop() ?? false));
 
     PreferredSizeWidget buildAppBar({bool isDesktop = false}) {
       final titleWidget = FittedBox(
@@ -143,7 +153,9 @@ class RouteScaffold extends StatelessWidget {
                           onPressed: Scaffold.of(scaffoldContext).openDrawer,
                         ),
                       ))
-              : null);
+              : (canFallback
+                    ? AppBackAction(onPressed: () => router.go(fallbackRoute))
+                    : null));
 
       return GlassAppBar(
         backgroundColor: Colors.transparent,

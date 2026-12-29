@@ -206,6 +206,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     loadGenerationRef.current += 1;
     conflictGenerationRef.current += 1;
     activeUidRef.current = user?.uid ?? null;
+    savingSelfRef.current = false;
     clearTimers();
     saveGuardRef.current.setActiveUid(user?.uid ?? null);
 

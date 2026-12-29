@@ -206,47 +206,65 @@ class AddRecordTypeTabPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: 36,
-        decoration: BoxDecoration(
-          color: selected
-              ? color.withAlphaFactor(0.18)
-              : Theme.of(context).colorScheme.surfaceContainer,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(
-            color: selected
-                ? color.withAlphaFactor(0.6)
-                : color.withAlphaFactor(0.2),
-            width: selected ? 1.2 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 13,
-              color: selected ? color : color.withAlphaFactor(0.6),
-            ),
-            const SizedBox(width: AppSpacing.xxs),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 36,
+                decoration: BoxDecoration(
                   color: selected
-                      ? color
-                      : Theme.of(context).colorScheme.onSurface
-                            .withAlphaFactor(0.7),
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      ? color.withAlphaFactor(0.18)
+                      : Theme.of(context).colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: Border.all(
+                    color: selected
+                        ? color.withAlphaFactor(0.6)
+                        : color.withAlphaFactor(0.2),
+                    width: selected ? 1.2 : 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 13,
+                      color: selected ? color : color.withAlphaFactor(0.6),
+                    ),
+                    const SizedBox(width: AppSpacing.xxs),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: selected
+                              ? color
+                              : Theme.of(context).colorScheme.onSurface
+                                    .withAlphaFactor(0.7),
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -598,51 +616,56 @@ class _AddRecordCalcKeyState extends State<AddRecordCalcKey> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        duration: const Duration(milliseconds: 100),
-        scale: _pressed ? 0.90 : 1.0,
-        curve: Curves.easeOutQuart,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: _pressed
-                ? widget.backgroundColor.withValues(alpha: 0.78)
-                : widget.backgroundColor,
-            borderRadius: BorderRadius.circular(AppRadii.md),
-            border: Border.all(
-              color: widget.foregroundColor.withValues(alpha: 0.06),
+    final semanticLabel = widget.label == '⌫' ? 'Backspace' : widget.label;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      onTap: widget.onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 100),
+          scale: _pressed ? 0.90 : 1.0,
+          curve: Curves.easeOutQuart,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: _pressed
+                  ? widget.backgroundColor.withValues(alpha: 0.78)
+                  : widget.backgroundColor,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(
+                color: widget.foregroundColor.withValues(alpha: 0.06),
+              ),
             ),
-          ),
-          child: Center(
-            child: widget.label == '⌫'
-                ? Icon(
-                    Icons.backspace_rounded,
-                    semanticLabel: 'Backspace',
-                    color: widget.foregroundColor,
-                    size: 24,
-                  )
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        widget.label,
-                        maxLines: 1,
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(
-                              color: widget.foregroundColor,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.5,
-                            ),
+            child: Center(
+              child: widget.label == '⌫'
+                  ? Icon(
+                      Icons.backspace_rounded,
+                      semanticLabel: 'Backspace',
+                      color: widget.foregroundColor,
+                      size: 24,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          widget.label,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                color: widget.foregroundColor,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.5,
+                              ),
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
         ),
       ),

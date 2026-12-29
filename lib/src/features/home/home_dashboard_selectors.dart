@@ -429,6 +429,18 @@ List<Money> foreignCurrencyExposure(LedgerState state) {
   final balances = accountBalanceMap(state);
   for (final account in state.accounts) {
     if (!account.countsInTotals) continue;
+    if (account.type == 'cash') {
+      for (final pocket in cashCurrencyBalancesForAccount(state, account)) {
+        final currency = pocket.currency.toUpperCase();
+        if (currency == base) continue;
+        totals.update(
+          currency,
+          (value) => value + pocket.amountMinor,
+          ifAbsent: () => pocket.amountMinor,
+        );
+      }
+      continue;
+    }
     final currency = account.currency.toUpperCase();
     if (currency == base) continue;
     final balance = accountBalanceFromMap(balances, account);

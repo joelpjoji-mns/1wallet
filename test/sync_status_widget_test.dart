@@ -712,6 +712,7 @@ void main() {
 
   test('LedgerController only marks has_unsynced_changes for ledger/synced changes, not local UI preferences', () async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('repair_uncategorized_expenses_v1_done', true);
     final base = sampleLedgerState();
     final container = ProviderContainer(
       overrides: authenticatedSampleOverrides(prefs: prefs, ledger: base),

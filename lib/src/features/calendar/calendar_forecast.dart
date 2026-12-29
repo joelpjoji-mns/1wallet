@@ -9,12 +9,12 @@ List<TransactionRecord> forecastRecurringTransactions(
 ) {
   final occurrences = <TransactionRecord>[];
 
-  // Find all scheduled transactions from recurring templates
+  // Find all scheduled recurring templates (including plans created via MCP,
+  // manual entry, or import — not only `source == 'recurring'`).
   final templates = state.transactions.where(
     (tx) =>
         tx.status == 'scheduled' &&
-        tx.source == 'recurring' &&
-        tx.status != 'void',
+        (tx.source == 'recurring' || tx.recurrenceFrequency != null),
   );
 
   for (final template in templates) {
@@ -27,6 +27,8 @@ List<TransactionRecord> forecastRecurringTransactions(
             (tx) =>
                 tx.originalTransactionId == template.id &&
                 tx.status != 'scheduled' &&
+                tx.status != 'paused' &&
+                tx.status != 'finished' &&
                 tx.status != 'void',
           )
           .length;
@@ -97,7 +99,9 @@ List<TransactionRecord> forecastRecurringTransactions(
         break;
       }
 
-      cursor = advanceTransactionRecurrence(cursor, template);
+      final next = advanceTransactionRecurrence(cursor, template);
+      if (!next.isAfter(cursor)) break;
+      cursor = next;
       occurrenceIndex++;
     }
   }

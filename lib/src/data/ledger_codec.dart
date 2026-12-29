@@ -83,7 +83,26 @@ LedgerState normalizeLedgerState(
   CaptureCandidate withValidatedCandidateCategory(CaptureCandidate candidate) {
     final next = validCategoryId(candidate.suggestedCategoryId);
     if (next == candidate.suggestedCategoryId) return candidate;
-    return candidate.copyWith(suggestedCategoryId: next);
+    return CaptureCandidate(
+      id: candidate.id,
+      source: candidate.source,
+      status: candidate.status,
+      createdAt: candidate.createdAt,
+      rawText: candidate.rawText,
+      parsedAmount: candidate.parsedAmount,
+      merchant: candidate.merchant,
+      transactionType: candidate.transactionType,
+      suggestedAccountId: candidate.suggestedAccountId,
+      suggestedCounterAccountId: candidate.suggestedCounterAccountId,
+      suggestedCategoryId: next,
+      suggestedCategoryConfidence: next == null
+          ? null
+          : candidate.suggestedCategoryConfidence,
+      suggestedCategoryReason: next == null
+          ? null
+          : candidate.suggestedCategoryReason,
+      pairedCandidateId: candidate.pairedCandidateId,
+    );
   }
 
   FutureGenerationRule withValidatedRuleCategory(FutureGenerationRule rule) {
@@ -299,12 +318,13 @@ Map<String, Object?> _preferencesToJson(LedgerPreferences preferences) {
 LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
   const fallback = LedgerPreferences();
   final homeWidgets = _map(json['homeWidgets']);
+  final baseCurrency = _string(
+    json['baseCurrency'],
+    fallback: kDefaultCurrency,
+  );
   return LedgerPreferences(
-    baseCurrency: _string(json['baseCurrency'], fallback: kDefaultCurrency),
-    displayCurrency: _string(
-      json['displayCurrency'],
-      fallback: kDefaultCurrency,
-    ),
+    baseCurrency: baseCurrency,
+    displayCurrency: _string(json['displayCurrency'], fallback: baseCurrency),
     enabledCurrencies: _stringList(
       json['enabledCurrencies'],
       fallback: const [kDefaultCurrency],
@@ -796,10 +816,10 @@ TransactionRecord _transactionFromJson(Map<String, dynamic> json) {
     baseAmount: _moneyFromJson(json['baseAmount'], fallback: amount),
     counterAmount: json['counterAmount'] == null
         ? null
-        : _moneyFromJson(json['counterAmount'], fallback: amount),
+        : _moneyFromJson(json['counterAmount']),
     originalAmount: json['originalAmount'] == null
         ? null
-        : _moneyFromJson(json['originalAmount'], fallback: amount),
+        : _moneyFromJson(json['originalAmount']),
     fxRate: _nullableDouble(json['fxRate']),
     originalFxRate: _nullableDouble(json['originalFxRate']),
     categoryId: _nullableString(json['categoryId']),
@@ -870,10 +890,14 @@ Map<String, Object?> _exchangeRateToJson(ExchangeRateRecord rate) {
 }
 
 ExchangeRateRecord _exchangeRateFromJson(Map<String, dynamic> json) {
+  final rawRate = _double(json['rate'], fallback: double.nan);
+  if (!rawRate.isFinite || rawRate <= 0) {
+    throw FormatException('Invalid exchange rate value: ${json['rate']}');
+  }
   return ExchangeRateRecord(
     base: _string(json['base'], fallback: kDefaultCurrency).toUpperCase(),
     quote: _string(json['quote'], fallback: kDefaultCurrency).toUpperCase(),
-    rate: _double(json['rate'], fallback: 1),
+    rate: rawRate,
     asOfDate: _date(json['asOfDate']),
     updatedAt: json['updatedAt'] == null ? null : _date(json['updatedAt']),
     provider: _nullableString(json['provider']),
@@ -1074,7 +1098,7 @@ DateTime _date(Object? value) {
     final parsed = DateTime.tryParse(value);
     if (parsed != null) return parsed.toLocal();
   }
-  return DateTime.now();
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true).toLocal();
 }
 
 String _generatedId(String prefix) {

@@ -8,9 +8,7 @@ import '../auth/auth_user.dart';
 import '../cloud_sync/cloud_sync_controller.dart';
 import '../cloud_sync/cloud_sync_metadata.dart';
 import '../cloud_sync/cloud_sync_write_guard.dart';
-import '../data/ledger_defaults.dart';
 import '../data/ledger_merge.dart';
-import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
 import '../features/onboarding/onboarding_controller.dart';
 import '../features/settings/permission_setup_controller.dart';
@@ -194,12 +192,11 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       accountEmail: user.email,
     );
 
+    final gateway = _ref.read(offlineUpgradeCloudGatewayProvider);
     final CloudWalletProbe probe;
     try {
       await _ref.read(ledgerProvider.notifier).flushPendingWrites();
-      probe = await _ref
-          .read(offlineUpgradeCloudGatewayProvider)
-          .probe(user.id);
+      probe = await gateway.probe(user.id);
     } catch (error) {
       debugPrint('Cloud wallet probe failed: $error');
       await _abandon(
@@ -215,16 +212,30 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       await _migrate(user, CloudWalletChoice.keepLocal, probe);
       return;
     }
-    if (!_hasWalletData(local)) {
+    if (!hasWalletUserData(local)) {
       await _migrate(user, CloudWalletChoice.keepCloud, probe);
       return;
+    }
+    var cloudAccountCount = probe.live.accountCount;
+    var cloudTransactionCount = probe.live.transactionCount;
+    if (probe.exists &&
+        (cloudAccountCount == null || cloudTransactionCount == null)) {
+      try {
+        final cloud = await gateway.fetchSnapshot(user.id);
+        cloudAccountCount = cloud.ledger.accounts.length;
+        cloudTransactionCount = cloud.ledger.transactions.length;
+      } catch (error) {
+        debugPrint(
+          'Could not load cloud wallet counts for choice sheet: $error',
+        );
+      }
     }
     _pendingProbe = probe;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.awaitingChoice,
       accountEmail: user.email,
-      cloudAccountCount: probe.live.accountCount,
-      cloudTransactionCount: probe.live.transactionCount,
+      cloudAccountCount: cloudAccountCount,
+      cloudTransactionCount: cloudTransactionCount,
       cloudUpdatedAt: probe.live.updatedAt,
       localAccountCount: local.accounts.length,
       localTransactionCount: local.transactions.length,
@@ -321,8 +332,12 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       final cloud = choice == CloudWalletChoice.merge
           ? await gateway.fetchSnapshot(user.id)
           : null;
+      final hasLiveBaseline =
+          probe.exists ||
+          probe.live.cloudRevision != null ||
+          probe.live.updatedAt != null;
       final baseline = switch (choice) {
-        CloudWalletChoice.keepLocal => probe.exists ? probe.live : null,
+        CloudWalletChoice.keepLocal => hasLiveBaseline ? probe.live : null,
         CloudWalletChoice.merge => cloud!.version,
         CloudWalletChoice.keepCloud => null,
       };
@@ -409,20 +424,6 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     );
     await OnboardingController.copyCompletion(from: localOwnerId, to: userId);
   }
-}
-
-bool _hasWalletData(LedgerState ledger) {
-  if (ledger.accounts.isNotEmpty ||
-      ledger.transactions.isNotEmpty ||
-      ledger.captureCandidates.isNotEmpty ||
-      ledger.importBatches.isNotEmpty ||
-      ledger.preferences.savedTags.isNotEmpty ||
-      ledger.preferences.automationRules.isNotEmpty ||
-      (ledger.preferences.futureGenerationRules?.isNotEmpty ?? false)) {
-    return true;
-  }
-  final defaultIds = defaultCategories().map((c) => c.id).toSet();
-  return ledger.categories.any((c) => !defaultIds.contains(c.id));
 }
 
 String _describe(Object error) {

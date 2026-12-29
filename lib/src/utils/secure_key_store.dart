@@ -85,7 +85,9 @@ abstract final class SecureKeyStore {
       return await _decryptLegacy(stored);
     } catch (e) {
       debugPrint('Legacy decryption failed: ${e.runtimeType}');
-      return stored;
+      throw FormatException(
+        'Unable to decrypt legacy secure value: ${e.runtimeType}',
+      );
     }
   });
 

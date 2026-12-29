@@ -31,6 +31,16 @@ class WalletWidgetConfigActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false) ||
+                prefs.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
+            ) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletWidgets", "FLAG_SECURE sync failed: ${error.javaClass.simpleName}")
+        }
         setResult(RESULT_CANCELED)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val manager = AppWidgetManager.getInstance(this)

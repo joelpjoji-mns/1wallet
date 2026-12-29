@@ -327,12 +327,5 @@ String _formatAmountInput(int amountMinor, String currency) {
 int _amountMinorFromInput(String value, String currency) {
   final clean = value.replaceAll(RegExp(r'[^0-9.]'), '');
   if (clean.isEmpty) return 0;
-  final units = minorUnits(currency);
-  final scale = math.pow(10, units).toInt();
-  final parts = clean.split('.');
-  final integer = int.tryParse(parts[0]) ?? 0;
-  final fraction = units > 0 && parts.length > 1
-      ? (int.tryParse(parts[1].padRight(units, '0').substring(0, units)) ?? 0)
-      : 0;
-  return integer * scale + fraction;
+  return parseDecimalMinorUnits(clean, minorUnits(currency)) ?? 0;
 }

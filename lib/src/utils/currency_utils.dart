@@ -181,6 +181,28 @@ CurrencyInfo getCurrencyInfo(String code) {
       CurrencyInfo(code.toUpperCase(), 'Unknown Currency', '🏳️');
 }
 
+/// Canonical number of fractional minor-unit digits for an ISO currency code.
+int minorUnitsForCurrency(String currency) => switch (currency.toUpperCase()) {
+  'JPY' ||
+  'KRW' ||
+  'VND' ||
+  'CLP' ||
+  'ISK' ||
+  'PYG' ||
+  'UGX' ||
+  'RWF' ||
+  'XAF' ||
+  'XOF' ||
+  'XPF' ||
+  'DJF' ||
+  'GNF' ||
+  'KMF' ||
+  'BIF' ||
+  'VUV' => 0,
+  'BHD' || 'KWD' || 'OMR' || 'TND' || 'IQD' || 'JOD' || 'LYD' => 3,
+  _ => 2,
+};
+
 /// Returns a currency-specific IconData for supported currencies, or a fallback icon.
 IconData iconForCurrency(String code) {
   return switch (code.toUpperCase()) {

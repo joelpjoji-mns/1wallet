@@ -29,37 +29,64 @@ class AttachmentThumbnail extends StatelessWidget {
 
     return Stack(
       children: [
-        GestureDetector(
+        Semantics(
+          button: true,
+          label: 'Preview attachment ${attachment.name}',
           onTap: () => showAttachmentPreviewDialog(context, attachment),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.sm),
-            child: Container(
-              width: width,
-              height: height,
-              color: scheme.surfaceContainerHighest,
-              child: _buildImageOrFallback(context),
+          excludeSemantics: true,
+          child: GestureDetector(
+            onTap: () => showAttachmentPreviewDialog(context, attachment),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: Container(
+                width: width,
+                height: height,
+                color: scheme.surfaceContainerHighest,
+                child: _buildImageOrFallback(context),
+              ),
             ),
           ),
         ),
         if (showDelete && onDelete != null)
           Positioned(
-            top: 2,
-            right: 2,
-            child: GestureDetector(
+            top: 0,
+            right: 0,
+            child: Semantics(
+              button: true,
+              label: 'Remove attachment ${attachment.name}',
               onTap: onDelete,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: scheme.surface.withValues(alpha: 0.86),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.16),
-                      blurRadius: 4,
+              excludeSemantics: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDelete,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: scheme.surface.withValues(alpha: 0.86),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 4,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 14,
+                          color: scheme.error,
+                        ),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-                child: Icon(Icons.close_rounded, size: 14, color: scheme.error),
               ),
             ),
           ),

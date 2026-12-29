@@ -83,8 +83,21 @@ int? parseDecimalMinorUnits(String input, int fractionDigits) {
   if (fractionDigits < 0) {
     throw RangeError.range(fractionDigits, 0, null, 'fractionDigits');
   }
-  final clean = input.trim().replaceAll(',', '');
+  var clean = input.trim();
   if (clean.isEmpty) return 0;
+  // Treat European dot-thousands + decimal comma (e.g. "1.234,56") or a
+  // single comma with 1–2 trailing digits (and no dot) as a decimal separator
+  // when the target currency has fractional minor units.
+  if (fractionDigits > 0 &&
+      RegExp(r'^-?\d{1,3}(?:\.\d{3})+,\d+$').hasMatch(clean)) {
+    clean = clean.replaceAll('.', '').replaceAll(',', '.');
+  } else if (fractionDigits > 0 &&
+      !clean.contains('.') &&
+      RegExp(r'^-?\d+,\d{1,2}$').hasMatch(clean)) {
+    clean = clean.replaceAll(',', '.');
+  } else {
+    clean = clean.replaceAll(',', '');
+  }
   if (!RegExp(r'^-?(?:\d+(?:\.\d*)?|\.\d+)$').hasMatch(clean)) return null;
 
   final negative = clean.startsWith('-');

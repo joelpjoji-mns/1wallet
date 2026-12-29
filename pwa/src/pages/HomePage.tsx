@@ -172,7 +172,10 @@ export function HomePage() {
   const maxCategoryAbs = topCategories[0] ? Math.abs(topCategories[0].amountMinor) : 1;
   const maxGroupAbs = accountGroups[0] ? Math.abs(accountGroups[0].amountMinor) : 1;
   const netSavedMinor = monthIncomeMinor - monthExpenseMinor;
-  const savingsPct = monthIncomeMinor > 0 ? Math.round((netSavedMinor / monthIncomeMinor) * 100) : null;
+  const savingsPct =
+    monthIncomeMinor > 0
+      ? Math.max(-999, Math.min(100, Math.round((netSavedMinor / monthIncomeMinor) * 100)))
+      : null;
   const isWorking = phase === 'loading' || phase === 'saving';
   const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
   const syncLabel = isWorking

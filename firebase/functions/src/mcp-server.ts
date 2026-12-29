@@ -24,7 +24,7 @@ import {
   applyUpdateAccount,
   applyUpdateTransaction,
   computeNetWorth,
-  convertMoneyMinor,
+  tryConvertMoneyMinor,
   existingLoanEmi,
   formatMoney,
   isHiddenInterest,
@@ -742,8 +742,9 @@ export function buildWalletSummary(
     }
     const ts = Date.parse(tx.occurredAt);
     if (!Number.isFinite(ts) || ts < cutoffMs) continue;
-    const converted = convertMoneyMinor(snapshot, tx.amount, displayCurrency)
-      .amountMinor;
+    const convertedMoney = tryConvertMoneyMinor(snapshot, tx.amount, displayCurrency);
+    if (convertedMoney == null) continue;
+    const converted = convertedMoney.amountMinor;
     if (INCOME_TYPES.has(tx.type)) {
       incomeMinor += converted;
     } else if (EXPENSE_TYPES.has(tx.type)) {

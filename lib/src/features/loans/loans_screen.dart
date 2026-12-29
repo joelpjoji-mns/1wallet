@@ -1078,7 +1078,9 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                   sourceAccount.currency.toUpperCase()) {
             sourceAmountMinor = existingEmi.amount.amountMinor;
           } else {
-            sourceAmountMinor = 0;
+            throw StateError(
+              'No exchange rate found between $_currency and ${sourceAccount.currency.toUpperCase()}. Add an exchange rate first.',
+            );
           }
         }
         await ref
@@ -3061,6 +3063,17 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
           details.repaymentAmount?.amountMinor.abs() ??
           emiTx?.amount.amountMinor.abs() ??
           0;
+      final emiCurrency =
+          details.repaymentAmount?.currency ??
+          emiTx?.amount.currency ??
+          loan.currency;
+      final convertedEmi =
+          tryConvertMoney(
+            widget.state,
+            Money(amountMinor: rawEmi, currency: emiCurrency),
+            baseCurrency,
+          )?.amountMinor ??
+          0;
       final frequency =
           emiTx?.recurrenceFrequency ?? details.recurrenceFrequency;
       final interval = emiTx?.recurrenceInterval ?? details.recurrenceInterval;
@@ -3076,10 +3089,12 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
       final effectiveInterval = interval > 0 ? interval : 1;
       monthlyMultiplier = monthlyMultiplier / effectiveInterval;
 
-      final emi = (rawEmi * monthlyMultiplier).round();
+      final emi = (convertedEmi * monthlyMultiplier).round();
       final rate = details.interestRatePercent ?? 0;
-      final bal = accountBalance(widget.state, loan).amountMinor;
-      final remaining = bal < 0 ? -bal : 0;
+      final rawBal = accountBalance(widget.state, loan);
+      final convertedBal =
+          tryConvertMoney(widget.state, rawBal, baseCurrency)?.amountMinor ?? 0;
+      final remaining = convertedBal < 0 ? -convertedBal : 0;
       return ActiveLoan(
         account: loan,
         principalMinor: remaining,
@@ -3678,17 +3693,7 @@ String _formatAmountInput(int amountMinor, String currency) {
 int _amountMinorFromInput(String value, String currency) {
   final clean = value.replaceAll(_nonNumericDotRegex, '');
   if (clean.isEmpty) return 0;
-  final parts = clean.split('.');
-  final integer = int.tryParse(parts[0]) ?? 0;
-  final fraction = parts.length > 1
-      ? (int.tryParse(
-              parts[1]
-                  .padRight(minorUnits(currency), '0')
-                  .substring(0, minorUnits(currency)),
-            ) ??
-            0)
-      : 0;
-  return integer * math.pow(10, minorUnits(currency)).toInt() + fraction;
+  return parseDecimalMinorUnits(clean, minorUnits(currency)) ?? 0;
 }
 
 /// Loan metrics in equal-height pairs; one tile per row at large text so

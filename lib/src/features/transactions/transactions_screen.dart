@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:g1455/g1455.dart' as g1455;
@@ -148,7 +150,10 @@ final _filteredTransactionsProvider = Provider.autoDispose
               transaction.amount,
               state.preferences.locale,
             ).toLowerCase();
-            final rawAmount = (transaction.amount.amountMinor / 100).toString();
+            final rawAmount =
+                (transaction.amount.amountMinor /
+                        math.pow(10, minorUnits(transaction.amount.currency)))
+                    .toString();
 
             final combined =
                 '$notes $name $location $payment $tags $cat $acc $counterAcc $amountStr $rawAmount';
@@ -1195,10 +1200,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         ? selectedList.first.categoryId
         : null;
 
-    final totalAmountMinor = selectedList.fold<int>(
-      0,
-      (sum, t) => sum + t.amount.amountMinor,
-    );
+    final firstType = selectedList.first.type;
+    final allSameType = selectedList.every((t) => t.type == firstType);
+    final totalAmountMinor = allSameType
+        ? selectedList.fold<int>(0, (sum, t) => sum + t.amount.amountMinor)
+        : selectedList.fold<int>(0, (sum, t) => sum + sourceDelta(t)).abs();
     final totalMoney = Money(
       amountMinor: totalAmountMinor,
       currency: selectedList.first.amount.currency,
@@ -1215,9 +1221,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         allSameCategory: allSameCategory,
         onMerge: ({String? categoryId, String? name, String? notes}) async {
           final ids = Set<String>.from(_selectedTransactionIds);
-          setState(() {
-            _selectedTransactionIds.clear();
-          });
           try {
             await ref
                 .read(ledgerProvider.notifier)
@@ -1227,8 +1230,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   name: name,
                   notes: notes,
                 );
+            if (mounted) {
+              setState(() {
+                _selectedTransactionIds.clear();
+              });
+            }
           } catch (e) {
-            debugPrint('Failed to merge transactions: $e');
+            if (mounted) {
+              await showAppConfirmDialog(
+                context,
+                title: 'Could not merge transactions',
+                message: '$e',
+                confirmLabel: 'OK',
+                cancelLabel: 'Close',
+                icon: Icons.merge_type_rounded,
+              );
+            }
           }
         },
       ),
@@ -1460,7 +1477,7 @@ class _MergeTransactionsSheetState extends State<_MergeTransactionsSheet> {
     _nameController = TextEditingController(text: defaultName);
 
     final defaultNotes =
-        'Merged from ${widget.selectedTransactions.length} transactions:\n${widget.selectedTransactions.map((t) => '• ${t.name ?? "Transaction"}: ${t.amount.amountMinor / 100} (${t.occurredAt.toLocal().toString().split(" ").first})').join('\n')}';
+        'Merged from ${widget.selectedTransactions.length} transactions:\n${widget.selectedTransactions.map((t) => '• ${t.name ?? "Transaction"}: ${formatMoney(t.amount, widget.state.preferences.locale)} (${t.occurredAt.toLocal().toString().split(" ").first})').join('\n')}';
     _notesController = TextEditingController(text: defaultNotes);
   }
 

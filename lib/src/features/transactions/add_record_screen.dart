@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1384,16 +1386,50 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         final n = double.tryParse(t);
         if (n != null) {
           values.add(n);
-        } else {
+        } else if (t == '+' || t == '-' || t == '*' || t == '/') {
           ops.add(t);
         }
       }
-      var result = values.isNotEmpty ? values[0] : 0.0;
-      for (var i = 0; i < ops.length; i++) {
-        if (ops[i] == '+') result += values[i + 1];
-        if (ops[i] == '-') result -= values[i + 1];
-        if (ops[i] == '*') result *= values[i + 1];
-        if (ops[i] == '/') result /= values[i + 1] != 0 ? values[i + 1] : 1;
+      if (values.isEmpty) return '0';
+      // Pass 1: evaluate multiplication and division first.
+      final reducedValues = <double>[values[0]];
+      final reducedOps = <String>[];
+      for (var i = 0; i < ops.length && i + 1 < values.length; i++) {
+        final op = ops[i];
+        final rhs = values[i + 1];
+        if (op == '*') {
+          reducedValues[reducedValues.length - 1] *= rhs;
+        } else if (op == '/') {
+          if (rhs == 0) {
+            if (mounted) {
+              unawaited(
+                showAppConfirmDialog(
+                  context,
+                  title: 'Invalid calculation',
+                  message: 'Cannot divide by zero.',
+                  confirmLabel: 'OK',
+                  cancelLabel: 'Close',
+                  icon: Icons.calculate_outlined,
+                ),
+              );
+            }
+            return _trimNumber(reducedValues.last);
+          }
+          reducedValues[reducedValues.length - 1] /= rhs;
+        } else {
+          reducedOps.add(op);
+          reducedValues.add(rhs);
+        }
+      }
+      // Pass 2: evaluate addition and subtraction left-to-right.
+      var result = reducedValues[0];
+      for (
+        var i = 0;
+        i < reducedOps.length && i + 1 < reducedValues.length;
+        i++
+      ) {
+        if (reducedOps[i] == '+') result += reducedValues[i + 1];
+        if (reducedOps[i] == '-') result -= reducedValues[i + 1];
       }
       return _trimNumber(result);
     } catch (_) {
@@ -1439,7 +1475,20 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
           ),
         );
       });
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('Receipt scan failed: ${error.runtimeType}');
+      }
+      if (mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Receipt scan failed',
+          message: 'Could not scan that receipt. Try again or enter the amount manually.',
+          confirmLabel: 'OK',
+          cancelLabel: 'Close',
+          icon: Icons.document_scanner_outlined,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isScanning = false);
     }
@@ -1919,13 +1968,20 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
             plannedTransaction.occurredAt,
             plannedTransaction,
           );
-          await ref
-              .read(ledgerProvider.notifier)
-              .updateTransactionStatus(
-                widget.plannedId!,
-                'scheduled',
-                occurredAt: nextDate,
-              );
+          final endDate = plannedTransaction.recurrenceEndDate;
+          if (endDate != null && nextDate.isAfter(endDate)) {
+            await ref
+                .read(ledgerProvider.notifier)
+                .updateTransactionStatus(widget.plannedId!, 'finished');
+          } else {
+            await ref
+                .read(ledgerProvider.notifier)
+                .updateTransactionStatus(
+                  widget.plannedId!,
+                  'scheduled',
+                  occurredAt: nextDate,
+                );
+          }
         }
       }
 
@@ -2494,11 +2550,7 @@ int _amountMinorFromInput(String value, [String? currency]) {
   final clean = value.replaceAll(RegExp(r'[^0-9.]'), '');
   if (clean.isEmpty) return 0;
   final minors = currency != null ? minorUnits(currency) : 2;
-  // Round (rather than truncate) so extra fractional digits the keypad lets
-  // a user type (e.g. "1.239" on a 2-decimal currency) resolve to the
-  // nearest minor unit instead of silently dropping the last digit.
-  final parsed = double.tryParse(clean) ?? 0;
-  return (parsed * math.pow(10, minors)).round();
+  return parseDecimalMinorUnits(clean, minors) ?? 0;
 }
 
 String _formatAmountInput(int amountMinor, [String? currency]) {

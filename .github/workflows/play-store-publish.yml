@@ -17,7 +17,7 @@ on:
       status:
         description: 'Release status'
         required: true
-        default: 'completed'
+        default: 'draft'
         type: choice
         options:
           - completed
@@ -150,12 +150,8 @@ jobs:
       - name: Static Analysis
         run: flutter analyze --no-fatal-infos
 
-      - name: Run BDD & Critical Guard Tests
-        run: |
-          flutter test \
-            test/bdd_suite_test.dart \
-            test/cloud_sync_write_guard_test.dart \
-            test/ui_design_system_guard_test.dart
+      - name: Run Full Flutter Test Suite
+        run: flutter test
 
   build:
     name: "3 · Build · Signed Release AAB & Mapping"
@@ -186,23 +182,36 @@ jobs:
         run: flutter pub get
 
       - name: Setup Environment & Google Services
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+          FUNCTIONS_BASE_URL: ${{ secrets.FUNCTIONS_BASE_URL }}
+          MCP_BASE_URL: ${{ secrets.MCP_BASE_URL }}
+          ACCOUNT_DELETION_BASE_URL: ${{ secrets.ACCOUNT_DELETION_BASE_URL }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          cat << 'EOF' > config.env
-          FIREBASE_API_KEY=${{ secrets.FIREBASE_API_KEY }}
-          FIREBASE_AUTH_DOMAIN=${{ secrets.FIREBASE_AUTH_DOMAIN }}
-          FIREBASE_PROJECT_ID=${{ secrets.FIREBASE_PROJECT_ID || 'wallet-1a5af' }}
-          FIREBASE_STORAGE_BUCKET=${{ secrets.FIREBASE_STORAGE_BUCKET }}
-          FIREBASE_MESSAGING_SENDER_ID=${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
-          FIREBASE_APP_ID=${{ secrets.FIREBASE_APP_ID }}
-          GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-          GOOGLE_ANDROID_CLIENT_ID=${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
-          FUNCTIONS_BASE_URL=${{ secrets.FUNCTIONS_BASE_URL }}
-          MCP_BASE_URL=${{ secrets.MCP_BASE_URL }}
-          ACCOUNT_DELETION_BASE_URL=${{ secrets.ACCOUNT_DELETION_BASE_URL }}
-          EOF
+          {
+            printf 'FIREBASE_API_KEY=%s\n' "$FIREBASE_API_KEY"
+            printf 'FIREBASE_AUTH_DOMAIN=%s\n' "$FIREBASE_AUTH_DOMAIN"
+            printf 'FIREBASE_PROJECT_ID=%s\n' "${FIREBASE_PROJECT_ID:-wallet-1a5af}"
+            printf 'FIREBASE_STORAGE_BUCKET=%s\n' "$FIREBASE_STORAGE_BUCKET"
+            printf 'FIREBASE_MESSAGING_SENDER_ID=%s\n' "$FIREBASE_MESSAGING_SENDER_ID"
+            printf 'FIREBASE_APP_ID=%s\n' "$FIREBASE_APP_ID"
+            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
+            printf 'GOOGLE_ANDROID_CLIENT_ID=%s\n' "$GOOGLE_ANDROID_CLIENT_ID"
+            printf 'FUNCTIONS_BASE_URL=%s\n' "$FUNCTIONS_BASE_URL"
+            printf 'MCP_BASE_URL=%s\n' "$MCP_BASE_URL"
+            printf 'ACCOUNT_DELETION_BASE_URL=%s\n' "$ACCOUNT_DELETION_BASE_URL"
+          } > config.env
 
-          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
-            printf '%s' "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d -i > android/app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d -i > android/app/google-services.json
           fi
 
       - name: Restore Keystore & Signing Properties
@@ -210,8 +219,9 @@ jobs:
           KEY_ALIAS: ${{ secrets.ONEWALLET_RELEASE_KEY_ALIAS }}
           STORE_PWD: ${{ secrets.ONEWALLET_RELEASE_STORE_PASSWORD }}
           KEY_PWD: ${{ secrets.ONEWALLET_RELEASE_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.ONEWALLET_RELEASE_KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "${{ secrets.ONEWALLET_RELEASE_KEYSTORE_BASE64 }}" | base64 -d -i > android/upload-keystore.jks
+          printf '%s' "$KEYSTORE_B64" | base64 -d -i > android/upload-keystore.jks
           python3 -c '
           import os
           store_pwd = os.environ.get("STORE_PWD", "").encode("utf-8").decode("utf-8-sig").strip()
@@ -227,7 +237,7 @@ jobs:
       - name: Build Release App Bundle
         env:
           ONEWALLET_REQUIRE_RELEASE_SIGNING: "true"
-        run: flutter build appbundle --release --android-skip-build-dependency-validation
+        run: flutter build appbundle --release
 
       - name: Compute AAB Checksum & Size
         id: checksum
@@ -251,7 +261,7 @@ jobs:
         with:
           name: app-release-mapping
           path: build/app/outputs/mapping/release/mapping.txt
-          if-no-files-found: warn
+          if-no-files-found: error
 
   deploy:
     name: "4 · Deploy · ${{ needs.preflight.outputs.track_label }}"
@@ -266,7 +276,6 @@ jobs:
 
       - name: Download R8 Mapping
         uses: actions/download-artifact@v8
-        continue-on-error: true
         with:
           name: app-release-mapping
           path: build/app/outputs/mapping/release
@@ -285,7 +294,7 @@ jobs:
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           mappingFile: build/app/outputs/mapping/release/mapping.txt
           tracks: ${{ needs.preflight.outputs.tracks }}
-          status: ${{ inputs.status || 'completed' }}
+          status: ${{ inputs.status || 'draft' }}
           whatsNewDirectory: distribution/whatsnew
 
       - name: Write Final Deployment Summary

@@ -59,6 +59,8 @@ class _TransactionDetailScreenState
     final category = categoryById(state, transaction.categoryId);
     final signedAmount = transaction.type == 'transfer'
         ? transaction.amount.amountMinor.abs()
+        : transaction.type == 'adjustment'
+        ? transaction.amount.amountMinor
         : incomeTypes.contains(transaction.type)
         ? transaction.amount.amountMinor
         : -transaction.amount.amountMinor.abs();

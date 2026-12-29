@@ -520,7 +520,11 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
 
       final results = await ref
           .read(ledgerProvider.notifier)
-          .importSmsMessagesBatchDetailed(texts, senders: senders);
+          .importSmsMessagesBatchDetailed(
+            texts,
+            senders: senders,
+            skipReviewed: true,
+          );
       final queued = results.where((result) => result.queued).length;
       final duplicates = results.where((result) => result.duplicate).length;
       final ignored = results.where((result) => result.ignored).length;

@@ -131,6 +131,7 @@ class NotificationService {
       channelDescription: 'Notifications for new app versions',
       importance: Importance.high,
       priority: Priority.high,
+      visibility: NotificationVisibility.private,
       icon: androidSmallIcon,
       largeIcon: const DrawableResourceAndroidBitmap(androidLargeIcon),
       color: await _notificationAccentColor(),
@@ -319,6 +320,7 @@ class NotificationService {
       channelDescription: 'Notifications for upcoming payments',
       importance: Importance.high,
       priority: Priority.high,
+      visibility: NotificationVisibility.private,
       icon: androidSmallIcon,
       largeIcon: const DrawableResourceAndroidBitmap(androidLargeIcon),
       color: resolvedAccent,
@@ -342,7 +344,7 @@ class NotificationService {
       body: body,
       scheduledDate: tzDate,
       notificationDetails: notificationDetails,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       payload: route,
     );
   }

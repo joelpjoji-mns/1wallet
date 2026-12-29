@@ -237,9 +237,11 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
             }
             if (!sizes.isNullOrEmpty()) {
+                // Cap to 2 responsive sizes to stay safely inside Binder IPC
+                // bitmap limits on large 600dp widgets.
                 publish(
                     RemoteViews(
-                        sizes.take(4).associateWith {
+                        sizes.take(2).associateWith {
                             render(context, spec, id, it.width, it.height, scale)
                         },
                     ),
@@ -300,7 +302,8 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 null
             }
             val appThemeMode = appearance?.optString("themeMode", "")?.takeIf { it.isNotEmpty() }
-            val theme = themeOverride ?: appThemeMode ?: config.getString("theme_$id", "system") ?: "system"
+            val widgetTheme = config.getString("theme_$id", null)?.takeIf { it.isNotEmpty() }
+            val theme = themeOverride ?: widgetTheme ?: appThemeMode ?: "system"
             val isAmoled = theme == "amoled"
             val dark = isAmoled || theme == "dark" || (
                 theme == "system" &&
@@ -595,9 +598,10 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 JSONObject().put("availability", "error")
             }
 
-            val appLocked = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                .getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false)
-            val availability = if (appLocked || (hiddenOverride ?: config.getBoolean("hidden_$id", false))) {
+            val devicePrefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val appLocked = devicePrefs.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false)
+            val privacyEnabled = devicePrefs.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
+            val availability = if (appLocked || privacyEnabled || (hiddenOverride ?: config.getBoolean("hidden_$id", false))) {
                 "private"
             } else {
                 snapshot?.optString("availability", "loading") ?: "loading"
@@ -996,9 +1000,12 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
             }
 
             // Render side-by-side flow panels (Income/Expense or Weekday/Weekend).
-            if (pairVisible && pairArray != null) {
-                val left = pairArray.getJSONObject(0)
-                val right = pairArray.getJSONObject(1)
+            if (pairVisible && pairArray != null && pairArray.length() >= 2) {
+                val left = pairArray.optJSONObject(0)
+                val right = pairArray.optJSONObject(1)
+                if (left == null || right == null) {
+                    throw IllegalArgumentException("Malformed pair entries in widget snapshot")
+                }
                 val tileW = ((textWidth - 8f) / 2f * 2f).toInt().coerceAtLeast(120)
                 val tileH = (pairHeight * 2f).toInt().coerceAtLeast(60)
                 fun bindSide(

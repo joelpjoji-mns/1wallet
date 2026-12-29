@@ -307,9 +307,7 @@ StartupState _offlineStartupState(
   return const StartupState.ready(destination: StartupDestination.onboarding);
 }
 
-bool _hasWalletData(LedgerState ledger) {
-  return ledger.accounts.isNotEmpty || ledger.transactions.isNotEmpty;
-}
+bool _hasWalletData(LedgerState ledger) => hasWalletUserData(ledger);
 
 enum StartupStage { session, wallet, ready }
 

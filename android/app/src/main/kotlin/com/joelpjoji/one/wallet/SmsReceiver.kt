@@ -61,12 +61,12 @@ class SmsReceiver : BroadcastReceiver() {
         val captureEnabled = captureConfiguration.settings.optBoolean("smsCaptureEnabled", false)
         if (!captureEnabled) return
 
-        val triggers = CaptureQueue.words(captureConfiguration.settings, "smsTriggerWords", DEFAULT_TRIGGERS)
-        val ignores = CaptureQueue.words(captureConfiguration.settings, "smsIgnoreWords", DEFAULT_IGNORES)
+        val triggers = CaptureQueue.words(captureConfiguration.settings, "smsTriggerWords", CaptureNotificationHelper.DEFAULT_TRIGGER_WORDS)
+        val ignores = CaptureQueue.words(captureConfiguration.settings, "smsIgnoreWords", CaptureNotificationHelper.DEFAULT_IGNORE_WORDS)
         val lowerBody = body.lowercase()
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
-        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList())
+        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
         val matchedBlockPattern = CaptureNotificationHelper.findMatchingBlockPattern(body, blockPatterns)
         if (matchedBlockPattern != null) {
             appendDiagnostic(
@@ -90,10 +90,10 @@ class SmsReceiver : BroadcastReceiver() {
         )
         val matchedBillNotice = CaptureNotificationHelper.findMatchingWord(lowerBody, builtInBillIgnores)
         if (matchedBillNotice != null) {
-            val amount = extractAmount(body)
-            val last4 = extractLast4(body)
+            val amount = CaptureNotificationHelper.extractAmount(body)
+            val last4 = CaptureNotificationHelper.extractLast4(body)
             val shouldNotify = amount != null &&
-                CaptureNotificationTracker.shouldShowNotification(context, amount, body, last4)
+                CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
             val entryId = spoolMessage(
                 context,
                 sender,
@@ -107,10 +107,12 @@ class SmsReceiver : BroadcastReceiver() {
                 smsTimestamp = smsTimestamp
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                showBillStatementNotification(
+                val shown = showBillStatementNotification(
                     context, amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
+                if (shown) CaptureNotificationTracker.recordNotification(context, amount, body, last4)
+                shown
             } else false
             appendDiagnostic(
                 context,
@@ -127,7 +129,7 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
 
-        val amount = extractAmount(body)
+        val amount = CaptureNotificationHelper.extractAmount(body)
         val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerBody, triggers)
         val matchedIgnore = CaptureNotificationHelper.findMatchingWord(lowerBody, ignores)
 
@@ -137,8 +139,8 @@ class SmsReceiver : BroadcastReceiver() {
         val accept = amount != null && matchedTrigger != null && matchedIgnore == null
 
         if (accept) {
-            val last4 = extractLast4(body)
-            val shouldNotify = CaptureNotificationTracker.shouldShowNotification(context, amount, body, last4)
+            val last4 = CaptureNotificationHelper.extractLast4(body)
+            val shouldNotify = CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
             val entryId = spoolMessage(
                 context, sender, body, amount, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
@@ -146,10 +148,12 @@ class SmsReceiver : BroadcastReceiver() {
                 smsTimestamp = smsTimestamp
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                showNotification(
+                val shown = showNotification(
                     context, amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
+                if (shown) CaptureNotificationTracker.recordNotification(context, amount, body, last4)
+                shown
             } else false
             appendDiagnostic(
                 context,
@@ -157,7 +161,7 @@ class SmsReceiver : BroadcastReceiver() {
                 stage = "native-sms",
                 decision = if (entryId != null) "accepted" else "error",
                 reason = if (entryId != null) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
-                rawText = body,
+                rawText = if (privacyMode) null else body,
                 amount = amount,
                 matchedTriggerWord = matchedTrigger,
                 notificationShown = notificationShown,
@@ -178,44 +182,6 @@ class SmsReceiver : BroadcastReceiver() {
                 matchedIgnoreWord = matchedIgnore
             )
         }
-    }
-
-    private fun findMatchingWord(lowerBody: String, words: List<String>): String? {
-        for (raw in words) {
-            val word = raw.trim()
-            if (word.isEmpty()) continue
-            val matched = when {
-                word.contains(" ") -> lowerBody.contains(word)
-                else -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerBody)
-            }
-            if (matched) return raw
-        }
-        return null
-    }
-
-    private fun extractAmount(body: String): String? {
-        val patterns = listOf(
-            Regex("(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€|AED|AUD|CAD|SGD|JPY|¥|CHF|CNY)\\s?[0-9][0-9,]*(?:\\.[0-9]{1,2})?", RegexOption.IGNORE_CASE),
-            Regex("[0-9][0-9,]*(?:\\.[0-9]{1,2})?\\s?(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€|AED)", RegexOption.IGNORE_CASE),
-            Regex("(?:debited|credited|spent|received|paid|withdrawn|deposited|transferred|charged|refund)\\s+(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€)?\\s?[0-9][0-9,]*(?:\\.[0-9]{1,2})?", RegexOption.IGNORE_CASE)
-        )
-        for (p in patterns) {
-            val m = p.find(body)
-            if (m != null) return m.value.trim().replace(",", "")
-        }
-        return null
-    }
-
-    private fun extractLast4(body: String): String? {
-        val patterns = listOf(
-            Regex("(?:card|acct|account|a/c|ending)\\D{0,4}(\\d{3,4})", RegexOption.IGNORE_CASE),
-            Regex("[xX*]{2,}(\\d{3,4})")
-        )
-        for (p in patterns) {
-            val m = p.find(body)
-            if (m != null) return m.groupValues[1]
-        }
-        return null
     }
 
     private fun spoolMessage(
@@ -326,7 +292,7 @@ class SmsReceiver : BroadcastReceiver() {
                 org.json.JSONArray()
             }
             val payload = org.json.JSONObject()
-            payload.put("id", "native-${System.currentTimeMillis()}")
+            payload.put("id", "native-${java.util.UUID.randomUUID()}")
             payload.put("timestamp", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }.format(java.util.Date()))

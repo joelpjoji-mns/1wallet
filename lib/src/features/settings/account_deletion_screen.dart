@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'account_deletion_controller.dart';
+import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../design/tokens.dart';
 import '../common/route_scaffold.dart';
@@ -14,8 +15,12 @@ class AccountDeletionScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(accountDeletionControllerProvider);
-    final cloud = ref.watch(cloudSyncControllerProvider);
-    final observed = cloud.accountDeletionPending && !state.operationPending;
+    final isLocalOnly = ref.watch(
+      authControllerProvider.select((a) => a.isLocalOnly),
+    );
+    final cloud = isLocalOnly ? null : ref.watch(cloudSyncControllerProvider);
+    final observed =
+        (cloud?.accountDeletionPending ?? false) && !state.operationPending;
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final controller = ref.read(accountDeletionControllerProvider.notifier);
@@ -49,7 +54,7 @@ class AccountDeletionScreen extends ConsumerWidget {
     };
 
     final message = observed
-        ? cloud.error ??
+        ? cloud?.error ??
               'Wallet access and capture are paused while the server confirms '
                   'the deletion.'
         : switch (stage) {
@@ -111,7 +116,8 @@ class AccountDeletionScreen extends ConsumerWidget {
       ),
     ];
 
-    final resume = state.operationPending && !state.isBusy;
+    final resume =
+        state.operationPending && !state.remoteFailed && !state.isBusy;
     final showAction = !observed && !succeeded;
 
     return RouteScaffold(
@@ -214,7 +220,7 @@ class AccountDeletionScreen extends ConsumerWidget {
                     ? controller.resumePendingDeletion
                     : controller.deleteAccountAndAllData,
                 icon: Icon(
-                  resume || failed
+                  resume || failed || state.remoteFailed
                       ? Icons.refresh_rounded
                       : Icons.delete_forever_outlined,
                 ),
@@ -223,7 +229,7 @@ class AccountDeletionScreen extends ConsumerWidget {
                       ? 'Deleting…'
                       : resume
                       ? 'Resume cleanup'
-                      : failed
+                      : failed || state.remoteFailed
                       ? 'Retry deletion'
                       : 'Delete account',
                 ),

@@ -62,7 +62,35 @@ export function AccountsPage() {
       showOnHome: value.showOnHome,
     };
     if (value.id) {
-      void updateAccount(value.id, patch);
+      const existing = accounts.find((a) => a.id === value.id);
+      const hasHistory = transactions.some(
+        (t) => t.accountId === value.id || t.counterAccountId === value.id,
+      );
+      if (
+        existing &&
+        value.type !== 'cash' &&
+        hasHistory &&
+        currency !== existing.currency.toUpperCase()
+      ) {
+        return 'Cannot change the currency of an account that already has transactions.';
+      }
+      const nextPatch =
+        existing &&
+        value.type === 'cash' &&
+        existing.openingBalances &&
+        existing.openingBalances.length > 0
+          ? {
+              ...patch,
+              openingBalances: existing.openingBalances.some(
+                (b) => b.currency.toUpperCase() === currency,
+              )
+                ? existing.openingBalances.map((b) =>
+                    b.currency.toUpperCase() === currency ? openingBalance : b,
+                  )
+                : [openingBalance, ...existing.openingBalances],
+            }
+          : patch;
+      void updateAccount(value.id, nextPatch);
     } else {
       const newAccount: Account = {
         id: generateId('acc'),
@@ -170,6 +198,12 @@ export function AccountsPage() {
           initial={accountToFormValue(editing ?? undefined, baseCurrency)}
           isEditing={editing != null}
           hasEncryptedDetails={!!editing?.encryptedDetails && Object.keys(editing.encryptedDetails).length > 0}
+          hasHistory={
+            editing != null &&
+            transactions.some(
+              (t) => t.accountId === editing.id || t.counterAccountId === editing.id,
+            )
+          }
           isArchived={editing?.isArchived}
           onCancel={() => {
             setShowModal(false);

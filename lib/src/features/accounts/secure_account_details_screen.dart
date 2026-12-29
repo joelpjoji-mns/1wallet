@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
@@ -37,83 +39,115 @@ class _SecureAccountDetailsScreenState
   final List<MapEntry<String, TextEditingController>> _customFields = [];
   bool _decryptionFailed = false;
   bool _saving = false;
+  bool _unlocked = kIsWeb;
+  bool _authenticating = false;
+  Timer? _clipboardClearTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final state = ref.read(ledgerProvider);
-      final account = state.accounts.firstWhereOrNull(
-        (a) => a.id == widget.accountId,
-      );
-      if (account == null) return;
-
-      if (account.encryptedDetails != null) {
-        try {
-          final details = account.encryptedDetails!;
-          final decryptedEntries = <String, String>{};
-          bool hasLegacy = false;
-
-          for (final entry in details.entries) {
-            if (statementMetadataKeys.contains(entry.key)) continue;
-            try {
-              final versioned = entry.value.startsWith('v2:');
-              final decrypted = await SecureKeyStore.decrypt(
-                entry.value,
-                userId: versioned ? state.userId : null,
-                context: versioned
-                    ? SecureKeyStore.fieldContext(account.id, entry.key)
-                    : null,
-              );
-              if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
-                return;
-              }
-              decryptedEntries[entry.key] = decrypted;
-              if (SecureKeyStore.isLegacyFormat(entry.value)) hasLegacy = true;
-            } catch (e) {
-              _decryptionFailed = true;
-              debugPrint('Secure details unavailable: ${e.runtimeType}');
-            }
-          }
-
-          if (!mounted) return;
-          decryptedEntries.forEach((k, decrypted) {
-            if (k == 'number' || k == 'account_number') {
-              if (account.type == 'card' || account.type == 'credit_card') {
-                _cardNumberController.text = decrypted;
-              } else {
-                _accountNumberController.text = decrypted;
-              }
-            } else if (k == 'expiry') {
-              _expiryController.text = decrypted;
-            } else if (k == 'ccv') {
-              _ccvController.text = decrypted;
-            } else if (k == 'routing_number') {
-              _customFields.add(
-                MapEntry(
-                  'Routing Number',
-                  TextEditingController(text: decrypted),
-                ),
-              );
-            } else if (k != 'name' && k != 'bank_name') {
-              _customFields.add(
-                MapEntry(k, TextEditingController(text: decrypted)),
-              );
-            }
-          });
-
-          // Silently migrate legacy-format values to the new secure format.
-          if (hasLegacy && mounted && !_decryptionFailed) {
-            unawaited(_saveSecureDetails(account, silent: true));
-          }
-
-          if (mounted) setState(() {});
-        } catch (e) {
-          debugPrint('Decryption error: $e');
-        }
+      if (!_unlocked) {
+        await _authenticateAndLoad();
+        return;
       }
+      await _loadEncryptedDetails();
     });
+  }
+
+  Future<void> _authenticateAndLoad() async {
+    if (_authenticating) return;
+    setState(() => _authenticating = true);
+    try {
+      final auth = LocalAuthentication();
+      final ok = await auth.authenticate(
+        localizedReason: 'Authenticate to view secure account details',
+      );
+      if (!mounted) return;
+      if (ok) {
+        setState(() => _unlocked = true);
+        await _loadEncryptedDetails();
+      }
+    } catch (e) {
+      debugPrint('Secure details authentication failed: ${e.runtimeType}');
+    } finally {
+      if (mounted) setState(() => _authenticating = false);
+    }
+  }
+
+  Future<void> _loadEncryptedDetails() async {
+    if (!mounted) return;
+    final state = ref.read(ledgerProvider);
+    final account = state.accounts.firstWhereOrNull(
+      (a) => a.id == widget.accountId,
+    );
+    if (account == null) return;
+
+    if (account.encryptedDetails != null) {
+      try {
+        final details = account.encryptedDetails!;
+        final decryptedEntries = <String, String>{};
+        bool hasLegacy = false;
+
+        for (final entry in details.entries) {
+          if (statementMetadataKeys.contains(entry.key)) continue;
+          try {
+            final versioned = entry.value.startsWith('v2:');
+            final decrypted = await SecureKeyStore.decrypt(
+              entry.value,
+              userId: versioned ? state.userId : null,
+              context: versioned
+                  ? SecureKeyStore.fieldContext(account.id, entry.key)
+                  : null,
+            );
+            if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
+              return;
+            }
+            decryptedEntries[entry.key] = decrypted;
+            if (SecureKeyStore.isLegacyFormat(entry.value)) hasLegacy = true;
+          } catch (e) {
+            _decryptionFailed = true;
+            debugPrint('Secure details unavailable: ${e.runtimeType}');
+          }
+        }
+
+        if (!mounted) return;
+        decryptedEntries.forEach((k, decrypted) {
+          if (k == 'number' || k == 'account_number') {
+            if (account.type == 'card' || account.type == 'credit_card') {
+              _cardNumberController.text = decrypted;
+            } else {
+              _accountNumberController.text = decrypted;
+            }
+          } else if (k == 'expiry') {
+            _expiryController.text = decrypted;
+          } else if (k == 'ccv') {
+            _ccvController.text = decrypted;
+          } else if (k == 'routing_number') {
+            _customFields.add(
+              MapEntry(
+                'Routing Number',
+                TextEditingController(text: decrypted),
+              ),
+            );
+          } else if (k != 'name' && k != 'bank_name') {
+            _customFields.add(
+              MapEntry(k, TextEditingController(text: decrypted)),
+            );
+          }
+        });
+
+        // Silently migrate legacy-format values to the new secure format.
+        if (hasLegacy && mounted && !_decryptionFailed) {
+          unawaited(_saveSecureDetails(account, silent: true));
+        }
+
+        if (mounted) setState(() {});
+      } catch (e) {
+        debugPrint('Decryption error: ${e.runtimeType}');
+      }
+    }
   }
 
   @override
@@ -125,6 +159,7 @@ class _SecureAccountDetailsScreenState
     _expiryController.dispose();
     _ccvController.dispose();
     _accountNumberController.dispose();
+    _clipboardClearTimer?.cancel();
     for (final field in _customFields) {
       field.value.dispose();
     }
@@ -133,7 +168,12 @@ class _SecureAccountDetailsScreenState
 
   void _copyToClipboard(String text) {
     if (text.isEmpty) return;
-    Clipboard.setData(ClipboardData(text: text.replaceAll(RegExp(r'\s+'), '')));
+    final sanitized = text.replaceAll(RegExp(r'\s+'), '');
+    Clipboard.setData(ClipboardData(text: sanitized));
+    _clipboardClearTimer?.cancel();
+    _clipboardClearTimer = Timer(const Duration(seconds: 30), () {
+      Clipboard.setData(const ClipboardData(text: ''));
+    });
   }
 
   Future<void> _addCustomField() async {
@@ -351,6 +391,9 @@ class _SecureAccountDetailsScreenState
     int? maxLength,
     List<TextInputFormatter>? formatters,
   ]) {
+    final upper = label.toUpperCase();
+    final obscure =
+        upper.contains('CVV') || upper.contains('CCV') || upper.contains('PIN');
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Row(
@@ -360,6 +403,7 @@ class _SecureAccountDetailsScreenState
               controller: controller,
               decoration: InputDecoration(labelText: label),
               keyboardType: type ?? TextInputType.text,
+              obscureText: obscure,
               maxLength: maxLength,
               inputFormatters: formatters,
               onChanged: (_) => setState(() {}),
@@ -394,6 +438,21 @@ class _SecureAccountDetailsScreenState
               Navigator.of(context).pop();
             }
           },
+        ),
+      );
+    }
+
+    if (!_unlocked) {
+      return RouteScaffold(
+        discoveryFeature: 'account-details',
+        title: 'Secure Details',
+        child: EmptyState(
+          icon: Icons.lock_outline_rounded,
+          title: 'Authentication required',
+          body:
+              'Verify your identity to view or edit encrypted account details.',
+          actionLabel: _authenticating ? 'Authenticating…' : 'Unlock',
+          onAction: _authenticating ? null : _authenticateAndLoad,
         ),
       );
     }

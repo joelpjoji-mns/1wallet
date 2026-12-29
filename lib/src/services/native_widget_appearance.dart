@@ -23,9 +23,16 @@ Map<String, Object> buildNativeWidgetAppearance({
           .toARGB32(),
       'negative': scheme.error.toARGB32(),
       'container': scheme.surfaceContainerHigh.toARGB32(),
-      'outline': (isDark ? Colors.white : scheme.outlineVariant)
-          .withValues(alpha: customization.outlineOpacity.clamp(0.0, 1.0))
+      'outline': (isDark ? Colors.white : Colors.black)
+          .withValues(
+            alpha:
+                (isDark
+                        ? customization.outlineOpacity
+                        : customization.outlineOpacity * 0.45)
+                    .clamp(0.0, 1.0),
+          )
           .toARGB32(),
+      'outlineThickness': customization.outlineThickness.clamp(0.0, 4.0),
       'actionFill': scheme.primary
           .withValues(alpha: isDark ? 0.16 : 0.10)
           .toARGB32(),
@@ -57,7 +64,10 @@ Map<String, Object> buildNativeWidgetAppearance({
   return {
     'themeMode': switch (themeMode) {
       ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
+      ThemeMode.dark =>
+        dark.colorScheme.surface == AppColors.amoledBackground
+            ? 'amoled'
+            : 'dark',
       ThemeMode.system => 'system',
     },
     'light': palette(light),

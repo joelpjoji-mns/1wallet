@@ -116,22 +116,11 @@ abstract final class AppTheme {
           .toColor();
     }
 
-    // intensity < 1.0: desaturate AND lerp lightness toward the neutral extreme
-    // so that at intensity=0 the color is essentially pure black (dark) or
-    // pure white (light), matching the user's "transparent / no-color" intent.
+    // intensity < 1.0: desaturate chroma ONLY so accent/primary colors never
+    // collapse into unreadable near-black (dark) or near-white (light) surfaces.
     final t = intensity.clamp(0.0, 1.0);
     final newSaturation = (hsl.saturation * t).clamp(0.0, 1.0);
-    // Target lightness: near-black for dark themes, near-white for light themes
-    final targetLightness = brightness == Brightness.dark ? 0.12 : 0.92;
-    final newLightness = lerpDouble(
-      targetLightness,
-      hsl.lightness,
-      t,
-    )!.clamp(0.0, 1.0);
-    return hsl
-        .withSaturation(newSaturation)
-        .withLightness(newLightness)
-        .toColor();
+    return hsl.withSaturation(newSaturation).toColor();
   }
 
   static ThemeData light({
@@ -206,11 +195,7 @@ abstract final class AppTheme {
   }) {
     final dark = brightness == Brightness.dark;
 
-    final effectiveSeedColor = adjustColorIntensity(
-      customAccentColor ?? AppColors.primary,
-      colorIntensity,
-      brightness: brightness,
-    );
+    final seedBase = customAccentColor ?? AppColors.primary;
 
     ColorScheme baseScheme;
     if (useSystemColor &&
@@ -253,8 +238,10 @@ abstract final class AppTheme {
         );
       }
     } else {
+      // Seed from unmodified color and adjust resulting scheme roles once so
+      // custom accents aren't double-adjusted.
       baseScheme = ColorScheme.fromSeed(
-        seedColor: effectiveSeedColor,
+        seedColor: seedBase,
         brightness: brightness,
       );
       if (colorIntensity != 1.0) {
@@ -276,6 +263,16 @@ abstract final class AppTheme {
           ),
           primaryContainer: adjustColorIntensity(
             baseScheme.primaryContainer,
+            colorIntensity,
+            brightness: brightness,
+          ),
+          secondaryContainer: adjustColorIntensity(
+            baseScheme.secondaryContainer,
+            colorIntensity,
+            brightness: brightness,
+          ),
+          tertiaryContainer: adjustColorIntensity(
+            baseScheme.tertiaryContainer,
             colorIntensity,
             brightness: brightness,
           ),
@@ -350,8 +347,8 @@ abstract final class AppTheme {
           )!
         : Color.lerp(
             const Color(0xFFFFFFFF),
-            const Color(0xFF536D8D),
-            scaledContrast,
+            const Color(0xFF94A3B8),
+            scaledContrast.clamp(0.0, 0.55),
           )!;
 
     final scheme = baseScheme.copyWith(
@@ -598,7 +595,7 @@ abstract final class AppTheme {
       ),
       dividerTheme: DividerThemeData(
         color: customBorderColor,
-        thickness: outlineThickness > 0 ? outlineThickness : 0.5,
+        thickness: outlineThickness > 0 ? outlineThickness : 0.0,
         space: 1,
       ),
       cardTheme: CardThemeData(

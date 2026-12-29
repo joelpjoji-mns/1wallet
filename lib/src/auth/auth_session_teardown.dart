@@ -4,13 +4,46 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../cloud_sync/cloud_sync_controller.dart';
+import '../cloud_sync/cloud_sync_metadata.dart';
 import '../data/ledger_providers.dart';
+import '../data/uncategorized_repair.dart';
 import '../features/onboarding/onboarding_controller.dart';
 import '../features/onboarding/discovery_controller.dart';
+import '../services/notification_service.dart';
 import 'app_mode.dart';
 import '../features/settings/permission_setup_controller.dart';
 import '../utils/secure_key_store.dart';
 import 'auth_controller.dart';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _clearDeviceSessionArtifacts({
+  required bool clearOfflineSetup,
+}) async {
+  try {
+    NotificationService.pendingNotificationRoute = null;
+    await NotificationService.cancelAll();
+  } catch (e) {
+    debugPrint('Notification teardown failed: $e');
+  }
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('balance_trend_period');
+    await prefs.remove(kUncategorizedRepairDoneKey);
+    await prefs.remove('one_wallet.device.privacy_mode.v1');
+    if (clearOfflineSetup) {
+      await prefs.remove(
+        'one_wallet_flutter.onboarding.completed.$localOwnerId',
+      );
+      await prefs.remove(
+        'one_wallet_flutter.permissions_setup.completed.$localOwnerId',
+      );
+      await prefs.remove('last_active_user_id');
+    }
+  } catch (e) {
+    debugPrint('Session preference cleanup failed: $e');
+  }
+}
 
 /// Signs out of offline mode. The device-only wallet has no other copy, so it
 /// is permanently erased (callers must confirm first) before the device
@@ -29,6 +62,12 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
   );
   await ledger.purgeAllLocalData();
   await discovery.clearLocal();
+  await _clearDeviceSessionArtifacts(clearOfflineSetup: true);
+  try {
+    await CloudSyncMetadata.clear();
+  } catch (e) {
+    debugPrint('CloudSyncMetadata clear failed on offline sign-out: $e');
+  }
   await auth.leaveOfflineMode();
   onboarding.clear();
   permissions.clear();
@@ -82,6 +121,7 @@ Future<void> signOutAppSession(WidgetRef ref) async {
 
   try {
     SecureKeyStore.clearMemoryCache();
+    await _clearDeviceSessionArtifacts(clearOfflineSetup: false);
     onboarding.clear();
     permissions.clear();
   } catch (e) {

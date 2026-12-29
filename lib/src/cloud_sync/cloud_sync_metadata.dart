@@ -115,11 +115,15 @@ class CloudSyncMetadata {
 
   Future<void> save() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_cloudSyncStorageKey, jsonEncode(toJson()));
+    if (!await prefs.setString(_cloudSyncStorageKey, jsonEncode(toJson()))) {
+      throw StateError('Could not persist cloud sync metadata.');
+    }
   }
 
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_cloudSyncStorageKey);
+    if (!await prefs.remove(_cloudSyncStorageKey)) {
+      throw StateError('Could not clear cloud sync metadata.');
+    }
   }
 }

@@ -225,15 +225,42 @@ void main() {
     });
 
     test('no GlassThemeSettings or LiquidGlassSettings fades child content via visibility', () {
+      List<String> extractConstructorBlocks(String source) {
+        final blocks = <String>[];
+        final opener = RegExp(
+          r'\b(?:GlassThemeSettings|LiquidGlassSettings)\(',
+        );
+        for (final match in opener.allMatches(source)) {
+          var depth = 0;
+          var end = match.end - 1;
+          for (var i = match.end - 1; i < source.length; i++) {
+            final ch = source[i];
+            if (ch == '(') depth++;
+            if (ch == ')') {
+              depth--;
+              if (depth == 0) {
+                end = i + 1;
+                break;
+              }
+            }
+          }
+          blocks.add(source.substring(match.start, end));
+        }
+        return blocks;
+      }
+
+      // Self-test: nested parentheses must NOT hide visibility < 1.0.
+      final synthetic = extractConstructorBlocks(
+        'GlassThemeSettings(glassColor: Colors.white.withValues(alpha: 0.2), visibility: 0.4)',
+      );
+      expect(synthetic.single.contains('visibility: 0.4'), isTrue);
+
       final dir = Directory('lib/src');
       final violations = <String>[];
       for (final file in dir.listSync(recursive: true).whereType<File>()) {
         if (!file.path.endsWith('.dart')) continue;
         final source = file.readAsStringSync();
-        for (final match in RegExp(
-          r'(?:GlassThemeSettings|LiquidGlassSettings)\([\s\S]*?\)',
-        ).allMatches(source)) {
-          final block = match.group(0)!;
+        for (final block in extractConstructorBlocks(source)) {
           final visMatch = RegExp(r'\bvisibility:\s*([^,\n)]+)')
               .firstMatch(block);
           if (visMatch != null && visMatch.group(1)!.trim() != '1.0') {

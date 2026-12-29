@@ -4,15 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../auth/app_mode.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/auth_session_teardown.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
+import '../../cloud_sync/cloud_sync_metadata.dart';
 import '../../data/ledger_providers.dart';
 import '../../data/ledger_models.dart';
+import '../../data/uncategorized_repair.dart';
 import '../../design/tokens.dart';
+import '../../services/notification_service.dart';
 import '../../theme/theme_controller.dart';
 import '../../security/app_lock.dart';
+import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../common/full_screen_picker.dart';
 import '../common/route_scaffold.dart';
@@ -73,7 +79,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(ledgerProvider);
     final auth = ref.watch(authControllerProvider);
-    final syncState = ref.watch(cloudSyncControllerProvider);
+    final syncState = auth.isLocalOnly
+        ? null
+        : ref.watch(cloudSyncControllerProvider);
     final themeState = ref.watch(themeControllerProvider);
     final appLock = ref.watch(appLockProvider);
 
@@ -109,7 +117,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  if (!auth.isLocalOnly) ...[
+                  if (syncState != null) ...[
                     _SettingsCloudSyncSection(syncState: syncState),
                     const SizedBox(height: AppSpacing.md),
                   ],
@@ -657,11 +665,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         await ref.read(ledgerProvider.notifier).claimForLocalOwner();
       }
       await discovery?.clearLocal();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('balance_trend_period');
+      await prefs.remove(kUncategorizedRepairDoneKey);
+      await prefs.remove('one_wallet.device.privacy_mode.v1');
+      await prefs.remove(
+        'one_wallet_flutter.onboarding.completed.$localOwnerId',
+      );
+      await prefs.remove(
+        'one_wallet_flutter.permissions_setup.completed.$localOwnerId',
+      );
+      await prefs.remove('last_active_user_id');
+      NotificationService.pendingNotificationRoute = null;
+      await NotificationService.cancelAll();
+      await CloudSyncMetadata.clear();
+      await SecureKeyStore.clear(userId: localOwnerId);
       ref.read(onboardingControllerProvider.notifier).clear();
       ref.read(permissionSetupControllerProvider.notifier).clear();
       await ref.read(authControllerProvider.notifier).setLocalDisplayName('');
       if (!mounted) return;
-      context.go('/login');
+      context.go('/onboarding');
     }
   }
 

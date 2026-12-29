@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
+import '../../cloud_sync/cloud_sync_write_guard.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
@@ -28,6 +29,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(authControllerProvider).isLocalOnly) return;
       ref
           .read(cloudSyncControllerProvider.notifier)
           .checkAndTriggerSync(fromScreen: true);
@@ -37,11 +39,68 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final sync = ref.watch(cloudSyncControllerProvider);
     final offline = ref.watch(
       authControllerProvider.select((auth) => auth.isLocalOnly),
     );
-    final enabled = !offline && sync.phase != CloudSyncPhase.disabled;
+    if (offline) {
+      return AppScreen(
+        title: 'Data & Sync',
+        child: Column(
+          children: [
+            const OfflineModeCard(),
+            const SizedBox(height: AppSpacing.md),
+            SectionCard(
+              title: 'Cloud Sync',
+              subtitle:
+                  'Google sign-in, cloud restore, and automatic wallet upload.',
+              compact: true,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(AppRadii.md),
+                      ),
+                      child: Icon(
+                        Icons.cloud_off_rounded,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Not syncing',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xxxs),
+                          Text(
+                            offlineModeSyncDisabledReason,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final sync = ref.watch(cloudSyncControllerProvider);
+    final enabled = sync.phase != CloudSyncPhase.disabled;
     final state = ref.watch(ledgerProvider);
     final pending = state.captureCandidates
         .where((candidate) => candidate.status == 'pending')
@@ -111,28 +170,31 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              enabled ? _phaseLabel(sync) : 'Not syncing',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                enabled ? _phaseLabel(sync) : 'Not syncing',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: AppSpacing.xxxs),
-                            Text(
-                              enabled
-                                  ? (sync.isReadOnly
-                                        ? 'Read-only on Web: changes made in your Android app sync automatically here.'
-                                        : 'Cloud sync is connected for this Google account.')
-                                  : sync.disabledReason ??
-                                        'Sign in to enable sync.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                              const SizedBox(height: AppSpacing.xxxs),
+                              Text(
+                                enabled
+                                    ? (sync.isReadOnly
+                                          ? 'Read-only on Web: changes made in your Android app sync automatically here.'
+                                          : 'Cloud sync is connected for this Google account.')
+                                    : sync.disabledReason ??
+                                          'Sign in to enable sync.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],

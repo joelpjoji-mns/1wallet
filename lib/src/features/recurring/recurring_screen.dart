@@ -1809,7 +1809,7 @@ class RecurringDetailView extends ConsumerWidget {
       return;
     }
     try {
-      await _skipOccurrence(context, notifier, transaction);
+      await _skipOccurrence(context, notifier, ref, transaction);
     } finally {
       _skipsInFlight.remove(transaction.id);
     }
@@ -1818,6 +1818,7 @@ class RecurringDetailView extends ConsumerWidget {
   Future<void> _skipOccurrence(
     BuildContext context,
     LedgerController notifier,
+    WidgetRef ref,
     TransactionRecord transaction,
   ) async {
     final nextDate = advanceTransactionRecurrence(
@@ -1843,8 +1844,23 @@ class RecurringDetailView extends ConsumerWidget {
       counterAmountMinor: transaction.counterAmount?.amountMinor,
     );
 
+    final latestLedger = ref.read(ledgerProvider);
+    final historyCount = latestLedger.transactions
+        .where(
+          (t) =>
+              t.originalTransactionId == transaction.id &&
+              t.status != 'scheduled' &&
+              t.status != 'void',
+        )
+        .length;
+    final limitReached =
+        transaction.recurrenceLimit != null &&
+        historyCount >= transaction.recurrenceLimit!;
+    final pastEndDate =
+        transaction.recurrenceEndDate != null &&
+        nextDate.isAfter(transaction.recurrenceEndDate!);
     final freq = transaction.recurrenceFrequency;
-    if (freq == 'once' || freq == null) {
+    if (freq == 'once' || freq == null || limitReached || pastEndDate) {
       await notifier.updateTransactionStatus(transaction.id, 'finished');
     } else {
       await notifier.updateTransactionStatus(
@@ -2086,10 +2102,7 @@ String _formatAmountInput(int amountMinor, String currency) {
 int _amountMinorFromInput(String value, String currency) {
   final clean = value.replaceAll(RegExp(r'[^0-9.]'), '');
   if (clean.isEmpty) return 0;
-  // Round (rather than truncate) so extra fractional digits resolve to the
-  // nearest minor unit instead of silently dropping the last digit.
-  final parsed = double.tryParse(clean) ?? 0;
-  return (parsed * math.pow(10, minorUnits(currency))).round();
+  return parseDecimalMinorUnits(clean, minorUnits(currency)) ?? 0;
 }
 
 String _recurringPrimaryTitle(

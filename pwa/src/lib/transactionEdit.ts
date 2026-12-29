@@ -1,6 +1,6 @@
 import { COUNTER_ACCOUNT_TYPES } from './ledgerSelectors.ts';
 import type { Account, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
-import { convertMinor, majorToMinor } from './money.ts';
+import { convertMinor, majorToMinor, minorUnitsForCurrency } from './money.ts';
 
 export interface TransactionEditInput {
   id?: string;
@@ -61,6 +61,9 @@ export function buildTransactionPatch({
 
   const isCounterType = COUNTER_ACCOUNT_TYPES.has(input.type);
   const counterAccountId = isCounterType ? input.counterAccountId || null : null;
+  if (isCounterType && counterAccountId && counterAccountId === input.accountId) {
+    return { error: 'Source and destination accounts must be different.' };
+  }
   const counterAccount = counterAccountId ? accountById.get(counterAccountId) : undefined;
   const amountChanged =
     !existing ||
@@ -102,13 +105,26 @@ export function buildTransactionPatch({
         return { error: 'Destination amount cannot be negative.' };
       }
       counterAmount = { amountMinor: parsedCounter.amountMinor, currency: counterCurrency };
-    } else if (existing && !amountChanged && existing.counterAmount) {
+    } else if (
+      existing &&
+      !amountChanged &&
+      existing.counterAmount &&
+      existing.counterAmount.currency.toUpperCase() === counterCurrency
+    ) {
       counterAmount = existing.counterAmount;
     } else {
       return {
         error: `Please enter the destination amount (${counterCurrency}) for this cross-currency transaction.`,
       };
     }
+  }
+
+  let fxRate: number | null | undefined = existing?.fxRate;
+  if (isCounterType && counterAmount && counterAmount.currency.toUpperCase() !== currency && amountMinor !== 0) {
+    fxRate = Math.abs(counterAmount.amountMinor) / 10 ** minorUnitsForCurrency(counterAmount.currency) /
+      (Math.abs(amountMinor) / 10 ** minorUnitsForCurrency(currency));
+  } else if (!isCounterType || (counterAmount && counterAmount.currency.toUpperCase() === currency)) {
+    fxRate = null;
   }
 
   return {
@@ -118,8 +134,13 @@ export function buildTransactionPatch({
       accountId: input.accountId,
       counterAccountId,
       counterAmount,
+      ...(fxRate !== undefined ? { fxRate } : {}),
       categoryId:
-        input.type === 'transfer' || input.type === 'card_payment' ? null : input.categoryId || null,
+        input.type === 'transfer' ||
+        input.type === 'card_payment' ||
+        input.type === 'adjustment'
+          ? null
+          : input.categoryId || null,
       amount: { amountMinor, currency },
       baseAmount,
       occurredAt: new Date(occurredMs).toISOString(),

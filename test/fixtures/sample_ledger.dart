@@ -199,6 +199,15 @@ LedgerState sampleLedgerState() {
     accounts: accounts,
     categories: categories,
     transactions: transactions,
+    exchangeRates: [
+      ExchangeRateRecord(
+        base: 'INR',
+        quote: 'USD',
+        rate: 0.012,
+        asOfDate: today,
+      ),
+      ExchangeRateRecord(base: 'EUR', quote: 'USD', rate: 1.1, asOfDate: today),
+    ],
 
     captureCandidates: [
       CaptureCandidate(

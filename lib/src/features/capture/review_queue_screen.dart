@@ -1,4 +1,6 @@
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../ledger/ledger_selectors.dart';
@@ -141,27 +143,29 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
               tooltip: 'Mark all read',
               onPressed: () => _markAllRead(ref, allNotifications),
             ),
-          HeaderIconButton(
-            icon: Icons.sms_outlined,
-            semanticLabel: 'SMS auto-capture',
-            tooltip: 'SMS auto-capture',
-            onPressed: () => context.push('/import-sms'),
-          ),
-          DiscoveryGuideAnchor(
-            id: 'capture-settings',
-            child: HeaderIconButton(
-              icon: Icons.notifications_active_outlined,
-              semanticLabel: 'Notification capture',
-              tooltip: 'Notification capture',
-              onPressed: () => context.push('/notification-capture'),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+            HeaderIconButton(
+              icon: Icons.sms_outlined,
+              semanticLabel: 'SMS auto-capture',
+              tooltip: 'SMS auto-capture',
+              onPressed: () => context.push('/import-sms'),
             ),
-          ),
-          HeaderIconButton(
-            icon: Icons.bug_report_outlined,
-            semanticLabel: 'Capture diagnostics',
-            tooltip: 'Capture diagnostics',
-            onPressed: () => context.push('/auto-capture/debug'),
-          ),
+            DiscoveryGuideAnchor(
+              id: 'capture-settings',
+              child: HeaderIconButton(
+                icon: Icons.notifications_active_outlined,
+                semanticLabel: 'Notification capture',
+                tooltip: 'Notification capture',
+                onPressed: () => context.push('/notification-capture'),
+              ),
+            ),
+            HeaderIconButton(
+              icon: Icons.bug_report_outlined,
+              semanticLabel: 'Capture diagnostics',
+              tooltip: 'Capture diagnostics',
+              onPressed: () => context.push('/auto-capture/debug'),
+            ),
+          ],
         ],
         scrollView: RefreshIndicator(
           onRefresh: _pullToRefresh,

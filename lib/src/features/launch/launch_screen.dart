@@ -147,6 +147,14 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
         onSecondaryAction: () => context.push('/data-backup'),
         tertiaryLabel: 'Reset local wallet',
         onTertiaryAction: () async {
+          final confirmed = await showAppConfirmDialog(
+            context,
+            title: 'Reset local wallet?',
+            message: 'This clears any unsynced wallet data stored on this device before reconnecting to your account. Export or keep a backup first if you need it.',
+            confirmLabel: 'Reset local wallet',
+            destructive: true,
+          );
+          if (!confirmed) return;
           ref.read(cloudSyncControllerProvider.notifier).retryBootstrap();
           await ref.read(ledgerProvider.notifier).clearLocalWallet();
           ref.invalidate(ledgerProvider);

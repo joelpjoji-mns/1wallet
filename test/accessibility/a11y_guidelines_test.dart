@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/app/one_wallet_app.dart';
+import 'package:one_wallet_flutter/src/features/transactions/add_record_widgets.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import '../test_harness.dart';
@@ -16,7 +17,7 @@ void main() {
 
   group('Automated Accessibility (a11y) & WCAG Guidelines', () {
     testWidgets(
-      'Interactive buttons and action bars meet Android tap target guidelines (48x48 dp)',
+      'Real HeaderIconButton and AddRecordCalcKey meet Android 48x48dp tap target guidelines',
       (tester) async {
         final handle = tester.ensureSemantics();
         try {
@@ -27,22 +28,21 @@ void main() {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: IconButton(
-                          icon: const Icon(Icons.add),
-                          tooltip: 'Add Transaction',
-                          onPressed: () {},
-                        ),
+                      HeaderIconButton(
+                        icon: Icons.notifications_outlined,
+                        semanticLabel: 'Notifications',
+                        tooltip: 'Notifications',
+                        onPressed: () {},
                       ),
                       const SizedBox(height: 16),
                       SizedBox(
-                        height: 48,
-                        width: 140,
-                        child: ElevatedButton(
-                          onPressed: () {},
-                          child: const Text('Save Record'),
+                        width: 72,
+                        height: 56,
+                        child: AddRecordCalcKey(
+                          label: '⌫',
+                          backgroundColor: Colors.grey.shade200,
+                          foregroundColor: Colors.black,
+                          onTap: () {},
                         ),
                       ),
                     ],
@@ -54,6 +54,7 @@ void main() {
           await tester.pumpAndSettle();
 
           await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         } finally {
           handle.dispose();
         }

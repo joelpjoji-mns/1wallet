@@ -1,6 +1,5 @@
-import 'dart:math' as math;
-
 import '../data/ledger_models.dart';
+import '../utils/number_formatter.dart';
 
 class ParsedWalletCsvRow {
   const ParsedWalletCsvRow({
@@ -210,9 +209,7 @@ int? _parseAmountMinor(String value, String currency) {
       .replaceAll(RegExp(r'[^0-9.\-]'), '')
       .replaceAll(RegExp(r'(?<!^)-'), '');
   if (cleaned.isEmpty || cleaned == '-') return null;
-  final parsed = double.tryParse(cleaned);
-  if (parsed == null) return null;
-  return (parsed * math.pow(10, _minorDigits(currency))).round();
+  return parseDecimalMinorUnits(cleaned, _minorDigits(currency));
 }
 
 // Mirrors minorUnits() in ledger_selectors.dart; kept local so the parser

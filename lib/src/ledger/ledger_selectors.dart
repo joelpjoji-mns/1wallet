@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/currency_utils.dart';
 import '../data/ledger_models.dart';
 import '../design/tokens.dart';
 import '../utils/date_range_utils.dart';
@@ -190,8 +191,10 @@ Map<String, Money> accountBalanceMap(LedgerState state) {
       final cashBalances = cashCurrencyBalancesForAccount(state, account);
       var totalConvertedMinor = 0;
       for (final b in cashBalances) {
-        final converted = convertMoneyForDisplay(state, b, account.currency);
-        totalConvertedMinor += converted.amountMinor;
+        final converted = tryConvertMoney(state, b, account.currency);
+        if (converted != null) {
+          totalConvertedMinor += converted.amountMinor;
+        }
       }
       balances[account.id] = Money(
         amountMinor: totalConvertedMinor,
@@ -218,8 +221,10 @@ Money accountBalance(LedgerState state, Account account) {
     final cashBalances = cashCurrencyBalancesForAccount(state, account);
     var totalConvertedMinor = 0;
     for (final b in cashBalances) {
-      final converted = convertMoneyForDisplay(state, b, account.currency);
-      totalConvertedMinor += converted.amountMinor;
+      final converted = tryConvertMoney(state, b, account.currency);
+      if (converted != null) {
+        totalConvertedMinor += converted.amountMinor;
+      }
     }
     return Money(amountMinor: totalConvertedMinor, currency: account.currency);
   }
@@ -310,7 +315,7 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
         balancesByCurrency[currency] ??
         Money(amountMinor: 0, currency: currency);
     balancesByCurrency[currency] = current.copyWith(
-      amountMinor: current.amountMinor + (money.amountMinor * direction),
+      amountMinor: current.amountMinor + (money.amountMinor.abs() * direction),
     );
   }
 
@@ -335,7 +340,11 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
       int direction = 0;
       if (incomeTypes.contains(transaction.type) ||
           transaction.type == 'adjustment') {
-        direction = 1;
+        direction =
+            transaction.type == 'adjustment' &&
+                transaction.amount.amountMinor < 0
+            ? -1
+            : 1;
       } else if (debitsSourceAccount(transaction.type)) {
         direction = -1;
       }
@@ -377,7 +386,10 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
   return balances;
 }
 
-Money convertMoneyForDisplay(
+/// Converts [money] into [targetCurrency] when a finite positive exchange rate
+/// is available, returning `null` otherwise so callers never sum mismatched
+/// currencies as raw minor units.
+Money? tryConvertMoney(
   LedgerState state,
   Money money, [
   String? targetCurrency,
@@ -388,12 +400,22 @@ Money convertMoneyForDisplay(
   if (source == target) return money.copyWith(currency: target);
   final rate = rateBetween(state, source, target);
   if (rate == null || rate <= 0 || !rate.isFinite) {
-    return money.copyWith(currency: source);
+    return null;
   }
   final sourceValue = money.amountMinor / math.pow(10, minorUnits(source));
   final convertedMinor = (sourceValue * rate * math.pow(10, minorUnits(target)))
       .round();
   return Money(amountMinor: convertedMinor, currency: target);
+}
+
+Money convertMoneyForDisplay(
+  LedgerState state,
+  Money money, [
+  String? targetCurrency,
+]) {
+  final source = money.currency.toUpperCase();
+  return tryConvertMoney(state, money, targetCurrency) ??
+      money.copyWith(currency: source);
 }
 
 final _rateBetweenCacheExpando = Expando<Map<String, double?>>();
@@ -508,12 +530,12 @@ Money totalBalance(
             : state.accounts.where((a) => a.id == accountId && !a.isDeleted))
       : state.accounts.where((account) => account.countsInTotals);
   final total = accounts.fold<int>(0, (sum, account) {
-    final converted = convertMoneyForDisplay(
+    final converted = tryConvertMoney(
       state,
       accountBalanceFromMap(balances, account),
       currency,
     );
-    return sum + converted.amountMinor;
+    return converted == null ? sum : sum + converted.amountMinor;
   });
   return Money(amountMinor: total, currency: currency);
 }
@@ -526,11 +548,13 @@ Money totalBalance(
     if (!account.countsInNetWorth) {
       continue;
     }
-    final balance = convertMoneyForDisplay(
+    final converted = tryConvertMoney(
       state,
       accountBalanceFromMap(balances, account),
       state.preferences.displayCurrency,
-    ).amountMinor;
+    );
+    if (converted == null) continue;
+    final balance = converted.amountMinor;
     if (balance < 0) {
       liabilities += balance;
     } else {
@@ -671,7 +695,7 @@ Money totalBalance(
         }
         if (hasSource) {
           final delta = sourceDelta(transaction);
-          final converted = convertMoneyForDisplay(
+          final converted = tryConvertMoney(
             state,
             Money(
               amountMinor: delta.abs(),
@@ -679,12 +703,14 @@ Money totalBalance(
             ),
             displayCurrency,
           );
-          if (delta > 0) income += converted.amountMinor;
-          if (delta < 0) expense += converted.amountMinor;
+          if (converted != null) {
+            if (delta > 0) income += converted.amountMinor;
+            if (delta < 0) expense += converted.amountMinor;
+          }
         }
         if (hasCounter) {
           final delta = counterDelta(transaction);
-          final converted = convertMoneyForDisplay(
+          final converted = tryConvertMoney(
             state,
             Money(
               amountMinor: delta.abs(),
@@ -693,13 +719,15 @@ Money totalBalance(
             ),
             displayCurrency,
           );
-          if (delta > 0) income += converted.amountMinor;
-          if (delta < 0) expense += converted.amountMinor;
+          if (converted != null) {
+            if (delta > 0) income += converted.amountMinor;
+            if (delta < 0) expense += converted.amountMinor;
+          }
         }
       } else {
         if (transaction.accountId == accountId) {
           final delta = sourceDelta(transaction);
-          final converted = convertMoneyForDisplay(
+          final converted = tryConvertMoney(
             state,
             Money(
               amountMinor: delta.abs(),
@@ -707,12 +735,14 @@ Money totalBalance(
             ),
             displayCurrency,
           );
-          if (delta > 0) income += converted.amountMinor;
-          if (delta < 0) expense += converted.amountMinor;
+          if (converted != null) {
+            if (delta > 0) income += converted.amountMinor;
+            if (delta < 0) expense += converted.amountMinor;
+          }
         }
         if (transaction.counterAccountId == accountId) {
           final delta = counterDelta(transaction);
-          final converted = convertMoneyForDisplay(
+          final converted = tryConvertMoney(
             state,
             Money(
               amountMinor: delta.abs(),
@@ -721,8 +751,10 @@ Money totalBalance(
             ),
             displayCurrency,
           );
-          if (delta > 0) income += converted.amountMinor;
-          if (delta < 0) expense += converted.amountMinor;
+          if (converted != null) {
+            if (delta > 0) income += converted.amountMinor;
+            if (delta < 0) expense += converted.amountMinor;
+          }
         }
       }
     } else {
@@ -731,20 +763,20 @@ Money totalBalance(
         continue;
       }
       if (incomeTypes.contains(transaction.type)) {
-        final converted = convertMoneyForDisplay(
+        final converted = tryConvertMoney(
           state,
           transaction.amount,
           displayCurrency,
         );
-        income += converted.amountMinor;
+        if (converted != null) income += converted.amountMinor;
       }
       if (expenseTypes.contains(transaction.type)) {
-        final converted = convertMoneyForDisplay(
+        final converted = tryConvertMoney(
           state,
           transaction.amount,
           displayCurrency,
         );
-        expense += converted.amountMinor;
+        if (converted != null) expense += converted.amountMinor;
       }
     }
   }
@@ -1183,26 +1215,7 @@ String formatDueDate(DateTime date, String locale) {
   return formatLedgerDate(localDate, locale);
 }
 
-int minorUnits(String currency) => switch (currency.toUpperCase()) {
-  'JPY' ||
-  'KRW' ||
-  'VND' ||
-  'CLP' ||
-  'ISK' ||
-  'PYG' ||
-  'UGX' ||
-  'RWF' ||
-  'XAF' ||
-  'XOF' ||
-  'XPF' ||
-  'DJF' ||
-  'GNF' ||
-  'KMF' ||
-  'BIF' ||
-  'VUV' => 0,
-  'BHD' || 'KWD' || 'OMR' || 'TND' || 'IQD' || 'JOD' || 'LYD' => 3,
-  _ => 2,
-};
+int minorUnits(String currency) => minorUnitsForCurrency(currency);
 
 double? _inferredRateBetween(LedgerState state, String from, String to) {
   // Falls back to scanning historical transactions for an implied rate when

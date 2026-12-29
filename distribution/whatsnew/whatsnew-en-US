@@ -1,4 +1,3 @@
-• Switching app icons on Android now confirms, saves pending changes, and restarts 1Wallet cleanly onto the new icon when you tap OK
-• Fixed washed-out Light-theme glass cards across the app so text and icons stay crisp and high-contrast
-• Restyled the App icon picker to match Settings with canonical grouped cards and a fallback back button
-• Added rollback and sync-safety guards around icon switching and restarts
+- Added repo-wide Phase 2 security, sync, ledger math, accessibility, and capture hardening across Flutter, Android widgets, PWA, and MCP
+- Fixed Balance Trend chart duplicate Y-axis ticks and overlapping X-axis dates across 390px, 360px, and 320px phone widths
+- Fixed multi-currency math, European decimal input, cash pocket FX exposure, cross-currency safety, and capture deduplication across manual and native scans

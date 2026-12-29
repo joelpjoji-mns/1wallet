@@ -1,5 +1,17 @@
 import '../data/ledger_models.dart';
 
+DateTime _buildDate(
+  bool isUtc,
+  int year,
+  int month,
+  int day, [
+  int hour = 0,
+  int minute = 0,
+  int second = 0,
+]) => isUtc
+    ? DateTime.utc(year, month, day, hour, minute, second)
+    : DateTime(year, month, day, hour, minute, second);
+
 DateTime _addMonths(DateTime date, int months, {int? anchorDay}) {
   var year = date.year;
   var month = date.month + months;
@@ -16,7 +28,15 @@ DateTime _addMonths(DateTime date, int months, {int? anchorDay}) {
   if (day > daysInNextMonth) {
     day = daysInNextMonth;
   }
-  return DateTime(year, month, day, date.hour, date.minute, date.second);
+  return _buildDate(
+    date.isUtc,
+    year,
+    month,
+    day,
+    date.hour,
+    date.minute,
+    date.second,
+  );
 }
 
 DateTime advanceRecurrenceCursor({
@@ -32,7 +52,8 @@ DateTime advanceRecurrenceCursor({
   if (freq == 'once') return current;
 
   if (freq == 'daily') {
-    return DateTime(
+    return _buildDate(
+      current.isUtc,
       current.year,
       current.month,
       current.day + interval,
@@ -55,7 +76,8 @@ DateTime advanceRecurrenceCursor({
       for (final day in sortedDays) {
         if (day > currentWeekday) {
           final diff = day - currentWeekday;
-          return DateTime(
+          return _buildDate(
+            current.isUtc,
             current.year,
             current.month,
             current.day + diff,
@@ -73,7 +95,8 @@ DateTime advanceRecurrenceCursor({
       // The first selected day in that target week
       final targetDay = sortedDays.first;
       final diff = jumpToIntervalWeek + (targetDay - 1);
-      return DateTime(
+      return _buildDate(
+        current.isUtc,
         current.year,
         current.month,
         current.day + diff,
@@ -82,7 +105,8 @@ DateTime advanceRecurrenceCursor({
         current.second,
       );
     } else {
-      return DateTime(
+      return _buildDate(
+        current.isUtc,
         current.year,
         current.month,
         current.day + (7 * interval),
@@ -117,7 +141,8 @@ DateTime advanceRecurrenceCursor({
             ? maxDay
             : (day > maxDay ? maxDay : day);
         if (safeDay > currentDay) {
-          return DateTime(
+          return _buildDate(
+            current.isUtc,
             current.year,
             current.month,
             safeDay,
@@ -140,7 +165,8 @@ DateTime advanceRecurrenceCursor({
           ? maxDayNextMonth
           : (targetDay > maxDayNextMonth ? maxDayNextMonth : targetDay);
 
-      return DateTime(
+      return _buildDate(
+        current.isUtc,
         nextMonthDate.year,
         nextMonthDate.month,
         safeDay,

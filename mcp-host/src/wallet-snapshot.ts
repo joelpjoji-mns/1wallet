@@ -181,7 +181,17 @@ export function minorUnitsForCurrency(currency: string): number {
     case "VND":
     case "CLP":
     case "ISK":
+    case "PYG":
     case "UGX":
+    case "RWF":
+    case "XAF":
+    case "XOF":
+    case "XPF":
+    case "DJF":
+    case "GNF":
+    case "KMF":
+    case "BIF":
+    case "VUV":
       return 0;
     case "BHD":
     case "IQD":
@@ -449,8 +459,28 @@ function moneyFromJson(json: unknown, fallbackCurrency = "USD"): Money {
   if (!isPlainObject(json)) {
     return { amountMinor: 0, currency: fallbackCurrency };
   }
+  const rawMinor = json.amountMinor;
+  let amountMinor = 0;
+  if (typeof rawMinor === "number" && Number.isSafeInteger(rawMinor)) {
+    amountMinor = rawMinor;
+  } else if (typeof rawMinor === "string" && /^-?\d+$/.test(rawMinor)) {
+    const parsed = Number(rawMinor);
+    if (Number.isSafeInteger(parsed)) {
+      amountMinor = parsed;
+    } else {
+      throw new WalletValidationError(
+        "invalid_money",
+        "Money.amountMinor exceeds safe integer bounds.",
+      );
+    }
+  } else if (rawMinor != null) {
+    throw new WalletValidationError(
+      "invalid_money",
+      "Money.amountMinor must be an integer.",
+    );
+  }
   return {
-    amountMinor: int(json.amountMinor, 0),
+    amountMinor,
     currency: str(json.currency, fallbackCurrency).toUpperCase(),
   };
 }
@@ -992,17 +1022,17 @@ export function rateBetween(
   return inferredRateBetween(snapshot, source, target);
 }
 
-export function convertMoneyMinor(
+export function tryConvertMoneyMinor(
   snapshot: LedgerSnapshot,
   money: Money,
   targetCurrency: string,
-): Money {
+): Money | null {
   const source = money.currency.toUpperCase();
   const target = targetCurrency.toUpperCase();
   if (source === target) return { amountMinor: money.amountMinor, currency: target };
   const rate = rateBetween(snapshot, source, target);
   if (rate == null || rate <= 0 || !Number.isFinite(rate)) {
-    return { amountMinor: money.amountMinor, currency: source };
+    return null;
   }
   const sourceValue = money.amountMinor / 10 ** minorUnitsForCurrency(source);
   const convertedMinor = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
@@ -1010,6 +1040,20 @@ export function convertMoneyMinor(
     amountMinor: convertedMinor,
     currency: target,
   };
+}
+
+export function convertMoneyMinor(
+  snapshot: LedgerSnapshot,
+  money: Money,
+  targetCurrency: string,
+): Money {
+  const source = money.currency.toUpperCase();
+  return (
+    tryConvertMoneyMinor(snapshot, money, targetCurrency) ?? {
+      amountMinor: money.amountMinor,
+      currency: source,
+    }
+  );
 }
 
 function cashSourceTransactionMoney(
@@ -1060,10 +1104,10 @@ export function cashCurrencyBalancesForAccount(
   if (account.type !== "cash") return [];
   const heldCurrencies = cashHeldCurrenciesForAccount(snapshot, account);
   const totals = new Map<string, number>();
-  const addMoney = (money: Money | null | undefined, direction: number) => {
+    const addMoney = (money: Money | null | undefined, direction: number) => {
     if (!money || money.amountMinor === 0) return;
     const code = money.currency.toUpperCase();
-    totals.set(code, (totals.get(code) ?? 0) + money.amountMinor * direction);
+    totals.set(code, (totals.get(code) ?? 0) + Math.abs(money.amountMinor) * direction);
   };
 
   const baseCurrency = account.currency.toUpperCase();
@@ -1085,7 +1129,7 @@ export function cashCurrencyBalancesForAccount(
     if (tx.accountId === account.id) {
       let direction = 0;
       if (INCOME_TYPES.has(tx.type) || tx.type === "adjustment") {
-        direction = 1;
+        direction = tx.type === "adjustment" && tx.amount.amountMinor < 0 ? -1 : 1;
       } else if (debitsSourceAccount(tx.type)) {
         direction = -1;
       }
@@ -1138,7 +1182,10 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
       const breakdown = cashCurrencyBalancesForAccount(snapshot, acc);
       let convertedTotal = 0;
       for (const b of breakdown) {
-        convertedTotal += convertMoneyMinor(snapshot, b, acc.currency).amountMinor;
+        const converted = tryConvertMoneyMinor(snapshot, b, acc.currency);
+        if (converted != null) {
+          convertedTotal += converted.amountMinor;
+        }
       }
       balances.set(acc.id, {
         amountMinor: convertedTotal,
@@ -1239,7 +1286,9 @@ export function computeNetWorth(snapshot: LedgerSnapshot): {
   for (const acc of snapshot.accounts) {
     if (acc.isArchived || acc.isDeleted || !acc.includeInNetWorth) continue;
     const raw = balances.get(acc.id) ?? acc.openingBalance;
-    const converted = convertMoneyMinor(snapshot, raw, displayCurrency).amountMinor;
+    const convertedMoney = tryConvertMoneyMinor(snapshot, raw, displayCurrency);
+    if (convertedMoney == null) continue;
+    const converted = convertedMoney.amountMinor;
     if (converted < 0) liabilities += converted;
     else assets += converted;
   }
@@ -2860,13 +2909,23 @@ export function applyUpdateAccount(
   };
   const accounts = [...snapshot.accounts];
   accounts[index] = updated;
-  return { updated, nextSnapshot: { ...snapshot, accounts } };
+  const transactions =
+    !existing.isArchived && updated.isArchived
+      ? snapshot.transactions.map((tx) =>
+          tx.status === "scheduled" &&
+          (tx.accountId === updated.id || tx.counterAccountId === updated.id)
+            ? { ...tx, status: "paused" }
+            : tx,
+        )
+      : snapshot.transactions;
+  return { updated, nextSnapshot: { ...snapshot, accounts, transactions } };
 }
 
 function advanceRecurrenceIsoDate(
   iso: string,
   frequency: string | null | undefined,
   interval: number,
+  anchorDay?: number,
 ): string {
   const base = new Date(iso);
   if (!Number.isFinite(base.getTime())) {
@@ -2881,12 +2940,19 @@ function advanceRecurrenceIsoDate(
     case "weekly":
       next.setUTCDate(next.getUTCDate() + 7 * step);
       break;
-    case "yearly":
+    case "yearly": {
+      const targetDay = anchorDay ?? next.getUTCDate();
+      next.setUTCDate(1);
       next.setUTCFullYear(next.getUTCFullYear() + step);
+      const lastDay = new Date(
+        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      next.setUTCDate(Math.min(targetDay, lastDay));
       break;
+    }
     case "monthly":
     default: {
-      const targetDay = next.getUTCDate();
+      const targetDay = anchorDay ?? next.getUTCDate();
       next.setUTCDate(1);
       next.setUTCMonth(next.getUTCMonth() + step);
       const lastDay = new Date(
@@ -3026,6 +3092,11 @@ export function applyRecordPlannedPaymentOccurrence(
             : plan.counterAmount.amountMinor,
         currency: plan.counterAmount.currency,
       };
+    } else if (!sameCurrency) {
+      throw new WalletValidationError(
+        "missing_counter_amount",
+        `Cross-currency plan (${plan.amount.currency} -> ${counterCurrency}) requires counterAmountMinor.`,
+      );
     }
   }
 

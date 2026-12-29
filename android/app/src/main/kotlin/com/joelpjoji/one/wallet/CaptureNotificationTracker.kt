@@ -3,6 +3,8 @@ package com.joelpjoji.one.wallet
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
@@ -12,6 +14,16 @@ object CaptureNotificationTracker {
     private const val DEDUPE_WINDOW_MS = 120_000L // 2 minutes
     private const val CLEANUP_WINDOW_MS = 300_000L // 5 minutes
     private const val SBN_DEDUPE_WINDOW_MS = 60_000L // 1 minute
+    private val NUMERIC_TOKEN_REGEX = Regex("[0-9][0-9.,]*")
+    private val ZERO_DECIMAL_CURRENCY_REGEX = Regex(
+        "\\b(?:JPY|KRW|VND|CLP|ISK|PYG|UGX|RWF|XAF|XOF|XPF|DJF|GNF|KMF|BIF|VUV)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val THREE_DECIMAL_CURRENCY_REGEX = Regex(
+        "\\b(?:BHD|KWD|OMR|TND|IQD|JOD|LYD)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CNY_REGEX = Regex("\\bCNY\\b", RegexOption.IGNORE_CASE)
 
     data class NotificationRecord(
         val normalizedAmount: Long,
@@ -23,6 +35,72 @@ object CaptureNotificationTracker {
     private val recentNotifications = CopyOnWriteArrayList<NotificationRecord>()
     private val recentSbnEvents = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    private fun hydrateFromPrefsIfEmpty(context: Context, now: Long) {
+        if (recentNotifications.isNotEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedJson = prefs.getString(KEY_RECENT_NOTIFICATIONS, null) ?: return
+        try {
+            val array = JSONArray(savedJson)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val ts = obj.optLong("ts", 0L)
+                if (now - ts <= CLEANUP_WINDOW_MS) {
+                    val amt = obj.optLong("amt", -1L)
+                    if (amt < 0L) continue
+                    val dir = obj.optString("dir", "unknown")
+                    val l4 = if (obj.has("l4") && !obj.isNull("l4")) obj.getString("l4") else null
+                    recentNotifications.add(NotificationRecord(amt, dir, l4, ts))
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
+    fun canShowNotification(
+        context: Context,
+        rawAmount: String?,
+        text: String,
+        last4: String?,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        hydrateFromPrefsIfEmpty(context, now)
+        cleanOldRecords(context, now)
+
+        val normalized = normalizeAmount(rawAmount) ?: return true
+        val direction = detectDirection(text)
+
+        for (record in recentNotifications) {
+            if (now - record.timestamp <= DEDUPE_WINDOW_MS && record.normalizedAmount == normalized) {
+                val directionsCompatible = record.direction == "unknown" ||
+                    direction == "unknown" ||
+                    record.direction == direction
+                val accountsCompatible = record.last4 == null ||
+                    last4 == null ||
+                    record.last4 == last4
+                if (directionsCompatible && accountsCompatible) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    fun recordNotification(
+        context: Context,
+        rawAmount: String?,
+        text: String,
+        last4: String?,
+    ) {
+        val now = System.currentTimeMillis()
+        hydrateFromPrefsIfEmpty(context, now)
+        cleanOldRecords(context, now)
+        val normalized = normalizeAmount(rawAmount) ?: return
+        val direction = detectDirection(text)
+        recentNotifications.add(NotificationRecord(normalized, direction, last4, now))
+        persistRecords(context)
+    }
+
     @Synchronized
     fun shouldShowNotification(
         context: Context,
@@ -30,60 +108,8 @@ object CaptureNotificationTracker {
         text: String,
         last4: String?
     ): Boolean {
-        val now = System.currentTimeMillis()
-        cleanOldRecords(context, now)
-
-        val normalized = normalizeAmount(rawAmount) ?: return true
-        val direction = detectDirection(text)
-
-        // Check in-memory records
-        for (record in recentNotifications) {
-            if (now - record.timestamp <= DEDUPE_WINDOW_MS) {
-                if (record.normalizedAmount == normalized) {
-                    val directionsCompatible = record.direction == "unknown" ||
-                            direction == "unknown" ||
-                            record.direction == direction
-                    val accountsCompatible = record.last4 == null ||
-                            last4 == null ||
-                            record.last4 == last4
-
-                    if (directionsCompatible && accountsCompatible) {
-                        // Found a matching notification shown within 2 minutes: suppress duplicate!
-                        return false
-                    }
-                }
-            }
-        }
-
-        // If not found in memory, also verify SharedPreferences in case of process recreation
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedJson = prefs.getString(KEY_RECENT_NOTIFICATIONS, null)
-        if (savedJson != null) {
-            try {
-                val array = JSONArray(savedJson)
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val ts = obj.optLong("ts", 0L)
-                    if (now - ts <= DEDUPE_WINDOW_MS) {
-                        val amt = obj.optLong("amt", -1L)
-                        val dir = obj.optString("dir", "unknown")
-                        val l4 = if (obj.has("l4") && !obj.isNull("l4")) obj.getString("l4") else null
-                        if (amt == normalized) {
-                            val directionsCompatible = dir == "unknown" || direction == "unknown" || dir == direction
-                            val accountsCompatible = l4 == null || last4 == null || l4 == last4
-                            if (directionsCompatible && accountsCompatible) {
-                                return false
-                            }
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
-        }
-
-        // New notification: record it
-        val newRecord = NotificationRecord(normalized, direction, last4, now)
-        recentNotifications.add(newRecord)
-        persistRecords(context)
+        if (!canShowNotification(context, rawAmount, text, last4)) return false
+        recordNotification(context, rawAmount, text, last4)
         return true
     }
 
@@ -108,49 +134,97 @@ object CaptureNotificationTracker {
         return false
     }
 
+    fun notificationIdForEntry(entryId: String): Int =
+        4000 + ((entryId.hashCode() and 0x7FFFFFFF) % 100_000)
+
     fun getNotificationId(rawAmount: String?, last4: String?): Int {
         val normalized = normalizeAmount(rawAmount)
         return if (normalized != null) {
             val key = "$normalized:${last4 ?: ""}"
-            4000 + (abs(key.hashCode()) % 10000)
+            4000 + ((key.hashCode() and 0x7FFFFFFF) % 100_000)
         } else {
             (System.currentTimeMillis() % 100000).toInt() + 4000
         }
     }
 
+    private fun detectMinorUnits(raw: String): Int = when {
+        THREE_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) -> 3
+        CNY_REGEX.containsMatchIn(raw) -> 2
+        ZERO_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) || raw.contains("¥") -> 0
+        else -> 2
+    }
+
     fun normalizeAmount(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
-        val digitsAndDot = raw.replace(Regex("[^0-9.]"), "")
-        if (digitsAndDot.isEmpty()) return null
+        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.trimEnd('.', ',') ?: return null
+        if (token.isEmpty()) return null
 
-        val parts = digitsAndDot.split(".")
-        return try {
-            val whole = parts[0].toLongOrNull() ?: 0L
-            val fraction = if (parts.size > 1) {
-                val fracStr = parts[1].padEnd(2, '0').take(2)
-                fracStr.toIntOrNull() ?: 0
-            } else {
-                0
+        val minorDigits = detectMinorUnits(raw)
+        val hasDot = token.contains('.')
+        val hasComma = token.contains(',')
+        val normalized = when {
+            hasDot && hasComma -> {
+                if (token.lastIndexOf(',') > token.lastIndexOf('.')) {
+                    token.replace(".", "").replace(',', '.')
+                } else {
+                    token.replace(",", "")
+                }
             }
-            whole * 100L + fraction
+            hasComma -> {
+                val parts = token.split(',')
+                if (parts.size == 2 && parts[1].length in 1..2 && minorDigits > 0) {
+                    "${parts[0]}.${parts[1]}"
+                } else {
+                    token.replace(",", "")
+                }
+            }
+            hasDot -> {
+                val parts = token.split('.')
+                when {
+                    parts.size == 2 && parts[1].length == 3 && minorDigits == 0 ->
+                        token.replace(".", "")
+                    parts.size > 2 -> {
+                        if (parts.drop(1).all { it.length == 3 }) token.replace(".", "")
+                        else return null
+                    }
+                    else -> token
+                }
+            }
+            else -> token
+        }
+
+        return try {
+            BigDecimal(normalized)
+                .setScale(minorDigits, RoundingMode.HALF_UP)
+                .movePointRight(minorDigits)
+                .longValueExact()
         } catch (_: Exception) {
             null
         }
     }
 
+    private val EXPLICIT_CREDIT_REGEX = Regex(
+        "\\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\\s+of|received|deposited|inward\\s+clearing|added\\s+to|sent\\s+you|paid\\s+you|transferred\\s+you)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val EXPLICIT_DEBIT_REGEX = Regex(
+        "\\b(?:debited|spent|paid|withdrawn|cash\\s+withdrawal|charged|charge\\s+of|deducted|remitted|remittance|direct\\s+debit|standing\\s+order|payment\\s+of|paiement|transfer\\s+to|sent|purchase(?:d)?|dr|fee)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun detectDirection(text: String): String {
-        val lower = text.lowercase()
-        val creditKeywords = listOf("credited", "received", "deposited", "refund")
-        val debitKeywords = listOf("debited", "spent", "paid", "withdrawn", "charged", "sent", "purchase")
-
-        val hasCredit = creditKeywords.any { lower.contains(it) }
-        val hasDebit = debitKeywords.any { lower.contains(it) }
-
-        return when {
-            hasCredit && !hasDebit -> "credit"
-            hasDebit && !hasCredit -> "debit"
-            else -> "unknown"
+        val creditMatch = EXPLICIT_CREDIT_REGEX.find(text)
+        val debitMatch = EXPLICIT_DEBIT_REGEX.find(text)
+        if (creditMatch != null && debitMatch == null) return "credit"
+        if (debitMatch != null && creditMatch == null) return "debit"
+        if (creditMatch != null && debitMatch != null) {
+            val creditText = creditMatch.value.lowercase()
+            if (creditText.contains("refund") || creditText.contains("revers") || creditText.contains("you")) {
+                return "credit"
+            }
+            return if (creditMatch.range.first <= debitMatch.range.first) "credit" else "debit"
         }
+        return "unknown"
     }
 
     private fun cleanOldRecords(context: Context, now: Long) {

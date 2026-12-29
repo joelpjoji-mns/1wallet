@@ -77,6 +77,14 @@ final accountDeletionApiProvider = Provider<AccountDeletionApi>((ref) {
   return HttpAccountDeletionApi(dio);
 });
 
+class AccountDeletionRetryableFailureException implements Exception {
+  const AccountDeletionRetryableFailureException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class HttpAccountDeletionApi implements AccountDeletionApi {
   HttpAccountDeletionApi(this._dio) {
     _endpoint('requestAccountDeletion');
@@ -138,7 +146,7 @@ class HttpAccountDeletionApi implements AccountDeletionApi {
       throw const FormatException('Invalid deletion status response.');
     }
     if (data['status'] == 'failed') {
-      throw StateError(
+      throw const AccountDeletionRetryableFailureException(
         'Remote deletion needs retry. Your operation receipt was retained.',
       );
     }

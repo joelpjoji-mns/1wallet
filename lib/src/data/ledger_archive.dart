@@ -45,6 +45,13 @@ LedgerState decodeLedgerArchive(String source) {
   if (payload is! String || payload.trim().isEmpty) {
     throw const FormatException('Archive payload is missing.');
   }
+  final ledgerStateVersion = decoded['ledgerStateVersion'];
+  if (ledgerStateVersion is int &&
+      ledgerStateVersion > currentLedgerStateVersion) {
+    throw const FormatException(
+      'This backup was created by a newer version of 1Wallet. Update the app to restore it.',
+    );
+  }
   final checksum = decoded['checksum'];
   if (checksum is! String || checksum != fnv1a32Hex(payload)) {
     throw const FormatException('Archive checksum mismatch.');

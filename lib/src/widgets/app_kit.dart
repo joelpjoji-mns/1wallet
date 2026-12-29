@@ -1046,32 +1046,38 @@ class HeaderIconButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final buttonRadius = BorderRadius.circular(12);
 
-    Widget iconButton = Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        borderRadius: buttonRadius,
-        color: isDark
-            ? scheme.surfaceContainerHigh.withValues(alpha: 0.5)
-            : scheme.surfaceContainerHigh.withValues(alpha: 0.7),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.25),
-          width: 0.5,
-        ),
-      ),
+    Widget iconButton = SizedBox(
+      width: 48,
+      height: 48,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: buttonRadius,
           onTap: onPressed,
           child: Center(
-            child: loading
-                ? const AppInlineSpinner()
-                : Icon(
-                    icon,
-                    size: 22,
-                    color: destructive ? scheme.error : scheme.onSurface,
-                  ),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                borderRadius: buttonRadius,
+                color: isDark
+                    ? scheme.surfaceContainerHigh.withValues(alpha: 0.5)
+                    : scheme.surfaceContainerHigh.withValues(alpha: 0.7),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.25),
+                  width: 0.5,
+                ),
+              ),
+              child: Center(
+                child: loading
+                    ? const AppInlineSpinner()
+                    : Icon(
+                        icon,
+                        size: 22,
+                        color: destructive ? scheme.error : scheme.onSurface,
+                      ),
+              ),
+            ),
           ),
         ),
       ),
@@ -2706,10 +2712,12 @@ abstract final class AppSurfaces {
   static Color panelBorderColor(BuildContext context) {
     final custom = _customization(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final scheme = Theme.of(context).colorScheme;
-    return (isDark ? Colors.white : scheme.outlineVariant).withValues(
-      alpha: custom.outlineOpacity.clamp(0.0, 1.0),
-    );
+    final alpha = custom.outlineOpacity.clamp(0.0, 1.0);
+    // Light mode uses alpha-scaled black ink so default outlines remain subtly
+    // visible (instead of #E2E8F0 @ 15% over #FFFFFF ≈ 1.03:1).
+    return isDark
+        ? Colors.white.withValues(alpha: alpha)
+        : Colors.black.withValues(alpha: (alpha * 0.45).clamp(0.0, 1.0));
   }
 
   static double panelBorderWidth(BuildContext context) =>
@@ -2721,12 +2729,8 @@ abstract final class AppSurfaces {
     Color? color,
   }) {
     final width = panelBorderWidth(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveColor =
-        color ??
-        (isDark
-            ? Theme.of(context).colorScheme.surfaceContainerLow
-            : Colors.white);
+        color ?? Theme.of(context).colorScheme.surfaceContainerLow;
     return BoxDecoration(
       color: effectiveColor,
       borderRadius: BorderRadius.circular(radius),

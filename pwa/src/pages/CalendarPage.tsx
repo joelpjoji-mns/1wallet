@@ -88,13 +88,13 @@ export function CalendarPage() {
         <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Income</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#4ade80' }}>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--positive, #4ade80)' }}>
               {formatMoney({ amountMinor: monthTotals.income, currency: displayCurrency }, locale)}
             </div>
           </div>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Expense</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#f87171' }}>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--negative, #f87171)' }}>
               {formatMoney({ amountMinor: monthTotals.expense, currency: displayCurrency }, locale)}
             </div>
           </div>
@@ -149,7 +149,7 @@ export function CalendarPage() {
               >
                 <span style={{ fontSize: 12, fontWeight: 700 }}>{day}</span>
                 {hasConverted && (
-                  <span style={{ fontSize: 9, color: net >= 0 ? '#4ade80' : '#f87171' }}>
+                  <span style={{ fontSize: 9, color: net >= 0 ? 'var(--positive, #4ade80)' : 'var(--negative, #f87171)' }}>
                     {net >= 0 ? '+' : ''}
                     {(net / divisor).toFixed(0)}
                   </span>

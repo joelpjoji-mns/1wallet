@@ -453,6 +453,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       _cancelTimers();
       _uploadFailureCount = 0;
       _uploadCircuitOpenUntil = 0;
+      _autoMergeAttemptCount = 0;
+      _pendingRemotePull = false;
       await CloudSyncMetadata.clear();
       if (!mounted || epoch != _syncEpoch) return;
       final prefs = await SharedPreferences.getInstance();
@@ -817,9 +819,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       _ensureCurrent(user.id, epoch);
       state = state.copyWith(metadata: adopted, phase: CloudSyncPhase.idle);
       final result = await uploadSnapshot(reason: 'user-overwrite');
-      if (result.outcome == CloudWriteOutcome.uploaded) {
-        await adopted.save();
-      } else if (_isCurrent(user.id, epoch)) {
+      if (result.outcome != CloudWriteOutcome.uploaded &&
+          _isCurrent(user.id, epoch)) {
         state = state.copyWith(metadata: previousMetadata ?? metadata);
       }
       return result;
@@ -1594,8 +1595,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
 
     final currentLedger = _ref.read(ledgerProvider);
-    final isLocalEmpty =
-        currentLedger.accounts.isEmpty && currentLedger.transactions.isEmpty;
+    final isLocalEmpty = !hasWalletUserData(currentLedger);
     final metadataBaseline = state.metadata;
     final knownEmptyMutation = canUploadEmptyCloudSnapshot(
       bootstrappedForUser:
@@ -1632,7 +1632,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       return const CloudWriteResult(CloudWriteOutcome.deferred);
     }
 
-    if (reason == 'auto') {
+    if (reason == 'auto' || reason == 'retry') {
       if (state.phase == CloudSyncPhase.checking ||
           state.phase == CloudSyncPhase.restoring) {
         state = state.copyWith(pendingUpload: true);
@@ -1916,8 +1916,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       debugPrint('uploadSnapshot: timeout exception, fetching actual error...');
       _uploadFailureCount++;
       if (_uploadFailureCount >= uploadFailureCircuitBreakerThreshold) {
+        final shift =
+            (_uploadFailureCount - uploadFailureCircuitBreakerThreshold).clamp(
+              0,
+              4,
+            );
         _uploadCircuitOpenUntil =
-            DateTime.now().millisecondsSinceEpoch + uploadCircuitBreakerMs;
+            DateTime.now().millisecondsSinceEpoch +
+            (uploadCircuitBreakerMs * (1 << shift));
       }
       state = state.copyWith(
         pendingUpload: true,
@@ -1933,8 +1939,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       debugPrint('uploadSnapshot: caught error $e');
       _uploadFailureCount++;
       if (_uploadFailureCount >= uploadFailureCircuitBreakerThreshold) {
+        final shift =
+            (_uploadFailureCount - uploadFailureCircuitBreakerThreshold).clamp(
+              0,
+              4,
+            );
         _uploadCircuitOpenUntil =
-            DateTime.now().millisecondsSinceEpoch + uploadCircuitBreakerMs;
+            DateTime.now().millisecondsSinceEpoch +
+            (uploadCircuitBreakerMs * (1 << shift));
       }
       state = state.copyWith(
         pendingUpload: true,
@@ -2269,9 +2281,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
   }
 
-  bool _walletHasUserData(LedgerState ledger) {
-    return ledger.accounts.isNotEmpty || ledger.transactions.isNotEmpty;
-  }
+  bool _walletHasUserData(LedgerState ledger) => hasWalletUserData(ledger);
 
   Future<void> _handleCloudUpdate(
     DocumentSnapshot<Map<String, dynamic>> snapshot,

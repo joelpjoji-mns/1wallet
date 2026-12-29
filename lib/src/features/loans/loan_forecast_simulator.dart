@@ -95,12 +95,14 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
   for (final account in state.accounts) {
     if (account.countsInReports) {
       if (!activeLoanAccountIds.contains(account.id)) {
-        final balance = convertMoneyForDisplay(
+        final balance = tryConvertMoney(
           state,
           accountBalance(state, account),
           state.preferences.baseCurrency,
         );
-        initialNetLiquidBalance += balance.amountMinor;
+        if (balance != null) {
+          initialNetLiquidBalance += balance.amountMinor;
+        }
       }
     }
   }
@@ -129,12 +131,14 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
         amountMinor: sourceDelta(tx),
         currency: tx.amount.currency,
       );
-      final val = convertMoneyForDisplay(
+      final converted = tryConvertMoney(
         state,
         sourceMoney,
         state.preferences.baseCurrency,
-      ).amountMinor;
-      if (isSourceIncluded) lDelta += val;
+      );
+      if (isSourceIncluded && converted != null) {
+        lDelta += converted.amountMinor;
+      }
     }
 
     if (tx.counterAccountId != null) {
@@ -149,17 +153,29 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
           amountMinor: counterDelta(tx),
           currency: tx.counterAmount?.currency ?? tx.amount.currency,
         );
-        final val = convertMoneyForDisplay(
+        final converted = tryConvertMoney(
           state,
           counterMoney,
           state.preferences.baseCurrency,
-        ).amountMinor;
-        if (isCounterIncluded) lDelta += val;
+        );
+        if (isCounterIncluded && converted != null) {
+          lDelta += converted.amountMinor;
+        }
       }
     }
 
     if (lDelta != 0) {
-      int daysSinceStart = tx.occurredAt.difference(startDate).inDays;
+      final txDay = DateTime.utc(
+        tx.occurredAt.year,
+        tx.occurredAt.month,
+        tx.occurredAt.day,
+      );
+      final baseDay = DateTime.utc(
+        startDate.year,
+        startDate.month,
+        startDate.day,
+      );
+      int daysSinceStart = txDay.difference(baseDay).inDays;
       if (isFuture) {
         // Anything scheduled for today OR tomorrow applies starting at the end of tomorrow (day 1)
         daysSinceStart = math.max(1, daysSinceStart);
@@ -171,6 +187,8 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
   // Process Past Transactions
   for (final tx in state.transactions) {
     if (tx.status == 'scheduled' ||
+        tx.status == 'paused' ||
+        tx.status == 'finished' ||
         tx.status == 'void' ||
         tx.status == 'forecast') {
       continue;
@@ -197,9 +215,17 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
 
   // Process Future One-Off Transactions (Scheduled, Pending, or Completed in the future)
   for (final tx in state.transactions) {
-    if (tx.status == 'void' || tx.status == 'forecast') continue;
+    if (tx.status == 'paused' ||
+        tx.status == 'finished' ||
+        tx.status == 'void' ||
+        tx.status == 'forecast') {
+      continue;
+    }
     // Recurring templates are already handled by forecastRecurringTransactions above
-    if (tx.status == 'scheduled' && tx.source == 'recurring') continue;
+    if (tx.status == 'scheduled' &&
+        (tx.source == 'recurring' || tx.recurrenceFrequency != null)) {
+      continue;
+    }
 
     // Include exactly at startDate in case there are unexecuted transactions scheduled for today
     if (tx.occurredAt.isAfter(startDate) ||
@@ -264,8 +290,6 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
     );
   }
 
-  int baseTotalInterest = 0;
-  int acceleratedTotalInterest = 0;
   int baseMaxMonths = 0;
   int acceleratedMaxMonths = 0;
 
@@ -284,7 +308,6 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
         final interest = loan.balance * loan.dailyRate;
         loan.balance += interest;
         loan.totalInterestPaid += interest;
-        baseTotalInterest += interest.round();
 
         final rawFutureMin = minFutureBalance[i];
         final dropFromTodayToFutureMin = rawFutureBalances[i] - rawFutureMin;
@@ -311,7 +334,6 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
         final interest = loan.balance * loan.dailyRate;
         loan.balance += interest;
         loan.totalInterestPaid += interest;
-        acceleratedTotalInterest += interest.round();
 
         final rawFutureMin = minFutureBalance[i];
         final dropFromTodayToFutureMin = rawFutureBalances[i] - rawFutureMin;
@@ -404,6 +426,13 @@ LoanForecastSimulationResult simulateForecastPayoffGraph({
       }
     }
   }
+
+  final baseTotalInterest = baseLoans
+      .fold<double>(0, (sum, loan) => sum + loan.totalInterestPaid)
+      .round();
+  final acceleratedTotalInterest = acceleratedLoans
+      .fold<double>(0, (sum, loan) => sum + loan.totalInterestPaid)
+      .round();
 
   int interestSaved = baseTotalInterest - acceleratedTotalInterest;
   if (interestSaved < 0) interestSaved = 0;

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import '../../data/ledger_models.dart';
+import '../../utils/currency_utils.dart';
 
 const String kReceiptOcrProvider = 'mlkit-text-recognition';
 
@@ -687,16 +688,11 @@ int _receiptConfidence({
 }
 
 int _toMinor(double amount, String currencyCode) {
-  // We mimic the TS `toMinor` from @1wallet/domain/money here.
-  // Generally, most currencies have 2 decimal places.
-  // JPY has 0.
-  final isZeroDecimal = [
-    'JPY',
-    'VND',
-    'KRW',
-  ].contains(currencyCode.toUpperCase());
-  if (isZeroDecimal) {
-    return amount.round();
+  final digits = minorUnitsForCurrency(currencyCode);
+  if (digits == 0) return amount.round();
+  var factor = 1;
+  for (var i = 0; i < digits; i++) {
+    factor *= 10;
   }
-  return (amount * 100).round();
+  return (amount * factor).round();
 }

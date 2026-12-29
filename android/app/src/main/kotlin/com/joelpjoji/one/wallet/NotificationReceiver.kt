@@ -67,7 +67,17 @@ class NotificationReceiver : NotificationListenerService() {
                 if (bitmap == null || bitmap.isRecycled) {
                     val largeIconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
                     if (largeIconId != 0) {
-                        val decoded = android.graphics.BitmapFactory.decodeResource(context.resources, largeIconId)
+                        var decoded = android.graphics.BitmapFactory.decodeResource(context.resources, largeIconId)
+                        if (decoded == null) {
+                            val drawable = androidx.core.content.ContextCompat.getDrawable(context, largeIconId)
+                            if (drawable != null) {
+                                val bmp = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888)
+                                val canvas = android.graphics.Canvas(bmp)
+                                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                                drawable.draw(canvas)
+                                decoded = bmp
+                            }
+                        }
                         if (decoded != null) {
                             bitmap = if (decoded.width > 192 || decoded.height > 192) {
                                 val scaled = android.graphics.Bitmap.createScaledBitmap(decoded, 192, 192, true)
@@ -209,6 +219,10 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        if (CaptureNotificationHelper.shouldSkipStatusBarNotification(sbn, applicationContext.packageName)) {
+            return
+        }
         CaptureQueue.executor.execute {
             try { captureNotification(sbn) }
             catch (error: Exception) { android.util.Log.e("1WalletCapture", "Notification capture failed", error) }
@@ -266,17 +280,17 @@ class NotificationReceiver : NotificationListenerService() {
 
         if (combinedText.isEmpty()) return
 
-        val sbnKey = "${sbn.packageName}:${sbn.id}:${sbn.tag ?: ""}"
+        val sbnKey = "${sbn.packageName}:${sbn.user?.hashCode() ?: 0}:${sbn.id}:${sbn.tag ?: ""}"
         if (CaptureNotificationTracker.isDuplicateStatusBarNotification(sbnKey, combinedText)) {
             return
         }
 
-        val triggers = CaptureQueue.words(captureConfiguration.settings, "notificationTriggerWords", DEFAULT_TRIGGERS)
-        val ignores = CaptureQueue.words(captureConfiguration.settings, "notificationIgnoreWords", DEFAULT_IGNORES)
+        val triggers = CaptureQueue.words(captureConfiguration.settings, "notificationTriggerWords", CaptureNotificationHelper.DEFAULT_TRIGGER_WORDS)
+        val ignores = CaptureQueue.words(captureConfiguration.settings, "notificationIgnoreWords", CaptureNotificationHelper.DEFAULT_IGNORE_WORDS)
         val lowerText = combinedText.lowercase()
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
-        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList())
+        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
         val matchedBlockPattern = CaptureNotificationHelper.findMatchingBlockPattern(combinedText, blockPatterns)
         if (matchedBlockPattern != null) {
             appendDiagnostic(
@@ -300,10 +314,10 @@ class NotificationReceiver : NotificationListenerService() {
         )
         val matchedBillNotice = CaptureNotificationHelper.findMatchingWord(lowerText, builtInBillIgnores)
         if (matchedBillNotice != null) {
-            val amount = extractAmount(combinedText)
-            val last4 = extractLast4(combinedText)
+            val amount = CaptureNotificationHelper.extractAmount(combinedText)
+            val last4 = CaptureNotificationHelper.extractLast4(combinedText)
             val shouldNotify = amount != null &&
-                CaptureNotificationTracker.shouldShowNotification(context, amount, combinedText, last4)
+                CaptureNotificationTracker.canShowNotification(context, amount, combinedText, last4)
             val entryId = spoolMessage(
                 context,
                 title.ifEmpty { "Statement Notice" },
@@ -319,10 +333,12 @@ class NotificationReceiver : NotificationListenerService() {
                 appName = appName
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                showBillStatementNotification(
+                val shown = showBillStatementNotification(
                     context, amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
+                if (shown) CaptureNotificationTracker.recordNotification(context, amount, combinedText, last4)
+                shown
             } else false
             appendDiagnostic(
                 context,
@@ -339,7 +355,7 @@ class NotificationReceiver : NotificationListenerService() {
             return
         }
 
-        val amount = extractAmount(combinedText)
+        val amount = CaptureNotificationHelper.extractAmount(combinedText)
         val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerText, triggers)
         val matchedIgnore = CaptureNotificationHelper.findMatchingWord(lowerText, ignores)
 
@@ -347,8 +363,8 @@ class NotificationReceiver : NotificationListenerService() {
         val accept = amount != null && matchedTrigger != null && matchedIgnore == null
 
         if (accept) {
-            val last4 = extractLast4(combinedText)
-            val shouldNotify = CaptureNotificationTracker.shouldShowNotification(context, amount, combinedText, last4)
+            val last4 = CaptureNotificationHelper.extractLast4(combinedText)
+            val shouldNotify = CaptureNotificationTracker.canShowNotification(context, amount, combinedText, last4)
             val entryId = spoolMessage(
                 context, title.ifEmpty { "Notification" }, combinedText, amount, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
@@ -358,10 +374,12 @@ class NotificationReceiver : NotificationListenerService() {
                 appName = appName
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                showNotification(
+                val shown = showNotification(
                     context, amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
+                if (shown) CaptureNotificationTracker.recordNotification(context, amount, combinedText, last4)
+                shown
             } else false
             appendDiagnostic(
                 context,
@@ -369,7 +387,7 @@ class NotificationReceiver : NotificationListenerService() {
                 stage = "native-notification",
                 decision = if (entryId != null) "accepted" else "error",
                 reason = if (entryId != null) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
-                rawText = combinedText,
+                rawText = if (privacyMode) null else combinedText,
                 amount = amount,
                 matchedTriggerWord = matchedTrigger,
                 notificationShown = notificationShown,
@@ -390,44 +408,6 @@ class NotificationReceiver : NotificationListenerService() {
                 matchedIgnoreWord = matchedIgnore
             )
         }
-    }
-
-    private fun findMatchingWord(lowerText: String, words: List<String>): String? {
-        for (raw in words) {
-            val word = raw.trim()
-            if (word.isEmpty()) continue
-            val matched = when {
-                word.contains(" ") -> lowerText.contains(word)
-                else -> "(^|\\W)${Regex.escape(word)}($|\\W)".toRegex().containsMatchIn(lowerText)
-            }
-            if (matched) return raw
-        }
-        return null
-    }
-
-    private fun extractAmount(text: String): String? {
-        val patterns = listOf(
-            Regex("(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€|AED|AUD|CAD|SGD|JPY|¥|CHF|CNY)\\s?[0-9][0-9,]*(?:\\.[0-9]{1,2})?", RegexOption.IGNORE_CASE),
-            Regex("[0-9][0-9,]*(?:\\.[0-9]{1,2})?\\s?(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€|AED)", RegexOption.IGNORE_CASE),
-            Regex("(?:debited|credited|spent|received|paid|withdrawn|deposited|transferred|charged|refund)\\s+(?:INR|Rs\\.?|₹|USD|\\$|GBP|£|EUR|€)?\\s?[0-9][0-9,]*(?:\\.[0-9]{1,2})?", RegexOption.IGNORE_CASE)
-        )
-        for (p in patterns) {
-            val m = p.find(text)
-            if (m != null) return m.value.trim()
-        }
-        return null
-    }
-
-    private fun extractLast4(text: String): String? {
-        val patterns = listOf(
-            Regex("(?:card|acct|account|a/c|ending)\\D{0,4}(\\d{3,4})", RegexOption.IGNORE_CASE),
-            Regex("[xX*]{2,}(\\d{3,4})")
-        )
-        for (p in patterns) {
-            val m = p.find(text)
-            if (m != null) return m.groupValues[1]
-        }
-        return null
     }
 
     private fun spoolMessage(
@@ -541,7 +521,7 @@ class NotificationReceiver : NotificationListenerService() {
                 org.json.JSONArray()
             }
             val payload = org.json.JSONObject()
-            payload.put("id", "native-${System.currentTimeMillis()}")
+            payload.put("id", "native-${java.util.UUID.randomUUID()}")
             payload.put("timestamp", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }.format(java.util.Date()))

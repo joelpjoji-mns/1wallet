@@ -405,7 +405,11 @@ class _NotificationCaptureScreenState
 
       final results = await ref
           .read(ledgerProvider.notifier)
-          .importNotificationsBatchDetailed(items, metadata: metadata);
+          .importNotificationsBatchDetailed(
+            items,
+            metadata: metadata,
+            skipReviewed: true,
+          );
 
       final queued = results.where((r) => r.queued).length;
       final duplicates = results.where((r) => r.duplicate).length;

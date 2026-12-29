@@ -785,10 +785,17 @@ class LedgerPreferences {
       return copyWith(
         glassComponentOptics: newMap,
         glassFinish: defaultOptics.finish,
+        glassIntensity: GlassIntensity.medium,
         glassBlurLevel: defaultOptics.blur,
+        glassProgressiveBlurStrength:
+            const LedgerPreferences().glassProgressiveBlurStrength,
         glassBackgroundOpacity: defaultOptics.backgroundOpacity,
         glassRefractionLevel: defaultOptics.refractionLevel,
         glassSpecularOpacity: defaultOptics.specularOpacity,
+        glassSpecularSaturation:
+            const LedgerPreferences().glassSpecularSaturation,
+        glassInteractionStrength:
+            const LedgerPreferences().glassInteractionStrength,
       );
     }
     return copyWith(glassComponentOptics: newMap);
@@ -1598,8 +1605,11 @@ class LedgerState {
   /// This prevents empty or severely outdated backups from destroying local data
   /// just because their export timestamp happens to be newer.
   static bool isIncomingLedgerSafer(LedgerState local, LedgerState incoming) {
-    // 1. Empty Backup Protection
+    // 1. Empty Backup Protection (transactions & accounts)
     if (incoming.transactions.isEmpty && local.transactions.isNotEmpty) {
+      return false;
+    }
+    if (incoming.accounts.isEmpty && local.accounts.isNotEmpty) {
       return false;
     }
 

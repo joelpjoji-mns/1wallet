@@ -96,6 +96,11 @@ Future<LedgerState> _rewrapFields(
           next[entry.key] = entry.value;
         }
       } else {
+        if (entry.value.startsWith('v2:')) {
+          // Do not double-encrypt unreadable ciphertext preserved during export.
+          next[entry.key] = entry.value;
+          continue;
+        }
         try {
           next[entry.key] = await SecureKeyStore.encrypt(
             entry.value,

@@ -811,9 +811,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                 fontWeight: FontWeight.w800,
                                 color: balanceMinor < 0
                                     ? scheme.error
-                                    : (isDark
-                                          ? scheme.primary
-                                          : AppColors.positiveLight),
+                                    : scheme.positive,
                               ),
                             ),
                           ],
@@ -980,31 +978,17 @@ class _CalendarFilterCard extends StatelessWidget {
       message: '$subtitle: $value',
       excludeFromSemantics: true,
       child: AppPanel(
-        glass: false,
-        color: isDark ? scheme.surfaceContainer : Colors.white,
         padding: EdgeInsets.zero,
+        radius: AppRadii.md,
         onTap: onTap,
+        color: active
+            ? scheme.primaryContainer.withValues(alpha: isDark ? 0.25 : 0.40)
+            : (isDark ? scheme.surfaceContainer : scheme.surface),
         child: Container(
           constraints: const BoxConstraints(minHeight: 76),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm,
             vertical: AppSpacing.xs,
-          ),
-          decoration: BoxDecoration(
-            color: active
-                ? scheme.primaryContainer.withValues(
-                    alpha: isDark ? 0.25 : 0.40,
-                  )
-                : (isDark ? scheme.surfaceContainer : scheme.surface),
-            borderRadius: BorderRadius.circular(AppRadii.md),
-            border: Border.all(
-              color: active
-                  ? scheme.primary
-                  : (isDark
-                        ? scheme.outlineVariant.withValues(alpha: 0.5)
-                        : scheme.outlineVariant),
-              width: active ? 1.5 : 1.0,
-            ),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1130,9 +1114,7 @@ class _DayCell extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(
                 color: isToday
-                    ? (isDark
-                          ? scheme.primary.withValues(alpha: 0.75)
-                          : AppColors.positiveLight)
+                    ? scheme.positive.withValues(alpha: isDark ? 0.85 : 1.0)
                     : (inMonth
                           ? (isDark
                                 ? scheme.outlineVariant.withValues(alpha: 0.6)

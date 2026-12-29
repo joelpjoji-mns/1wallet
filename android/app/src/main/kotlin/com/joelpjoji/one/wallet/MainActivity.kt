@@ -184,9 +184,28 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun sanitizeInternalRoute(candidate: String?): String? {
         val trimmed = candidate?.trim() ?: return null
-        if (trimmed.isEmpty() || !trimmed.startsWith("/")) return null
-        if (trimmed.startsWith("//") || trimmed.contains("://") || trimmed.contains("..") ||
-            trimmed.contains('\r') || trimmed.contains('\n') || trimmed.length > 512) {
+        if (trimmed.isEmpty() || trimmed.length > 512) return null
+        var decoded = trimmed
+        repeat(2) {
+            if (!decoded.contains('%')) return@repeat
+            decoded = try {
+                java.net.URLDecoder.decode(decoded, Charsets.UTF_8.name())
+            } catch (_: Exception) {
+                return null
+            }
+        }
+        for (value in listOf(trimmed, decoded)) {
+            if (!value.startsWith("/") || value.startsWith("//") ||
+                value.contains("://") || value.contains("..") ||
+                value.contains('\\') || value.any { it.code < 0x20 || it.code == 0x7f }
+            ) {
+                return null
+            }
+        }
+        val path = decoded.substringBefore('?').substringBefore('#')
+        if (Regex("^/account/[^/]+/secure(?:/|$)").containsMatchIn(path) ||
+            path == "/account-deletion" || path.startsWith("/account-deletion/")
+        ) {
             return null
         }
         return trimmed
@@ -221,7 +240,8 @@ class MainActivity : FlutterFragmentActivity() {
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            android.util.Log.w("1Wallet", "FLAG_SECURE sync failed: ${error.javaClass.simpleName}")
         }
     }
 
@@ -359,13 +379,19 @@ class MainActivity : FlutterFragmentActivity() {
 							"totalBytes" to state.totalBytesToDownload(),
 							"errorCode" to state.installErrorCode()
 						)
-						runOnUiThread { sink.success(payload) }
+						runOnUiThread {
+							if (!isDestroyed && !isFinishing) {
+								try { sink.success(payload) } catch (_: Exception) {}
+							}
+						}
 					}
 					listener = update
 					try {
 						manager.registerListener(update)
 					} catch (error: Exception) {
-						sink.error("PLAY_UPDATE_UNAVAILABLE", error.message, null)
+						if (!isDestroyed && !isFinishing) {
+							try { sink.error("PLAY_UPDATE_UNAVAILABLE", error.message, null) } catch (_: Exception) {}
+						}
 					}
 				}
 
@@ -390,10 +416,12 @@ class MainActivity : FlutterFragmentActivity() {
 				"setSecureWindow" -> {
 					val enabled = call.argument<Boolean>("enabled") == true
 					runOnUiThread {
-						if (enabled) {
-							window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-						} else {
-							window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+						if (!isDestroyed && !isFinishing) {
+							if (enabled) {
+								window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+							} else {
+								window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+							}
 						}
 					}
 					result.success(true)
@@ -406,48 +434,58 @@ class MainActivity : FlutterFragmentActivity() {
 					result.success(setActiveAppIcon(iconId, restart = restart))
 				}
 				"readInbox" -> {
-					try {
-						val maxCount = call.argument<Int>("maxCount") ?: 200
-						val minDate = call.argument<Number>("minDate")?.toLong()
-						val maxDate = call.argument<Number>("maxDate")?.toLong()
+					val maxCount = call.argument<Int>("maxCount") ?: 200
+					val minDate = call.argument<Number>("minDate")?.toLong()
+					val maxDate = call.argument<Number>("maxDate")?.toLong()
+					ioExecutor.execute {
+						try {
+							val selectionParts = mutableListOf<String>()
+							val selectionArgsList = mutableListOf<String>()
+							if (minDate != null) {
+								selectionParts.add("date >= ?")
+								selectionArgsList.add(minDate.toString())
+							}
+							if (maxDate != null) {
+								selectionParts.add("date <= ?")
+								selectionArgsList.add(maxDate.toString())
+							}
 
-						val selectionParts = mutableListOf<String>()
-						val selectionArgsList = mutableListOf<String>()
-						if (minDate != null) {
-							selectionParts.add("date >= ?")
-							selectionArgsList.add(minDate.toString())
-						}
-						if (maxDate != null) {
-							selectionParts.add("date <= ?")
-							selectionArgsList.add(maxDate.toString())
-						}
+							val selection = if (selectionParts.isEmpty()) null else selectionParts.joinToString(" AND ")
+							val selectionArgs = if (selectionArgsList.isEmpty()) null else selectionArgsList.toTypedArray()
+							val sortOrder = if (maxCount > 0) "date DESC LIMIT $maxCount" else "date DESC"
 
-						val selection = if (selectionParts.isEmpty()) null else selectionParts.joinToString(" AND ")
-						val selectionArgs = if (selectionArgsList.isEmpty()) null else selectionArgsList.toTypedArray()
-						val sortOrder = if (maxCount > 0) "date DESC LIMIT $maxCount" else "date DESC"
+							val cursor = contentResolver.query(
+								Uri.parse("content://sms/inbox"),
+								arrayOf("_id", "address", "body", "date"),
+								selection,
+								selectionArgs,
+								sortOrder
+							)
 
-						val cursor = contentResolver.query(
-							Uri.parse("content://sms/inbox"),
-							arrayOf("_id", "address", "body", "date"),
-							selection,
-							selectionArgs,
-							sortOrder
-						)
-
-						val jsonArray = JSONArray()
-						cursor?.use {
-							while (it.moveToNext()) {
-								val obj = JSONObject()
-								obj.put("_id", it.getString(it.getColumnIndexOrThrow("_id")))
-								obj.put("address", it.getString(it.getColumnIndexOrThrow("address")))
-								obj.put("body", it.getString(it.getColumnIndexOrThrow("body")))
-								obj.put("date", it.getLong(it.getColumnIndexOrThrow("date")))
-								jsonArray.put(obj)
+							val jsonArray = JSONArray()
+							cursor?.use {
+								while (it.moveToNext()) {
+									val obj = JSONObject()
+									obj.put("_id", it.getString(it.getColumnIndexOrThrow("_id")))
+									obj.put("address", it.getString(it.getColumnIndexOrThrow("address")))
+									obj.put("body", it.getString(it.getColumnIndexOrThrow("body")))
+									obj.put("date", it.getLong(it.getColumnIndexOrThrow("date")))
+									jsonArray.put(obj)
+								}
+							}
+							val payload = jsonArray.toString()
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.success(payload) } catch (_: Exception) {}
+								}
+							}
+						} catch (e: Exception) {
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+								}
 							}
 						}
-						result.success(jsonArray.toString())
-					} catch (e: Exception) {
-						result.error("ERROR", e.message, null)
 					}
 				}
 				"checkNotificationPermission" -> {
@@ -455,9 +493,18 @@ class MainActivity : FlutterFragmentActivity() {
 					result.success(enabled)
 				}
 				"requestNotificationPermission" -> {
-					val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-					startActivity(intent)
-					result.success(true)
+					try {
+						val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+						startActivity(intent)
+						result.success(true)
+					} catch (_: android.content.ActivityNotFoundException) {
+						try {
+							startActivity(Intent(Settings.ACTION_SETTINGS))
+							result.success(true)
+						} catch (_: Exception) {
+							result.success(false)
+						}
+					}
 				}
 				"checkBatteryOptimizationExemption" -> {
 					val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -540,7 +587,7 @@ class MainActivity : FlutterFragmentActivity() {
 							for (sbn in sbns) {
 								if (sbn == null) continue
 								val pkg = sbn.packageName ?: continue
-								if (pkg == packageName) continue
+								if (CaptureNotificationHelper.shouldSkipStatusBarNotification(sbn, packageName)) continue
 
 								if (requestedPackages != null && requestedPackages.isNotEmpty()) {
 									if (!requestedPackages.contains(pkg.lowercase())) {
@@ -610,38 +657,64 @@ class MainActivity : FlutterFragmentActivity() {
 					}
 				}
 				"getInstalledApps" -> {
-					try {
-						val pm = packageManager
-						val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-						val jsonArray = JSONArray()
-						for (app in apps) {
-							if ((app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 || (app.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
-								val obj = JSONObject()
-								obj.put("packageName", app.packageName)
-								obj.put("appName", pm.getApplicationLabel(app).toString())
-								jsonArray.put(obj)
+					ioExecutor.execute {
+						try {
+							val pm = packageManager
+							val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+							val jsonArray = JSONArray()
+							for (app in apps) {
+								if ((app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 || (app.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
+									val obj = JSONObject()
+									obj.put("packageName", app.packageName)
+									obj.put("appName", pm.getApplicationLabel(app).toString())
+									jsonArray.put(obj)
+								}
+							}
+							val payload = jsonArray.toString()
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.success(payload) } catch (_: Exception) {}
+								}
+							}
+						} catch (e: Exception) {
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+								}
 							}
 						}
-						result.success(jsonArray.toString())
-					} catch (e: Exception) {
-						result.error("ERROR", e.message, null)
 					}
 				}
 				"getAppIcon" -> {
-					try {
-						val pkg = call.argument<String>("packageName")
-						if (pkg != null) {
-							val pm = packageManager
-							val icon = pm.getApplicationIcon(pkg)
-							val bitmap = getBitmapFromDrawable(icon)
-							val stream = ByteArrayOutputStream()
-							bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-							result.success(stream.toByteArray())
-						} else {
-							result.error("ERROR", "Package name is null", null)
+					val pkg = call.argument<String>("packageName")
+					ioExecutor.execute {
+						try {
+							if (pkg != null) {
+								val pm = packageManager
+								val icon = pm.getApplicationIcon(pkg)
+								val bitmap = getBitmapFromDrawable(icon)
+								val stream = ByteArrayOutputStream()
+								bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+								val bytes = stream.toByteArray()
+								runOnUiThread {
+									if (!isDestroyed && !isFinishing) {
+										try { result.success(bytes) } catch (_: Exception) {}
+									}
+								}
+							} else {
+								runOnUiThread {
+									if (!isDestroyed && !isFinishing) {
+										try { result.error("ERROR", "Package name is null", null) } catch (_: Exception) {}
+									}
+								}
+							}
+						} catch (e: Exception) {
+							runOnUiThread {
+								if (!isDestroyed && !isFinishing) {
+									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+								}
+							}
 						}
-					} catch (e: Exception) {
-						result.error("ERROR", e.message, null)
 					}
 				}
 				else -> result.notImplemented()

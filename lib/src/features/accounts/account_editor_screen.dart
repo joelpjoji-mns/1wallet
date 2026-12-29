@@ -150,23 +150,30 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       label: accountTypeLabel(currentType),
       onTap: () => _chooseAccountType(context),
     );
+    final hasHistory =
+        !isNew &&
+        state.transactions.any(
+          (t) => t.accountId == account.id || t.counterAccountId == account.id,
+        );
     final currencyField = isCash
         ? const _DetailField(
             icon: Icons.all_inclusive_rounded,
             label: 'Multi-currency',
           )
         : _DetailField(
-            icon: iconForCurrency(
-              _selectedCurrency ??
-                  account?.currency ??
-                  state.preferences.baseCurrency,
-            ),
+            icon: hasHistory
+                ? Icons.lock_outline_rounded
+                : iconForCurrency(
+                    _selectedCurrency ??
+                        account?.currency ??
+                        state.preferences.baseCurrency,
+                  ),
             label: getCurrencyInfo(
               _selectedCurrency ??
                   account?.currency ??
                   state.preferences.baseCurrency,
             ).shortName,
-            onTap: () => _chooseCurrency(context, state),
+            onTap: hasHistory ? null : () => _chooseCurrency(context, state),
           );
 
     return RouteScaffold(
@@ -885,11 +892,10 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         if (text.isEmpty) continue;
         final isNeg = text.contains('-') || text.contains('(');
         final digits = text.replaceAll(RegExp(r'[^0-9.]'), '');
-        final mag = double.tryParse(digits) ?? 0;
-        if (mag == 0 && !text.contains('0')) continue;
-        final minor =
-            ((isNeg ? -1 : 1) * mag * math.pow(10, minorUnits(entry.currency)))
-                .round();
+        if (digits.isEmpty) continue;
+        final mag = parseDecimalMinorUnits(digits, minorUnits(entry.currency));
+        if (mag == null || (mag == 0 && !text.contains('0'))) continue;
+        final minor = isNeg ? -mag : mag;
         openingBalancesList.add(
           Money(amountMinor: minor, currency: entry.currency),
         );
@@ -910,12 +916,11 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         '',
       );
       final openingBalanceMagnitude =
-          double.tryParse(openingBalanceDigits) ?? 0;
-      openingBalanceMinor =
-          ((openingBalanceIsNegative ? -1 : 1) *
-                  openingBalanceMagnitude *
-                  math.pow(10, minorUnits(currency)))
-              .round();
+          parseDecimalMinorUnits(openingBalanceDigits, minorUnits(currency)) ??
+          0;
+      openingBalanceMinor = openingBalanceIsNegative
+          ? -openingBalanceMagnitude
+          : openingBalanceMagnitude;
     }
 
     Money? parsedCreditLimit;
@@ -928,9 +933,9 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
           RegExp(r'[^0-9.]'),
           '',
         );
-        final parsed = double.tryParse(normalized) ?? 0;
         parsedCreditLimit = Money(
-          amountMinor: (parsed * math.pow(10, minorUnits(currency))).round(),
+          amountMinor:
+              parseDecimalMinorUnits(normalized, minorUnits(currency)) ?? 0,
           currency: currency,
         );
       }

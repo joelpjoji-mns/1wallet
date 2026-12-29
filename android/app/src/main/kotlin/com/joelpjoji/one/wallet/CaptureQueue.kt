@@ -22,6 +22,10 @@ object CaptureQueue {
         return helper!!.writableDatabase
     }
     private class Store(context: Context) : SQLiteOpenHelper(context, "capture_queue.db", null, 3) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            super.onConfigure(db)
+            db.enableWriteAheadLogging()
+        }
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE configuration (singleton INTEGER PRIMARY KEY CHECK(singleton=1), owner TEXT, revision INTEGER NOT NULL DEFAULT 0, settings TEXT NOT NULL DEFAULT '{}')")
             db.execSQL("INSERT INTO configuration(singleton,owner) VALUES(1,NULL)")
@@ -49,15 +53,28 @@ object CaptureQueue {
     fun configuration(context: Context): ProducerConfiguration? =
         database(context).rawQuery("SELECT owner,revision,settings FROM configuration WHERE singleton=1", null).use {
             if (!it.moveToFirst() || it.isNull(0)) null
-            else ProducerConfiguration(it.getString(0), it.getLong(1), JSONObject(it.getString(2)))
+            else {
+                val parsedSettings = try {
+                    JSONObject(it.getString(2))
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                ProducerConfiguration(it.getString(0), it.getLong(1), parsedSettings)
+            }
         }
-    fun words(settings: JSONObject, key: String, fallback: List<String>): List<String> {
+    fun words(
+        settings: JSONObject,
+        key: String,
+        fallback: List<String>,
+        lowercase: Boolean = true,
+    ): List<String> {
         if (!settings.has(key)) return fallback
         val values = settings.getJSONArray(key)
         return (0 until values.length()).map {
             val value = values.get(it)
             require(value is String) { "Invalid capture word list" }
-            value.trim().lowercase()
+            val trimmed = value.trim()
+            if (lowercase) trimmed.lowercase() else trimmed
         }.filter { it.isNotEmpty() }
     }
     fun configure(context: Context, owner: String?, settings: String? = null) {
@@ -84,6 +101,28 @@ object CaptureQueue {
     fun append(context: Context, source: String, payload: JSONObject, expectedOwner: String, expectedRevision: Long? = null): Boolean =
         appendReturningId(context, source, payload, expectedOwner, expectedRevision) != null
 
+    private fun sanitizeSurrogates(input: String): String {
+        val out = StringBuilder(input.length)
+        var i = 0
+        while (i < input.length) {
+            val ch = input[i]
+            if (Character.isHighSurrogate(ch)) {
+                if (i + 1 < input.length && Character.isLowSurrogate(input[i + 1])) {
+                    out.append(ch).append(input[i + 1])
+                    i += 2
+                    continue
+                }
+                out.append('\uFFFD')
+            } else if (Character.isLowSurrogate(ch)) {
+                out.append('\uFFFD')
+            } else {
+                out.append(ch)
+            }
+            i++
+        }
+        return out.toString()
+    }
+
     fun appendReturningId(context: Context, source: String, payload: JSONObject, expectedOwner: String, expectedRevision: Long? = null): String? {
         val db = database(context)
         db.beginTransaction()
@@ -92,7 +131,7 @@ object CaptureQueue {
             if (configuration?.owner != expectedOwner ||
                 (expectedRevision != null && configuration.revision != expectedRevision)) return null
             val id = UUID.randomUUID().toString()
-            val storedPayload = JSONObject(payload.toString())
+            val storedPayload = JSONObject(sanitizeSurrogates(payload.toString()))
             if (!storedPayload.has("candidateId")) {
                 storedPayload.put("candidateId", "cap_$id")
             }
@@ -115,6 +154,8 @@ object CaptureQueue {
             db.update("entries", ContentValues().apply {
                 put("state", "dismissed")
             }, "owner=? AND id=? AND state='pending'", arrayOf(owner, entryId))
+            val cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+            db.delete("dismissed_candidates", "created < ?", arrayOf(cutoff.toString()))
             db.insertWithOnConflict("dismissed_candidates", null, ContentValues().apply {
                 put("candidate_id", candidateId)
                 put("owner", owner)

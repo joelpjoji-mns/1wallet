@@ -43,9 +43,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   String? _pendingSmsRoute;
   String? _pendingNotificationRoute;
   bool _processingSpooledForRoute = false;
+  Future<void>? _activeSpoolDrain;
   Map<String, Object>? _nativeAppearance;
   String? _nativeAppearanceSignature;
   bool? _lastSecureWindowEnabled;
+  bool? _lastPrivacyModeEnabled;
   bool _batteryPromptCheckedThisSession = false;
 
   Future<void> _maybePromptBatteryOptimizationOnce() async {
@@ -91,6 +93,18 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       await prefs.setBool(kBatteryOptimizationPromptShownKey, true);
       return;
     }
+    final postAwaitPath = router.routerDelegate.currentConfiguration.uri.path;
+    if (ref.read(appLockProvider).locked ||
+        ref.read(playStoreUpdateProvider).promptPending ||
+        ref.read(offlineModeControllerProvider).stage !=
+            OfflineUpgradeStage.idle ||
+        _pendingSmsRoute != null ||
+        _pendingNotificationRoute != null ||
+        _processingSpooledForRoute ||
+        (postAwaitPath.isNotEmpty && postAwaitPath != '/')) {
+      _batteryPromptCheckedThisSession = false;
+      return;
+    }
     // Mark shown BEFORE opening the dialog so declining, backing out, or
     // killing the app never re-prompts on subsequent launches.
     await prefs.setBool(kBatteryOptimizationPromptShownKey, true);
@@ -115,25 +129,26 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     final startup = ref.read(startupStateProvider);
     final lockEnabled = ref.read(appLockProvider).enabled;
     final ledger = ref.read(ledgerProvider);
-    final secureEnabled = lockEnabled || ledger.preferences.privacyModeEnabled;
-    if (!kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        _lastSecureWindowEnabled != secureEnabled) {
-      _lastSecureWindowEnabled = secureEnabled;
-      unawaited(
-        const MethodChannel('com.joelpjoji.one.wallet/sms')
-            .invokeMethod<void>('setSecureWindow', {'enabled': secureEnabled})
-            .catchError((_) {}),
-      );
-      unawaited(
-        ref
-            .read(sharedPreferencesProvider)
-            .setBool(
-              'one_wallet.device.privacy_mode.v1',
-              ledger.preferences.privacyModeEnabled,
-            )
-            .catchError((_) => false),
-      );
+    final privacyMode = ledger.preferences.privacyModeEnabled;
+    final secureEnabled = lockEnabled || privacyMode;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (_lastPrivacyModeEnabled != privacyMode) {
+        _lastPrivacyModeEnabled = privacyMode;
+        unawaited(
+          ref
+              .read(sharedPreferencesProvider)
+              .setBool('one_wallet.device.privacy_mode.v1', privacyMode)
+              .catchError((_) => false),
+        );
+      }
+      if (_lastSecureWindowEnabled != secureEnabled) {
+        _lastSecureWindowEnabled = secureEnabled;
+        unawaited(
+          const MethodChannel('com.joelpjoji.one.wallet/sms')
+              .invokeMethod<void>('setSecureWindow', {'enabled': secureEnabled})
+              .catchError((_) {}),
+        );
+      }
     }
     final availability = lockEnabled
         ? NativeWidgetAvailability.private
@@ -221,10 +236,17 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       return;
     }
 
-    final route = _pendingNotificationRoute ?? _pendingSmsRoute;
-    if (route != null) {
+    final String? route;
+    if (_pendingNotificationRoute != null) {
+      route = _pendingNotificationRoute;
       _pendingNotificationRoute = null;
+    } else if (_pendingSmsRoute != null) {
+      route = _pendingSmsRoute;
       _pendingSmsRoute = null;
+    } else {
+      route = null;
+    }
+    if (route != null) {
       final parsedRoute = Uri.tryParse(route);
       final isCaptureRoute =
           route == '/review' ||
@@ -244,19 +266,48 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     }
   }
 
+  String? _sanitizeInternalRoute(String route) {
+    final trimmed = route.trim();
+    if (trimmed.isEmpty || trimmed.length > 512) return null;
+    var decoded = trimmed;
+    for (var pass = 0; pass < 2; pass++) {
+      if (!decoded.contains('%')) break;
+      try {
+        final next = Uri.decodeFull(decoded);
+        if (next == decoded) break;
+        decoded = next;
+      } catch (_) {
+        return null;
+      }
+    }
+    for (final candidate in [trimmed, decoded]) {
+      if (!candidate.startsWith('/') ||
+          candidate.startsWith('//') ||
+          candidate.contains('://') ||
+          candidate.contains('..') ||
+          candidate.contains(r'\') ||
+          candidate.runes.any((r) => r < 0x20 || r == 0x7f)) {
+        return null;
+      }
+    }
+    final normalizedPath = Uri.tryParse(decoded)?.path ?? '';
+    if (RegExp(r'^/account/[^/]+/secure(?:/|$)').hasMatch(normalizedPath) ||
+        normalizedPath == '/account-deletion' ||
+        normalizedPath.startsWith('/account-deletion/')) {
+      return null;
+    }
+    return trimmed;
+  }
+
   Future<void> _pushRoute(String route) async {
     if (!mounted) return;
-    final trimmed = route.trim();
-    if (!trimmed.startsWith('/') ||
-        trimmed.startsWith('//') ||
-        trimmed.contains('://') ||
-        trimmed.contains('..') ||
-        trimmed.contains('\r') ||
-        trimmed.contains('\n')) {
-      return;
-    }
+    final trimmed = _sanitizeInternalRoute(route);
+    if (trimmed == null) return;
     final startup = ref.read(startupStateProvider);
-    if (startup.isPending || startup.destination != StartupDestination.home) {
+    final lock = ref.read(appLockProvider);
+    if (startup.isPending ||
+        startup.destination != StartupDestination.home ||
+        lock.locked) {
       _pendingNotificationRoute = trimmed;
       return;
     }
@@ -270,17 +321,25 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
 
   Future<void> _processPendingSpoolThenPush(String route) async {
     var targetRoute = route;
-    if (!_processingSpooledForRoute) {
+    if (_activeSpoolDrain != null) {
+      await _activeSpoolDrain;
+    }
+    if (_activeSpoolDrain == null) {
       _processingSpooledForRoute = true;
-      try {
-        final ledger = ref.read(ledgerProvider.notifier);
-        await ledger.processSpooledSms();
-        await ledger.processSpooledNotifications();
-      } catch (_) {
-        // Ignore spool errors so route navigation is never dropped
-      } finally {
-        _processingSpooledForRoute = false;
-      }
+      final drain = () async {
+        try {
+          final ledger = ref.read(ledgerProvider.notifier);
+          await ledger.processSpooledSms();
+          await ledger.processSpooledNotifications();
+        } catch (_) {
+          // Ignore spool errors so route navigation is never dropped
+        } finally {
+          _processingSpooledForRoute = false;
+          _activeSpoolDrain = null;
+        }
+      }();
+      _activeSpoolDrain = drain;
+      await drain;
     }
     final parsed = Uri.tryParse(targetRoute);
     final candidateId = parsed?.queryParameters['captureCandidateId'];
@@ -362,12 +421,31 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     });
 
     ref.listen(ledgerProvider, (prev, next) {
+      // Skip rebuilding Android RemoteViews on purely cosmetic optics edits
+      // while preserving immediate sync on privacyModeEnabled and data changes.
+      if (prev != null &&
+          identical(prev.accounts, next.accounts) &&
+          identical(prev.transactions, next.transactions) &&
+          identical(prev.categories, next.categories) &&
+          identical(prev.captureCandidates, next.captureCandidates) &&
+          identical(prev.exchangeRates, next.exchangeRates) &&
+          prev.preferences.displayCurrency ==
+              next.preferences.displayCurrency &&
+          prev.preferences.baseCurrency == next.preferences.baseCurrency &&
+          prev.preferences.locale == next.preferences.locale &&
+          prev.preferences.privacyModeEnabled ==
+              next.preferences.privacyModeEnabled &&
+          prev.preferences.startDayOfMonth ==
+              next.preferences.startDayOfMonth) {
+        return;
+      }
       _syncNativeWidgets();
     });
 
     ref.listen(appLockProvider, (prev, next) {
       if (prev?.enabled != next.enabled) _syncNativeWidgets();
       if ((prev?.locked ?? false) && !next.locked) {
+        _tryPushPendingRoute();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_maybePromptBatteryOptimizationOnce());
         });

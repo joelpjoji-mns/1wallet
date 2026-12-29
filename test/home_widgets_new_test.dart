@@ -74,7 +74,7 @@ void main() {
           (widget) =>
               widget is PrivacyText &&
               widget.text ==
-                  formatMoney(payment.amount, state.preferences.locale),
+                  '-${formatMoney(payment.amount, state.preferences.locale)}',
         );
         expect(title, findsOneWidget);
         expect(badge, findsOneWidget);

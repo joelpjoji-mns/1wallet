@@ -146,7 +146,7 @@ export function TransactionModal({
 
   const categoryKind = categoryKindForType(value.type);
   const availableCategories = categoryKind
-    ? categories.filter((c) => c.kind === categoryKind)
+    ? categories.filter((c) => c.kind === categoryKind && (!c.isArchived || c.id === value.categoryId))
     : [];
 
   const typeTabs = PRIMARY_TYPES.includes(initial.type)

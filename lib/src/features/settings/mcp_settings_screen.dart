@@ -150,14 +150,9 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final previewConnected = ref.watch(mcpPreviewConnectedProvider);
-    final syncState = ref.watch(cloudSyncControllerProvider);
-    final mcpState = ref.watch(mcpTokensControllerProvider);
-    final api = ref.watch(mcpTokensApiProvider);
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
     final isSignedIn =
         previewConnected || (!auth.isLocalOnly && auth.user != null);
+    final api = ref.watch(mcpTokensApiProvider);
     final configError = api.configErrorMessage;
     final serverUrl = api.mcpServerUrl ?? '';
 
@@ -174,6 +169,13 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
         ),
       );
     }
+
+    final syncState = previewConnected
+        ? null
+        : ref.watch(cloudSyncControllerProvider);
+    final mcpState = ref.watch(mcpTokensControllerProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
     if (configError != null) {
       return RouteScaffold(
@@ -201,7 +203,7 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
     }).toList();
 
     final needsCloudSyncHint =
-        !previewConnected &&
+        syncState != null &&
         (syncState.lastSyncedAt == null || syncState.pendingUpload);
 
     return RouteScaffold(

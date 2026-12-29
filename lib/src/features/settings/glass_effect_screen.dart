@@ -13,7 +13,8 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
 
-/// Shared helper to construct the live [g1455.GlassFinish] from optics settings.
+/// Shared helper delegating directly to the canonical [resolveGlassFinish]
+/// so preview optics always match live app surfaces 1:1.
 g1455.GlassFinish buildResolvedGlassFinish({
   required AppGlassFinish finish,
   required bool isDark,
@@ -21,49 +22,16 @@ g1455.GlassFinish buildResolvedGlassFinish({
   required double backgroundOpacity,
   required double refractionLevel,
   required double specularOpacity,
-}) {
-  final glassOptics = g1455.GlassOptics(
-    strength: -58.2 * refractionLevel,
-    thickness:
-        (21.0 * (refractionLevel <= 0 ? 0.0 : refractionLevel.clamp(0.2, 2.5))),
-  );
-
-  return switch (finish) {
-    AppGlassFinish.regular =>
-      g1455.GlassFinish.regular(
-        appearance: isDark ? Brightness.dark : Brightness.light,
-      ).copyWith(
-        blurSigmaLogical: blur,
-        tint: isDark
-            ? Color.fromRGBO(255, 255, 255, backgroundOpacity.clamp(0.01, 0.90))
-            : Color.fromRGBO(
-                0,
-                0,
-                0,
-                (backgroundOpacity * 0.7).clamp(0.01, 0.90),
-              ),
-        rim: isDark
-            ? Color.fromRGBO(255, 255, 255, specularOpacity.clamp(0.01, 0.95))
-            : Color.fromRGBO(
-                0,
-                0,
-                0,
-                (specularOpacity * 0.5).clamp(0.01, 0.95),
-              ),
-        optics: glassOptics,
-      ),
-    AppGlassFinish.clear => g1455.GlassFinish.clear.copyWith(
-      blurSigmaLogical: blur,
-      tint: isDark
-          ? Color.fromRGBO(255, 255, 255, backgroundOpacity.clamp(0.0, 0.90))
-          : Color.fromRGBO(0, 0, 0, (backgroundOpacity * 0.7).clamp(0.0, 0.90)),
-      rim: isDark
-          ? Color.fromRGBO(255, 255, 255, specularOpacity.clamp(0.01, 0.95))
-          : Color.fromRGBO(0, 0, 0, (specularOpacity * 0.5).clamp(0.01, 0.95)),
-      optics: glassOptics,
-    ),
-  };
-}
+}) => resolveGlassFinish(
+  GlassComponentOptics(
+    finish: finish,
+    blur: blur,
+    backgroundOpacity: backgroundOpacity,
+    refractionLevel: refractionLevel,
+    specularOpacity: specularOpacity,
+  ),
+  isDark: isDark,
+);
 
 /// Screen allowing the user to customize liquid optics separately for each
 /// primary glass surface (Island Bar, Action Button (FAB), Dropdown & Menus,

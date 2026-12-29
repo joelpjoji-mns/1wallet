@@ -85,7 +85,17 @@ Future<void> confirmOfflineSignOut(BuildContext context, WidgetRef ref) async {
     await signOutOfflineWallet(ref);
     if (context.mounted) context.go('/login');
   } catch (error) {
-    debugPrint('Offline sign-out failed: $error');
+    debugPrint('Offline sign-out failed: ${error.runtimeType}');
+    if (context.mounted) {
+      await showAppConfirmDialog(
+        context,
+        title: 'Could not sign out',
+        message: 'Your offline wallet could not be erased. Please try again.',
+        confirmLabel: 'OK',
+        cancelLabel: 'Close',
+        icon: Icons.error_outline_rounded,
+      );
+    }
   } finally {
     _offlineSignOutInFlight = false;
   }
