@@ -144,8 +144,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
             val changed = !targetAlreadyActive || disabledAny
             if (restart && changed && !isDestroyed && !isFinishing) {
-                runOnUiThread {
-                    if (isDestroyed || isFinishing) return@runOnUiThread
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (isDestroyed || isFinishing) return@post
                     try {
                         // Restart onto the newly enabled alias without killProcess/exitProcess
                         // (which can terminate the newly started activity in the same PID).

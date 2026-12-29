@@ -705,7 +705,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('75% of income saved · this_month'), findsOneWidget);
+      expect(find.text('75% of income saved · this month'), findsOneWidget);
       expect(find.text(expectedNetSaved), findsOneWidget);
     },
   );

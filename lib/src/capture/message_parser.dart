@@ -1488,7 +1488,9 @@ Account? matchAccountForStatement(
   LedgerState state,
   BillStatementNotice notice,
 ) {
-  final activeAccounts = state.accounts.where((a) => !a.isArchived).toList();
+  final activeAccounts = state.accounts
+      .where((a) => !a.isArchived && !a.isDeleted)
+      .toList();
   if (activeAccounts.isEmpty) return null;
 
   final rawLower = notice.rawText.toLowerCase();
@@ -1512,7 +1514,7 @@ Account? matchAccountForStatement(
       }
       if (account.encryptedDetails != null) {
         final accNum = account.encryptedDetails!['accountNumber'];
-        if (accNum != null) {
+        if (accNum != null && !accNum.startsWith('v2:')) {
           final cleanAccNum = accNum.replaceAll(RegExp(r'\D'), '');
           if (cleanAccNum.isNotEmpty && cleanAccNum.endsWith(notice.last4!)) {
             score += 150;

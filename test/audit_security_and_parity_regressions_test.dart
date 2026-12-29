@@ -212,14 +212,36 @@ void main() {
       final mcpPkg = File('mcp-host/package.json').readAsStringSync();
       expect(mcpPkg, contains('"version": "$versionName"'));
 
+      final mcpLock = File('mcp-host/package-lock.json').readAsStringSync();
+      expect(mcpLock, contains('"version": "$versionName"'));
+
+      final pwaPkg = File('pwa/package.json').readAsStringSync();
+      expect(pwaPkg, contains('"version": "$versionName"'));
+
+      final fnPkg = File('firebase/functions/package.json').readAsStringSync();
+      expect(fnPkg, contains('"version": "$versionName"'));
+
       final manifest = File('.release-please-manifest.json').readAsStringSync();
       expect(manifest, contains('".": "$versionName"'));
+
+      final changelog = File('CHANGELOG.md').readAsStringSync();
+      expect(changelog, contains('## [$versionName]'));
 
       final updateProvider = File(
         'lib/src/features/updates/app_update_provider.dart',
       ).readAsStringSync();
-      expect(updateProvider, contains("versionName: '$versionName'"));
-      expect(updateProvider, contains('versionCode: $versionCode'));
+      final firstEntry = updateProvider.indexOf('kBuiltInReleaseHistory');
+      final firstBlock = updateProvider.substring(firstEntry, firstEntry + 600);
+      expect(firstBlock, contains("versionName: '$versionName'"));
+      expect(firstBlock, contains('versionCode: $versionCode'));
+
+      final whatsNew = File('distribution/whatsnew/whatsnew-en-US')
+          .readAsStringSync();
+      final defaultNotes = File(
+        'android/fastlane/metadata/android/en-US/changelogs/default.txt',
+      ).readAsStringSync();
+      expect(whatsNew.trim(), isNotEmpty);
+      expect(defaultNotes.trim(), whatsNew.trim());
 
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
       expect(gradle, contains('ONEWALLET_REQUIRE_RELEASE_SIGNING'));

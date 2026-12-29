@@ -164,16 +164,17 @@ class NotificationReceiver : NotificationListenerService() {
                         NotificationManager.IMPORTANCE_HIGH
                     ).apply {
                         description = "Notifications for new app versions"
+                        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                     }
                     notificationManager.createNotificationChannel(channel)
                 }
 
-                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                val launchIntent = android.content.Intent(context, MainActivity::class.java).apply {
                     putExtra("flutter_route", "/settings")
                     addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     data = android.net.Uri.parse("onewallet://app/settings?ts=${System.currentTimeMillis()}")
                 }
-                val reqCode = (System.currentTimeMillis() % 100000).toInt() + 5000
+                val reqCode = 99999
                 val pendingIntent = PendingIntent.getActivity(
                     context,
                     reqCode,
@@ -191,6 +192,7 @@ class NotificationReceiver : NotificationListenerService() {
                 builder.setContentTitle("Update Available")
                     .setContentText("Version $versionName is ready to install")
                     .setContentIntent(pendingIntent)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)
 
                 notificationManager.notify(99999, builder.build())

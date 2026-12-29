@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,8 +43,6 @@ class GlassEffectScreen extends ConsumerStatefulWidget {
 }
 
 class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
-  Timer? _commitTimer;
-
   GlassComponentTarget _selectedTarget = GlassComponentTarget.islandBar;
   late double _blur;
   late double _backgroundOpacity;
@@ -71,14 +67,12 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   @override
   void dispose() {
-    _commitTimer?.cancel();
     super.dispose();
   }
 
   void _switchTarget(GlassComponentTarget target) {
     if (target == _selectedTarget) return;
     HapticFeedback.selectionClick();
-    _commitTimer?.cancel();
     final prefs = ref.read(ledgerProvider).preferences;
     final optics = prefs.opticsFor(target);
     setState(() {
@@ -92,7 +86,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
   }
 
   void _commitOpticsImmediately() {
-    _commitTimer?.cancel();
     _sliderActive = false;
     ref
         .read(ledgerProvider.notifier)
@@ -121,8 +114,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
       if (refraction != null) _refractionLevel = refraction;
       if (specular != null) _specularOpacity = specular;
     });
-
-    _commitTimer?.cancel();
   }
 
   void _selectFinish(AppGlassFinish finish) {
@@ -138,7 +129,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
       _blur = targetBlur;
       _backgroundOpacity = targetOpacity;
     });
-    _commitTimer?.cancel();
     ref
         .read(ledgerProvider.notifier)
         .updatePreferencesWith(
@@ -161,7 +151,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
       _refractionLevel = defaultOptics.refractionLevel;
       _specularOpacity = defaultOptics.specularOpacity;
     });
-    _commitTimer?.cancel();
     ref
         .read(ledgerProvider.notifier)
         .updatePreferencesWith(
@@ -171,7 +160,6 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   void _resetAllToDefaults() {
     HapticFeedback.heavyImpact();
-    _commitTimer?.cancel();
     ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
       var next = live;
       for (final target in GlassComponentTarget.values) {
@@ -198,9 +186,7 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     // Sync from store if preference optics for selected target changed externally
-    if (_initialized &&
-        !_sliderActive &&
-        (_commitTimer == null || !_commitTimer!.isActive)) {
+    if (_initialized && !_sliderActive) {
       if (liveOptics.finish != _currentFinish ||
           (liveOptics.blur - _blur).abs() > 0.001 ||
           (liveOptics.backgroundOpacity - _backgroundOpacity).abs() > 0.001 ||

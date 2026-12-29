@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -764,7 +762,6 @@ class ThemeLensScreen extends ConsumerStatefulWidget {
 }
 
 class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
-  Timer? _commitTimer;
   bool _sliderActive = false;
   GlassComponentTarget _selectedTarget = GlassComponentTarget.islandBar;
   late double _refractionLevel;
@@ -783,14 +780,12 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   @override
   void dispose() {
-    _commitTimer?.cancel();
     super.dispose();
   }
 
   void _switchTarget(GlassComponentTarget target) {
     if (target == _selectedTarget) return;
     HapticFeedback.selectionClick();
-    _commitTimer?.cancel();
     final optics = ref.read(ledgerProvider).preferences.opticsFor(target);
     setState(() {
       _selectedTarget = target;
@@ -800,7 +795,6 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
   }
 
   void _commitImmediately() {
-    _commitTimer?.cancel();
     _sliderActive = false;
     ref
         .read(ledgerProvider.notifier)
@@ -819,12 +813,10 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
       if (refractionLevel != null) _refractionLevel = refractionLevel;
       if (specularOpacity != null) _specularOpacity = specularOpacity;
     });
-    _commitTimer?.cancel();
   }
 
   void _applyToAllSurfaces() {
     HapticFeedback.mediumImpact();
-    _commitTimer?.cancel();
     ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
       var updated = live;
       for (final target in GlassComponentTarget.values) {
@@ -840,7 +832,6 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   void _resetTargetLens() {
     HapticFeedback.mediumImpact();
-    _commitTimer?.cancel();
     final defaults = GlassComponentOptics.defaultFor(_selectedTarget);
     setState(() {
       _refractionLevel = defaults.refractionLevel;
@@ -859,7 +850,6 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
 
   void _resetAllLens() {
     HapticFeedback.heavyImpact();
-    _commitTimer?.cancel();
     ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
       var updated = live;
       for (final target in GlassComponentTarget.values) {
@@ -887,7 +877,7 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
 
-    if (!_sliderActive && (_commitTimer == null || !_commitTimer!.isActive)) {
+    if (!_sliderActive) {
       if ((liveOptics.refractionLevel - _refractionLevel).abs() > 0.001 ||
           (liveOptics.specularOpacity - _specularOpacity).abs() > 0.001) {
         _refractionLevel = liveOptics.refractionLevel;

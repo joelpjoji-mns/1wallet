@@ -1717,26 +1717,31 @@ class LedgerController extends StateNotifier<LedgerState> {
     _checkSession();
   }
 
-  Future<void> dismissCaptureFromSystemNotification(String candidateId) =>
-      _runMutation(() async {
-        final owner = state.userId;
-        var changed = false;
-        final nextCandidates = [
-          for (final candidate in state.captureCandidates)
-            if (candidate.id == candidateId && candidate.status == 'pending')
-              () {
-                changed = true;
-                return candidate.copyWith(status: 'rejected');
-              }()
-            else
-              candidate,
-        ];
-        if (changed) {
-          await _commit(state.copyWith(captureCandidates: nextCandidates));
-        }
-        await CaptureQueue.client.acknowledgeDismissals(owner, [candidateId]);
-        _checkSession();
-      });
+  Future<void> dismissCaptureFromSystemNotification(
+    String candidateId, {
+    String? expectedOwner,
+  }) => _runMutation(() async {
+    final active = _activeUser;
+    if (active == null || !active.ownsDeviceWallet) return;
+    final owner = state.userId;
+    if (expectedOwner != null && expectedOwner != owner) return;
+    var changed = false;
+    final nextCandidates = [
+      for (final candidate in state.captureCandidates)
+        if (candidate.id == candidateId && candidate.status == 'pending')
+          () {
+            changed = true;
+            return candidate.copyWith(status: 'rejected');
+          }()
+        else
+          candidate,
+    ];
+    if (changed) {
+      await _commit(state.copyWith(captureCandidates: nextCandidates));
+    }
+    await CaptureQueue.client.acknowledgeDismissals(owner, [candidateId]);
+    _checkSession();
+  });
 
   Future<void> createStarterWallet({
     required String userId,

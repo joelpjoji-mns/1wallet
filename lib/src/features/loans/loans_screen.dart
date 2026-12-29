@@ -2953,10 +2953,15 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
   void initState() {
     super.initState();
     final prefs = widget.state.preferences;
-    final baseMinors = math.pow(10, minorUnits(prefs.baseCurrency)).toInt();
-    _emergencyController = TextEditingController(
-      text: (prefs.forecastEmergencyCashMinor / baseMinors).toInt().toString(),
-    );
+    final digits = minorUnits(prefs.baseCurrency);
+    final baseMinors = math.pow(10, digits).toInt();
+    final emergencyText =
+        digits == 0 || prefs.forecastEmergencyCashMinor % baseMinors == 0
+        ? (prefs.forecastEmergencyCashMinor ~/ baseMinors).toString()
+        : (prefs.forecastEmergencyCashMinor / baseMinors).toStringAsFixed(
+            digits,
+          );
+    _emergencyController = TextEditingController(text: emergencyText);
     _extraAllocationPercent = prefs.forecastExtraAllocationPercent;
     _debouncedExtraAllocationPercent = _extraAllocationPercent;
     _syncPriorityLoans();

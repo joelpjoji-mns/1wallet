@@ -1417,7 +1417,8 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
             counterAccountId: _needsCounterAccount ? _counterAccountId : null,
             counterAmountMinor: counterAmountMinor,
             categoryId: _type == 'loan_repayment'
-                ? 'cat-emi'
+                ? (firstActiveCategory(state, preferred: 'emi')?.id ??
+                      categoryById(state, 'cat-emi')?.id)
                 : (_needsCounterAccount ? null : _categoryId),
             amountMinor: finalAmountMinor,
             originalCurrency: originalCurrency,

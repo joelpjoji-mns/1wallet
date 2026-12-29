@@ -1,5 +1,6 @@
 {
   "name": "onewallet-account-deletion",
+  "version": "1.0.87",
   "private": true,
   "type": "module",
   "main": "lib/index.js",

@@ -44,7 +44,7 @@ class ThemeModeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeState = ref.watch(themeControllerProvider);
-    final prefs = ref.watch(ledgerProvider).preferences;
+    final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
 
     final modeLabel = switch (themeState.preference) {
       AppThemePreference.system => 'System',

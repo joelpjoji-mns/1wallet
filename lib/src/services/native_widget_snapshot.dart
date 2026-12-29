@@ -459,8 +459,11 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     for (var idx = 0; idx < 7; idx++) {
       final d = addCalendarDays(today, idx - 6);
       final spend = dailyTotals[idx];
+      final weekday = DateFormat('E', locale).format(d);
       dailyBars.add({
-        'label': DateFormat('E', locale).format(d).substring(0, 1),
+        'label': weekday.isEmpty
+            ? ''
+            : String.fromCharCode(weekday.runes.first),
         'ratio': maxDaily > 0 ? spend / niceBarMax : 0.0,
         'today': idx == 6,
       });

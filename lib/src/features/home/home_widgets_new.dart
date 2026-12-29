@@ -186,7 +186,7 @@ class SavingsRateHomeWidget extends ConsumerWidget {
       title: 'Savings rate',
       subtitle: totalIncomeMinor == 0 && totalExpenseMinor == 0
           ? 'No transaction flow in this period'
-          : '$savingsPercentage% of income saved · $period',
+          : '$savingsPercentage% of income saved · ${period.replaceAll('_', ' ')}',
       icon: Icons.trending_up_rounded,
       iconColor: toneColor,
       actionLabel: 'Records',

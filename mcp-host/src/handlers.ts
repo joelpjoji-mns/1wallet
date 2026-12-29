@@ -350,7 +350,8 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
   }
 
   try {
-    ipRateLimiter.consume(`mcp-ip:${extractClientIp(req)}`, 1);
+    const clientIp = extractClientIp(req);
+    ipRateLimiter.consume(`mcp-ip:${clientIp}`, 1);
 
     const { db } = getFirebaseAdmin();
     const tokenStore = new FirestoreTokenStore(db);
@@ -429,6 +430,7 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
         return;
       }
       if (payload.length > 1) {
+        ipRateLimiter.consume(`mcp-ip:${clientIp}`, payload.length - 1);
         tokenRateLimiter.consume(tokenRecord.id, payload.length - 1);
       }
       // Execute sequentially to avoid parallel write conflicts/retry storms.

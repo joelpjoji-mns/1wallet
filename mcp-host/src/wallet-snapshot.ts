@@ -1692,7 +1692,9 @@ function computeFxRate(
   const srcVal = Math.abs(source.amountMinor) / 10 ** minorUnitsForCurrency(srcCode);
   const dstVal = Math.abs(destination.amountMinor) / 10 ** minorUnitsForCurrency(dstCode);
   if (srcVal <= 0 || dstVal <= 0) return null;
-  return Math.round((dstVal / srcVal) * 1e8) / 1e8;
+  const raw = dstVal / srcVal;
+  if (!Number.isFinite(raw) || raw <= 0) return null;
+  return Math.round(raw * 1e12) / 1e12;
 }
 
 function assertCategoryForType(
@@ -2145,6 +2147,12 @@ export function applyUpdateTransaction(
       throw new WalletValidationError(
         "invalid_status",
         `Invalid status "${String(input.status)}".`,
+      );
+    }
+    if (existing.status === "void" && input.status !== "void") {
+      throw new WalletValidationError(
+        "invalid_status_transition",
+        "Voided transactions cannot be reopened or changed to another status.",
       );
     }
     nextStatus = input.status;
@@ -2789,7 +2797,21 @@ export function applyCreateAccount(
   }
 
   const isLoan = type === "loan" || type === "overdraft";
-  const principalMinor = isLoan ? -Math.abs(openingBalanceMinor) : openingBalanceMinor;
+  const rawLoanKind =
+    input.loanKind === undefined || input.loanKind === null
+      ? "borrowed"
+      : (assertOptionalString(input.loanKind, "loanKind", 20) ?? "borrowed").toLowerCase();
+  if (isLoan && rawLoanKind !== "borrowed" && rawLoanKind !== "lent") {
+    throw new WalletValidationError(
+      "invalid_loan_kind",
+      'loanKind must be "borrowed" or "lent".',
+    );
+  }
+  const principalMinor = isLoan
+    ? rawLoanKind === "lent"
+      ? Math.abs(openingBalanceMinor)
+      : -Math.abs(openingBalanceMinor)
+    : openingBalanceMinor;
   const created: Account = {
     id: `acc_mcp_${randomUUID()}`,
     name,
@@ -2807,7 +2829,7 @@ export function applyCreateAccount(
     groupName: assertOptionalString(input.groupName, "groupName", 60),
     loanDetails: isLoan
       ? {
-          loanKind: "borrowed",
+          loanKind: rawLoanKind,
           principal: { amountMinor: Math.abs(principalMinor), currency },
           interestRatePercent,
           repaymentSourceAccountId,

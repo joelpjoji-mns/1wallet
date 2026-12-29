@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.87',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.87',
+    versionCode: 87,
+    runtimeVersion: '1.0.87',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-29T18:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Completed Phase 3 hardening across Flutter, Android Kotlin, PWA, MCP, Functions, and CI release workflows',
+      ],
+      bugFixes: const [
+        'Fixed statement matching ignoring v2 ciphertext and soft-deleted cards, plus absolute subcategory progress bars and signed refund amounts',
+        'Fixed offline upgrade race guards, exponential bootstrap retry backoff, owner-checked capture notification dismissals, and human-readable savings period labels',
+        'Hardened MCP loanKind/void-transition/FX-precision/batch-rate-limit rules, PWA isHiddenInterest parity, HTTPS-only attachment thumbnails, and full 9-file version sync',
+        'Fixed Android update notification privacy/intent handling, post-return app icon restarts, Gradle testOptions placement, and POSIX-safe test portability',
+      ],
+      notes: const [
+        'Verified with full Flutter, Android Kotlin, Firestore rules emulator, PWA, MCP, Functions, and Screen Studio suites.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.86',
     platform: 'android',
     channel: 'stable',

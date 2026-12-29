@@ -28,10 +28,6 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Data Backup screen restores a pasted archive', (tester) async {
-    // ...
-  }, skip: true);
-
   testWidgets('backup actions remain single-line at large text size', (
     tester,
   ) async {

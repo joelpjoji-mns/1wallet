@@ -248,6 +248,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   _userDocSubscription;
   int _uploadFailureCount = 0;
   int _uploadCircuitOpenUntil = 0;
+  int _bootstrapFailureCount = 0;
   int _autoMergeAttemptCount = 0;
   bool _localClearInProgress = false;
   bool _pendingRemotePull = false;
@@ -453,6 +454,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       _cancelTimers();
       _uploadFailureCount = 0;
       _uploadCircuitOpenUntil = 0;
+      _bootstrapFailureCount = 0;
       _autoMergeAttemptCount = 0;
       _pendingRemotePull = false;
       await CloudSyncMetadata.clear();
@@ -1497,17 +1499,19 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     );
   }
 
-  void _scheduleBootstrapRetry(
-    String userId,
-    int epoch, [
-    Duration delay = const Duration(seconds: 15),
-  ]) {
+  void _scheduleBootstrapRetry(String userId, int epoch) {
+    _bootstrapFailureCount++;
+    final shift = (_bootstrapFailureCount - 1).clamp(0, 4);
+    final delay = Duration(seconds: 15 * (1 << shift));
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, () {
       _retryTimer = null;
       if (!_isCurrent(userId, epoch)) return;
       if (state.phase == CloudSyncPhase.disabled) return;
-      if (state.bootstrappedUserId == userId && state.bootstrapComplete) return;
+      if (state.bootstrappedUserId == userId && state.bootstrapComplete) {
+        _bootstrapFailureCount = 0;
+        return;
+      }
       unawaited(_bootstrap(userId));
     });
   }
@@ -1845,6 +1849,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       _uploadFailureCount = 0;
       _uploadCircuitOpenUntil = 0;
+      _bootstrapFailureCount = 0;
       _autoMergeAttemptCount = 0;
       state = state.copyWith(
         phase: CloudSyncPhase.idle,

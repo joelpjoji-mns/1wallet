@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.87] - 2026-12-29
+
+### Fixed
+- **Phase 3 Audit Hardening & Cross-Client Parity**: Fixed `matchAccountForStatement` to skip soft-deleted cards and `v2:` ciphertext `accountNumber` fields; fixed `TopCategories` subcategory bar scaling (`subAbsTotal`) and signed `+` refund display; humanized savings-rate period labels (`this month`); preserved fractional emergency cash in `LoanForecastView`; validated `cat-emi`/`cat-credit-card-payment` existence before assigning; added `_upgradeGeneration` race guard, separated flush vs network error copy, and deferred setup flag carryover in `OfflineModeController`; added `expectedOwner`/`ownsDeviceWallet` guards on `dismissCaptureFromSystemNotification`; added exponential bootstrap retry backoff (`15s * 2^shift`, capped at `240s`); removed dead `_commitTimer` fields in `glass_effect_screen.dart` & `theme_subpages.dart`; scoped `theme_mode_screen` watch via `.select((s) => s.preferences)`; restricted `AttachmentThumbnail` network images to `https://`; added `*.jks`/`*.pem`/`key.properties`/`service-account.json` to root `.gitignore`; moved Gradle `testOptions` out of `packaging`; switched `NotificationReceiver.showAppUpdateNotification` to explicit `MainActivity` intent + `VISIBILITY_PRIVATE`; deferred `MainActivity.setActiveAppIcon` restart via `Handler.post`; used Unicode rune-safe weekday labels in `native_widget_snapshot.dart`; hardened `ios-unsigned-ipa.yml` secrets via `env:` and removed `--config-only || true`; widened MCP `computeFxRate` to `1e12`, added `"lent"` loan support, blocked `void` reopening, charged `ipRateLimiter` per JSON-RPC batch item, exported PWA `isHiddenInterest()`, removed dead skipped placeholder in `backup_widgets_flow_test.dart`, and expanded version-sync checks across all 9 release files (including `pwa/package.json` & `firebase/functions/package.json`).
+
+---
+
 ## [1.0.86] - 2026-12-29
 
 ### Fixed

@@ -124,6 +124,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   final Ref _ref;
   AuthUser? _pendingUser;
   CloudWalletProbe? _pendingProbe;
+  int _upgradeGeneration = 0;
 
   /// Enters offline mode from the signed-out entry screen.
   Future<OfflineEntryResult> enterOfflineMode() async {
@@ -173,6 +174,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       );
       return;
     }
+    final gen = ++_upgradeGeneration;
     state = const OfflineModeState(stage: OfflineUpgradeStage.signingIn);
 
     final AuthUser user;
@@ -181,11 +183,11 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
           .read(authControllerProvider.notifier)
           .signInWithGoogleForUpgrade();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || gen != _upgradeGeneration) return;
       state = OfflineModeState(errorMessage: _describe(error));
       return;
     }
-    if (!mounted) return;
+    if (!mounted || gen != _upgradeGeneration) return;
     _pendingUser = user;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.checkingCloud,
@@ -193,11 +195,24 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     );
 
     final gateway = _ref.read(offlineUpgradeCloudGatewayProvider);
-    final CloudWalletProbe probe;
     try {
       await _ref.read(ledgerProvider.notifier).flushPendingWrites();
+    } catch (error) {
+      if (!mounted || gen != _upgradeGeneration) return;
+      debugPrint('Could not flush pending local writes before upgrade: $error');
+      await _abandon(
+        'Could not finish saving your local wallet before connecting Google. '
+        'Nothing was changed. Please try again.',
+      );
+      return;
+    }
+    if (!mounted || gen != _upgradeGeneration) return;
+
+    final CloudWalletProbe probe;
+    try {
       probe = await gateway.probe(user.id);
     } catch (error) {
+      if (!mounted || gen != _upgradeGeneration) return;
       debugPrint('Cloud wallet probe failed: $error');
       await _abandon(
         'Could not check your Google account for an existing wallet. '
@@ -205,7 +220,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       );
       return;
     }
-    if (!mounted) return;
+    if (!mounted || gen != _upgradeGeneration) return;
 
     final local = _ref.read(ledgerProvider);
     if (!probe.exists) {
@@ -286,6 +301,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   }
 
   Future<void> _abandon(String? message) async {
+    _upgradeGeneration++;
     _pendingUser = null;
     _pendingProbe = null;
     await _ref.read(authControllerProvider.notifier).discardUpgradeSession();
@@ -343,7 +359,6 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       };
       await gateway.primeOwner(user.id, baseline: baseline);
       metadataPrimed = true;
-      await _carryOverSetupFlags(user.id);
       switch (choice) {
         case CloudWalletChoice.keepCloud:
           await ledger.resetLocalWalletForCloudOwner(
@@ -364,6 +379,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
                 mergeLedgerStates(cloud: cloudLedger, local: rekeyed),
           );
       }
+      await _carryOverSetupFlags(user.id);
       migrationCompleted = true;
     } catch (error, stack) {
       debugPrint('Offline upgrade migration failed: $error');

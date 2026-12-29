@@ -1,0 +1,3 @@
+- Completed Phase 3 hardening across Flutter, Android Kotlin, PWA, MCP, Functions, and CI release workflows
+- Fixed statement matching ignoring v2 ciphertext and soft-deleted cards, plus absolute subcategory progress bars and signed refund amounts
+- Fixed offline upgrade race guards, exponential bootstrap retry backoff, owner-checked capture notification dismissals, and human-readable savings period labels

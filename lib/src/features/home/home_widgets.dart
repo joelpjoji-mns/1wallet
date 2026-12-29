@@ -3027,10 +3027,7 @@ class _CategoryItemWidget extends StatelessWidget {
                               ),
                               const SizedBox(width: AppSpacing.xs),
                               PrivacyText(
-                                formatMoney(
-                                  _displayBaseMoney(state, sub.amountMinor),
-                                  state.preferences.locale,
-                                ),
+                                '${sub.amountMinor > 0 ? '+' : ''}${formatMoney(_displayBaseMoney(state, sub.amountMinor), state.preferences.locale)}',
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
                                       fontWeight: FontWeight.w800,
@@ -3051,12 +3048,15 @@ class _CategoryItemWidget extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.xxs),
                           HomeLiveProgressBar(
-                            progress: item.amountMinor == 0
-                                ? 0.0
-                                : (sub.amountMinor / item.amountMinor).clamp(
-                                    0.0,
-                                    1.0,
-                                  ),
+                            progress: () {
+                              final subAbsTotal = item.subcategories.fold<int>(
+                                0,
+                                (sum, entry) => sum + entry.amountMinor.abs(),
+                              );
+                              if (subAbsTotal == 0) return 0.0;
+                              return (sub.amountMinor.abs() / subAbsTotal)
+                                  .clamp(0.0, 1.0);
+                            }(),
                             color:
                                 (sub.amountMinor > 0
                                         ? positiveTone(context)

@@ -111,7 +111,7 @@ class AttachmentThumbnail extends StatelessWidget {
       }
     }
 
-    if (uri.startsWith('http://') || uri.startsWith('https://')) {
+    if (uri.startsWith('https://')) {
       return Image.network(
         uri,
         fit: BoxFit.cover,
@@ -172,12 +172,7 @@ Future<void> showAttachmentPreviewDialog(
                           final uri =
                               Uri.tryParse(attachment.uri) ??
                               Uri.file(attachment.uri);
-                          const allowedSchemes = {
-                            'file',
-                            'content',
-                            'https',
-                            'http',
-                          };
+                          const allowedSchemes = {'file', 'content', 'https'};
                           if (!allowedSchemes.contains(
                             uri.scheme.toLowerCase(),
                           )) {
@@ -235,7 +230,7 @@ Widget _buildFullImage(BuildContext context, TransactionAttachment attachment) {
     }
   }
 
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
+  if (uri.startsWith('https://')) {
     return Image.network(
       uri,
       fit: BoxFit.contain,

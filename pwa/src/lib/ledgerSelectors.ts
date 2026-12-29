@@ -102,6 +102,22 @@ export function rootCategoryFor(
   return current;
 }
 
+export function isHiddenInterest(
+  accountsById: Map<string, Account>,
+  t: TransactionRecord,
+): boolean {
+  if (t.type !== 'interest_in' && t.type !== 'interest_out') return false;
+  const account = accountsById.get(t.accountId);
+  if (account?.type === 'loan' && (account.loanDetails?.hideInterestInLedger ?? true)) {
+    return true;
+  }
+  const counter = t.counterAccountId ? accountsById.get(t.counterAccountId) : undefined;
+  if (counter?.type === 'loan' && (counter.loanDetails?.hideInterestInLedger ?? true)) {
+    return true;
+  }
+  return false;
+}
+
 export function transactionDisplayMeta(t: TransactionRecord): {
   sign: '+' | '-' | '';
   tone: 'income' | 'expense' | 'neutral';

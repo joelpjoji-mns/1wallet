@@ -1841,11 +1841,12 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
 
     if (_type == 'loan_repayment' && _categoryId == null) {
       _categoryId =
-          firstActiveCategory(state, preferred: 'emi')?.id ?? 'cat-emi';
+          firstActiveCategory(state, preferred: 'emi')?.id ??
+          categoryById(state, 'cat-emi')?.id;
     } else if (_type == 'card_payment' && _categoryId == null) {
       _categoryId =
           firstActiveCategory(state, preferred: 'credit card')?.id ??
-          'cat-credit-card-payment';
+          categoryById(state, 'cat-credit-card-payment')?.id;
     }
     final selectedCategory = categoryById(state, _categoryId);
     if (_type != 'transfer' &&

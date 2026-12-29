@@ -41,6 +41,11 @@ migrate_working_dir/
 firebase_options.local.dart
 google-services.json
 GoogleService-Info.plist
+*.jks
+*.pem
+key.properties
+release-signing.properties.local
+service-account.json
 
 # Symbolication related
 app.*.symbols
