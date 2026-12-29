@@ -259,7 +259,7 @@ class TransactionCommandStrip extends StatelessWidget {
             ),
           );
           if (isDark && !isAmoled) {
-            return GlassCard(
+            return GlassContainer.card(
               margin: EdgeInsets.zero,
               padding: const EdgeInsets.all(AppSpacing.xs),
               shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),

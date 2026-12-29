@@ -116,7 +116,9 @@ class PermissionSetupController extends StateNotifier<PermissionSetupState> {
   }) async {
     final preferences = await SharedPreferences.getInstance();
     if (preferences.getBool(_key(from)) ?? false) {
-      await preferences.setBool(_key(to), true);
+      if (!await preferences.setBool(_key(to), true)) {
+        throw StateError('Could not copy permission setup completion.');
+      }
     }
   }
 

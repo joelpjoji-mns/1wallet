@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_41_wallet_wave_pocket" />
   <foreground android:drawable="@drawable/ic_alt_fg_41_wallet_wave_pocket" />
+  <monochrome android:drawable="@drawable/ic_alt_fg_41_wallet_wave_pocket" />
 </adaptive-icon>

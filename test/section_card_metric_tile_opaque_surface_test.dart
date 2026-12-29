@@ -17,7 +17,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
     });
 
     testWidgets('SectionCard(glass: false) opts out of glass', (tester) async {
@@ -33,7 +33,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsNothing);
+      expect(find.byType(GlassContainer), findsNothing);
     });
   });
 
@@ -52,7 +52,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsNothing);
+      expect(find.byType(GlassContainer), findsNothing);
       expect(find.byType(BackdropFilter), findsNothing);
 
       final container = tester.widget<Container>(
@@ -82,7 +82,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
     });
   });
 
@@ -121,7 +121,7 @@ void main() {
       );
 
       // Metric tiles remain content within the parent glass surface.
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
       expect(find.byType(MetricTile), findsNWidgets(2));
     },
   );

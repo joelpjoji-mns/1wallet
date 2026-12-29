@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1132,16 +1133,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           child: BrandFrostedPanel(
             child: Column(
               children: [
-                AppSwitchListTile(
-                  title: const Text('Auto-capture transactions'),
-                  subtitle: const Text(
-                    'Scan SMS and notifications for expenses.',
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  AppSwitchListTile(
+                    title: const Text('Auto-capture transactions'),
+                    subtitle: const Text(
+                      'Scan SMS and notifications for expenses.',
+                    ),
+                    value: _enableAutoCapture,
+                    onChanged: _isFinishing
+                        ? null
+                        : (v) => setState(() => _enableAutoCapture = v),
                   ),
-                  value: _enableAutoCapture,
-                  onChanged: _isFinishing
-                      ? null
-                      : (v) => setState(() => _enableAutoCapture = v),
-                ),
                 AppSwitchListTile(
                   title: const Text('Reminders'),
                   subtitle: const Text(

@@ -154,107 +154,109 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionCard(
-            title: 'SMS capture',
-            subtitle: 'Used for transaction-alert parsing and review queue suggestions.',
-            child: _loading
-                ? const AppLoadingState(message: 'Checking SMS availability…')
-                : Column(
-                    children: [
-                      InfoRow(
-                        icon: Icons.sms_outlined,
-                        label: 'SMS inbox reader',
-                        value: _smsAvailable ? 'Available' : 'Android only',
-                        tone: _smsAvailable
-                            ? MetricTone.positive
-                            : MetricTone.warning,
-                      ),
-                      InfoRow(
-                        icon: Icons.security_outlined,
-                        label: 'SMS permission',
-                        value: _smsPermissionLabel(_smsState),
-                        tone: _smsPermissionTone(_smsState),
-                      ),
-                      const Gap(AppSpacing.xs),
-                      AppActionGroup(
-                        children: [
-                          FilledButton.icon(
-                            onPressed: (!_smsAvailable || _requestingSms)
-                                ? null
-                                : _requestSms,
-                            icon: const Icon(Icons.shield_outlined),
-                            label: Text(
-                              _requestingSms ? 'Requesting…' : 'Allow SMS',
+          if (_isAndroid) ...[
+            SectionCard(
+              title: 'SMS capture',
+              subtitle: 'Used for transaction-alert parsing and review queue suggestions.',
+              child: _loading
+                  ? const AppLoadingState(message: 'Checking SMS availability…')
+                  : Column(
+                      children: [
+                        InfoRow(
+                          icon: Icons.sms_outlined,
+                          label: 'SMS inbox reader',
+                          value: _smsAvailable ? 'Available' : 'Android only',
+                          tone: _smsAvailable
+                              ? MetricTone.positive
+                              : MetricTone.warning,
+                        ),
+                        InfoRow(
+                          icon: Icons.security_outlined,
+                          label: 'SMS permission',
+                          value: _smsPermissionLabel(_smsState),
+                          tone: _smsPermissionTone(_smsState),
+                        ),
+                        const Gap(AppSpacing.xs),
+                        AppActionGroup(
+                          children: [
+                            FilledButton.icon(
+                              onPressed: (!_smsAvailable || _requestingSms)
+                                  ? null
+                                  : _requestSms,
+                              icon: const Icon(Icons.shield_outlined),
+                              label: Text(
+                                _requestingSms ? 'Requesting…' : 'Allow SMS',
+                              ),
                             ),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () => context.push('/auto-capture'),
-                            icon: const Icon(Icons.auto_awesome_outlined),
-                            label: const Text(
-                              'Auto Capture',
-                              semanticsLabel: 'Open Auto Capture',
+                            FilledButton.tonalIcon(
+                              onPressed: () => context.push('/auto-capture'),
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                              label: const Text(
+                                'Auto Capture',
+                                semanticsLabel: 'Open Auto Capture',
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-          ),
-          const Gap(AppSpacing.sm),
-          SectionCard(
-            title: 'Notification capture',
-            subtitle: 'Used to read bank and payment app notifications for transaction capture.',
-            child: _loading
-                ? const AppLoadingState(
-                    message: 'Checking notification access…',
-                  )
-                : Column(
-                    children: [
-                      InfoRow(
-                        icon: Icons.notifications_outlined,
-                        label: 'Notification Access',
-                        value: !_notificationAvailable
-                            ? 'Android only'
-                            : (_notificationGranted
-                                  ? 'Granted'
-                                  : 'Not granted'),
-                        tone: !_notificationAvailable
-                            ? MetricTone.warning
-                            : (_notificationGranted
-                                  ? MetricTone.positive
-                                  : MetricTone.warning),
-                      ),
-                      const Gap(AppSpacing.xs),
-                      AppActionGroup(
-                        children: [
-                          FilledButton.icon(
-                            onPressed:
-                                (!_notificationAvailable ||
-                                    _requestingNotifications)
-                                ? null
-                                : _requestNotifications,
-                            icon: const Icon(Icons.settings_suggest_outlined),
-                            label: Text(
-                              _requestingNotifications
-                                  ? 'Opening…'
-                                  : 'Open settings',
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+            const Gap(AppSpacing.sm),
+            SectionCard(
+              title: 'Notification capture',
+              subtitle: 'Used to read bank and payment app notifications for transaction capture.',
+              child: _loading
+                  ? const AppLoadingState(
+                      message: 'Checking notification access…',
+                    )
+                  : Column(
+                      children: [
+                        InfoRow(
+                          icon: Icons.notifications_outlined,
+                          label: 'Notification Access',
+                          value: !_notificationAvailable
+                              ? 'Android only'
+                              : (_notificationGranted
+                                    ? 'Granted'
+                                    : 'Not granted'),
+                          tone: !_notificationAvailable
+                              ? MetricTone.warning
+                              : (_notificationGranted
+                                    ? MetricTone.positive
+                                    : MetricTone.warning),
+                        ),
+                        const Gap(AppSpacing.xs),
+                        AppActionGroup(
+                          children: [
+                            FilledButton.icon(
+                              onPressed:
+                                  (!_notificationAvailable ||
+                                      _requestingNotifications)
+                                  ? null
+                                  : _requestNotifications,
+                              icon: const Icon(Icons.settings_suggest_outlined),
+                              label: Text(
+                                _requestingNotifications
+                                    ? 'Opening…'
+                                    : 'Open settings',
+                              ),
                             ),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () =>
-                                context.push('/notification-capture'),
-                            icon: const Icon(Icons.tune_rounded),
-                            label: const Text(
-                              'Open alerts',
-                              semanticsLabel: 'Open Notification Capture',
+                            FilledButton.tonalIcon(
+                              onPressed: () =>
+                                  context.push('/notification-capture'),
+                              icon: const Icon(Icons.tune_rounded),
+                              label: const Text(
+                                'Open alerts',
+                                semanticsLabel: 'Open Notification Capture',
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-          ),
-          const Gap(AppSpacing.sm),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+            const Gap(AppSpacing.sm),
+          ],
           if (_isAndroid) ...[
             SectionCard(
               title: 'Background activity',

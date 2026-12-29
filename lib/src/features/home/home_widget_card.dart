@@ -158,7 +158,7 @@ class HomeWidgetCard extends StatelessWidget {
                 ? Border.all(color: borderColor, width: borderWidth)
                 : null,
           ),
-          child: GlassCard(
+          child: GlassContainer.card(
             margin: EdgeInsets.zero,
             padding: const EdgeInsets.all(AppSpacing.sm),
             shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),

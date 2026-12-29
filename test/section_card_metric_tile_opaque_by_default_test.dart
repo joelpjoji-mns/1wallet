@@ -47,7 +47,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byWidget(element.widget),
-          matching: find.byType(GlassCard),
+          matching: find.byType(GlassContainer),
         ),
         findsOneWidget,
       );
@@ -56,7 +56,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byWidget(element.widget),
-          matching: find.byType(GlassCard),
+          matching: find.byType(GlassContainer),
         ),
         findsNothing,
       );

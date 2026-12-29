@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_31_ligature_1w_slate" />
   <foreground android:drawable="@drawable/ic_alt_fg_31_ligature_1w_slate" />
+  <monochrome android:drawable="@drawable/ic_alt_fg_31_ligature_1w_slate" />
 </adaptive-icon>

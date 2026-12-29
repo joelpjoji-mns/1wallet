@@ -1135,8 +1135,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final sortedDocs = chunksSnap.docs.toList()
         ..sort((a, b) {
-          final idxA = a.data()['index'] as int? ?? -1;
-          final idxB = b.data()['index'] as int? ?? -1;
+          final rawA = a.data()['index'];
+          final rawB = b.data()['index'];
+          final idxA = rawA is int ? rawA : -1;
+          final idxB = rawB is int ? rawB : -1;
           return idxA.compareTo(idxB);
         });
 
@@ -1164,7 +1166,26 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final decompressedBytes = const GZipDecoder().decodeBytes(
         compressedBytes,
       );
+      if (decompressedBytes.length > 64 * 1024 * 1024) {
+        throw const FormatException(
+          'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
+        );
+      }
       _ensureCurrent(user.id, epoch);
+      final postUserDoc = await _firestore
+          .doc('users/${user.id}')
+          .get(const GetOptions(source: Source.server))
+          .timeout(cloudSyncReadTimeout);
+      _ensureCurrent(user.id, epoch);
+      final postRevision = (postUserDoc.data() ?? {})['cloudRevision'] as int?;
+      if (postRevision != cloudRevision) {
+        state = state.copyWith(
+          isVerifyingCloud: false,
+          cloudVerificationStatus:
+              'Cloud wallet updated while verifying. Please verify again.',
+        );
+        return;
+      }
       final jsonPayload = utf8.decode(decompressedBytes);
       final data = jsonDecode(jsonPayload) as Map<String, dynamic>;
 
@@ -1192,10 +1213,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
     } catch (e) {
       if (!_isCurrent(user.id, epoch)) return;
-      debugPrint('verifyCloudBackup error: $e');
+      if (kDebugMode) {
+        debugPrint('verifyCloudBackup error: ${e.runtimeType}: $e');
+      }
       state = state.copyWith(
         isVerifyingCloud: false,
-        cloudVerificationStatus: 'Verification error: $e',
+        cloudVerificationStatus:
+            'Verification failed. Check your connection and try again.',
       );
     }
   }

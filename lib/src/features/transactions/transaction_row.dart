@@ -203,7 +203,7 @@ class TransactionRow extends StatelessWidget {
 
     if (glass && !isAmoled) {
       return RepaintBoundary(
-        child: GlassCard(
+        child: GlassContainer.card(
           margin: EdgeInsets.zero,
           padding: EdgeInsets.zero,
           shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),

@@ -13,7 +13,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
       expect(find.text('Body'), findsOneWidget);
     });
 
@@ -29,7 +29,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
       expect(find.text('Body'), findsOneWidget);
     });
   });

@@ -990,13 +990,16 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                     spacing: AppSpacing.xs,
                     children: [
                       for (var i = 1; i <= 7; i++)
-                        GlassChip(
+                        GlassToggle.button(
                           label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
-                          selected: _daysOfWeek.contains(i),
-                          selectedColor: Theme.of(context)
+                          value: _daysOfWeek.contains(i),
+                          activeColor: Theme.of(context)
                               .colorScheme
                               .primaryContainer,
-                          onTap: () {
+                          activeForegroundColor: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                          onChanged: (_) {
                             setState(() {
                               if (!_daysOfWeek.contains(i)) {
                                 _daysOfWeek.add(i);
@@ -1022,13 +1025,16 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                     runSpacing: AppSpacing.xxs,
                     children: [
                       for (var i = 1; i <= 31; i++)
-                        GlassChip(
+                        GlassToggle.button(
                           label: '$i',
-                          selected: _daysOfMonth.contains(i),
-                          selectedColor: Theme.of(context)
+                          value: _daysOfMonth.contains(i),
+                          activeColor: Theme.of(context)
                               .colorScheme
                               .primaryContainer,
-                          onTap: () {
+                          activeForegroundColor: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                          onChanged: (_) {
                             setState(() {
                               if (!_daysOfMonth.contains(i)) {
                                 _daysOfMonth.add(i);
@@ -1039,13 +1045,16 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                             });
                           },
                         ),
-                      GlassChip(
+                      GlassToggle.button(
                         label: 'Last day',
-                        selected: _daysOfMonth.contains(32),
-                        selectedColor: Theme.of(context)
+                        value: _daysOfMonth.contains(32),
+                        activeColor: Theme.of(context)
                             .colorScheme
                             .primaryContainer,
-                        onTap: () {
+                        activeForegroundColor: Theme.of(context)
+                            .colorScheme
+                            .onPrimaryContainer,
+                        onChanged: (_) {
                           setState(() {
                             if (!_daysOfMonth.contains(32)) {
                               _daysOfMonth.add(32);

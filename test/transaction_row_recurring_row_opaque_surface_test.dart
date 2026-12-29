@@ -83,7 +83,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(TransactionRow),
-          matching: find.byType(GlassCard),
+          matching: find.byType(GlassContainer),
         ),
         findsOneWidget,
       );
@@ -224,7 +224,7 @@ void main() {
     );
     expect(rowFinder, findsOneWidget);
     expect(
-      find.descendant(of: rowFinder, matching: find.byType(GlassCard)),
+      find.descendant(of: rowFinder, matching: find.byType(GlassContainer)),
       findsOneWidget,
     );
   });

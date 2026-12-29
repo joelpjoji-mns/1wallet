@@ -42,6 +42,13 @@ const ipRateLimiter = new SlidingWindowRateLimiter({
   errorMessage: `Rate limit exceeded (${MCP_IP_RATE_LIMIT_MAX_REQUESTS} requests per minute per IP). Please slow down and retry.`,
 });
 
+const deletionRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  maxBuckets: 5000,
+  errorMessage: "Too many account deletion requests. Please wait a minute and retry.",
+});
+
 function applySecurityHeaders(response: {
   setHeader(name: string, value: string): unknown;
 }): void {
@@ -120,6 +127,7 @@ export const requestAccountDeletion = onRequest(
     if (request.method !== "POST") { response.sendStatus(405); return; }
     if ((request.rawBody?.length ?? 0) > 4096) { response.sendStatus(413); return; }
     try {
+      deletionRateLimiter.consume(`del-req:${extractClientIp(request)}`, 1);
       const token = extractBearerToken(request.headers.authorization);
       if (!token) { response.status(401).json({ error: "authentication-required" }); return; }
       const auth = await getAuth().verifyIdToken(token, true);
@@ -157,6 +165,11 @@ export const requestAccountDeletion = onRequest(
       }
       response.status(202).json({ status: complete ? "complete" : "queued" });
     } catch (error) {
+      if (error instanceof McpHttpError && error.statusCode === 429) {
+        response.setHeader("Retry-After", "60");
+        response.status(429).json({ error: "rate_limit_exceeded" });
+        return;
+      }
       const code = error && typeof error === "object" && "code" in error
         ? String(error.code) : error instanceof Error &&
           ["deletion-already-requested", "invalid-receipt"].includes(error.message)
@@ -176,6 +189,7 @@ export const accountDeletionStatus = onRequest(
     if (request.method !== "POST") { response.sendStatus(405); return; }
     if ((request.rawBody?.length ?? 0) > 4096) { response.sendStatus(413); return; }
     try {
+      deletionRateLimiter.consume(`del-status:${extractClientIp(request)}`, 1);
       const hash = receiptHash(request.body?.receipt);
       const matches = await jobs.where("receiptHash", "==", hash).limit(1).get();
       const job = matches.docs[0];
@@ -184,6 +198,11 @@ export const accountDeletionStatus = onRequest(
       }
       response.json({ status: job.get("status"), remoteComplete: job.get("status") === "complete" });
     } catch (error) {
+      if (error instanceof McpHttpError && error.statusCode === 429) {
+        response.setHeader("Retry-After", "60");
+        response.status(429).json({ error: "rate_limit_exceeded" });
+        return;
+      }
       logger.warn("Deletion status unavailable", {
         code: safeErrorCode(error),
       });

@@ -153,6 +153,17 @@ for (const commitMsg of rawCommits) {
   }
 }
 
+if (
+  requireChangelog &&
+  features.length === 0 &&
+  fixes.length === 0 &&
+  improvements.length === 0 &&
+  notes.length === 0
+) {
+  console.error('Release notes require at least one feature, fix, or note.');
+  process.exit(1);
+}
+
 // Ensure every release has structured categories (mandatory sections)
 if (features.length === 0) {
   features.push('Core ledger and transaction management enhancements');
@@ -173,16 +184,6 @@ const changelog = {
   improvements: allImprovements,
   notes: allImprovements,
 };
-
-if (
-  requireChangelog &&
-  changelog.features.length === 0 &&
-  changelog.fixes.length === 0 &&
-  changelog.notes.length === 0
-) {
-  console.error('Release notes require at least one feature, fix, or note.');
-  process.exit(1);
-}
 
 const generatedAt = new Date().toISOString();
 const releaseNotes = {

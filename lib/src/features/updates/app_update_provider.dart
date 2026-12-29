@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.88',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.88',
+    versionCode: 88,
+    runtimeVersion: '1.0.88',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-29T18:40:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added Android 13+ monochrome themed layers across all 43 adaptive app icons and upscaled all 84 alternate icon layers to 432x432 xxxhdpi',
+      ],
+      bugFixes: const [
+        'Fixed safe-zone inset on cropped launcher icons 51 and 52 and added a crisp 192x192 notification large-icon asset',
+        'Migrated all deprecated GlassCard and GlassChip usages to GlassContainer.card and GlassToggle.button with zero analyzer issues',
+        'Added deletion endpoint rate limits, verifyCloudBackup bracketing and 64 MiB cap, backup userId binding, upsertAccount clear flags, and untyped codec map safety',
+        'Gated Android-only onboarding and permission cards, checked remaining preference writes, and upgraded perf_timeline_test to real TransactionRow rendering',
+      ],
+      notes: const [
+        'Zero errors, zero warnings, and zero infos in flutter analyze; verified across Flutter, Kotlin, Firestore rules, MCP, Functions, PWA, and Screen Studio.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.87',
     platform: 'android',
     channel: 'stable',

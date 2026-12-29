@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_73_meta_zipper_wallet" />
   <foreground android:drawable="@drawable/ic_alt_fg_73_meta_zipper_wallet" />
+  <monochrome android:drawable="@drawable/ic_alt_fg_73_meta_zipper_wallet" />
 </adaptive-icon>

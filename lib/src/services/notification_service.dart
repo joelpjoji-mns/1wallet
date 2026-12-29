@@ -17,7 +17,7 @@ class NotificationService {
 
   static bool _initialized = false;
   static const androidSmallIcon = 'ic_notification';
-  static const androidLargeIcon = 'ic_launcher_foreground';
+  static const androidLargeIcon = 'ic_notification_large';
 
   /// Hook other layers (e.g. the app's router/navigator setup) can assign to
   /// receive the `route` payload carried by a tapped notification. This file

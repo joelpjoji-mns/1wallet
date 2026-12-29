@@ -298,7 +298,7 @@ class BrandFrostedPanel extends StatelessWidget {
     // shader to a solid frosted surface. This bespoke panel previously
     // ignored that signal entirely; mirror the package's behavior instead
     // of leaving a translucent panel that fights the user's chosen contrast.
-    return GlassCard(
+    return GlassContainer.card(
       margin: EdgeInsets.zero,
       padding: padding,
       shape: LiquidRoundedSuperellipse(borderRadius: radius),

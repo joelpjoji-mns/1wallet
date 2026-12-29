@@ -285,10 +285,10 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
             .read(authControllerProvider.notifier)
             .signOut(rethrowOnError: true);
       }
+      await DeletionOperation.clear();
       if (!await prefs.setBool(_pendingKey, false)) {
         throw StateError('Could not acknowledge local deletion.');
       }
-      await DeletionOperation.clear();
       _operation = null;
       if (!mounted) return false;
       state = AccountDeletionState(
@@ -301,8 +301,12 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
       );
       return true;
     } catch (error, stack) {
-      debugPrint('Account deletion did not complete: $error');
-      debugPrintStack(stackTrace: stack);
+      if (kDebugMode) {
+        debugPrint(
+          'Account deletion did not complete: ${error.runtimeType}: $error',
+        );
+        debugPrintStack(stackTrace: stack);
+      }
       if (mounted) {
         state = AccountDeletionState(
           stage: AccountDeletionStage.error,

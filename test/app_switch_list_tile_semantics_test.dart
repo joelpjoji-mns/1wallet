@@ -104,7 +104,7 @@ void main() {
       // Switches are interactive controls and use the package's own-layer
       // rendering within the surrounding glass section.
       expect(find.byType(GlassSwitch), findsOneWidget);
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
     },
   );
 

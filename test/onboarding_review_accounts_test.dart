@@ -128,7 +128,7 @@ void main() {
     expect(
       find.ancestor(
         of: accountName,
-        matching: find.byType(liquid_glass.GlassCard),
+        matching: find.byType(liquid_glass.GlassContainer),
       ),
       findsWidgets,
     );

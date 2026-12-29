@@ -152,7 +152,13 @@ Future<LedgerState> decodeBackup(
   // have secure fields wrapped for the local owner instead.
   final explicitTarget = adoptAsLocalOwner ? 'local-user' : targetUserId;
   if (source.startsWith('v2:')) {
-    final archive = await SecureKeyStore.decrypt(source, purpose: 'backup');
+    final archive = await SecureKeyStore.decrypt(
+      source,
+      userId: targetUserId == 'local-user' && !adoptAsLocalOwner
+          ? null
+          : explicitTarget,
+      purpose: 'backup',
+    );
     final ledger = await compute(decodeLedgerArchive, archive);
     return _rekeyImported(
       ledger,

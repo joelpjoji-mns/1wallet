@@ -540,13 +540,16 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                       spacing: AppSpacing.xs,
                       children: [
                         for (var i = 1; i <= 7; i++)
-                          GlassChip(
+                          GlassToggle.button(
                             label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
-                            selected: _daysOfWeek.contains(i),
-                            selectedColor: Theme.of(context)
+                            value: _daysOfWeek.contains(i),
+                            activeColor: Theme.of(context)
                                 .colorScheme
                                 .primaryContainer,
-                            onTap: () {
+                            activeForegroundColor: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
+                            onChanged: (_) {
                               setState(() {
                                 if (!_daysOfWeek.contains(i)) {
                                   if (_daysOfWeek.length < _interval) {
@@ -573,13 +576,16 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                       runSpacing: AppSpacing.xxs,
                       children: [
                         for (var i = 1; i <= 31; i++)
-                          GlassChip(
+                          GlassToggle.button(
                             label: '$i',
-                            selected: _daysOfMonth.contains(i),
-                            selectedColor: Theme.of(context)
+                            value: _daysOfMonth.contains(i),
+                            activeColor: Theme.of(context)
                                 .colorScheme
                                 .primaryContainer,
-                            onTap: () {
+                            activeForegroundColor: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
+                            onChanged: (_) {
                               setState(() {
                                 if (!_daysOfMonth.contains(i)) {
                                   if (_daysOfMonth.length < _interval) {
@@ -591,13 +597,16 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                               });
                             },
                           ),
-                        GlassChip(
+                        GlassToggle.button(
                           label: 'Last day',
-                          selected: _daysOfMonth.contains(32),
-                          selectedColor: Theme.of(context)
+                          value: _daysOfMonth.contains(32),
+                          activeColor: Theme.of(context)
                               .colorScheme
                               .primaryContainer,
-                          onTap: () {
+                          activeForegroundColor: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                          onChanged: (_) {
                             setState(() {
                               if (!_daysOfMonth.contains(32)) {
                                 if (_daysOfMonth.length < _interval) {
@@ -1243,7 +1252,7 @@ class LoanDetailView extends ConsumerWidget {
     );
 
     final headerCard = !isAmoled
-        ? GlassCard(
+        ? GlassContainer.card(
             key: const ValueKey('loanDetailHeaderCard'),
             margin: EdgeInsets.zero,
             padding: EdgeInsets.zero,

@@ -1407,7 +1407,7 @@ class SectionCard extends StatelessWidget {
 
     final isAmoled = AppSurfaces.isAmoled(context);
     if (glass && !isAmoled) {
-      return GlassCard(
+      return GlassContainer.card(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
@@ -1528,7 +1528,7 @@ class MetricTile extends StatelessWidget {
 
     final isAmoled = AppSurfaces.isAmoled(context);
     if (glass && !isAmoled) {
-      return GlassCard(
+      return GlassContainer.card(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
@@ -2311,7 +2311,7 @@ class PremiumRow extends StatelessWidget {
 
     final isAmoled = AppSurfaces.isAmoled(context);
     if (glass && !isAmoled) {
-      return GlassCard(
+      return GlassContainer.card(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
@@ -2803,7 +2803,7 @@ class AppPanel extends StatelessWidget {
           ),
         );
       }
-      return GlassCard(
+      return GlassContainer.card(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: LiquidRoundedSuperellipse(borderRadius: radius),
@@ -3902,7 +3902,7 @@ class AppSheetSurface extends StatelessWidget {
     );
 
     if (glass && !isAmoled) {
-      return GlassCard(
+      return GlassContainer.card(
         margin: EdgeInsets.zero,
         padding: EdgeInsets.zero,
         shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.lg),

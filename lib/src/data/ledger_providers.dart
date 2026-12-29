@@ -2437,7 +2437,10 @@ class LedgerController extends StateNotifier<LedgerState> {
             recurrenceDaysOfMonth: transaction.recurrenceDaysOfMonth,
             recurrenceEndDate: transaction.recurrenceEndDate,
             recurrenceLimit: transaction.recurrenceLimit,
-            repaymentStartsOn: transaction.occurredAt,
+            repaymentStartsOn: existing == null
+                ? transaction.occurredAt
+                : (loan.loanDetails!.repaymentStartsOn ??
+                      transaction.occurredAt),
           );
           accounts[loanIndex] = loan.copyWith(loanDetails: updatedDetails);
         }
@@ -2775,6 +2778,11 @@ class LedgerController extends StateNotifier<LedgerState> {
     int? dueDay,
     int? notifyDaysBeforeDue,
     String? lastPaidBillMonth,
+    bool clearCreditLimit = false,
+    bool clearStatementDay = false,
+    bool clearDueDay = false,
+    bool clearNotifyDaysBeforeDue = false,
+    bool clearLastPaidBillMonth = false,
     bool includeInTotals = true,
     bool includeInReports = true,
     bool includeInNetWorth = true,
@@ -2837,11 +2845,19 @@ class LedgerController extends StateNotifier<LedgerState> {
       accountLast4: _blankToNull(accountLast4),
       loanDetails: loanDetails ?? existing?.loanDetails,
       encryptedDetails: encryptedDetails ?? existing?.encryptedDetails,
-      creditLimit: creditLimit ?? existing?.creditLimit,
-      statementDay: statementDay ?? existing?.statementDay,
-      dueDay: dueDay ?? existing?.dueDay,
-      notifyDaysBeforeDue: notifyDaysBeforeDue ?? existing?.notifyDaysBeforeDue,
-      lastPaidBillMonth: lastPaidBillMonth ?? existing?.lastPaidBillMonth,
+      creditLimit: clearCreditLimit
+          ? null
+          : (creditLimit ?? existing?.creditLimit),
+      statementDay: clearStatementDay
+          ? null
+          : (statementDay ?? existing?.statementDay),
+      dueDay: clearDueDay ? null : (dueDay ?? existing?.dueDay),
+      notifyDaysBeforeDue: clearNotifyDaysBeforeDue
+          ? null
+          : (notifyDaysBeforeDue ?? existing?.notifyDaysBeforeDue),
+      lastPaidBillMonth: clearLastPaidBillMonth
+          ? null
+          : (lastPaidBillMonth ?? existing?.lastPaidBillMonth),
       includeInTotals: includeInTotals,
       includeInReports: includeInReports,
       includeInNetWorth: includeInNetWorth,

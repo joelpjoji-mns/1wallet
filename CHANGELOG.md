@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.88] - 2026-12-29
+
+### Added
+- **Adaptive & Monochrome App Icons (`P2-26`, `P1-18`)**: Upscaled all 84 `ic_alt_{bg,fg}_*.png` alternate launcher layers from `288×288` to `432×432` xxxhdpi with safe-zone insets on `51_crop_w_diagonal` and `52_crop_1_corner`, added `<monochrome>` Android 13+ themed layers to all 43 `mipmap-anydpi-v26/*.xml` icons, and generated static `192×192` `ic_notification_large.png` wired into `NotificationService.androidLargeIcon`.
+
+### Fixed
+- **Zero-Info `GlassCard` / `GlassChip` Migration (`P3-13`)**: Migrated all 12 `GlassCard` usages to `GlassContainer.card` (and updated 11 test files to `GlassContainer`) and all 6 `GlassChip` usages to `GlassToggle.button`, resolving all 38 deprecation infos from `flutter analyze`.
+- **Remaining P1/P2/P3 Hardening**: Fixed untyped map decoding for `openingBalances` and `futureGenerationRules` in `ledger_codec.dart`; added explicit clear flags (`clearCreditLimit`, `clearStatementDay`, `clearDueDay`, `clearNotifyDaysBeforeDue`, `clearLastPaidBillMonth`) in `upsertAccount`; prevented `loan_repayment` edits from overwriting `repaymentStartsOn`; added `userId` binding in `backup_codec.decodeBackup`; bracketed `verifyCloudBackup` against concurrent cloud writes with a `64 MiB` uncompressed cap and safe integer sorting; added `deletionRateLimiter` to `requestAccountDeletion` and `accountDeletionStatus` in `firebase/functions/src/index.ts`; gated Android-only SMS/Notification cards in `onboarding_screen.dart` and `device_permissions_screen.dart`; checked `copyCompletion` writes and gated deletion failure stacks behind `kDebugMode`; moved `DeletionOperation.clear()` ahead of `_pendingKey = false`; enforced `--require-changelog` before boilerplate fallback in `scripts/mobile-release-notes.mjs`; upgraded `integration_test/perf_timeline_test.dart` to benchmark real `TransactionRow` rendering; and removed the `totalFindings > 0` trap in `test/liquid_glass_components_audit_test.dart`.
+
+---
+
 ## [1.0.87] - 2026-12-29
 
 ### Fixed

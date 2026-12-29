@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_87_mix_iso_fan_wallet" />
   <foreground android:drawable="@drawable/ic_alt_fg_87_mix_iso_fan_wallet" />
+  <monochrome android:drawable="@drawable/ic_alt_fg_87_mix_iso_fan_wallet" />
 </adaptive-icon>

@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@drawable/ic_alt_bg_30_flow_w_monochrome_split" />
   <foreground android:drawable="@drawable/ic_alt_fg_30_flow_w_monochrome_split" />
+  <monochrome android:drawable="@drawable/ic_alt_fg_30_flow_w_monochrome_split" />
 </adaptive-icon>

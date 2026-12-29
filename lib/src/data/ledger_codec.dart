@@ -363,10 +363,7 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
       ),
     ),
     futureGenerationRules: json['futureGenerationRules'] != null
-        ? (json['futureGenerationRules'] as List)
-              .whereType<Map<String, dynamic>>()
-              .map(_ruleFromJson)
-              .toList()
+        ? _list(json['futureGenerationRules']).map(_ruleFromJson).toList()
         : null,
     glassFinish: json['glassFinish'] != null
         ? AppGlassFinish.fromString(
@@ -655,17 +652,14 @@ Account _accountFromJson(Map<String, dynamic> json) {
       json['openingBalance'],
       fallback: Money(amountMinor: 0, currency: currency),
     ),
-    openingBalances:
-        (json['openingBalances'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map(
-              (m) => _moneyFromJson(
-                m,
-                fallback: Money(amountMinor: 0, currency: currency),
-              ),
-            )
-            .toList() ??
-        const [],
+    openingBalances: _list(json['openingBalances'])
+        .map(
+          (m) => _moneyFromJson(
+            m,
+            fallback: Money(amountMinor: 0, currency: currency),
+          ),
+        )
+        .toList(),
     color: _color(json['color']),
     institution: _nullableString(json['institution']),
     groupName: _nullableString(json['groupName']),

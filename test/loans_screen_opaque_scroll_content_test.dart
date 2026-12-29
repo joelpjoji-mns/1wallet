@@ -129,7 +129,7 @@ void main() {
 
     final glassInsideCard = find.descendant(
       of: cardFinder.first,
-      matching: find.byType(GlassCard),
+      matching: find.byType(GlassContainer),
     );
     expect(glassInsideCard, findsOneWidget);
   });
@@ -182,6 +182,6 @@ void main() {
     final headerFinder = find.byKey(const ValueKey('loanDetailHeaderCard'));
     expect(headerFinder, findsOneWidget);
 
-    expect(tester.widget(headerFinder), isA<GlassCard>());
+    expect(tester.widget(headerFinder), isA<GlassContainer>());
   });
 }

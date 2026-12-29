@@ -1,0 +1,3 @@
+- Added Android 13+ monochrome themed layers across all 43 adaptive app icons and upscaled all 84 alternate icon layers to 432x432 xxxhdpi
+- Fixed safe-zone inset on cropped launcher icons 51 and 52 and added a crisp 192x192 notification large-icon asset
+- Migrated all deprecated GlassCard and GlassChip usages to GlassContainer.card and GlassToggle.button with zero analyzer issues

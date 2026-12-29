@@ -26,7 +26,7 @@ void main() {
         // Dense scrolling lists (accounts/categories/currencies/etc.) render
         // many PremiumRow instances at once, so the default surface must not
         // pull in the package's refractive GlassCard shader per row.
-        expect(find.byType(GlassCard), findsNothing);
+        expect(find.byType(GlassContainer), findsNothing);
         expect(find.byType(BackdropFilter), findsNothing);
 
         final container = tester.widget<Container>(
@@ -60,7 +60,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
     });
   });
 }

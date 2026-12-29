@@ -109,7 +109,10 @@ void main() {
         final dialogFinder = find.byType(Dialog);
         expect(dialogFinder, findsOneWidget);
         expect(
-          find.descendant(of: dialogFinder, matching: find.byType(GlassCard)),
+          find.descendant(
+            of: dialogFinder,
+            matching: find.byType(GlassContainer),
+          ),
           findsNothing,
         );
       },

@@ -28,7 +28,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(GlassCard), findsOneWidget);
+    expect(find.byType(GlassContainer), findsOneWidget);
 
     // The card content still renders.
     expect(find.text('Net worth'), findsOneWidget);
@@ -53,7 +53,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(GlassCard), findsOneWidget);
+    expect(find.byType(GlassContainer), findsOneWidget);
     expect(find.text('dashboard body'), findsOneWidget);
 
     await tester.tap(find.byType(DashboardCard));

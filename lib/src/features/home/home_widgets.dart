@@ -3692,7 +3692,7 @@ class DashboardCard extends StatelessWidget {
       );
     }
 
-    return GlassCard(
+    return GlassContainer.card(
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.all(AppSpacing.lg),
       shape: const LiquidRoundedSuperellipse(borderRadius: AppRadii.md),
