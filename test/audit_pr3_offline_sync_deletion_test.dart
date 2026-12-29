@@ -37,6 +37,26 @@ class _FailingWritePrefsStore extends SharedPreferencesStorePlatform {
   }
 }
 
+class _FailingDeleteFile implements File {
+  _FailingDeleteFile(this._delegate);
+
+  final File _delegate;
+
+  @override
+  String get path => _delegate.path;
+
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    throw FileSystemException('Simulated delete failure', _delegate.path);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -71,19 +91,22 @@ void main() {
     test('P0-07: LedgerRepository.clear() leaves SharedPreferences untouched if file delete fails', () async {
       final tempDir = await Directory.systemTemp.createTemp('1w_pr3_clear_');
       addTearDown(() => tempDir.delete(recursive: true));
-      final lockedFile = File('${tempDir.path}/ledger.json');
-      await lockedFile.writeAsString('{"keep":true}');
-      final handle = await lockedFile.open(mode: FileMode.write);
-      addTearDown(() => handle.close());
+      final target = File('${tempDir.path}/ledger.json');
+      await target.writeAsString('{"keep":true}');
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('one_wallet_flutter.ledger.v1', '{"keep":true}');
 
-      final repo = LedgerRepository(localFile: () async => lockedFile);
+      // Use an injectable failing File so delete() fails deterministically on
+      // POSIX (Linux/macOS) as well as Windows, where open handles still unlink.
+      final repo = LedgerRepository(
+        localFile: () async => _FailingDeleteFile(target),
+      );
       await expectLater(
         () => repo.clear(),
         throwsA(isA<FileSystemException>()),
       );
       expect(prefs.getString('one_wallet_flutter.ledger.v1'), '{"keep":true}');
+      expect(await target.exists(), isTrue);
     });
 
     test(
