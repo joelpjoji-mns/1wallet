@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.90] - 2026-12-30
+
+### Added
+- **Capture Queue Cap, Synced Widget Outlines & Backup Guards (`F-26`, `F-28`, `F-30`, `F-31`, `F-33`)**: Capped SQLite `entries` at `2,000` rows in `CaptureQueue.kt` (pruning oldest non-pending/non-unassigned rows first); synced AMOLED widget surface, outline, and clamped `outlineThickness` (`0.0–3.0`) in `WalletWidgetProvider.kt`; added iterative string-aware `ensureSupportedJsonNestingDepth` (max depth `64`) before backup/archive `jsonDecode`; added `npm-audit` production dependency job to `.github/workflows/security-scan.yml`; added repo-wide regression suites (`test/p0_p1_audit_regressions_test.dart`, `test/p2_p3_audit_regressions_test.dart`, `P0P1AuditRegressionsTest.kt`, `P2P3AuditRegressionsTest.kt`).
+
+### Fixed
+- **P0/P1 Deep Audit Hardening (`F-01`–`F-23`)**: Hardened atomic ledger persistence with optimistic publish + explicit rollback on `save()` failure (preventing ghost edits while preserving rapid double-tap guards); skipped soft-deleted accounts in `fixStaleScheduledTransactions`; fixed multi-currency FX math, European decimals, statement/CSV/capture parsing (`KWD`/`CNY`/keyword bounds), offline-to-Google upgrade rollback, deletion recovery, MCP/PWA currency and cash counter-leg parity, and Android notification/battery handling (`checkBatteryOptimizationExemption` read-only guard).
+- **P2/P3 Deep Audit Hardening (`F-24`–`F-35` + lease race)**: Gated `MainActivity.extractRoute` fallback routing strictly inside `onewallet` scheme; downscaled `getAppIcon` bitmaps to max `96×96` px; moved update notification ID from `99999` to `200001`; fixed `WalletWidgetConfigActivity` palette loading (`HomeWidgetPlugin` `native_widgets_v2`) and radio button null-safety; used `router.go` for `/` and `/?tab=...`; stopped granting `_authPromptGrace` during `AppLockController.disable()`, cleared snackbars when locking/backgrounding, and failed closed in `startup_state.dart` when `SharedPreferences` throws prior to ownership verification; gated hardcoded legacy key decryption behind `allowLegacyMigration: true`; adapted accent foreground contrast in `glass_effect_screen.dart`, `theme_mode_screen.dart`, and `app_kit.dart` and switched PWA cashflow colors to CSS variables; documented internal optics calibration constants; removed duplicate `Slider` `Semantics` values and enforced `48dp` tap targets on `_PresetChip` and Month start day; escaped Java `.properties` chars and scrubbed signing secrets in `if: always()` in `play-store-publish.yml`; tightened `_int`/`_nullableInt`/`AutomationRule.fromJson` to reject fractional/non-finite floats, aligned PWA `isPastLoan` (`lent` requires `principalMinor > 0`), updated `errorBuilder` theme color, wrapped `handlers.ts` deletion lease releases in lease-checked transactions, and replaced silent empty catch blocks with explicit diagnostics.
+
+---
+
 ## [1.0.89] - 2026-12-29
 
 ### Added
