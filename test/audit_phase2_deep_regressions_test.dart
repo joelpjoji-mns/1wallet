@@ -309,5 +309,19 @@ Opening Balance: KWD 100.500
       }
       expect(violations, isEmpty, reason: violations.join('\n'));
     });
+
+    test('every workflow invoking gradlew :app: ensures android/app/google-services.json exists', () {
+      final violations = <String>[];
+      for (final entity in Directory('.github/workflows').listSync()) {
+        if (entity is! File || !entity.path.endsWith('.yml')) continue;
+        final content = entity.readAsStringSync();
+        if (content.contains('gradlew') &&
+            content.contains(':app:') &&
+            !content.contains('android/app/google-services.json')) {
+          violations.add(entity.path);
+        }
+      }
+      expect(violations, isEmpty, reason: violations.join(', '));
+    });
   });
 }

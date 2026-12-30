@@ -74,5 +74,39 @@ jobs:
       - name: Run Full Flutter Test Suite
         run: flutter test
 
+      - name: Ensure google-services.json for Android unit tests
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d -i > android/app/google-services.json
+          elif [ ! -f android/app/google-services.json ]; then
+            cat > android/app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "dummy-ci-project",
+              "storage_bucket": "dummy-ci-project.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.joelpjoji.one.wallet"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "dummy-ci-api-key" }],
+                "services": {
+                  "appinvite_service": { "other_platform_oauth_client": [] }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Run Android Kotlin Unit Tests
         run: bash android/gradlew -p android :app:testDebugUnitTest

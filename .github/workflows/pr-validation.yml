@@ -58,6 +58,36 @@ jobs:
       - name: Run Tests
         run: flutter test
 
+      - name: Ensure dummy google-services.json for Android tests
+        run: |
+          if [ ! -f android/app/google-services.json ]; then
+            cat > android/app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "dummy-ci-project",
+              "storage_bucket": "dummy-ci-project.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.joelpjoji.one.wallet"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "dummy-ci-api-key" }],
+                "services": {
+                  "appinvite_service": { "other_platform_oauth_client": [] }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Android queue tests and debug build
         run: bash android/gradlew -p android :app:testDebugUnitTest :app:assembleDebug
 
