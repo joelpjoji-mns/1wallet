@@ -21,8 +21,12 @@ import {
   decodeChunkedSnapshot,
   decodeSnapshot,
   encodeChunkedSnapshot,
+  existingLoanEmi,
   formatMoney,
   hasWriteConflict,
+  isPastLoan,
+  loanOutstandingMinor,
+  loanRepaidMinor,
   nextCloudRevision,
 } from "../lib/wallet-snapshot.js";
 import {
@@ -398,6 +402,9 @@ test("MCP JSON-RPC read tools, resource reads, and read-only guard on write tool
   );
   assert.equal(initRes.result.protocolVersion, "2025-03-26");
   assert.equal(initRes.result.serverInfo.name, "1wallet-mcp");
+  // SEC-8: serverInfo.version comes from this package, never a stale literal.
+  const fnPkg = JSON.parse((await import("node:fs")).readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(initRes.result.serverInfo.version, fnPkg.version);
 
   // notifications/initialized returns null (202 Accepted)
   const notifRes = await handleJsonRpcMessage(
@@ -2211,4 +2218,105 @@ test("BDD: H2 zero-amount adjustment merge, M4 planned payment duplicate guard, 
     `Expected positive fxRate, got ${repay.repayment.fxRate}`,
   );
   assert.equal(Math.round(repay.repayment.fxRate * 100) / 100, 83);
+});
+
+test("record_loan_repayment on a lent loan moves the receivable toward zero", () => {
+  const base = sampleSnapshot();
+  const snapshot = {
+    ...base,
+    transactions: [],
+    accounts: [
+      ...base.accounts,
+      {
+        ...base.accounts[1],
+        id: "acc-lent",
+        name: "Loan to Sam",
+        openingBalance: { amountMinor: 50000, currency: "USD" },
+        loanDetails: {
+          ...base.accounts[1].loanDetails,
+          loanKind: "lent",
+          principal: { amountMinor: 50000, currency: "USD" },
+        },
+      },
+    ],
+  };
+  const before = accountBalanceMap(snapshot);
+  const { nextSnapshot, repayment } = applyRecordLoanRepayment(snapshot, {
+    loanAccountId: "acc-lent",
+    sourceAccountId: "acc-bank",
+    amountMinor: 20000,
+  });
+  const after = accountBalanceMap(nextSnapshot);
+  assert.equal(after.get("acc-lent").amountMinor, 30000);
+  assert.equal(
+    after.get("acc-bank").amountMinor,
+    before.get("acc-bank").amountMinor + 20000,
+  );
+  assert.equal(repayment.type, "transfer");
+  assert.equal(repayment.accountId, "acc-lent");
+  assert.equal(repayment.counterAccountId, "acc-bank");
+  assert.equal(isPastLoan(nextSnapshot, nextSnapshot.accounts[3]), false);
+  const lentLoan = nextSnapshot.accounts[3];
+  assert.equal(loanRepaidMinor(nextSnapshot, lentLoan), 20000);
+  assert.equal(loanOutstandingMinor(lentLoan, after), 30000);
+
+  const planned = {
+    ...nextSnapshot,
+    transactions: [
+      ...nextSnapshot.transactions,
+      {
+        ...repayment,
+        id: "tx-lent-plan",
+        status: "scheduled",
+        occurredAt: new Date(Date.now() + 86_400_000).toISOString(),
+        recurrenceFrequency: "monthly",
+      },
+    ],
+  };
+  assert.equal(existingLoanEmi(planned, "acc-lent")?.id, "tx-lent-plan");
+
+  const settled = applyRecordLoanRepayment(nextSnapshot, {
+    loanAccountId: "acc-lent",
+    sourceAccountId: "acc-bank",
+    amountMinor: 30000,
+  }).nextSnapshot;
+  assert.equal(accountBalanceMap(settled).get("acc-lent").amountMinor, 0);
+  assert.equal(isPastLoan(settled, settled.accounts[3]), true);
+  const settledPlan = {
+    ...settled,
+    transactions: [...settled.transactions, planned.transactions.at(-1)],
+  };
+  assert.equal(existingLoanEmi(settledPlan, "acc-lent"), null);
+
+  // Borrowed loans keep paying into the loan.
+  const borrowed = applyRecordLoanRepayment(snapshot, {
+    loanAccountId: "acc-loan",
+    sourceAccountId: "acc-bank",
+    amountMinor: 35000,
+  });
+  assert.equal(borrowed.repayment.type, "loan_repayment");
+  assert.equal(
+    accountBalanceMap(borrowed.nextSnapshot).get("acc-loan").amountMinor,
+    -1200000 + 35000,
+  );
+});
+
+test("LED-14: create_account accepts exactly the loanKind values its input schema advertises", async () => {
+  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
+  const { applyCreateAccount } = await import("../lib/wallet-snapshot.js");
+  const advertised = MCP_TOOLS.find((t) => t.name === "create_account").inputSchema.properties.loanKind.enum;
+  const accepted = ["borrowed", "lent", "loan", "overdraft", "receivable"].filter((loanKind) => {
+    try {
+      applyCreateAccount(sampleSnapshot(), { name: `L ${loanKind}`, type: "loan", currency: "USD", openingBalanceMinor: 1000, loanKind });
+      return true;
+    } catch (error) {
+      if (error instanceof WalletValidationError && error.code === "invalid_loan_kind") return false;
+      throw error;
+    }
+  });
+  assert.deepEqual(accepted, advertised);
+  const lent = applyCreateAccount(sampleSnapshot(), { name: "To Sam", type: "loan", currency: "USD", openingBalanceMinor: 1000, loanKind: "lent" });
+  assert.equal(lent.created.openingBalance.amountMinor, 1000);
+  const borrowed = applyCreateAccount(sampleSnapshot(), { name: "Car", type: "overdraft", currency: "USD", openingBalanceMinor: 1000, loanKind: "borrowed" });
+  assert.equal(borrowed.created.openingBalance.amountMinor, -1000);
 });

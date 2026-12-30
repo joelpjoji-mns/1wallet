@@ -8,15 +8,11 @@ import 'package:one_wallet_flutter/src/data/ledger_archive.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
-import 'package:one_wallet_flutter/src/imports/pdf_text_extractor.dart';
-import 'package:one_wallet_flutter/src/imports/statement_parser.dart';
 import 'package:one_wallet_flutter/src/imports/wallet_csv_parser.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/utils/date_range_utils.dart';
 import 'package:one_wallet_flutter/src/widgets/privacy_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'dart:typed_data';
 
 import 'test_harness.dart';
 
@@ -115,14 +111,6 @@ void main() {
       },
     );
 
-    test(
-      'extractTextFromPdf rejects payloads exceeding 25 MiB cap (F-104)',
-      () {
-        final oversized = Uint8List(maximumPdfBytes + 1);
-        expect(() => extractTextFromPdf(oversized), throwsFormatException);
-      },
-    );
-
     test('web/index.html has exactly one viewport meta tag (F-104)', () {
       final html = File('web/index.html').readAsStringSync();
       final count = RegExp(r'name="viewport"').allMatches(html).length;
@@ -156,26 +144,6 @@ void main() {
       expect(parsed.rows[2].type, 'adjustment');
       expect(parsed.rows[2].amount.amountMinor, -5000);
       expect(parsed.rows[3].occurredAt, isNull);
-    });
-
-    test('statement parser supports JPY 0-decimal and KWD 3-decimal amounts (F-24)', () {
-      const jpyStatement = '''
-JPY Statement 2026
-Opening Balance: ¥10,000
-01/03/2026 Tokyo Cafe 1,250 DR
-02/03/2026 Salary 50,000 CR
-''';
-      final jpy = parseStatement(jpyStatement, defaultCurrency: 'JPY');
-      expect(jpy.detectedCurrency, 'JPY');
-      expect(jpy.rows.any((r) => r.amount.amountMinor == 1250), isTrue);
-
-      const kwdStatement = '''
-KWD Statement 2026
-Opening Balance: KWD 100.500
-01/03/2026 Coffee Shop 12.250 DR
-''';
-      final kwd = parseStatement(kwdStatement, defaultCurrency: 'KWD');
-      expect(kwd.rows.any((r) => r.amount.amountMinor == 12250), isTrue);
     });
 
     test('formatCompactMoney never prints -0 (F-100)', () {
@@ -319,6 +287,69 @@ Opening Balance: KWD 100.500
             content.contains(':app:') &&
             !content.contains('android/app/google-services.json')) {
           violations.add(entity.path);
+        }
+      }
+      expect(violations, isEmpty, reason: violations.join(', '));
+    });
+
+    test('every workflow gating pull requests into main also runs on pushes to main (CI-2)', () {
+      List<String> block(List<String> lines, int start, int indent) {
+        final out = <String>[];
+        for (var i = start + 1; i < lines.length; i++) {
+          final line = lines[i];
+          final trimmed = line.trimLeft();
+          if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+          if (line.length - trimmed.length <= indent) break;
+          out.add(line);
+        }
+        return out;
+      }
+
+      List<String> child(List<String> parent, String key) {
+        final index = parent.indexWhere(
+          (line) => RegExp('^\\s{2}$key:').hasMatch(line),
+        );
+        return index < 0 ? const [] : block(parent, index, 2);
+      }
+
+      final violations = <String>[];
+      for (final entity in Directory('.github/workflows').listSync()) {
+        if (entity is! File || !entity.path.endsWith('.yml')) continue;
+        final lines = entity.readAsLinesSync();
+        final onIndex = lines.indexWhere((line) => line.startsWith('on:'));
+        if (onIndex < 0) continue;
+        final triggers = block(lines, onIndex, 0);
+        final pullRequest = child(triggers, 'pull_request');
+        final gatesMain =
+            triggers.any(
+              (line) => RegExp(r'^\s{2}pull_request:').hasMatch(line),
+            ) &&
+            (pullRequest.isEmpty ||
+                pullRequest.any((line) => RegExp(r'\bmain\b').hasMatch(line)));
+        if (!gatesMain) continue;
+        final push = child(triggers, 'push');
+        final pushesMain =
+            triggers.any((line) => RegExp(r'^\s{2}push:').hasMatch(line)) &&
+            (push.isEmpty ||
+                push.any((line) => RegExp(r'\bmain\b').hasMatch(line)));
+        if (!pushesMain) violations.add(entity.path);
+      }
+      expect(violations, isEmpty, reason: violations.join(', '));
+    });
+
+    test('Play-restricted SMS permission is only requested through its dedicated opt-in helper (AND-12)', () {
+      final violations = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final normalized = entity.path.replaceAll(r'\', '/');
+        if (normalized.endsWith(
+          'lib/src/features/capture/sms_inbox_reader.dart',
+        )) {
+          continue;
+        }
+        final source = entity.readAsStringSync();
+        if (RegExp(r'Permission\.sms\b').hasMatch(source)) {
+          violations.add(normalized);
         }
       }
       expect(violations, isEmpty, reason: violations.join(', '));

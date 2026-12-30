@@ -258,13 +258,11 @@ class _TagRow extends StatelessWidget {
           IconButton(
             tooltip: 'Rename $tag',
             icon: const Icon(Icons.edit_outlined),
-            visualDensity: VisualDensity.compact,
             onPressed: onEdit,
           ),
           IconButton(
             tooltip: 'Delete $tag',
             icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
-            visualDensity: VisualDensity.compact,
             onPressed: onDelete,
           ),
         ],

@@ -419,7 +419,7 @@ test("balance math matches Dart ledger_selectors for fee, interest, cashback, ar
   assert.ok(summary.recentFlow.expenseMinor > 100000);
 });
 
-test("BDD: Both mcp-host and firebase/functions enforce engines.node >=24, CJS-safe jose (<6), jwks-rsa@3.2.2, and valid main/start targets", () => {
+test("BDD: mcp-host and firebase/functions require Node 24+, functions pin an exact Firebase runtime major, CJS-safe jose (<6), jwks-rsa@3.2.2, and valid main/start targets", () => {
   const packages = [
     { label: "mcp-host", dir: resolve(".") },
     { label: "firebase/functions", dir: resolve("..", "firebase", "functions") },
@@ -433,6 +433,14 @@ test("BDD: Both mcp-host and firebase/functions enforce engines.node >=24, CJS-s
     const major = Number(match[1]);
     assert.ok(major >= 24, `${label} engines.node '${engine}' must be >=24`);
     assert.ok(!/^22(\.|$|x)/i.test(engine), `${label} engines.node must not pin Node 22.x`);
+    if (label === "firebase/functions") {
+      // firebase-tools maps engines.node straight to a runtime id
+      // (`nodejs${engines.node}`), so a range such as ">=24" fails deploy and
+      // the emulator with "not a supported version". Only a bare major works.
+      assert.match(engine, /^\d+$/, `${label} engines.node '${engine}' must be a bare major such as "24"`);
+      const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8"));
+      assert.equal(lock.packages?.[""]?.engines?.node, engine, `${label}/package-lock.json engines.node must match package.json`);
+    }
     assert.equal(pkg.overrides?.["jwks-rsa"], "3.2.2", `${label} must pin jwks-rsa override to 3.2.2`);
     // lib/ is gitignored build output. mcp-host builds itself before its
     // tests, but firebase/functions may not be built yet when this runs
@@ -1010,16 +1018,147 @@ test("F-11: wallet-snapshot respects currency boundaries, negative income sign, 
   assert.equal(loanRepaidMinor(snapshot, snapshot.accounts[2]), 0);
 });
 
-test("handlers.ts releases deletion job lease only inside a lease-checked transaction", () => {
-  const handlersSrc = readFileSync(new URL("../src/handlers.ts", import.meta.url), "utf8");
-  const releases = handlersSrc.match(/leaseUntil:\s*Timestamp\.fromMillis\(0\)/g) ?? [];
-  assert.equal(releases.length, 2, "expected success-path and failure-path lease releases");
-  assert.match(
-    handlersSrc,
-    /runTransaction\(async \(transaction\) => \{[\s\S]*?if \(snap\.get\("lease"\) === lease\) \{[\s\S]*?leaseUntil:\s*Timestamp\.fromMillis\(0\)/,
+function fakeDeletionAdmin({ authTime, deleteUser, afterTransaction } = {}) {
+  const docs = new Map();
+  const db = {
+    collection: (name) => ({
+      doc: (id) => ({ path: `${name}/${id}` }),
+      where: () => ({ get: async () => ({ empty: true, docs: [] }) }),
+    }),
+    runTransaction: async (fn) => {
+      const result = await fn({
+        get: async (ref) => ({ exists: docs.has(ref.path), get: (key) => docs.get(ref.path)?.[key] }),
+        create: (ref, data) => docs.set(ref.path, { ...data }),
+        update: (ref, data) => docs.set(ref.path, { ...docs.get(ref.path), ...data }),
+      });
+      afterTransaction?.(docs.get("accountDeletionJobs/deleter"));
+      return result;
+    },
+    recursiveDelete: async () => {},
+  };
+  const auth = {
+    verifyIdToken: async () => ({ uid: "deleter", ...(authTime === undefined ? {} : { auth_time: authTime }) }),
+    deleteUser: deleteUser ?? (async () => {}),
+  };
+  return { job: () => docs.get("accountDeletionJobs/deleter"), admin: { app: {}, auth, db } };
+}
+
+async function requestDeletionWith(fake, ip) {
+  const { setFirebaseAdminForTest } = await import("../lib/src/firebase-app.js");
+  setFirebaseAdminForTest(fake.admin);
+  try {
+    const req = Readable.from([JSON.stringify({ receipt: "b".repeat(43) })]);
+    req.method = "POST";
+    req.url = "/requestAccountDeletion";
+    req.headers = { authorization: "Bearer id-token", "x-forwarded-for": ip };
+    const res = createMockRes();
+    await handleRequestAccountDeletionHttp(req, res);
+    return { status: res.statusCode, body: JSON.parse(res.getBody() || "{}") };
+  } finally {
+    setFirebaseAdminForTest(null);
+  }
+}
+
+test("SEC-3/SEC-4/SEC-11: the deletion handler requires auth_time, releases only its own lease, and expires completed jobs", async () => {
+  const { Timestamp } = await import("firebase-admin/firestore");
+  resetRateLimitersForTest();
+  const recent = () => Date.now() / 1000 - 5;
+
+  // SEC-4: an ID token without auth_time is not a recent sign-in.
+  const noAuthTime = fakeDeletionAdmin();
+  assert.deepEqual(await requestDeletionWith(noAuthTime, "203.0.113.1"), {
+    status: 401,
+    body: { error: "recent-authentication-required" },
+  });
+  assert.equal(noAuthTime.job(), undefined);
+
+  // Owner, success path: lease released and job expires ~30 days later.
+  const owner = fakeDeletionAdmin({ authTime: recent() });
+  assert.equal((await requestDeletionWith(owner, "203.0.113.2")).status, 202);
+  assert.equal(owner.job().status, "complete");
+  assert.equal(owner.job().leaseUntil.toMillis(), 0);
+  assert.equal(owner.job().lastErrorCode, null);
+  assert.ok(Math.abs(owner.job().expireAt.toMillis() - (Date.now() + 30 * 24 * 60 * 60 * 1000)) < 60_000);
+
+  // Success path, lease taken over after completion: the newer lease is left intact.
+  const stolenUntil = Timestamp.fromMillis(Date.now() + 600_000);
+  const steal = (job) => {
+    job.lease = "other-worker";
+    job.leaseUntil = stolenUntil;
+  };
+  const lateSteal = fakeDeletionAdmin({
+    authTime: recent(),
+    afterTransaction: (job) => job?.status === "complete" && job.lease !== "other-worker" && steal(job),
+  });
+  assert.equal((await requestDeletionWith(lateSteal, "203.0.113.3")).status, 202);
+  assert.equal(lateSteal.job().lease, "other-worker");
+  assert.equal(lateSteal.job().leaseUntil, stolenUntil);
+
+  // Failure path, lease taken over mid-run: neither the failed stage nor the release touch it.
+  const midSteal = fakeDeletionAdmin({
+    authTime: recent(),
+    afterTransaction: (job) => job?.status === "auth" && job.lease !== "other-worker" && steal(job),
+  });
+  assert.equal((await requestDeletionWith(midSteal, "203.0.113.4")).status, 503);
+  assert.equal(midSteal.job().status, "auth");
+  assert.equal(midSteal.job().leaseUntil, stolenUntil);
+  assert.equal(midSteal.job().lastErrorCode, undefined);
+
+  // Owner, failure path: the job is marked failed and its own lease released.
+  const failing = fakeDeletionAdmin({
+    authTime: recent(),
+    deleteUser: async () => {
+      throw new Error("boom");
+    },
+  });
+  assert.equal((await requestDeletionWith(failing, "203.0.113.5")).status, 503);
+  assert.equal(failing.job().status, "failed");
+  assert.equal(failing.job().leaseUntil.toMillis(), 0);
+  assert.equal(failing.job().lastErrorCode, "worker-failed");
+  assert.equal(failing.job().expireAt, undefined);
+});
+
+test("SEC-8: MCP initialize reports the mcp-host package version", async () => {
+  const { handleJsonRpcMessage } = await import("../lib/src/mcp-server.js");
+  const res = await handleJsonRpcMessage(
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    { readWallet: async () => ({ hasCloudBackup: false, snapshot: null, meta: {} }) },
+    { token: { id: "t", uid: "u", scope: "read", expiresAtMs: null } },
   );
-  assert.match(
-    handlersSrc,
-    /runTransaction\(async \(transaction\) => \{[\s\S]*?if \(snap\.get\("lease"\) === ownedLease\) \{[\s\S]*?leaseUntil:\s*Timestamp\.fromMillis\(0\)/,
-  );
+  const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
+  assert.equal(res.result.serverInfo.version, pkg.version);
+});
+test("MCP planned payments keep their month-end anchor after a short month (Flutter parity)", async () => {
+  const { applyRecordPlannedPaymentOccurrence } = await import("../lib/src/wallet-snapshot.js");
+  const dueDates = (occurredAt, recurrenceFrequency, count) => {
+    let snapshot = decodeSnapshot({
+      preferences: { baseCurrency: "USD", displayCurrency: "USD" },
+      accounts: [
+        { id: "chk", name: "Checking", type: "bank", currency: "USD", openingBalance: { amountMinor: 0, currency: "USD" } },
+        { id: "sav", name: "Savings", type: "bank", currency: "USD", openingBalance: { amountMinor: 0, currency: "USD" } },
+      ],
+      transactions: [{
+        id: "plan",
+        type: "transfer",
+        status: "scheduled",
+        accountId: "chk",
+        counterAccountId: "sav",
+        amount: { amountMinor: 1000, currency: "USD" },
+        baseAmount: { amountMinor: 1000, currency: "USD" },
+        occurredAt,
+        recurrenceFrequency,
+        recurrenceInterval: 1,
+      }],
+    });
+    const dues = [];
+    for (let i = 0; i < count; i++) {
+      const result = applyRecordPlannedPaymentOccurrence(snapshot, { planId: "plan" });
+      snapshot = result.nextSnapshot;
+      dues.push(result.plan.occurredAt.slice(0, 10));
+    }
+    return dues;
+  };
+  assert.deepEqual(dueDates("2027-01-31T09:00:00.000Z", "monthly", 4), ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]);
+  assert.deepEqual(dueDates("2028-02-29T09:00:00.000Z", "yearly", 4), ["2029-02-28", "2030-02-28", "2031-02-28", "2032-02-29"]);
+  assert.deepEqual(dueDates("2027-01-15T09:00:00.000Z", "monthly", 2), ["2027-02-15", "2027-03-15"]);
 });

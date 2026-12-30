@@ -70,13 +70,19 @@ ParsedTransactionMessage parseTransactionMessage(
   }
 
   final normalized = text.toLowerCase();
-  final currency = _detectCurrency(text) ?? fallbackCurrency;
-  final amountMinor = _extractAmountMinor(text, currency: currency);
+  final extractedAmount = _extractAmount(
+    text,
+    fallbackCurrency: fallbackCurrency,
+  );
+  final amountMinor = extractedAmount?.minor;
   final matchedTrigger = _findMatchingWord(normalized, triggerWords);
-  final parsedAmount = amountMinor == null
+  final parsedAmount = extractedAmount == null
       ? null
-      : Money(amountMinor: amountMinor, currency: currency);
-  final transactionType = _detectTransactionType(normalized);
+      : Money(
+          amountMinor: extractedAmount.minor,
+          currency: extractedAmount.currency,
+        );
+  final transactionType = _detectTransactionType(text);
   final institutionName = _detectInstitution(
     normalized,
     sender: sender,
@@ -94,7 +100,7 @@ ParsedTransactionMessage parseTransactionMessage(
 
   // 1. Reject anything matching an ignore word (OTP, promo, reminder,
   //    request, failure, ...) even if it also looks transactional.
-  final matchedIgnore = _findMatchingWord(normalized, ignoreWords);
+  final matchedIgnore = findMatchingIgnoreWord(normalized, ignoreWords);
   if (matchedIgnore != null) {
     return ParsedTransactionMessage(
       rawText: text,
@@ -194,6 +200,26 @@ String? _findMatchingWord(String normalizedText, List<String> words) {
   }
   return null;
 }
+
+/// Transaction phrases that contain a promo ignore word ("sale"). They are
+/// blanked before ignore matching so a "point of sale" debit is not dropped
+/// as a promotion. Keep identical to `IGNORE_WORD_EXCEPTION` in
+/// CaptureNotificationHelper.kt; the shared parity corpus checks both.
+final _ignoreWordException = RegExp(
+  r'(?<![\p{L}\p{N}])point[\s-]+of[\s-]+sale(?![\p{L}\p{N}])',
+  unicode: true,
+  caseSensitive: false,
+);
+
+/// The ignore word in [normalizedText], if any. Used by the parser and kept
+/// identical to the Android receivers' `findMatchingIgnoreWord`.
+String? findMatchingIgnoreWord(
+  String normalizedText,
+  List<String> ignoreWords,
+) => _findMatchingWord(
+  normalizedText.replaceAll(_ignoreWordException, ' '),
+  ignoreWords,
+);
 
 const Map<String, String> _packageToInstitution = {
   'co.uk.getmondo': 'Monzo',
@@ -403,19 +429,36 @@ final Map<String, RegExp> _currencyPatterns = {
   'IQD': RegExp(r'\bIQD\b', caseSensitive: false),
   'JOD': RegExp(r'\bJOD\b', caseSensitive: false),
   'LYD': RegExp(r'\bLYD\b', caseSensitive: false),
-  'KRW': RegExp(r'\bKRW\b', caseSensitive: false),
+  'KRW': RegExp(r'\bKRW\b|₩', caseSensitive: false),
   'VND': RegExp(r'\bVND\b', caseSensitive: false),
   'CLP': RegExp(r'\bCLP\b', caseSensitive: false),
   'ISK': RegExp(r'\bISK\b', caseSensitive: false),
-  'TRY': RegExp(r'\bTRY\b', caseSensitive: false),
+  // Upper-case only so the English word "try" is never read as Turkish lira.
+  'TRY': RegExp(r'\bTRY\b|₺'),
   'SEK': RegExp(r'\bSEK\b', caseSensitive: false),
   'NOK': RegExp(r'\bNOK\b', caseSensitive: false),
   'DKK': RegExp(r'\bDKK\b', caseSensitive: false),
-  'PLN': RegExp(r'\bPLN\b', caseSensitive: false),
+  'PLN': RegExp(r'\bPLN\b|zł', caseSensitive: false),
   'CNY': RegExp(r'\bCNY\b', caseSensitive: false),
   'JPY': RegExp(r'\bJPY\b|¥', caseSensitive: false),
   'CHF': RegExp(r'\bCHF\b|₣', caseSensitive: false),
+  'MYR': RegExp(r'\bMYR\b|\bRM(?=\s?[0-9])'),
+  'IDR': RegExp(r'\bIDR\b|\bRp\.?(?=\s?[0-9])'),
+  'PHP': RegExp(r'\bPHP\b|₱'),
+  'THB': RegExp(r'\bTHB\b|฿'),
+  'NGN': RegExp(r'\bNGN\b|₦'),
+  'KES': RegExp(r'\bKES\b|\bK[Ss]h\.?(?=\s?[0-9])'),
+  'BDT': RegExp(r'\bBDT\b|৳'),
+  'PKR': RegExp(r'\bPKR\b'),
+  'LKR': RegExp(r'\bLKR\b'),
+  'NPR': RegExp(r'\bNPR\b'),
+  'ZAR': RegExp(r'\bZAR\b|' + _randAmountPattern),
 };
+
+// South African rand written as a bare "R" prefix ("R450.00"). Only accepted
+// with exactly two decimals so references such as "R12345" are never amounts.
+const String _randAmountPattern =
+    r'(?<![A-Za-z0-9])R\s?([0-9]{1,3}(?:[ ,][0-9]{3})*\.[0-9]{2})(?![0-9])';
 
 String? _detectCurrency(String text) {
   for (final entry in _currencyPatterns.entries) {
@@ -447,26 +490,38 @@ int _minorDigits(String currency) => switch (currency.toUpperCase()) {
   _ => 2,
 };
 
+// Currency markers that may precede an amount ("RM 45.00", "Rp1.500.000").
+// Keep identical to CaptureNotificationHelper.kt; the shared corpus
+// test/fixtures/capture_parity_corpus.json is asserted on both sides.
+const String _amountCurrencyPrefix =
+    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|\b(?:MYR|RM|IDR|Rp\.?|ZAR|PHP|THB|NGN|KES|KSh\.?|BDT|PKR|LKR|NPR|kr\.?)';
+// Currency markers that may follow an amount ("45,00 zł", "250 kr").
+const String _amountCurrencySuffix =
+    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|(?:MYR|RM|IDR|Rp|ZAR|PHP|THB|NGN|KES|KSh|BDT|PKR|LKR|NPR|kr)\b';
+const String _amountNumber =
+    r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)';
+
 final List<RegExp> _amountPatterns = [
   // 1. Explicit amount markers with currency codes
   RegExp(
-    r'(?:Amt|Amount|Sum|Value|INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)[:\s]*([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
+    '(?:Amt|Amount|Sum|Value|$_amountCurrencyPrefix)[:\\s]*$_amountNumber',
     caseSensitive: false,
   ),
   // 2. Numeric values followed by currency
+  RegExp('$_amountNumber\\s*(?:$_amountCurrencySuffix)', caseSensitive: false),
+  // 3. Action keywords followed by amount. The gap is bounded and may not run
+  //    through an account/card reference or a masked number, so "debited from
+  //    A/c XX1234" never turns the last 4 digits into the amount.
   RegExp(
-    r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)',
+    '(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)(?:(?!\\b(?:a/c|ac|acct|account|card|ending)\\b)\\D){1,24}?(?<![xX*•.…])$_amountNumber',
     caseSensitive: false,
   ),
-  // 3. Action keywords followed by amount (bounded gap to avoid matching ref numbers/years)
-  RegExp(
-    r'(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\D{1,24}?([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
-    caseSensitive: false,
-  ),
+  // 4. South African rand with a bare "R" prefix.
+  RegExp(_randAmountPattern),
 ];
 final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,3}$');
 final RegExp _balanceAndLimitClauseRegex = RegExp(
-  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)?\s*[0-9]+(?:[.,][0-9]+|\s[0-9]{3})*',
+  '(?:avl\\.?\\s*bal(?:ance)?|available\\s+bal(?:ance)?|new\\s+bal(?:ance)?|curr(?:ent)?\\s+bal(?:ance)?|closing\\s+bal(?:ance)?|total\\s+bal(?:ance)?|bal(?:ance)?|available\\s+limit|credit\\s+limit|limit\\s+left)\\s*(?:is|:)?\\s*(?:$_amountCurrencyPrefix)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*',
   caseSensitive: false,
 );
 
@@ -496,9 +551,13 @@ int? _parseNormalizedMinorUnits(
     } else {
       value = value.replaceAll(',', '');
     }
-  } else if (hasDot && digits == 0) {
+  } else if (hasDot) {
     final parts = value.split('.');
-    if (parts.length >= 2 && parts.skip(1).every((p) => p.length == 3)) {
+    if (parts.length > 2) {
+      // "1.500.000" groups thousands with dots in every currency.
+      if (!parts.skip(1).every((p) => p.length == 3)) return null;
+      value = value.replaceAll('.', '');
+    } else if (digits == 0 && parts[1].length == 3) {
       value = value.replaceAll('.', '');
     }
   }
@@ -510,20 +569,62 @@ int? _parseNormalizedMinorUnits(
   return parsedMinor;
 }
 
-int? _extractAmountMinor(String text, {String? currency}) {
+/// Finds the transaction amount, ignoring balance/limit clauses. The currency
+/// comes from the marker next to the matched amount, then the rest of the
+/// message, then [fallbackCurrency]; [forcedCurrency] skips detection.
+({int minor, String currency})? _extractAmount(
+  String text, {
+  required String fallbackCurrency,
+  String? forcedCurrency,
+}) {
   final sanitized = text.replaceAll(_balanceAndLimitClauseRegex, ' ');
-  final resolvedCurrency = currency ?? 'USD';
+  final messageCurrency =
+      forcedCurrency ??
+      _detectCurrency(sanitized) ??
+      _detectCurrency(text) ??
+      fallbackCurrency;
   for (final pattern in _amountPatterns) {
     final match = pattern.firstMatch(sanitized);
     if (match == null) continue;
+    final currency =
+        forcedCurrency ??
+        _currencyNextToAmount(match.group(0)!, messageCurrency);
     final minor = _parseNormalizedMinorUnits(
       match.group(1)!,
-      resolvedCurrency,
+      currency,
       maxMajor: 10000000,
     );
-    if (minor != null) return minor;
+    if (minor != null) return (minor: minor, currency: currency);
   }
   return null;
+}
+
+// Bare symbols shared by several currencies, with the currency
+// [_detectCurrency] picks for them when no code is present.
+const Map<String, ({String defaultCode, Set<String> family})>
+_sharedCurrencySymbols = {
+  r'$': (
+    defaultCode: 'USD',
+    family: {'USD', 'AUD', 'CAD', 'SGD', 'NZD', 'HKD'},
+  ),
+  '¥': (defaultCode: 'JPY', family: {'JPY', 'CNY'}),
+};
+
+String _currencyNextToAmount(String matched, String messageCurrency) {
+  final local = _detectCurrency(matched);
+  if (local == null) return messageCurrency;
+  for (final entry in _sharedCurrencySymbols.entries) {
+    final symbol = entry.value;
+    // "CNY ¥100.50": the bare ¥ next to the amount defers to the explicit
+    // code elsewhere in the message.
+    if (local == symbol.defaultCode &&
+        matched.contains(entry.key) &&
+        !matched.toUpperCase().contains(local) &&
+        symbol.family.contains(messageCurrency)) {
+      return messageCurrency;
+    }
+  }
+  return local;
 }
 
 final RegExp _emojiStripRegex = RegExp(
@@ -826,42 +927,44 @@ String? _extractMerchant(
   return null;
 }
 
-final RegExp _refundTypeRegex = RegExp(r'\b(refund|reversal|reversed)\b');
-final RegExp _p2pIncomingTypeRegex = RegExp(
-  r'\b(sent you|paid you|transferred you)\b',
+// Keep identical to EXPLICIT_CREDIT_REGEX / EXPLICIT_DEBIT_REGEX and
+// detectDirection in CaptureNotificationTracker.kt. A bare "dr" is not a debit
+// cue: it also appears in names ("Dr. Mehta", "DR REDDYS").
+final RegExp _explicitCreditRegex = RegExp(
+  r'\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\s+of|received|deposited|inward\s+clearing|added\s+to|sent\s+you|paid\s+you|transferred\s+you)\b',
+  caseSensitive: false,
 );
-final RegExp _explicitExpenseTypeRegex = RegExp(
-  r'\b(charge of|direct debit|standing order|cash withdrawal|purchase|fee|deducted|remitted|dr)\b',
-);
-final RegExp _incomeTypeRegex = RegExp(
-  r'\b(credited|received|deposited|salary|cashback|added to|inward clearing|credit of)\b',
-);
-final RegExp _expenseTypeRegex = RegExp(
-  r'\b(debited|spent|paid|withdrawn|sent|transfer to|remittance|payment of|paiement)\b',
+final RegExp _explicitDebitRegex = RegExp(
+  r'\b(?:debited|spent|paid|withdrawn|cash\s+withdrawal|charged|charge\s+of|deducted|remitted|remittance|direct\s+debit|standing\s+order|payment\s+of|paiement|transfer\s+to|sent|purchase(?:d)?|fee)\b',
+  caseSensitive: false,
 );
 
-String? _detectTransactionType(String normalized) {
-  // If specific phrases exist, prioritize them
-  if (_refundTypeRegex.hasMatch(normalized) ||
-      _p2pIncomingTypeRegex.hasMatch(normalized)) {
-    return 'income';
+/// Money direction of a capture message: `credit`, `debit` or `unknown`.
+/// Refund/reversal and person-to-person "sent you" cues always win; otherwise
+/// the earliest cue decides, so "credited ... fee waived" stays a credit.
+String detectCaptureDirection(String text) {
+  final credit = _explicitCreditRegex.firstMatch(text);
+  final debit = _explicitDebitRegex.firstMatch(text);
+  if (credit != null && debit == null) return 'credit';
+  if (debit != null && credit == null) return 'debit';
+  if (credit != null && debit != null) {
+    final creditText = credit.group(0)!.toLowerCase();
+    if (creditText.contains('refund') ||
+        creditText.contains('revers') ||
+        creditText.contains('you')) {
+      return 'credit';
+    }
+    return credit.start <= debit.start ? 'credit' : 'debit';
   }
-  if (_explicitExpenseTypeRegex.hasMatch(normalized)) {
-    return 'expense';
-  }
-
-  final incomeMatch = _incomeTypeRegex.firstMatch(normalized);
-  final expenseMatch = _expenseTypeRegex.firstMatch(normalized);
-
-  if (incomeMatch != null && expenseMatch != null) {
-    return incomeMatch.start < expenseMatch.start ? 'income' : 'expense';
-  } else if (incomeMatch != null) {
-    return 'income';
-  } else if (expenseMatch != null) {
-    return 'expense';
-  }
-  return null;
+  return 'unknown';
 }
+
+String? _detectTransactionType(String text) =>
+    switch (detectCaptureDirection(text)) {
+      'credit' => 'income',
+      'debit' => 'expense',
+      _ => null,
+    };
 
 final List<RegExp> _last4Patterns = [
   // 1. Explicit keywords followed by digits (most reliable)
@@ -883,8 +986,8 @@ final List<RegExp> _last4Patterns = [
   RegExp(r'[xX*•]{2,12}(\d{3,6})\b', caseSensitive: false),
   // 5. Dots masking: ...1234, ..1234, …1234
   RegExp(r'[.…]{2,6}(\d{3,6})\b', caseSensitive: false),
-  // 6. "4567 debited/credited" pattern
-  RegExp(r'\b(\d{3,4})\s*(?:debited|credited)', caseSensitive: false),
+  // 6. "4567 debited/credited" pattern (not the tail of "5.500 debited")
+  RegExp(r'(?<![.,])\b(\d{3,4})\s*(?:debited|credited)', caseSensitive: false),
   // 7. "from a/c 1234" / "to a/c 1234" / "in a/c 1234"
   RegExp(
     r'(?:from|to|in|on|for)\s+(?:a\/c|ac|acct|account)\s*[^\d]*(\d{3,6})\b',
@@ -1051,28 +1154,64 @@ class BillStatementNotice {
   final String? institution;
 }
 
-final RegExp _statementMarkersRegex = RegExp(
-  r'\b(?:e-?statement|e-?bill|statement|credit\s+card\s+bill)\b',
-  caseSensitive: false,
-);
+// Keep these three lists identical to BILL_STATEMENT_PHRASES,
+// BILL_STATEMENT_MARKERS and BILL_STATEMENT_CONTEXT in
+// CaptureNotificationHelper.kt: live capture and the inbox rescan must agree on
+// which messages are bills. The `billRows` of
+// test/fixtures/capture_parity_corpus.json assert both sides.
+const List<String> _billStatementPhrases = [
+  'bill generated',
+  'statement generated',
+  'bill is generated',
+  'statement is generated',
+  'bill has been generated',
+  'statement has been generated',
+  'bill has generated',
+  'statement has generated',
+  'statement ready',
+  'bill ready',
+  'bill is ready',
+  'statement is ready',
+  'total amount due',
+  'minimum amount due',
+  'total due',
+  'total amt due',
+  'min amount due',
+  'payment due date',
+  'min due',
+  'payment due',
+  'bill due',
+  'amount due',
+  'e-statement',
+  'e-bill',
+  'statement balance',
+];
+const List<String> _billStatementMarkers = [
+  'statement',
+  'estatement',
+  'ebill',
+  'credit card bill',
+];
+const List<String> _billStatementContext = ['due', 'ready', 'generated'];
 
-final RegExp _dueMarkersRegex = RegExp(
-  r'\b(?:total\s+amount\s+due|total\s+amt\s+due|total\s+due|minimum\s+amount\s+due|min\s+amount\s+due|min\s+due|payment\s+due\s+date|payment\s+due|amount\s+due|bill\s+due|bill\s+is\s+ready|statement\s+ready|statement\s+is\s+ready|statement\s+generated|statement\s+has\s+been\s+generated|statement\s+has\s+generated|statement\s+is\s+generated|bill\s+generated|bill\s+has\s+been\s+generated|bill\s+is\s+generated)\b',
-  caseSensitive: false,
-);
+final RegExp _whitespaceRunRegex = RegExp(r'\s+');
 
-bool isBillStatementMessage(String text) {
-  final lower = text.toLowerCase();
-  if (_dueMarkersRegex.hasMatch(lower)) return true;
-  if (_statementMarkersRegex.hasMatch(lower) &&
-      (lower.contains('due') ||
-          lower.contains('ready') ||
-          lower.contains('generated') ||
-          lower.contains('balance'))) {
-    return true;
+/// The bill phrase or statement marker that makes [text] a card bill or
+/// statement notice, or null. Whole words only, so "residue" is not "due".
+String? findBillStatementMatch(String text) {
+  final lower = text.toLowerCase().replaceAll(_whitespaceRunRegex, ' ');
+  final phrase = _findMatchingWord(lower, _billStatementPhrases);
+  if (phrase != null) return phrase;
+  final marker = _findMatchingWord(lower, _billStatementMarkers);
+  if (marker != null &&
+      _findMatchingWord(lower, _billStatementContext) != null) {
+    return marker;
   }
-  return false;
+  return null;
 }
+
+bool isBillStatementMessage(String text) =>
+    findBillStatementMatch(text) != null;
 
 const Map<String, int> _statementMonthMap = {
   'jan': 1,
@@ -1371,7 +1510,11 @@ BillStatementNotice? parseBillStatementNotice(
     }
   }
   // Fallback to general amount extractor
-  amountMinor ??= _extractAmountMinor(text, currency: currency);
+  amountMinor ??= _extractAmount(
+    text,
+    fallbackCurrency: currency,
+    forcedCurrency: currency,
+  )?.minor;
 
   final totalAmount = amountMinor != null
       ? Money(amountMinor: amountMinor, currency: currency)

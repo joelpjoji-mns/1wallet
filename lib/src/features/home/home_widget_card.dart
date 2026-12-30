@@ -8,6 +8,27 @@ import '../../widgets/app_kit.dart';
 import 'home_components.dart';
 import 'home_widget_models.dart';
 import '../../widgets/date_range_popup.dart';
+import '../../widgets/privacy_text.dart';
+
+/// Leading icon hit area (48dp) + gap beside the title + gap before the controls.
+const double _headerLeadingExtent =
+    kMinInteractiveDimension + AppSpacing.sm + AppSpacing.xs;
+
+double _longestWordWidth(BuildContext context, String text, TextStyle? style) {
+  var widest = 0.0;
+  for (final word in text.split(RegExp(r'\s+'))) {
+    if (word.isEmpty) continue;
+    final painter = TextPainter(
+      text: TextSpan(text: word, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, painter.width);
+    painter.dispose();
+  }
+  return widest;
+}
 
 class HomeWidgetCard extends StatelessWidget {
   const HomeWidgetCard({
@@ -75,42 +96,75 @@ class HomeWidgetCard extends StatelessWidget {
     ];
 
     Widget headerRow({required double maxWidth}) {
-      return Row(
+      final titleStyle = theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w900,
+      );
+      final titleColumn = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HomeWidgetReorderableIcon(
-            icon: icon,
-            iconColor: resolvedIconColor,
-            onTap: onIconTap ?? onAction,
-            tooltip: actionLabel != null ? '$title: $actionLabel' : title,
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
           ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          if (subtitle != null)
+            Text(
+              subtitle!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      );
+      final leading = HomeWidgetReorderableIcon(
+        icon: icon,
+        iconColor: resolvedIconColor,
+        onTap: onIconTap ?? onAction,
+        tooltip: actionLabel != null ? '$title: $actionLabel' : title,
+      );
+      // Controls get at most 45% of the width, and less when the longest
+      // title word needs it; below 25% they drop under the title instead of
+      // splitting a word.
+      final actionsMaxWidth = math.min(
+        maxWidth * 0.45,
+        maxWidth -
+            _headerLeadingExtent -
+            _longestWordWidth(context, title, titleStyle),
+      );
+      if (headerActions.isNotEmpty && actionsMaxWidth < maxWidth * 0.25) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                if (subtitle != null)
-                  Text(
-                    subtitle!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                leading,
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: titleColumn),
               ],
             ),
-          ),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: headerActions,
+            ),
+          ],
+        );
+      }
+      return Row(
+        children: [
+          leading,
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: titleColumn),
           if (headerActions.isNotEmpty) ...[
             const SizedBox(width: AppSpacing.xs),
-            // Controls always stay on the title line; on narrow cards they
-            // scale down rather than wrapping below the title.
+            // Controls stay on the title line while every title word fits;
+            // on narrow cards they scale down.
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxWidth * 0.45),
+              constraints: BoxConstraints(maxWidth: actionsMaxWidth),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerEnd,
@@ -310,6 +364,48 @@ class HomeWidgetReorderableIcon extends StatelessWidget {
       child: Icon(icon, color: iconColor, size: iconSize),
     );
 
+    if (isReorderMode) {
+      leadingIcon = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          leadingIcon,
+          Positioned(
+            right: -AppSpacing.xxs,
+            bottom: -AppSpacing.xxs,
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.xxxs),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.drag_indicator_rounded,
+                color: scheme.onPrimary,
+                size: 14,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // The tile keeps its visual size; interactive tiles get a 48dp hit area
+    // whose extra space sits after the tile, keeping it aligned with content.
+    if (onTap != null || reorderScope != null) {
+      leadingIcon = ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: kMinInteractiveDimension,
+          minHeight: kMinInteractiveDimension,
+        ),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: leadingIcon,
+        ),
+      );
+    }
+
     if (onTap != null && !isReorderMode) {
       leadingIcon = Material(
         color: Colors.transparent,
@@ -333,28 +429,7 @@ class HomeWidgetReorderableIcon extends StatelessWidget {
         index: reorderScope.index,
         child: Tooltip(
           message: 'Drag ${reorderScope.label}',
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              leadingIcon,
-              Positioned(
-                right: -AppSpacing.xxs,
-                bottom: -AppSpacing.xxs,
-                child: Container(
-                  padding: const EdgeInsets.all(AppSpacing.xxxs),
-                  decoration: BoxDecoration(
-                    color: scheme.primary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.drag_indicator_rounded,
-                    color: scheme.onPrimary,
-                    size: 14,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          child: leadingIcon,
         ),
       );
     }
@@ -486,84 +561,20 @@ class HomeMetricTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.xxxs),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.2),
+          // Amounts stay on one line and shrink instead of wrapping mid-number.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              semanticsLabel: maskedAmountSemanticsLabel(value),
+              maxLines: 1,
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.2),
+            ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class HomeDetailRow extends StatelessWidget {
-  const HomeDetailRow({
-    required this.icon,
-    required this.title,
-    required this.trailing,
-    super.key,
-    this.subtitle,
-    this.iconColor,
-    this.tone = MetricTone.standard,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final String trailing;
-  final Color? iconColor;
-  final MetricTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final resolvedIconColor = iconColor ?? scheme.primary;
-    final trailingColor = tone.resolve(scheme, standard: scheme.onSurface);
-    return Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: resolvedIconColor.withAlphaFactor(0.15),
-            borderRadius: BorderRadius.circular(AppRadii.sm),
-          ),
-          child: Icon(icon, color: resolvedIconColor, size: 19),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              if (subtitle != null)
-                Text(
-                  subtitle!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Flexible(
-          child: Text(
-            trailing,
-            textAlign: TextAlign.end,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: trailingColor, fontWeight: FontWeight.w900),
-          ),
-        ),
-      ],
     );
   }
 }

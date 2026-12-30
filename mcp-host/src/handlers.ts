@@ -1,10 +1,15 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Timestamp, type DocumentReference } from "firebase-admin/firestore";
 import {
   canClaimDeletion,
+  completedJobExpiryMillis,
   executeDeletion,
+  isPurgeableDeletionJob,
+  isRecentAuthentication,
+  purgeExpiredDeletionJobs,
   receiptHash,
+  releaseOwnedLease,
   sameReceipt,
 } from "./deletion-job.js";
 import { FirestoreTokenStore, FirestoreWalletGateway } from "./mcp-firestore.js";
@@ -577,8 +582,7 @@ export async function handleRequestAccountDeletionHttp(
 
     const { auth: adminAuth, db } = getFirebaseAdmin();
     const decoded = await adminAuth.verifyIdToken(token, true);
-    const authTimeSec = typeof decoded.auth_time === "number" ? decoded.auth_time : 0;
-    if (!allowedUid(decoded.uid) || !authTimeSec || Date.now() / 1000 - authTimeSec > 300) {
+    if (!allowedUid(decoded.uid) || !isRecentAuthentication(decoded.auth_time, Date.now())) {
       sendJson(res, 401, { error: "recent-authentication-required" });
       return;
     }
@@ -639,7 +643,13 @@ export async function handleRequestAccountDeletionHttp(
         if (snap.get("lease") !== lease) {
           throw new Error("job-lease-lost");
         }
-        transaction.update(ref, { status: value, updatedAt: Timestamp.now() });
+        transaction.update(ref, {
+          status: value,
+          updatedAt: Timestamp.now(),
+          ...(value === "complete"
+            ? { expireAt: Timestamp.fromMillis(completedJobExpiryMillis(Date.now())) }
+            : {}),
+        });
       });
     };
 
@@ -666,14 +676,9 @@ export async function handleRequestAccountDeletionHttp(
         }
       },
     });
-    await db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      if (snap.get("lease") === lease) {
-        transaction.update(ref, {
-          leaseUntil: Timestamp.fromMillis(0),
-          lastErrorCode: null,
-        });
-      }
+    await releaseOwnedLease((fn) => db.runTransaction(fn), ref, lease, {
+      leaseUntil: Timestamp.fromMillis(0),
+      lastErrorCode: null,
     });
     sendJson(res, 202, { status: "complete" });
   } catch (error) {
@@ -697,16 +702,10 @@ export async function handleRequestAccountDeletionHttp(
         console.error("Account deletion failed-stage update skipped:", safeErrorCode(stageError));
       }
       try {
-        const ownedRef = leaseRef;
-        const ownedLease = leaseId;
-        await getFirebaseAdmin().db.runTransaction(async (transaction) => {
-          const snap = await transaction.get(ownedRef);
-          if (snap.get("lease") === ownedLease) {
-            transaction.update(ownedRef, {
-              leaseUntil: Timestamp.fromMillis(0),
-              lastErrorCode: "worker-failed",
-            });
-          }
+        const { db } = getFirebaseAdmin();
+        await releaseOwnedLease((fn) => db.runTransaction(fn), leaseRef, leaseId, {
+          leaseUntil: Timestamp.fromMillis(0),
+          lastErrorCode: "worker-failed",
         });
       } catch (releaseError) {
         console.error("Account deletion lease release skipped:", safeErrorCode(releaseError));
@@ -781,5 +780,54 @@ export async function handleAccountDeletionStatusHttp(
     }
     console.warn("Deletion status unavailable:", safeErrorCode(error));
     sendJson(res, 400, { error: "status-unavailable" });
+  }
+}
+
+/** Vercel Cron sends `Authorization: Bearer $CRON_SECRET`; fail closed when unset. */
+export function isAuthorizedCronRequest(authorization: unknown, secret: string | undefined): boolean {
+  if (!secret || secret.length < 16 || typeof authorization !== "string") return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(authorization), digest(`Bearer ${secret}`));
+}
+
+export async function handlePurgeExpiredDeletionJobsHttp(
+  req: HttpReqLike,
+  res: HttpResLike,
+): Promise<void> {
+  applySecurityHeaders(res);
+  if ((req.method ?? "GET").toUpperCase() !== "GET") {
+    res.setHeader("Allow", "GET");
+    sendEmpty(res, 405);
+    return;
+  }
+  if (!isAuthorizedCronRequest(req.headers.authorization, process.env.CRON_SECRET)) {
+    sendJson(res, 401, { error: "unauthorized" });
+    return;
+  }
+  try {
+    const { auth: adminAuth, db } = getFirebaseAdmin();
+    const jobs = db.collection("accountDeletionJobs");
+    const result = await purgeExpiredDeletionJobs<DocumentReference>(
+      {
+        listExpired: async (nowMs, limit) =>
+          (await jobs.where("expireAt", "<=", Timestamp.fromMillis(nowMs)).limit(limit).get()).docs,
+        existingAuthUids: async (uids) =>
+          new Set((await adminAuth.getUsers(uids.map((uid) => ({ uid })))).users.map((u) => u.uid)),
+        deleteIfPurgeable: (ref, nowMs) =>
+          db.runTransaction(async (transaction) => {
+            const snap = await transaction.get(ref);
+            if (!snap.exists || !isPurgeableDeletionJob(snap.get("status"), snap.get("expireAt"), nowMs)) {
+              return false;
+            }
+            transaction.delete(ref);
+            return true;
+          }),
+      },
+      Date.now(),
+    );
+    sendJson(res, 200, result);
+  } catch (error) {
+    console.error("Deletion job purge failed:", safeErrorCode(error));
+    sendJson(res, 503, { error: "purge-failed" });
   }
 }

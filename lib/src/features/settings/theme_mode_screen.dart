@@ -19,6 +19,32 @@ import 'theme_subpages.dart';
 /// directly here, and jump into a dedicated page for each slider-based config
 /// (colors & intensity, surface contrast, outlines, glass blur/opacity, and
 /// lens refraction/specular).
+
+/// Awaits a theme setting write. The controller already rolled the change
+/// back when saving failed, so tell the user instead of letting the error
+/// escape as an uncaught async exception.
+Future<void> runThemeWrite(
+  BuildContext context,
+  Future<void> Function() write,
+) async {
+  try {
+    await write();
+  } catch (error) {
+    debugPrint('Theme setting was not saved: $error');
+    if (!context.mounted) return;
+    await showAppConfirmDialog(
+      context,
+      title: "Couldn't save theme setting",
+      message:
+          'The change was undone because it could not be saved on this '
+          'device. Please try again.',
+      confirmLabel: 'OK',
+      showCancel: false,
+      icon: Icons.error_outline_rounded,
+    );
+  }
+}
+
 class ThemeModeScreen extends ConsumerWidget {
   const ThemeModeScreen({super.key});
 
@@ -39,6 +65,47 @@ class ThemeModeScreen extends ConsumerWidget {
       }
       return updated;
     });
+  }
+
+  Future<void> _confirmResetTheme(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.selectionClick();
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Reset theme settings?',
+      message:
+          'Theme mode, accent colors, intensity, surface contrast, and '
+          'outlines return to their defaults.',
+      confirmLabel: 'Reset',
+      destructive: true,
+      icon: Icons.restart_alt_rounded,
+      confirmKey: const Key('theme-reset-defaults-confirm'),
+    );
+    if (!confirmed || !context.mounted) return;
+    HapticFeedback.mediumImpact();
+    await runThemeWrite(
+      context,
+      () => ref.read(themeControllerProvider.notifier).resetToDefaults(),
+    );
+  }
+
+  Future<void> _confirmResetGlassAndLens(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    HapticFeedback.selectionClick();
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Reset glass & lens settings?',
+      message:
+          'Finish, blur, opacity, refraction, and rim sheen return to their '
+          'defaults for every component.',
+      confirmLabel: 'Reset',
+      destructive: true,
+      icon: Icons.refresh_rounded,
+      confirmKey: const Key('theme-reset-glass-confirm'),
+    );
+    if (!confirmed || !context.mounted) return;
+    _resetGlassAndLens(ref);
   }
 
   @override
@@ -84,9 +151,12 @@ class ThemeModeScreen extends ConsumerWidget {
                 selected: themeState.preference == AppThemePreference.system,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setPreference(AppThemePreference.system);
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .setPreference(AppThemePreference.system),
+                  );
                 },
               ),
               const GlassDivider(),
@@ -97,9 +167,12 @@ class ThemeModeScreen extends ConsumerWidget {
                 selected: themeState.preference == AppThemePreference.light,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setPreference(AppThemePreference.light);
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .setPreference(AppThemePreference.light),
+                  );
                 },
               ),
               const GlassDivider(),
@@ -111,9 +184,12 @@ class ThemeModeScreen extends ConsumerWidget {
                 selected: themeState.preference == AppThemePreference.amoled,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setPreference(AppThemePreference.amoled);
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .setPreference(AppThemePreference.amoled),
+                  );
                 },
               ),
             ],
@@ -220,18 +296,11 @@ class ThemeModeScreen extends ConsumerWidget {
                   'Restore Dark (AMOLED), system colors, 100% intensity, and default outlines',
                 ),
                 trailing: TextButton(
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    ref
-                        .read(themeControllerProvider.notifier)
-                        .resetToDefaults();
-                  },
+                  style: AppButtonStyles.destructiveText(context),
+                  onPressed: () => _confirmResetTheme(context, ref),
                   child: const Text('Reset'),
                 ),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  ref.read(themeControllerProvider.notifier).resetToDefaults();
-                },
+                onTap: () => _confirmResetTheme(context, ref),
               ),
               const GlassDivider(),
               AppGroupedTile(
@@ -242,10 +311,11 @@ class ThemeModeScreen extends ConsumerWidget {
                   'Restore default finish, blur, opacity, refraction, and rim sheen',
                 ),
                 trailing: TextButton(
-                  onPressed: () => _resetGlassAndLens(ref),
+                  style: AppButtonStyles.destructiveText(context),
+                  onPressed: () => _confirmResetGlassAndLens(context, ref),
                   child: const Text('Reset'),
                 ),
-                onTap: () => _resetGlassAndLens(ref),
+                onTap: () => _confirmResetGlassAndLens(context, ref),
               ),
             ],
           ),

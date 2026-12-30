@@ -27,10 +27,15 @@ class P0P1AuditRegressionsTest {
         assertNotNull(cny)
         assertEquals(10050L, CaptureNotificationTracker.normalizeAmount(cny))
 
-        val noise = CaptureNotificationHelper.extractAmount(
-            "Payment was declined please contact support reference number is 987654321",
+        // The old unbounded gap read the masked account digits as the amount.
+        val maskedAccount = CaptureNotificationHelper.extractAmount(
+            "received in your account XX4455 via NEFT",
         )
-        assertNull(noise)
+        assertNull(maskedAccount)
+        val longGap = CaptureNotificationHelper.extractAmount(
+            "debited from your savings account on Jan twelfth ref 98765",
+        )
+        assertNull(longGap)
     }
 
     @Test

@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,9 +53,12 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
       _intensity = value;
       _sliderActive = false;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setColorIntensity(value, persist: true);
+    runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setColorIntensity(value, persist: true),
+    );
   }
 
   Future<void> _showCustomColorDialog() async {
@@ -65,9 +69,12 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
 
     if (color == null || !mounted) return;
     HapticFeedback.selectionClick();
-    await ref
-        .read(themeControllerProvider.notifier)
-        .setCustomAccentColor(color);
+    await runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setCustomAccentColor(color),
+    );
   }
 
   @override
@@ -86,38 +93,59 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ThemeLivePreview(
-            modeLabel: _themeModeLabel(themeState.preference),
-            contrastPercent: (themeState.surfaceContrast * 100).round(),
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-            previewAccentColor: Color.lerp(
-              scheme.outline,
-              scheme.primary,
-              _intensity.clamp(0.0, 1.0),
-            ),
+          DynamicColorBuilder(
+            builder: (lightDynamic, darkDynamic) {
+              final brightness = Theme.of(context).brightness;
+              return ThemeLivePreview(
+                modeLabel: _themeModeLabel(themeState.preference),
+                contrastPercent: (themeState.surfaceContrast * 100).round(),
+                outlineThickness: themeState.outlineThickness,
+                outlineOpacity: themeState.outlineOpacity,
+                islandOutlineThickness: themeState.islandOutlineThickness,
+                islandOutlineOpacity: themeState.islandOutlineOpacity,
+                fabOutlineThickness: themeState.fabOutlineThickness,
+                fabOutlineOpacity: themeState.fabOutlineOpacity,
+                previewAccentColor: AppTheme.primaryFor(
+                  brightness,
+                  systemColorScheme: brightness == Brightness.dark
+                      ? darkDynamic
+                      : lightDynamic,
+                  customAccentColor: themeState.customAccentColor,
+                  useSystemColor: themeState.useSystemColor,
+                  colorIntensity: _intensity,
+                ),
+              );
+            },
           ),
           const SizedBox(height: AppSpacing.md),
 
           AppGroupedSection(
             header: 'Accent color',
             children: [
-              AppGroupedTile.toggle(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('Match system wallpaper'),
-                subtitle: const Text(
-                  'Extract dynamic colors from your device (Material You)',
-                ),
-                value: themeState.useSystemColor,
-                onChanged: (value) {
-                  HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setUseSystemColor(value);
+              DynamicColorBuilder(
+                builder: (lightDynamic, darkDynamic) {
+                  final available = lightDynamic != null || darkDynamic != null;
+                  return AppGroupedTile.toggle(
+                    leading: const Icon(Icons.auto_awesome_outlined),
+                    title: const Text('Match system wallpaper'),
+                    subtitle: Text(
+                      available
+                          ? 'Extract dynamic colors from your device (Material You)'
+                          : 'Not available on this device. Pick an accent below.',
+                    ),
+                    value: available && themeState.useSystemColor,
+                    onChanged: available
+                        ? (value) {
+                            HapticFeedback.selectionClick();
+                            runThemeWrite(
+                              context,
+                              () => ref
+                                  .read(themeControllerProvider.notifier)
+                                  .setUseSystemColor(value),
+                            );
+                          }
+                        : null,
+                  );
                 },
               ),
               const GlassDivider(),
@@ -151,9 +179,12 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                                             AppThemeAccents.crimson)),
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              ref
-                                  .read(themeControllerProvider.notifier)
-                                  .setCustomAccentColor(option.color);
+                              runThemeWrite(
+                                context,
+                                () => ref
+                                    .read(themeControllerProvider.notifier)
+                                    .setCustomAccentColor(option.color),
+                              );
                             },
                           ),
                         _CustomColorButton(onTap: _showCustomColorDialog),
@@ -228,17 +259,23 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                 trailing: TextButton(
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(themeControllerProvider.notifier)
-                        .resetColorsToDefaults();
+                    runThemeWrite(
+                      context,
+                      () => ref
+                          .read(themeControllerProvider.notifier)
+                          .resetColorsToDefaults(),
+                    );
                   },
                   child: const Text('Reset'),
                 ),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .resetColorsToDefaults();
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .resetColorsToDefaults(),
+                  );
                 },
               ),
             ],
@@ -282,9 +319,12 @@ class _ThemeSurfaceContrastScreenState
       _surfaceContrast = value;
       _sliderActive = false;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setSurfaceContrast(value, persist: true);
+    runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setSurfaceContrast(value, persist: true),
+    );
   }
 
   @override
@@ -309,17 +349,10 @@ class _ThemeSurfaceContrastScreenState
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
-            previewCardColor: Theme.of(context).brightness == Brightness.dark
-                ? Color.lerp(
-                    AppColors.amoledBackground,
-                    AppColors.amoledSurfaceHighest,
-                    (_surfaceContrast * 0.55).clamp(0.0, 1.0),
-                  )
-                : Color.lerp(
-                    Colors.white,
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-                    (_surfaceContrast * 0.35).clamp(0.0, 1.0),
-                  ),
+            previewCardColor: AppTheme.surfaceFor(
+              Theme.of(context).brightness,
+              _surfaceContrast,
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -452,9 +485,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _thicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -464,9 +500,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _opacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -476,9 +515,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandThicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setIslandOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setIslandOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -488,9 +530,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandOpacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setIslandOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setIslandOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -500,9 +545,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabThicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setFabOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setFabOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -512,9 +560,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabOpacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setFabOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setFabOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -678,17 +729,23 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                 trailing: TextButton(
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(themeControllerProvider.notifier)
-                        .resetOutlinesToDefaults();
+                    runThemeWrite(
+                      context,
+                      () => ref
+                          .read(themeControllerProvider.notifier)
+                          .resetOutlinesToDefaults(),
+                    );
                   },
                   child: const Text('Reset'),
                 ),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .resetOutlinesToDefaults();
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .resetOutlinesToDefaults(),
+                  );
                 },
               ),
             ],
@@ -796,6 +853,22 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
         );
   }
 
+  Future<void> _confirmResetAllLens() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Reset all lens settings?',
+      message:
+          'Refraction and rim sheen return to their defaults for every glass '
+          'surface.',
+      confirmLabel: 'Reset all',
+      destructive: true,
+      icon: Icons.refresh_rounded,
+      confirmKey: const Key('lens-reset-all-confirm'),
+    );
+    if (!confirmed || !mounted) return;
+    _resetAllLens();
+  }
+
   void _resetAllLens() {
     HapticFeedback.heavyImpact();
     ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
@@ -878,8 +951,8 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                     subtitle: 'Lens distortion curvature across glass surfaces',
                     valueDisplay: '${_refractionLevel.toStringAsFixed(2)}x',
                     value: _refractionLevel,
-                    min: 0.0,
-                    max: 2.5,
+                    min: GlassOpticRanges.refractionLevel.min,
+                    max: GlassOpticRanges.refractionLevel.max,
                     divisions: 40,
                     onChanged: (val) => _updateLens(refractionLevel: val),
                     onChangeEnd: (_) => _commitImmediately(),
@@ -891,8 +964,8 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                     subtitle: 'Luminous highlights along outer glass edges',
                     valueDisplay: '${(_specularOpacity * 100).toInt()}%',
                     value: _specularOpacity,
-                    min: 0.0,
-                    max: 1.0,
+                    min: GlassOpticRanges.specularOpacity.min,
+                    max: GlassOpticRanges.specularOpacity.max,
                     divisions: 50,
                     onChanged: (val) => _updateLens(specularOpacity: val),
                     onChangeEnd: (_) => _commitImmediately(),
@@ -937,10 +1010,11 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                       'Restore factory lens defaults for all glass surfaces',
                     ),
                     trailing: TextButton(
-                      onPressed: _resetAllLens,
+                      style: AppButtonStyles.destructiveText(context),
+                      onPressed: _confirmResetAllLens,
                       child: const Text('Reset all'),
                     ),
-                    onTap: _resetAllLens,
+                    onTap: _confirmResetAllLens,
                   ),
                 ],
               ),

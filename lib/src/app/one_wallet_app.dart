@@ -10,11 +10,13 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
 import '../routing/app_router.dart';
+import '../design/tokens.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 
 import '../auth/auth_controller.dart';
 import '../cloud_sync/cloud_sync_controller.dart';
+import '../data/ledger_models.dart' show GlassOpticRanges;
 import '../data/ledger_providers.dart';
 import '../features/capture/sms_inbox_reader.dart';
 import '../offline_mode/offline_mode_controller.dart';
@@ -85,6 +87,58 @@ class OneWalletApp extends ConsumerStatefulWidget {
   ConsumerState<OneWalletApp> createState() => _OneWalletAppState();
 }
 
+/// Test seam for the one-time battery prompt. `flutter_test_config.dart`
+/// turns [enabled] off for every test; prompt tests override the provider.
+abstract final class BatteryPromptConfig {
+  static bool enabled = true;
+}
+
+final batteryOptimizationPromptEnabledProvider = Provider<bool>(
+  (ref) => BatteryPromptConfig.enabled,
+);
+
+/// True when a dialog, sheet or popup sits on top of [navigator].
+bool _hasModalRouteOnTop(NavigatorState? navigator) {
+  if (navigator == null) return false;
+  var modal = false;
+  // Returning true at once inspects the top route without popping anything.
+  navigator.popUntil((route) {
+    modal = route is PopupRoute;
+    return true;
+  });
+  return modal;
+}
+
+/// The theme fields the root actually renders with (everything but `isLoaded`).
+/// Records compare by value, so an emit with unchanged values skips the rebuild.
+typedef _RootThemeInputs = ({
+  ThemeMode themeMode,
+  bool useSystemColor,
+  Color? customAccentColor,
+  double colorIntensity,
+  double surfaceContrast,
+  double outlineThickness,
+  double outlineOpacity,
+  double islandOutlineThickness,
+  double islandOutlineOpacity,
+  double fabOutlineThickness,
+  double fabOutlineOpacity,
+});
+
+_RootThemeInputs _rootThemeInputs(AppThemeState s) => (
+  themeMode: s.themeMode,
+  useSystemColor: s.useSystemColor,
+  customAccentColor: s.customAccentColor,
+  colorIntensity: s.colorIntensity,
+  surfaceContrast: s.surfaceContrast,
+  outlineThickness: s.outlineThickness,
+  outlineOpacity: s.outlineOpacity,
+  islandOutlineThickness: s.islandOutlineThickness,
+  islandOutlineOpacity: s.islandOutlineOpacity,
+  fabOutlineThickness: s.fabOutlineThickness,
+  fabOutlineOpacity: s.fabOutlineOpacity,
+);
+
 class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   late final AppLifecycleListener _listener;
   late final void Function() _cancelSmsRoute;
@@ -96,6 +150,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   Future<void>? _activeSpoolDrain;
   Map<String, Object>? _nativeAppearance;
   String? _nativeAppearanceSignature;
+  Object? _themesKey;
+  ({ThemeData light, ThemeData dark})? _themes;
   bool? _lastSecureWindowEnabled;
   bool? _lastPrivacyModeEnabled;
   bool _batteryPromptCheckedThisSession = false;
@@ -107,10 +163,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
         !mounted) {
       return;
     }
-    final isTest = WidgetsBinding.instance.runtimeType.toString().contains(
-      'Test',
-    );
-    if (isTest) return;
+    if (!ref.read(batteryOptimizationPromptEnabledProvider)) return;
     final startup = ref.read(startupStateProvider);
     if (startup.isPending || startup.destination != StartupDestination.home) {
       return;
@@ -129,7 +182,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     }
     final router = ref.read(appRouterProvider);
     final currentPath = router.routerDelegate.currentConfiguration.uri.path;
-    if (currentPath.isNotEmpty && currentPath != '/') {
+    if ((currentPath.isNotEmpty && currentPath != '/') ||
+        _hasModalRouteOnTop(router.routerDelegate.navigatorKey.currentState)) {
       return;
     }
     final prefs = ref.read(sharedPreferencesProvider);
@@ -159,7 +213,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
         _pendingSmsRoute != null ||
         _pendingNotificationRoute != null ||
         _processingSpooledForRoute ||
-        (postAwaitPath.isNotEmpty && postAwaitPath != '/')) {
+        (postAwaitPath.isNotEmpty && postAwaitPath != '/') ||
+        _hasModalRouteOnTop(router.routerDelegate.navigatorKey.currentState)) {
       _batteryPromptCheckedThisSession = false;
       return;
     }
@@ -309,12 +364,18 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       },
       onCaptureDismissed: (candidateId, owner) {
         if (mounted) {
-          ref
-              .read(ledgerProvider.notifier)
-              .dismissCaptureFromSystemNotification(
-                candidateId,
-                expectedOwner: owner,
-              );
+          unawaited(
+            ref
+                .read(ledgerProvider.notifier)
+                .dismissCaptureFromSystemNotification(
+                  candidateId,
+                  expectedOwner: owner,
+                )
+                .catchError((Object error) {
+                  if (error is StaleLedgerSessionException) return;
+                  debugPrint('Capture alert dismissal failed: $error');
+                }),
+          );
         }
       },
     );
@@ -396,8 +457,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
           final ledger = ref.read(ledgerProvider.notifier);
           await ledger.processSpooledSms();
           await ledger.processSpooledNotifications();
-        } catch (_) {
-          // Ignore spool errors so route navigation is never dropped
+        } catch (error) {
+          // Still navigate: a spool failure must never drop the route.
+          if (error is! StaleLedgerSessionException) {
+            debugPrint('Capture spool drain before $route failed: $error');
+          }
         } finally {
           _processingSpooledForRoute = false;
           _activeSpoolDrain = null;
@@ -438,32 +502,17 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   void _onStateChanged(AppLifecycleState state) {
     if (ref.read(ledgerProvider.notifier).isDeletionPending) return;
     if (state == AppLifecycleState.resumed) {
-      ref.read(ledgerProvider.notifier).resumeSpoolPolling();
-      // If there's a pending navigation route (e.g. tapping the auto-capture
-      // notification), _processPendingSpoolThenPush already handles spool
-      // processing + navigation atomically. Only fire background processing
-      // here when there is no pending route, to avoid double-processing.
-      if (_pendingSmsRoute == null && _pendingNotificationRoute == null) {
-        unawaited(
-          ref.read(ledgerProvider.notifier).processSpooledSms().catchError((
-            Object error,
-          ) {
-            debugPrint('Resume SMS spool processing failed: $error');
-            return 0;
-          }),
-        );
-        unawaited(
-          ref
-              .read(ledgerProvider.notifier)
-              .processSpooledNotifications()
-              .catchError((Object error) {
-                debugPrint(
-                  'Resume notification spool processing failed: $error',
-                );
-                return 0;
-              }),
-        );
-      }
+      // The ledger drains the capture spools once per resume. A pending or
+      // running capture route (e.g. a tapped capture alert) drains them in
+      // _processPendingSpoolThenPush before navigating, so skip it then.
+      ref
+          .read(ledgerProvider.notifier)
+          .resumeSpoolPolling(
+            drainSpools:
+                _pendingSmsRoute == null &&
+                _pendingNotificationRoute == null &&
+                _activeSpoolDrain == null,
+          );
       if (!ref.read(authControllerProvider).isLocalOnly) {
         ref
             .read(cloudSyncControllerProvider.notifier)
@@ -500,9 +549,67 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     }
   }
 
+  /// Builds both themes and the native widget appearance only when their
+  /// inputs change, so root rebuilds driven by glass optics reuse them.
+  ({ThemeData light, ThemeData dark}) _resolveThemes(
+    _RootThemeInputs inputs,
+    ColorScheme? lightDynamic,
+    ColorScheme? darkDynamic,
+  ) {
+    final lightScheme = inputs.useSystemColor ? lightDynamic : null;
+    final darkScheme = inputs.useSystemColor ? darkDynamic : null;
+    final key = (inputs, lightScheme, darkScheme);
+    final cached = _themes;
+    if (cached != null && key == _themesKey) return cached;
+
+    final lightTheme = AppTheme.light(
+      systemColorScheme: lightScheme,
+      customAccentColor: inputs.customAccentColor,
+      colorIntensity: inputs.colorIntensity,
+      useSystemColor: inputs.useSystemColor,
+      surfaceContrast: inputs.surfaceContrast,
+      outlineThickness: inputs.outlineThickness,
+      outlineOpacity: inputs.outlineOpacity,
+      islandOutlineThickness: inputs.islandOutlineThickness,
+      islandOutlineOpacity: inputs.islandOutlineOpacity,
+      fabOutlineThickness: inputs.fabOutlineThickness,
+      fabOutlineOpacity: inputs.fabOutlineOpacity,
+    );
+    final darkTheme = AppTheme.amoled(
+      systemColorScheme: darkScheme,
+      customAccentColor: inputs.customAccentColor,
+      colorIntensity: inputs.colorIntensity,
+      useSystemColor: inputs.useSystemColor,
+      surfaceContrast: inputs.surfaceContrast,
+      outlineThickness: inputs.outlineThickness,
+      outlineOpacity: inputs.outlineOpacity,
+      islandOutlineThickness: inputs.islandOutlineThickness,
+      islandOutlineOpacity: inputs.islandOutlineOpacity,
+      fabOutlineThickness: inputs.fabOutlineThickness,
+      fabOutlineOpacity: inputs.fabOutlineOpacity,
+    );
+    final appearance = buildNativeWidgetAppearance(
+      light: lightTheme,
+      dark: darkTheme,
+      themeMode: inputs.themeMode,
+    );
+    final signature = jsonEncode(appearance);
+    if (_nativeAppearanceSignature != signature) {
+      _nativeAppearance = appearance;
+      _nativeAppearanceSignature = signature;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncNativeWidgets();
+      });
+    }
+    _themesKey = key;
+    return _themes = (light: lightTheme, dark: darkTheme);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeControllerProvider);
+    final themeState = ref.watch(
+      themeControllerProvider.select(_rootThemeInputs),
+    );
     ref.listen(startupStateProvider, (prev, next) {
       _syncNativeWidgets();
       if (!next.isPending && next.destination == StartupDestination.home) {
@@ -584,8 +691,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
 
     final scaledContrast = themeState.surfaceContrast * 0.30;
     final darkSurfaceGrey = Color.lerp(
-      const Color(0xFF000000),
-      const Color(0xFF383A44),
+      AppColors.amoledBackground,
+      AppColors.amoledGlassTint,
       scaledContrast,
     )!;
     final darkGlassAlpha =
@@ -598,7 +705,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     );
 
     final specular = glass.specular.clamp(0.0, 1.0);
-    final refraction = glass.refraction.clamp(0.0, 2.0);
+    final refraction = GlassOpticRanges.refractionLevel.clamp(glass.refraction);
     final lightGlassColor = Colors.white.withValues(
       alpha: (fill * 0.85).clamp(0.0, 0.72),
     );
@@ -657,45 +764,9 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       },
       child: DynamicColorBuilder(
         builder: (lightDynamic, darkDynamic) {
-          final lightTheme = AppTheme.light(
-            systemColorScheme: themeState.useSystemColor ? lightDynamic : null,
-            customAccentColor: themeState.customAccentColor,
-            colorIntensity: themeState.colorIntensity,
-            useSystemColor: themeState.useSystemColor,
-            surfaceContrast: themeState.surfaceContrast,
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-          );
-          final darkTheme = AppTheme.amoled(
-            systemColorScheme: themeState.useSystemColor ? darkDynamic : null,
-            customAccentColor: themeState.customAccentColor,
-            colorIntensity: themeState.colorIntensity,
-            useSystemColor: themeState.useSystemColor,
-            surfaceContrast: themeState.surfaceContrast,
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-          );
-          final appearance = buildNativeWidgetAppearance(
-            light: lightTheme,
-            dark: darkTheme,
-            themeMode: themeState.themeMode,
-          );
-          final signature = jsonEncode(appearance);
-          if (_nativeAppearanceSignature != signature) {
-            _nativeAppearance = appearance;
-            _nativeAppearanceSignature = signature;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _syncNativeWidgets();
-            });
-          }
+          final themes = _resolveThemes(themeState, lightDynamic, darkDynamic);
+          final lightTheme = themes.light;
+          final darkTheme = themes.dark;
           return MaterialApp.router(
             title: '1Wallet',
             scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -730,8 +801,8 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
                 finish: glassFinish,
                 appearance: isDark ? Brightness.dark : Brightness.light,
                 backdrop: isDark
-                    ? const Color(0xFF000000)
-                    : const Color(0xFFF8FAFC),
+                    ? AppColors.amoledBackground
+                    : AppColors.lightBackground,
                 richBackdrop: false,
                 child: appLock,
               );

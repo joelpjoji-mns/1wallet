@@ -1,7 +1,9 @@
 package com.joelpjoji.one.wallet
 
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -13,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -32,6 +35,8 @@ class P2P3AuditRegressionsTest {
         CaptureQueue.configure(context, "owner-a", """{"smsCaptureEnabled":true}""")
 
         val dbPath = context.getDatabasePath("capture_queue.db")
+        // Recent timestamps keep the rows inside the retention window, so only the cap prunes.
+        val now = System.currentTimeMillis()
         SQLiteDatabase.openDatabase(dbPath.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.beginTransaction()
             try {
@@ -45,7 +50,7 @@ class P2P3AuditRegressionsTest {
                             put("owner", "owner-a")
                             put("payload", """{"body":"old-$i"}""")
                             put("state", "dismissed")
-                            put("created", 1000L + i)
+                            put("created", now - CaptureQueue.MAX_ENTRIES + i)
                         },
                     )
                 }
@@ -83,14 +88,54 @@ class P2P3AuditRegressionsTest {
     }
 
     @Test
+    fun mainActivityAndEveryLauncherAliasDisableDeepLinkingAndUseNormalTheme() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val packageManager = context.packageManager
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val aliasNames = Regex("""<activity-alias\s+android:name="\.([A-Za-z0-9_]+)"""")
+            .findAll(manifest)
+            .map { "${context.packageName}.${it.groupValues[1]}" }
+            .toList()
+        assertTrue("expected launcher aliases, found ${aliasNames.size}", aliasNames.size > 1)
+
+        // FlutterActivity reads meta-data from the launching component, and an
+        // alias does not inherit its target's meta-data, so every exported
+        // entry point must opt out or Flutter pushes intent.data to GoRouter
+        // without MainActivity.sanitizeInternalRoute.
+        val components = listOf(MainActivity::class.java.name) + aliasNames
+        val infos = components.associateWith { name ->
+            packageManager.getActivityInfo(
+                ComponentName(context.packageName, name),
+                PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS,
+            )
+        }
+        val deepLinkingEnabled = infos.filterValues { info ->
+            info.metaData?.getBoolean("flutter_deeplinking_enabled", true) ?: true
+        }.keys
+        assertTrue("Flutter deep linking enabled on $deepLinkingEnabled", deepLinkingEnabled.isEmpty())
+
+        // Same inheritance gap: without NormalTheme the window keeps the
+        // launch drawable as its background after the splash.
+        val normalTheme = "io.flutter.embedding.android.NormalTheme"
+        val mainTheme = infos.getValue(MainActivity::class.java.name).metaData?.getInt(normalTheme, 0) ?: 0
+        assertTrue("MainActivity must declare $normalTheme", mainTheme != 0)
+        val wrongTheme = infos.filterValues { (it.metaData?.getInt(normalTheme, 0) ?: 0) != mainTheme }.keys
+        assertTrue("launch theme kept on $wrongTheme", wrongTheme.isEmpty())
+
+        val activity = Robolectric.buildActivity(MainActivity::class.java).get()
+        val shouldHandleDeeplinking = io.flutter.embedding.android.FlutterFragmentActivity::class.java
+            .getDeclaredMethod("shouldHandleDeeplinking")
+            .apply { isAccessible = true }
+        assertFalse(shouldHandleDeeplinking.invoke(activity) as Boolean)
+    }
+
+    @Test
     fun staticP2P3AndroidGuardsHold() {
         val root = File("src/main/kotlin/com/joelpjoji/one/wallet")
         val mainActivity = File(root, "MainActivity.kt").readText()
         val notifReceiver = File(root, "NotificationReceiver.kt").readText()
         val widgetProvider = File(root, "WalletWidgetProvider.kt").readText()
         val widgetConfig = File(root, "WalletWidgetConfigActivity.kt").readText()
-        val actionReceiver = File(root, "CaptureNotificationActionReceiver.kt").readText()
-        val tracker = File(root, "CaptureNotificationTracker.kt").readText()
 
         // F-24: extractRoute gates host/fallback routing inside onewallet scheme check.
         assertTrue(mainActivity.contains("dataUri != null && dataUri.scheme == \"onewallet\""))
@@ -100,7 +145,7 @@ class P2P3AuditRegressionsTest {
         assertTrue(notifReceiver.contains("200001"))
 
         // F-30a: getAppIcon downscales to max 96px before PNG encoding.
-        assertTrue(mainActivity.contains("96"))
+        assertTrue(Regex("""val maxDim = 96\b""").containsMatchIn(mainActivity))
 
         // F-28a & F-28c: synced appearance palette read from HomeWidgetPlugin native_widgets_v2.
         assertTrue(widgetProvider.contains("outlineThickness"))
@@ -109,10 +154,23 @@ class P2P3AuditRegressionsTest {
         assertTrue(widgetConfig.contains("findViewById<RadioButton>(checked) ?: return@setOnCheckedChangeListener"))
         assertTrue(widgetConfig.contains("selectedButton.tag as? String ?: return@setOnCheckedChangeListener"))
 
-        // F-35: no silent empty catches in receivers, tracker, or widget provider.
-        assertFalse(Regex("""catch\s*\([^)]*\)\s*\{\s*\}""").containsMatchIn(notifReceiver))
-        assertFalse(Regex("""catch\s*\([^)]*\)\s*\{\s*\}""").containsMatchIn(widgetProvider))
-        assertFalse(Regex("""catch\s*\([^)]*\)\s*\{\s*\}""").containsMatchIn(actionReceiver))
-        assertFalse(Regex("""catch\s*\([^)]*\)\s*\{\s*\}""").containsMatchIn(tracker))
+        // F-35 / TST-3: no catch in any main source may be empty or comment-only.
+        val comments = Regex("""/\*[\s\S]*?\*/|//[^\n]*""")
+        val silentCatches = File("src/main").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                val text = file.readText()
+                Regex("""catch\s*\([^)]*\)\s*\{""").findAll(text).mapNotNull { match ->
+                    val open = match.range.last + 1
+                    val body = text.substring(open, text.indexOf('}', open))
+                    if (comments.replace(body, "").isBlank()) {
+                        "${file.name}:${text.substring(0, match.range.first).count { it == '\n' } + 1}"
+                    } else {
+                        null
+                    }
+                }
+            }
+            .toList()
+        assertTrue("silent catches: $silentCatches", silentCatches.isEmpty())
     }
 }

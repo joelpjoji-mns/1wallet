@@ -1,2 +1,2 @@
-- Added automatic capture queue capping, synced AMOLED widget outlines, adaptive accent foreground contrast, and stricter JSON backup depth and legacy key migration guards
-- Fixed P0/P1 audit findings across ledger persistence rollback, multi-currency FX math, statement/CSV/capture parsing, offline upgrade atomicity, MCP/PWA parity, and Android notification/battery handling
+- Added 48dp tap targets and screen-reader labels across headers, calculator keys, charts and hidden amounts
+- Fixed monthly recurring plans losing their month-end anchor, recurring edits re-converting unchanged amounts, and compact money rounding

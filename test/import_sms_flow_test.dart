@@ -1,165 +1,161 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
+import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import 'test_harness.dart';
 
-// ignore_for_file: dead_code
+const _sms =
+    'HDFC Bank: INR 890.00 debited from card XX1234 at SWIGGY on 08-Jun.';
+
+Future<(ProviderContainer, GoRouter)> _pumpApp(WidgetTester tester) async {
+  await initializeDateFormatting('en_IN');
+  await tester.binding.setSurfaceSize(const Size(1080, 2400));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final container = ProviderContainer(
+    overrides: authenticatedSampleOverrides(),
+  );
+  addTearDown(container.dispose);
+  final router = container.read(appRouterProvider);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        routerConfig: router,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.amoled(),
+      ),
+    ),
+  );
+  return (container, router);
+}
+
+/// AppGlassTextField renders a GlassTextField built on EditableText.
+Finder _glassField(int index) => find.descendant(
+  of: find.byType(AppGlassTextField).at(index),
+  matching: find.byType(EditableText),
+);
+
+/// Confirming a capture opens the add-record form; Save posts it.
+Future<void> _saveAddRecord(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final save = find.byType(HeaderSaveAction);
+  expect(save, findsOneWidget);
+  await tester.tap(save);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  return; // FIXME: Tests skipped due to massive UI changes
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Import SMS screen queues parsed capture candidate', (
+  testWidgets('SMS capture "Test a message" previews and queues a candidate', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1080, 2400));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer(
-      overrides: authenticatedSampleOverrides(),
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.amoled(),
-        ),
-      ),
-    );
+    final (container, router) = await _pumpApp(tester);
     router.go('/import-sms');
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byType(TextField).first,
-      'HDFC Bank: INR 890.00 debited from card XX1234 at SWIGGY on 08-Jun.',
+    final smsField = find.descendant(
+      of: find.widgetWithText(AppGlassTextField, 'SMS text'),
+      matching: find.byType(EditableText),
     );
-    await tester.tap(find.text('Parse message'));
+    await tester.dragUntilVisible(
+      smsField,
+      find.byType(Scrollable).first,
+      const Offset(0, -200),
+    );
+    await tester.enterText(smsField, _sms);
     await tester.pumpAndSettle();
     expect(find.text('SWIGGY'), findsWidgets);
     expect(find.text('Expense'), findsWidgets);
 
-    final before = container.read(ledgerProvider).captureCandidates.length;
-    await tester.tap(find.text('Add to review'));
+    final beforeIds = container
+        .read(ledgerProvider)
+        .captureCandidates
+        .map((c) => c.id)
+        .toSet();
+    final add = find.text('Add to review');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
     await tester.pumpAndSettle();
 
-    final candidates = container.read(ledgerProvider).captureCandidates;
-    expect(candidates.length, before + 1);
-    expect(candidates.first.merchant, 'SWIGGY');
-    expect(candidates.first.parsedAmount?.amountMinor, 89000);
+    final added = container
+        .read(ledgerProvider)
+        .captureCandidates
+        .where((c) => !beforeIds.contains(c.id))
+        .single;
+    expect(added.merchant, 'SWIGGY');
+    expect(added.parsedAmount?.amountMinor, 89000);
+    expect(added.status, 'pending');
   });
 
-  testWidgets('Review Queue confirm posts parsed SMS candidate as transaction', (
+  testWidgets('Review queue Confirm opens the form and Save posts the SMS', (
     tester,
   ) async {
-    await initializeDateFormatting('en_IN');
-    await tester.binding.setSurfaceSize(const Size(1080, 2400));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer(
-      overrides: authenticatedSampleOverrides(),
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.amoled(),
-        ),
-      ),
-    );
-
+    final (container, router) = await _pumpApp(tester);
     final candidate = await container
         .read(ledgerProvider.notifier)
-        .importSmsMessage(
-          'HDFC Bank: INR 890.00 debited from card XX1234 at SWIGGY on 08-Jun.',
-        );
-    final beforeTransactions = container
-        .read(ledgerProvider)
-        .transactions
-        .length;
+        .importSmsMessage(_sms);
+    final before = container.read(ledgerProvider).transactions.length;
 
     router.go('/review');
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Confirm').first);
-    await tester.pumpAndSettle();
+    final confirm = find.text('Confirm').first;
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await _saveAddRecord(tester);
 
     final state = container.read(ledgerProvider);
-    expect(state.transactions.length, beforeTransactions + 1);
-    expect(state.transactions.first.source, 'sms');
-    expect(state.transactions.first.notes, 'SWIGGY');
+    expect(state.transactions.length, before + 1);
+    final posted = state.transactions.firstWhere((t) => t.name == 'SWIGGY');
+    expect(posted.source, 'sms');
+    expect(posted.amount.amountMinor, 89000);
     expect(
-      state.captureCandidates
-          .firstWhere((item) => item.id == candidate!.id)
-          .status,
+      state.captureCandidates.firstWhere((c) => c.id == candidate!.id).status,
       'approved',
     );
   });
 
-  testWidgets('Capture Detail edits parsed fields before confirming', (
+  testWidgets('Capture detail edits parsed fields before confirming', (
     tester,
   ) async {
-    await initializeDateFormatting('en_IN');
-    await tester.binding.setSurfaceSize(const Size(1080, 2400));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer(
-      overrides: authenticatedSampleOverrides(),
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.amoled(),
-        ),
-      ),
-    );
-
+    final (container, router) = await _pumpApp(tester);
     final candidate = await container
         .read(ledgerProvider.notifier)
-        .importSmsMessage(
-          'HDFC Bank: INR 890.00 debited from card XX1234 at SWIGGY on 08-Jun.',
-        );
+        .importSmsMessage(_sms);
+    final before = container.read(ledgerProvider).transactions.length;
 
     router.go('/capture/${candidate!.id}');
     await tester.pumpAndSettle();
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), '1234');
-    await tester.enterText(fields.at(1), 'Edited merchant');
-    await tester.tap(find.text('Confirm'));
-    await tester.pumpAndSettle();
+    // Parsed fields: amount first, then merchant / notes.
+    await tester.enterText(_glassField(0), '1234');
+    await tester.enterText(_glassField(1), 'Edited merchant');
+    final confirm = find.text('Confirm');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await _saveAddRecord(tester);
 
     final state = container.read(ledgerProvider);
-    expect(state.transactions.first.amount.amountMinor, 123400);
-    expect(state.transactions.first.notes, 'Edited merchant');
+    expect(state.transactions.length, before + 1);
+    final posted = state.transactions.firstWhere(
+      (t) => t.name == 'Edited merchant',
+    );
+    expect(posted.amount.amountMinor, 123400);
     expect(
-      state.captureCandidates
-          .firstWhere((item) => item.id == candidate.id)
-          .status,
+      state.captureCandidates.firstWhere((c) => c.id == candidate.id).status,
       'approved',
     );
   });

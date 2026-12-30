@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../design/tokens.dart';
-import '../utils/secure_clipboard.dart';
+import 'sensitive_copy_notice.dart';
 
 class CreditCardView extends StatelessWidget {
   final String cardNumber;
@@ -35,7 +35,7 @@ class CreditCardView extends StatelessWidget {
   void _copyToClipboard(BuildContext context, String text, String label) {
     if (text.isEmpty || text == '***' || text.contains('****')) return;
     unawaited(
-      SecureClipboard.copySensitive(text.replaceAll(RegExp(r'\s+'), '')),
+      copySensitiveWithNotice(context, text.replaceAll(RegExp(r'\s+'), '')),
     );
   }
 

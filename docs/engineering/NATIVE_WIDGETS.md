@@ -101,10 +101,19 @@ Older versions retain a coherent light/dark palette until the next redraw.
 ## Configuration, state and privacy
 
 Add widgets through the launcher's widget picker. Each entry has a native
-preview and a specific label. The native configuration activity offers Follow
-device / Light / Dark, a live preview, and Hide wallet information. Cancel does
-not save changes; launcher reconfiguration is supported. No Flutter screen
-changed, so Screen Studio is not the validation environment for this change.
+preview and a specific label. The native configuration activity offers Match
+app (the default; follows the app's theme mode, including AMOLED) / Follow
+device / Light / Dark / AMOLED black, a live preview rendered with exactly the
+saved choice, and Hide wallet information. Restored widgets without a saved
+choice default to Match app. Cancel does
+not save changes. On Android 12+ the `res/xml-v31` provider files declare the
+activity with `reconfigurable|configuration_optional`: widgets drop without a
+prompt and are reconfigured from the launcher's widget settings. Before
+Android 12 a declared configure activity opens on every drop, so the base
+`res/xml` files omit it and those widgets use the default appearance.
+`WalletWidgetTest` keeps each `xml-v31` file identical to its base file apart
+from those two attributes. No Flutter screen changed, so Screen Studio is not
+the validation environment for this change.
 
 Data comes from `buildNativeWidgetSnapshot`, using immutable ledger state,
 existing balances/flow/conversion/formatting helpers and integer minor units.

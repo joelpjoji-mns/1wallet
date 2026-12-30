@@ -60,7 +60,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _refreshSpooled();
+      // OneWalletApp already drains the spools once per resume; only the
+      // legacy-capture prompt needs re-checking here.
+      _refreshSpooled(drainSpools: false);
     }
   }
 
@@ -79,9 +81,10 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
     );
   }
 
-  Future<void> _refreshSpooled() async {
+  Future<void> _refreshSpooled({bool drainSpools = true}) async {
     if (!mounted) return;
     try {
+      var assignedLegacy = false;
       if (!_legacyPromptShown && await CaptureQueue.client.unassigned() > 0) {
         if (!mounted) return;
         _legacyPromptShown = true;
@@ -98,9 +101,10 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
         if (!mounted) return;
         if (confirmed && ref.read(ledgerProvider).userId == owner) {
           await ref.read(ledgerProvider.notifier).assignLegacyCaptures();
+          assignedLegacy = true;
         }
       }
-      if (!mounted) return;
+      if (!mounted || !(drainSpools || assignedLegacy)) return;
       await ref.read(ledgerProvider.notifier).processSpooledSms();
       if (!mounted) return;
       await ref.read(ledgerProvider.notifier).processSpooledNotifications();

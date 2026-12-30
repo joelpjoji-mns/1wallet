@@ -19,7 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class WalletWidgetConfigActivity : Activity() {
-    private var selectedTheme = "system"
+    private var selectedTheme = "app"
     private var hiddenChoice: CheckBox? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -106,14 +106,15 @@ class WalletWidgetConfigActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, (240 * dp).toInt()))
         body.addView(text(R.string.widget_config_appearance, 20f))
         val choices = listOf(
-            "app" to R.string.widget_config_system,
+            "app" to R.string.widget_config_app,
+            "system" to R.string.widget_config_system,
             "light" to R.string.widget_config_light,
             "dark" to R.string.widget_config_dark,
             "amoled" to R.string.widget_config_amoled,
         )
         val radios = RadioGroup(this)
         var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "app")!!
-        if (theme == "system") theme = "app"
+        if (choices.none { it.first == theme }) theme = "app"
         selectedTheme = theme
         for ((value, label) in choices) {
             radios.addView(RadioButton(this).apply {

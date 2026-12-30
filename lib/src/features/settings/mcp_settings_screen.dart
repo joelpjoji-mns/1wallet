@@ -9,7 +9,7 @@ import 'package:intl/intl.dart';
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../design/tokens.dart';
-import '../../utils/secure_clipboard.dart';
+import '../../widgets/sensitive_copy_notice.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
 import 'mcp_api.dart';
@@ -56,7 +56,7 @@ class _McpSettingsScreenState extends ConsumerState<McpSettingsScreen> {
   }
 
   Future<void> _copyText(String text, String badgeId) async {
-    await SecureClipboard.copySensitive(text);
+    await copySensitiveWithNotice(context, text);
     if (!mounted) return;
     _copiedTimer?.cancel();
     setState(() => _copiedBadge = badgeId);
@@ -1132,7 +1132,7 @@ class _McpSetupGuideSheetState extends State<_McpSetupGuideSheet> {
   bool _copied = false;
 
   Future<void> _copySnippet() async {
-    await SecureClipboard.copySensitive(widget.configJson);
+    await copySensitiveWithNotice(context, widget.configJson);
     if (!mounted) return;
     setState(() => _copied = true);
   }

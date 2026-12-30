@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Keeps SHA-pinned GitHub Actions (see .github/workflows) up to date.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

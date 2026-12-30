@@ -31,10 +31,8 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
 
-        val captureConfiguration = CaptureQueue.configuration(context) ?: return
-        val captureOwner = captureConfiguration.owner
-
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+
         val combinedBody = StringBuilder()
         var sender = "Unknown"
         var smsTimestamp: Long? = null
@@ -50,7 +48,12 @@ class SmsReceiver : BroadcastReceiver() {
 
         val body = combinedBody.toString()
         if (body.isEmpty()) return
+        captureSmsBody(context, sender, body, smsTimestamp)
+    }
 
+    internal fun captureSmsBody(context: Context, sender: String, body: String, smsTimestamp: Long?) {
+        val captureConfiguration = CaptureQueue.configuration(context) ?: return
+        val captureOwner = captureConfiguration.owner
 
         val captureEnabled = captureConfiguration.settings.optBoolean("smsCaptureEnabled", false)
         if (!captureEnabled) return
@@ -79,7 +82,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (matchedBillNotice != null) {
             val amount = CaptureNotificationHelper.extractAmount(body)
             val last4 = CaptureNotificationHelper.extractLast4(body)
-            val shouldNotify = amount != null &&
+            val shouldNotify = CaptureNotificationHelper.canPostCaptureNotifications(context) && amount != null &&
                 CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
             val entryId = spoolMessage(
                 context,
@@ -94,8 +97,9 @@ class SmsReceiver : BroadcastReceiver() {
                 smsTimestamp = smsTimestamp
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                val shown = showBillStatementNotification(
-                    context, amount, last4, privacyMode,
+                val shown = CaptureNotificationHelper.showCaptureNotification(
+                    context, CaptureNotificationHelper.CaptureAlertKind.BILL_STATEMENT,
+                    amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
                 if (shown) CaptureNotificationTracker.recordNotification(context, amount, body, last4)
@@ -118,7 +122,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         val amount = CaptureNotificationHelper.extractAmount(body)
         val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerBody, triggers)
-        val matchedIgnore = CaptureNotificationHelper.findMatchingWord(lowerBody, ignores)
+        val matchedIgnore = CaptureNotificationHelper.findMatchingIgnoreWord(lowerBody, ignores)
 
         // Accept only real, completed transactions: an amount AND a trigger word
         // AND no ignore word. This mirrors the Dart parser exactly, so a
@@ -127,7 +131,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         if (accept) {
             val last4 = CaptureNotificationHelper.extractLast4(body)
-            val shouldNotify = CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
+            val shouldNotify = CaptureNotificationHelper.canPostCaptureNotifications(context) && CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
             val entryId = spoolMessage(
                 context, sender, body, amount, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
@@ -135,8 +139,9 @@ class SmsReceiver : BroadcastReceiver() {
                 smsTimestamp = smsTimestamp
             )
             val notificationShown = if (entryId != null && shouldNotify) {
-                val shown = showNotification(
-                    context, amount, last4, privacyMode,
+                val shown = CaptureNotificationHelper.showCaptureNotification(
+                    context, CaptureNotificationHelper.CaptureAlertKind.TRANSACTION,
+                    amount, last4, privacyMode,
                     owner = captureOwner, entryId = entryId, candidateId = "cap_$entryId",
                 )
                 if (shown) CaptureNotificationTracker.recordNotification(context, amount, body, last4)
@@ -192,60 +197,6 @@ class SmsReceiver : BroadcastReceiver() {
         if (amount != null) payload.put("nativeMatchedAmount", amount)
         if (matchedTrigger != null) payload.put("nativeMatchedTriggerWord", matchedTrigger)
         return CaptureQueue.appendReturningId(context, "sms", payload, expectedOwner, expectedRevision)
-    }
-
-    private fun showBillStatementNotification(
-        context: Context,
-        amount: String?,
-        last4: String?,
-        privacyMode: Boolean = false,
-        owner: String,
-        entryId: String,
-        candidateId: String,
-    ): Boolean {
-        val title = if (privacyMode || amount == null) "Bill statement detected" else "Statement notice: $amount"
-        val text = if (!privacyMode && last4 != null) {
-            "Card ••$last4 · Tap to view upcoming statement."
-        } else {
-            "Tap to review detected statement notice."
-        }
-        return CaptureNotificationHelper.showCaptureNotification(
-            context = context,
-            title = title,
-            text = text,
-            amount = amount,
-            last4 = last4,
-            owner = owner,
-            entryId = entryId,
-            candidateId = candidateId,
-        )
-    }
-
-    private fun showNotification(
-        context: Context,
-        amount: String?,
-        last4: String?,
-        privacyMode: Boolean = false,
-        owner: String,
-        entryId: String,
-        candidateId: String,
-    ): Boolean {
-        val title = if (privacyMode || amount == null) "Transaction detected" else "Transaction detected: $amount"
-        val text = if (!privacyMode && last4 != null) {
-            "Account ••$last4 · Tap to review and save."
-        } else {
-            "Tap to review and save."
-        }
-        return CaptureNotificationHelper.showCaptureNotification(
-            context = context,
-            title = title,
-            text = text,
-            amount = amount,
-            last4 = last4,
-            owner = owner,
-            entryId = entryId,
-            candidateId = candidateId,
-        )
     }
 
     private fun nativeIgnoreReason(amount: String?, matchedTrigger: String?, matchedIgnore: String?): String {

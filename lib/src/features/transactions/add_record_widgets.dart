@@ -416,17 +416,28 @@ class AddRecordSelectorBox extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(AppSpacing.xs),
                 decoration: BoxDecoration(
-                  color:
-                      iconColor?.withAlphaFactor(0.18) ??
-                      Theme.of(context).colorScheme.surfaceContainerHighest,
+                  color: iconColor == null
+                      ? Theme.of(context).colorScheme.surfaceContainerHighest
+                      : AppContrast.tint(
+                          iconColor!,
+                          Theme.of(context).colorScheme.surface,
+                          0.18,
+                        ),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   icon,
                   size: 16,
-                  color:
-                      iconColor ??
-                      Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: iconColor == null
+                      ? Theme.of(context).colorScheme.onSurfaceVariant
+                      : AppContrast.glyphOn(
+                          iconColor!,
+                          AppContrast.tint(
+                            iconColor!,
+                            Theme.of(context).colorScheme.surface,
+                            0.18,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -455,6 +466,7 @@ class AddRecordSelectorBox extends StatelessWidget {
                     if (subtitle.isNotEmpty)
                       Text(
                         subtitle,
+                        semanticsLabel: maskedAmountSemanticsLabel(subtitle),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -616,9 +628,23 @@ class AddRecordCalcKey extends StatefulWidget {
 class _AddRecordCalcKeyState extends State<AddRecordCalcKey> {
   bool _pressed = false;
 
+  /// Spoken names for keys whose glyphs screen readers read poorly.
+  static const _spokenLabels = {
+    '⌫': 'Backspace',
+    'AC': 'Clear',
+    '+/-': 'Toggle sign',
+    '%': 'Percent',
+    '/': 'Divide',
+    'x': 'Multiply',
+    '-': 'Minus',
+    '+': 'Plus',
+    '=': 'Equals',
+    '.': 'Decimal point',
+  };
+
   @override
   Widget build(BuildContext context) {
-    final semanticLabel = widget.label == '⌫' ? 'Backspace' : widget.label;
+    final semanticLabel = _spokenLabels[widget.label] ?? widget.label;
     return Semantics(
       button: true,
       label: semanticLabel,

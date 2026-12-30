@@ -1,11 +1,11 @@
 {
   "name": "onewallet-account-deletion",
-  "version": "1.0.90",
+  "version": "1.0.91",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "engines": {
-    "node": ">=24"
+    "node": "24"
   },
   "scripts": {
     "build": "tsc",

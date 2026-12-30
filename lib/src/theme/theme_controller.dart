@@ -521,49 +521,75 @@ class ThemeController extends StateNotifier<AppThemeState> {
   }
 
   void _load() {
-    if (_preferences == null) {
+    final prefs = _preferences;
+    if (prefs == null) {
       state = const AppThemeState(isLoaded: true);
       return;
     }
-    try {
-      final raw = _preferences.getString(_storageKey);
+    // Each key is read on its own so one malformed value only falls back
+    // to its own default instead of resetting every theme setting.
+    T? read<T>(String key, T? Function() getter) {
+      try {
+        return getter();
+      } catch (error) {
+        debugPrint('ThemeController._load ignored malformed $key: $error');
+        return null;
+      }
+    }
+
+    double readDouble(String key, double fallback, double min, double max) {
+      final value = read(key, () => prefs.getDouble(key));
+      if (value == null || !value.isFinite) return fallback;
+      return value.clamp(min, max).toDouble();
+    }
+
+    {
+      final raw = read(_storageKey, () => prefs.getString(_storageKey));
       final mappedRaw = raw == 'dark' ? 'amoled' : raw;
       final preference = AppThemePreference.values.firstWhere(
         (item) => item.name == mappedRaw,
         orElse: () => AppThemePreference.amoled,
       );
 
-      final useSystemColor = _preferences.getBool(_useSystemColorKey) ?? true;
-      final accentValue = _preferences.getInt(_accentColorKey);
-      final customAccentColor = accentValue != null ? Color(accentValue) : null;
-      final colorIntensity = (_preferences.getDouble(_colorIntensityKey) ?? 1.0)
-          .clamp(0.2, 1.8);
-      final surfaceContrast =
-          (_preferences.getDouble(_surfaceContrastKey) ?? 1.0).clamp(0.0, 1.8);
-      final outlineThickness =
-          (_preferences.getDouble(_outlineThicknessKey) ?? 0.4).clamp(0.0, 2.5);
-      final outlineOpacity =
-          (_preferences.getDouble(_outlineOpacityKey) ?? 0.15).clamp(0.0, 1.0);
-      final islandOutlineThickness =
-          (_preferences.getDouble(_islandOutlineThicknessKey) ?? 0.0).clamp(
-            0.0,
-            2.5,
-          );
-      final islandOutlineOpacity =
-          (_preferences.getDouble(_islandOutlineOpacityKey) ?? 0.0).clamp(
-            0.0,
-            1.0,
-          );
-      final fabOutlineThickness =
-          (_preferences.getDouble(_fabOutlineThicknessKey) ?? 0.0).clamp(
-            0.0,
-            2.5,
-          );
-      final fabOutlineOpacity =
-          (_preferences.getDouble(_fabOutlineOpacityKey) ?? 0.0).clamp(
-            0.0,
-            1.0,
-          );
+      final useSystemColor =
+          read(_useSystemColorKey, () => prefs.getBool(_useSystemColorKey)) ??
+          true;
+      final accentValue = read(
+        _accentColorKey,
+        () => prefs.getInt(_accentColorKey),
+      );
+      // Stored accents are always opaque; a zero alpha would hide the accent.
+      final customAccentColor = accentValue != null
+          ? Color(accentValue).withValues(alpha: 1.0)
+          : null;
+      final colorIntensity = readDouble(_colorIntensityKey, 1.0, 0.2, 1.8);
+      final surfaceContrast = readDouble(_surfaceContrastKey, 1.0, 0.0, 1.8);
+      final outlineThickness = readDouble(_outlineThicknessKey, 0.4, 0.0, 2.5);
+      final outlineOpacity = readDouble(_outlineOpacityKey, 0.15, 0.0, 1.0);
+      final islandOutlineThickness = readDouble(
+        _islandOutlineThicknessKey,
+        0.0,
+        0.0,
+        2.5,
+      );
+      final islandOutlineOpacity = readDouble(
+        _islandOutlineOpacityKey,
+        0.0,
+        0.0,
+        1.0,
+      );
+      final fabOutlineThickness = readDouble(
+        _fabOutlineThicknessKey,
+        0.0,
+        0.0,
+        2.5,
+      );
+      final fabOutlineOpacity = readDouble(
+        _fabOutlineOpacityKey,
+        0.0,
+        0.0,
+        1.0,
+      );
 
       state = AppThemeState(
         preference: preference,
@@ -579,9 +605,6 @@ class ThemeController extends StateNotifier<AppThemeState> {
         fabOutlineOpacity: fabOutlineOpacity,
         isLoaded: true,
       );
-    } catch (error) {
-      debugPrint('ThemeController._load failed to read preferences: $error');
-      state = const AppThemeState(isLoaded: true);
     }
   }
 }

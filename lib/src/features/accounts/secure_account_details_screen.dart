@@ -8,7 +8,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
-import '../../utils/secure_clipboard.dart';
+import '../../widgets/sensitive_copy_notice.dart';
 import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/credit_card_view.dart';
@@ -168,7 +168,7 @@ class _SecureAccountDetailsScreenState
   void _copyToClipboard(String text) {
     if (text.isEmpty) return;
     final sanitized = text.replaceAll(RegExp(r'\s+'), '');
-    unawaited(SecureClipboard.copySensitive(sanitized));
+    unawaited(copySensitiveWithNotice(context, sanitized));
   }
 
   Future<void> _addCustomField() async {

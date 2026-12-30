@@ -124,6 +124,10 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   final Ref _ref;
   AuthUser? _pendingUser;
   CloudWalletProbe? _pendingProbe;
+  // The cloud wallet already downloaded to count it for the choice sheet; a
+  // merge reuses it (its version is the primed baseline, so later cloud
+  // writes still surface as a conflict) instead of downloading it again.
+  CloudWalletSnapshot? _pendingSnapshot;
   int _upgradeGeneration = 0;
 
   /// Enters offline mode from the signed-out entry screen.
@@ -189,6 +193,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     }
     if (!mounted || gen != _upgradeGeneration) return;
     _pendingUser = user;
+    _pendingSnapshot = null;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.checkingCloud,
       accountEmail: user.email,
@@ -238,6 +243,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       try {
         final cloud = await gateway.fetchSnapshot(user.id);
         if (!mounted || gen != _upgradeGeneration) return;
+        _pendingSnapshot = cloud;
         cloudAccountCount = cloud.ledger.accounts.length;
         cloudTransactionCount = cloud.ledger.transactions.length;
       } catch (error) {
@@ -308,6 +314,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     _upgradeGeneration++;
     _pendingUser = null;
     _pendingProbe = null;
+    _pendingSnapshot = null;
     await _ref.read(authControllerProvider.notifier).discardUpgradeSession();
     if (!mounted) return;
     state = OfflineModeState(errorMessage: message);
@@ -350,7 +357,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       }
       previousMetadata = await CloudSyncMetadata.load();
       final cloud = choice == CloudWalletChoice.merge
-          ? await gateway.fetchSnapshot(user.id)
+          ? _pendingSnapshot ?? await gateway.fetchSnapshot(user.id)
           : null;
       final hasLiveBaseline =
           probe.exists ||
@@ -434,6 +441,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     }
     _pendingUser = null;
     _pendingProbe = null;
+    _pendingSnapshot = null;
     if (!mounted) return;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.completed,

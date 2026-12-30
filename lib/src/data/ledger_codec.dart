@@ -367,47 +367,46 @@ LedgerPreferences _preferencesFromJson(Map<String, dynamic> json) {
     futureGenerationRules: json['futureGenerationRules'] != null
         ? _list(json['futureGenerationRules']).map(_ruleFromJson).toList()
         : null,
-    glassFinish: json['glassFinish'] != null
-        ? AppGlassFinish.fromString(
-            json['glassFinish'] as String?,
-            fallback: fallback.glassFinish,
-          )
-        : fallback.glassFinish,
-    glassIntensity: json['glassIntensity'] != null
+    glassFinish: AppGlassFinish.fromString(
+      _nullableString(json['glassFinish']),
+      fallback: fallback.glassFinish,
+    ),
+    glassIntensity: _nullableString(json['glassIntensity']) != null
         ? GlassIntensity.fromString(
-            json['glassIntensity'] as String?,
+            _nullableString(json['glassIntensity']),
             fallback: fallback.glassIntensity,
           )
         : (json['glassBlurLevel'] != null
               ? _deduceIntensity(json['glassBlurLevel'])
               : fallback.glassIntensity),
-    glassSpecularOpacity: _double(
+    glassSpecularOpacity: GlassOpticRanges.specularOpacity.parse(
       json['glassSpecularOpacity'],
-      fallback: fallback.glassSpecularOpacity,
+      fallback.glassSpecularOpacity,
     ),
-    glassSpecularSaturation: _double(
+    glassSpecularSaturation: GlassOpticRanges.specularSaturation.parse(
       json['glassSpecularSaturation'],
-      fallback: fallback.glassSpecularSaturation,
+      fallback.glassSpecularSaturation,
     ),
-    glassRefractionLevel: _double(
+    glassRefractionLevel: GlassOpticRanges.refractionLevel.parse(
       json['glassRefractionLevel'],
-      fallback: fallback.glassRefractionLevel,
+      fallback.glassRefractionLevel,
     ),
-    glassBlurLevel: _double(
+    glassBlurLevel: GlassOpticRanges.blur.parse(
       json['glassBlurLevel'],
-      fallback: fallback.glassBlurLevel,
+      fallback.glassBlurLevel,
     ),
-    glassProgressiveBlurStrength: _double(
-      json['glassProgressiveBlurStrength'],
-      fallback: fallback.glassProgressiveBlurStrength,
-    ),
-    glassBackgroundOpacity: _double(
+    glassProgressiveBlurStrength: GlassOpticRanges.progressiveBlurStrength
+        .parse(
+          json['glassProgressiveBlurStrength'],
+          fallback.glassProgressiveBlurStrength,
+        ),
+    glassBackgroundOpacity: GlassOpticRanges.backgroundOpacity.parse(
       json['glassBackgroundOpacity'],
-      fallback: fallback.glassBackgroundOpacity,
+      fallback.glassBackgroundOpacity,
     ),
-    glassInteractionStrength: _double(
+    glassInteractionStrength: GlassOpticRanges.interactionStrength.parse(
       json['glassInteractionStrength'],
-      fallback: fallback.glassInteractionStrength,
+      fallback.glassInteractionStrength,
     ),
     glassComponentOptics: () {
       final rawMap = json['glassComponentOptics'];
@@ -669,7 +668,11 @@ Account _accountFromJson(Map<String, dynamic> json) {
     accountLast4: _nullableString(json['accountLast4']),
     loanDetails: _loanDetailsFromJson(json['loanDetails'], currency),
     encryptedDetails: json['encryptedDetails'] is Map
-        ? Map<String, String>.from(json['encryptedDetails'] as Map)
+        ? {
+            for (final entry in (json['encryptedDetails'] as Map).entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: entry.value as String,
+          }
         : null,
     includeInTotals: _bool(json['includeInTotals'], fallback: true),
     includeInReports: _bool(json['includeInReports'], fallback: true),
@@ -1012,21 +1015,20 @@ int? _nullableInt(Object? value) {
   return null;
 }
 
+// Non-finite numbers are rejected: they would poison math and make
+// `jsonEncode` throw when the ledger is saved again.
 double _double(Object? value, {double fallback = 0}) {
-  if (value is double) return value;
-  if (value is int) return value.toDouble();
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value) ?? fallback;
-  return fallback;
+  final parsed = _nullableDouble(value);
+  return parsed ?? fallback;
 }
 
 double? _nullableDouble(Object? value) {
-  if (value == null) return null;
-  if (value is double) return value;
-  if (value is int) return value.toDouble();
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value);
-  return null;
+  final parsed = switch (value) {
+    final num n => n.toDouble(),
+    final String s => double.tryParse(s),
+    _ => null,
+  };
+  return parsed != null && parsed.isFinite ? parsed : null;
 }
 
 bool _bool(Object? value, {bool fallback = false}) {

@@ -12,6 +12,10 @@ import org.json.JSONObject
 
 object CaptureQueue {
     internal const val MAX_ENTRIES = 2000
+    internal const val HANDLED_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    internal const val NOTIFICATION_ID_BASE = 1_000_000
+    private const val CREATE_NOTIFICATION_IDS =
+        "CREATE TABLE IF NOT EXISTS capture_notifications (notification_id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"
     val executor = Executors.newSingleThreadExecutor()
     private var helper: Store? = null
     internal fun closeForTesting() {
@@ -22,7 +26,7 @@ object CaptureQueue {
         if (helper == null) helper = Store(context.applicationContext)
         return helper!!.writableDatabase
     }
-    private class Store(context: Context) : SQLiteOpenHelper(context, "capture_queue.db", null, 3) {
+    private class Store(context: Context) : SQLiteOpenHelper(context, "capture_queue.db", null, 4) {
         override fun onConfigure(db: SQLiteDatabase) {
             super.onConfigure(db)
             db.enableWriteAheadLogging()
@@ -33,6 +37,7 @@ object CaptureQueue {
             db.execSQL("CREATE TABLE entries (id TEXT PRIMARY KEY, source TEXT NOT NULL, owner TEXT, payload TEXT NOT NULL, state TEXT NOT NULL, error TEXT, created INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX pending_owner ON entries(owner,source,state,created)")
             db.execSQL("CREATE TABLE dismissed_candidates (candidate_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL)")
+            db.execSQL(CREATE_NOTIFICATION_IDS)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion == 1 && newVersion >= 2) {
@@ -43,6 +48,9 @@ object CaptureQueue {
             }
             if (oldVersion < 3 && newVersion >= 3) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS dismissed_candidates (candidate_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL)")
+            }
+            if (oldVersion < 4 && newVersion >= 4) {
+                db.execSQL(CREATE_NOTIFICATION_IDS)
             }
         }
     }
@@ -155,7 +163,44 @@ object CaptureQueue {
         } finally { db.endTransaction() }
     }
 
+    /**
+     * Collision-free alert id for a capture entry: a never-reused AUTOINCREMENT
+     * row, so two live captures can never share (and overwrite) one alert.
+     * The mapping outlives the entry so later cancels hit the same id.
+     */
+    fun notificationIdForEntry(context: Context, entryId: String): Int {
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            db.delete("capture_notifications", "created < ?", arrayOf((now - HANDLED_RETENTION_MS).toString()))
+            db.insertWithOnConflict("capture_notifications", null, ContentValues().apply {
+                put("entry_id", entryId); put("created", now)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
+            val id = checkNotNull(existingNotificationIdForEntry(context, entryId))
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    fun existingNotificationIdForEntry(context: Context, entryId: String): Int? =
+        database(context).rawQuery(
+            "SELECT notification_id FROM capture_notifications WHERE entry_id=?",
+            arrayOf(entryId),
+        ).use { if (it.moveToFirst()) NOTIFICATION_ID_BASE + it.getInt(0) else null }
+
+    /** Drops dismissed/quarantined rows past retention; pending and unassigned rows are kept. */
+    private fun pruneHandledLocked(db: SQLiteDatabase) {
+        val cutoff = System.currentTimeMillis() - HANDLED_RETENTION_MS
+        db.delete(
+            "entries",
+            "state NOT IN ('pending','unassigned') AND created < ?",
+            arrayOf(cutoff.toString()),
+        )
+    }
+
     private fun pruneEntriesLocked(db: SQLiteDatabase) {
+        pruneHandledLocked(db)
         val total = db.rawQuery("SELECT COUNT(*) FROM entries", null).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
@@ -194,6 +239,7 @@ object CaptureQueue {
             db.update("entries", ContentValues().apply {
                 put("state", "dismissed")
             }, "owner=? AND id=? AND state='pending'", arrayOf(owner, entryId))
+            pruneHandledLocked(db)
             val cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
             db.delete("dismissed_candidates", "created < ?", arrayOf(cutoff.toString()))
             db.insertWithOnConflict("dismissed_candidates", null, ContentValues().apply {

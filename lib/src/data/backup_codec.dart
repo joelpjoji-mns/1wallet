@@ -257,6 +257,14 @@ Future<LedgerState> _rekeyImported(
   return _rewrapFields(transport, exporting: false, targetUserId: target);
 }
 
+/// Whether [ledger] holds secure account fields sealed for its owner, which
+/// [rekeyLedgerForOwner] must re-encrypt before the wallet changes owner.
+bool hasOwnerSealedFields(LedgerState ledger) => ledger.accounts.any(
+  (account) => (account.encryptedDetails ?? const <String, String>{}).keys.any(
+    (key) => !statementMetadataKeys.contains(key),
+  ),
+);
+
 /// Moves a wallet to [targetUserId]: owner-scoped secure account fields are
 /// re-encrypted for the new owner and the ledger is stamped with it.
 ///

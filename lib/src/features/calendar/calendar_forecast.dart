@@ -2,6 +2,14 @@ import '../../data/ledger_models.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../utils/recurrence_utils.dart';
 
+/// Scheduled templates that [forecastRecurringTransactions] expands, including
+/// plans created via MCP, manual entry or import, not only
+/// `source == 'recurring'`. Callers listing raw records next to the forecast
+/// must skip these so a plan is not shown twice.
+bool isForecastTemplate(TransactionRecord tx) =>
+    tx.status == 'scheduled' &&
+    (tx.source == 'recurring' || tx.recurrenceFrequency != null);
+
 List<TransactionRecord> forecastRecurringTransactions(
   LedgerState state,
   DateTime horizonStart,
@@ -9,15 +17,12 @@ List<TransactionRecord> forecastRecurringTransactions(
 ) {
   final occurrences = <TransactionRecord>[];
 
-  // Find all scheduled recurring templates (including plans created via MCP,
-  // manual entry, or import — not only `source == 'recurring'`).
-  final templates = state.transactions.where(
-    (tx) =>
-        tx.status == 'scheduled' &&
-        (tx.source == 'recurring' || tx.recurrenceFrequency != null),
-  );
+  final templates = state.transactions.where(isForecastTemplate);
 
+  final loanPayoff = LoanPayoffTracker(state);
   for (final template in templates) {
+    final repaidLoan = loanForPlan(state, template);
+    if (repaidLoan != null && isPastLoan(state, repaidLoan)) continue;
     var cursor = template.occurredAt;
 
     int pastOccurrences = 0;
@@ -55,6 +60,8 @@ List<TransactionRecord> forecastRecurringTransactions(
           cursor.isAfter(template.recurrenceEndDate!)) {
         break;
       }
+      if (loanPayoff.isSettled(repaidLoan)) break;
+      loanPayoff.record(repaidLoan, template);
 
       if (cursor.isAfter(horizonStart) ||
           cursor.isAtSameMomentAs(horizonStart)) {

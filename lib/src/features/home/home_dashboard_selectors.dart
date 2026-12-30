@@ -68,11 +68,7 @@ List<BalanceTrendPoint> balanceTrendForRange(
   final rangeEndRaw = end ?? now;
   DateTime earliest = now;
   for (final tx in state.transactions) {
-    if (tx.status == 'scheduled' ||
-        tx.status == 'void' ||
-        tx.status == 'finished') {
-      continue;
-    }
+    if (!isPostedRecord(tx)) continue;
     if (includedAccounts.isNotEmpty) {
       if (!includedAccounts.contains(tx.accountId) &&
           !includedAccounts.contains(tx.counterAccountId)) {

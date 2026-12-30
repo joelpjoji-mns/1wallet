@@ -314,6 +314,134 @@ void main() {
       );
     });
 
+    testWidgets('LED-12 home totals skip amounts that have no exchange rate', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final base = sampleLedgerState();
+      final sampleTx = base.transactions.first;
+      // No JPY rate exists, so ¥5,000 must never be shown as $50.00.
+      final yen = sampleTx.copyWith(
+        id: 'tx-jpy',
+        type: 'expense',
+        status: 'cleared',
+        amount: const Money(amountMinor: 5000, currency: 'JPY'),
+        baseAmount: const Money(amountMinor: 5000, currency: 'JPY'),
+        tags: ['travel'],
+        occurredAt: now,
+      );
+      final dollars = sampleTx.copyWith(
+        id: 'tx-usd',
+        type: 'expense',
+        status: 'cleared',
+        amount: usd(1200),
+        baseAmount: usd(1200),
+        tags: ['coffee'],
+        occurredAt: now,
+      );
+      final state = base.copyWith(
+        transactions: [yen, dollars],
+        preferences: base.preferences.copyWith(
+          displayCurrency: 'USD',
+          locale: 'en_US',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(
+          Column(
+            children: [
+              TagCloudHomeWidget(state: state, onTabSelected: (_) {}),
+              SafeToSpendHomeWidget(state: state),
+              WeekendWeekdayRatioHomeWidget(
+                state: state,
+                onTabSelected: (_) {},
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('#coffee'), findsOneWidget);
+      expect(find.text('#travel'), findsNothing);
+      expect(find.text('Spent today: \$12.00'), findsOneWidget);
+      expect(find.textContaining('\$62.00'), findsNothing);
+      expect(find.textContaining('\$50.00'), findsNothing);
+    });
+
+    testWidgets('LED-13 home totals skip finished and paused plans', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final base = sampleLedgerState();
+      final sampleTx = base.transactions.first;
+      TransactionRecord record(
+        String id,
+        String status,
+        int minor,
+        String tag,
+      ) => sampleTx.copyWith(
+        id: id,
+        type: 'expense',
+        status: status,
+        amount: usd(minor),
+        baseAmount: usd(minor),
+        tags: [tag],
+        occurredAt: now,
+      );
+      LedgerState ledgerWith(List<TransactionRecord> transactions) =>
+          base.copyWith(
+            transactions: transactions,
+            preferences: base.preferences.copyWith(
+              baseCurrency: 'USD',
+              displayCurrency: 'USD',
+              locale: 'en_US',
+            ),
+          );
+      // A finished one-off plan keeps the date of the payment it made.
+      final finished = record('finished-plan', 'finished', 4000, 'travel');
+      final paused = record('paused-plan', 'paused', 2500, 'gym');
+      final state = ledgerWith([
+        record('posted', 'cleared', 1200, 'coffee'),
+        finished,
+        paused,
+      ]);
+
+      await tester.pumpWidget(
+        buildTestApp(
+          Column(
+            children: [
+              TagCloudHomeWidget(state: state, onTabSelected: (_) {}),
+              SafeToSpendHomeWidget(state: state),
+              WeekendWeekdayRatioHomeWidget(
+                state: state,
+                onTabSelected: (_) {},
+              ),
+              TopCategoriesHomeWidget(state: state, onTabSelected: (_) {}),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('#coffee'), findsOneWidget);
+      expect(find.text('#travel'), findsNothing);
+      expect(find.text('#gym'), findsNothing);
+      expect(find.text('Spent today: \$12.00'), findsOneWidget);
+      expect(find.textContaining('52.00'), findsNothing);
+      expect(find.textContaining('77.00'), findsNothing);
+
+      final plansOnly = ledgerWith([finished, paused]);
+      await tester.pumpWidget(
+        buildTestApp(NoSpendStreakHomeWidget(state: plansOnly)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('${now.day} of ${now.day} Days'), findsOneWidget);
+      expect(find.text('30 day streak'), findsOneWidget);
+    });
+
     testWidgets('8. NoSpendStreakHomeWidget tracks habit and zero-spend days', (
       tester,
     ) async {
@@ -334,6 +462,71 @@ void main() {
       expect(find.text('No-spend days'), findsOneWidget);
       expect(find.text('Zero-Spend Days'), findsOneWidget);
       expect(find.textContaining('day streak'), findsOneWidget);
+    });
+
+    testWidgets('8b. no-spend strip judges previous-month days by date', (
+      tester,
+    ) async {
+      final base = sampleLedgerState();
+      final expense = base.transactions
+          .firstWhere((t) => expenseTypes.contains(t.type) && isPostedRecord(t))
+          .copyWith(
+            id: 'nsp-prev-month',
+            occurredAt: DateTime(2026, 2, 27, 12),
+          );
+      final state = base.copyWith(
+        transactions: [expense],
+        preferences: base.preferences.copyWith(
+          displayCurrency: 'USD',
+          locale: 'en_US',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(
+          NoSpendStreakHomeWidget(state: state, now: DateTime(2026, 3, 2, 9)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Feb 27 is in the 7-day strip and must show as a spend day, even
+      // though March 27 has not happened yet.
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.text('3 day streak'), findsOneWidget);
+    });
+
+    testWidgets('tag cloud chips ellipsize long tags at 320px and 2x text', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final base = sampleLedgerState();
+      final tagged = base.transactions
+          .firstWhere((t) => expenseTypes.contains(t.type) && isPostedRecord(t))
+          .copyWith(
+            id: 'long-tag',
+            tags: ['reimbursable-work-travel'],
+            occurredAt: DateTime.now(),
+          );
+      final state = base.copyWith(
+        transactions: [tagged],
+        preferences: base.preferences.copyWith(
+          displayCurrency: base.preferences.baseCurrency,
+          locale: 'en_US',
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(TagCloudHomeWidget(state: state, onTabSelected: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('#reimbursable-work-travel'), findsOneWidget);
     });
 
     testWidgets(

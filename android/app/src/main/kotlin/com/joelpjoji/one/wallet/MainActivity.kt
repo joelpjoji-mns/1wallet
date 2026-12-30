@@ -48,7 +48,28 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+
+        /** Launchable apps only (matches the manifest LAUNCHER query); no meta-data is loaded. */
+        internal fun launchableUserApps(pm: PackageManager, ownPackage: String): JSONArray {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val seen = mutableSetOf<String>()
+            val jsonArray = JSONArray()
+            for (info in pm.queryIntentActivities(launcher, 0)) {
+                val app = info.activityInfo?.applicationInfo ?: continue
+                if (app.packageName == ownPackage || !seen.add(app.packageName)) continue
+                val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                val updatedSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                if (isSystem && !updatedSystem) continue
+                jsonArray.put(JSONObject().apply {
+                    put("packageName", app.packageName)
+                    put("appName", pm.getApplicationLabel(app).toString())
+                })
+            }
+            return jsonArray
+        }
     }
+
+    internal data class AppIconSwitch(val success: Boolean, val changed: Boolean, val target: ComponentName?)
 
 	private val CHANNEL = "com.joelpjoji.one.wallet/sms"
     private val APP_ICON_IDS = listOf(
@@ -112,8 +133,8 @@ class MainActivity : FlutterFragmentActivity() {
         return "107_fusion_flared_1w"
     }
 
-    private fun setActiveAppIcon(iconId: String, restart: Boolean = false): Boolean {
-        if (!APP_ICON_IDS.contains(iconId)) return false
+    private fun setActiveAppIcon(iconId: String): AppIconSwitch {
+        if (!APP_ICON_IDS.contains(iconId)) return AppIconSwitch(false, false, null)
         return try {
             val pm = packageManager
             val target = ComponentName(this, "$packageName.MainActivityAlias_$iconId")
@@ -146,24 +167,39 @@ class MainActivity : FlutterFragmentActivity() {
                     disabledAny = true
                 }
             }
-            val changed = !targetAlreadyActive || disabledAny
-            if (restart && changed && !isDestroyed && !isFinishing) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (isDestroyed || isFinishing) return@post
+            AppIconSwitch(true, !targetAlreadyActive || disabledAny, target)
+        } catch (error: Exception) {
+            android.util.Log.w("1Wallet", "Launcher icon switch failed: ${error.javaClass.simpleName}")
+            AppIconSwitch(false, false, null)
+        }
+    }
+
+    /** Runs the ~86 PackageManager binder calls off the UI thread and replies on it. */
+    internal fun switchAppIcon(iconId: String, restart: Boolean, reply: (Boolean) -> Unit) {
+        runOnIo {
+            val outcome = setActiveAppIcon(iconId)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                reply(outcome.success)
+                val target = outcome.target
+                if (restart && outcome.changed && target != null) {
                     try {
                         // Restart onto the newly enabled alias without killProcess/exitProcess
                         // (which can terminate the newly started activity in the same PID).
-                        val restartIntent = Intent.makeRestartActivityTask(target)
-                        startActivity(restartIntent)
+                        startActivity(Intent.makeRestartActivityTask(target))
                         finishAffinity()
-                    } catch (_: Exception) {
-                        // Icon change already succeeded; keep the current screen open safely.
+                    } catch (error: Exception) {
+                        android.util.Log.w("1Wallet", "Launcher icon restart failed: ${error.javaClass.simpleName}")
                     }
                 }
             }
-            true
-        } catch (_: Exception) {
-            false
+        }
+    }
+
+    internal fun readAppIconId(reply: (String) -> Unit) {
+        runOnIo {
+            val id = getActiveAppIconId()
+            runOnUiThread { if (!isDestroyed && !isFinishing) reply(id) }
         }
     }
     private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
@@ -180,12 +216,23 @@ class MainActivity : FlutterFragmentActivity() {
         if (ioExecutor.isShutdown) return
         try {
             ioExecutor.execute(block)
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
             // Activity is tearing down.
+            android.util.Log.w("1Wallet", "Background task rejected during teardown: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /** Replies to Flutter, which throws if the engine detached or the call was already answered. */
+    private inline fun replyToFlutter(reply: () -> Unit) {
+        try {
+            reply()
+        } catch (error: Exception) {
+            android.util.Log.w("1Wallet", "Could not reply to Flutter: ${error.javaClass.simpleName}")
         }
     }
 
     private fun cancelRequestedNotification(intent: Intent?) {
+        if (!InternalRouteToken.isTrusted(this, intent)) return
         val notificationId = intent?.getIntExtra(
             CaptureNotificationHelper.EXTRA_CANCEL_NOTIFICATION_ID,
             -1,
@@ -194,7 +241,8 @@ class MainActivity : FlutterFragmentActivity() {
             try {
                 val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 nm.cancel(notificationId)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.w("1Wallet", "Could not cancel capture notification: ${error.javaClass.simpleName}")
             }
         }
     }
@@ -244,7 +292,16 @@ class MainActivity : FlutterFragmentActivity() {
         return trimmed
     }
 
-    private fun extractRoute(intent: Intent?): String? {
+    /** Routes are honoured only once per launch: not on recreate or a Recents relaunch. */
+    internal fun consumeLaunchRoute(intent: Intent?, savedInstanceState: Bundle?): String? {
+        if (savedInstanceState != null || intent == null) return null
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        return extractRoute(intent)
+    }
+
+    internal fun extractRoute(intent: Intent?): String? {
+        // Only our own notification/widget PendingIntents carry the per-install token.
+        if (!InternalRouteToken.isTrusted(this, intent)) return null
         val directRoute = sanitizeInternalRoute(intent?.getStringExtra("flutter_route"))
         if (directRoute != null) return directRoute
         val dataUri = intent?.data
@@ -285,7 +342,7 @@ class MainActivity : FlutterFragmentActivity() {
         setHighRefreshRate()
         activeInstance = java.lang.ref.WeakReference(this)
         cancelRequestedNotification(intent)
-        initialRoute = extractRoute(intent)
+        initialRoute = consumeLaunchRoute(intent, savedInstanceState)
         val widgetContext = applicationContext
         WalletWidgets.background { WalletWidgetProvider.removeLegacyBitmaps(widgetContext) }
     }
@@ -344,7 +401,8 @@ class MainActivity : FlutterFragmentActivity() {
                         window.attributes = params
                     }
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.w("1Wallet", "Display refresh-rate preference failed: ${error.javaClass.simpleName}")
             }
         }
     }
@@ -358,7 +416,8 @@ class MainActivity : FlutterFragmentActivity() {
             initialRoute = route
             try {
                 methodChannel?.invokeMethod("onRoute", route)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.w("1Wallet", "Could not deliver route to Flutter: ${error.javaClass.simpleName}")
             }
         }
     }
@@ -392,18 +451,25 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         "append" -> CaptureQueue.append(this, requireNotNull(call.argument<String>("source")),
                             JSONObject(requireNotNull(call.argument<String>("payload"))), requireNotNull(owner))
+                        "cancelNotifications" -> {
+                            CaptureNotificationHelper.cancelCaptureAlerts(
+                                this,
+                                requireNotNull(call.argument<List<String>>("ids")),
+                            )
+                            null
+                        }
                         else -> throw IllegalArgumentException("Unknown capture queue operation")
                     }
                     runOnUiThread {
                         if (!isDestroyed && !isFinishing) {
-                            try { result.success(value) } catch (_: Exception) {}
+                            replyToFlutter { result.success(value) }
                         }
                     }
                 } catch (error: Exception) {
                     android.util.Log.e("1WalletCapture", "Queue operation failed", error)
                     runOnUiThread {
                         if (!isDestroyed && !isFinishing) {
-                            try { result.error("CAPTURE_QUEUE", error.message, null) } catch (_: Exception) {}
+                            replyToFlutter { result.error("CAPTURE_QUEUE", error.message, null) }
                         }
                     }
                 }
@@ -434,7 +500,7 @@ class MainActivity : FlutterFragmentActivity() {
 						)
 						runOnUiThread {
 							if (!isDestroyed && !isFinishing) {
-								try { sink.success(payload) } catch (_: Exception) {}
+								replyToFlutter { sink.success(payload) }
 							}
 						}
 					}
@@ -444,7 +510,7 @@ class MainActivity : FlutterFragmentActivity() {
 					} catch (error: Exception) {
 						playUpdateListener = null
 						if (!isDestroyed && !isFinishing) {
-							try { sink.error("PLAY_UPDATE_UNAVAILABLE", error.message, null) } catch (_: Exception) {}
+							replyToFlutter { sink.error("PLAY_UPDATE_UNAVAILABLE", error.message, null) }
 						}
 					}
 				}
@@ -499,17 +565,18 @@ class MainActivity : FlutterFragmentActivity() {
 							}
 							clipboard.setPrimaryClip(clip)
 							result.success(true)
-						} catch (_: Exception) {
+						} catch (error: Exception) {
+							android.util.Log.w("1Wallet", "Sensitive clipboard copy failed: ${error.javaClass.simpleName}")
 							result.success(false)
 						}
 					}
 				}
 				"isAvailable" -> result.success(true)
-				"getAppIconId" -> result.success(getActiveAppIconId())
+				"getAppIconId" -> readAppIconId { id -> replyToFlutter { result.success(id) } }
 				"setAppIcon" -> {
 					val iconId = call.argument<String>("iconId") ?: ""
 					val restart = call.argument<Boolean>("restart") == true
-					result.success(setActiveAppIcon(iconId, restart = restart))
+					switchAppIcon(iconId, restart) { ok -> replyToFlutter { result.success(ok) } }
 				}
 				"readInbox" -> {
 					val maxCount = call.argument<Int>("maxCount") ?: 200
@@ -562,13 +629,13 @@ class MainActivity : FlutterFragmentActivity() {
 							val payload = jsonArray.toString()
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.success(payload) } catch (_: Exception) {}
+									replyToFlutter { result.success(payload) }
 								}
 							}
 						} catch (e: Exception) {
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+									replyToFlutter { result.error("ERROR", e.message, null) }
 								}
 							}
 						}
@@ -641,7 +708,7 @@ class MainActivity : FlutterFragmentActivity() {
 							if (!hasPermission) {
 								runOnUiThread {
 									if (!isDestroyed && !isFinishing) {
-										try { result.error("PERMISSION_DENIED", "Notification access permission not granted", null) } catch (_: Exception) {}
+										replyToFlutter { result.error("PERMISSION_DENIED", "Notification access permission not granted", null) }
 									}
 								}
 								return@runOnIo
@@ -659,14 +726,15 @@ class MainActivity : FlutterFragmentActivity() {
 										waited += 50
 									}
 									instance = NotificationReceiver.instance
-								} catch (_: Exception) {
+								} catch (error: Exception) {
+									android.util.Log.w("1Wallet", "Notification listener rebind failed: ${error.javaClass.simpleName}")
 								}
 							}
 
 							if (instance == null) {
 								runOnUiThread {
 									if (!isDestroyed && !isFinishing) {
-										try { result.error("SERVICE_UNAVAILABLE", "Notification listener service not connected. Please ensure Notification Access is enabled.", null) } catch (_: Exception) {}
+										replyToFlutter { result.error("SERVICE_UNAVAILABLE", "Notification listener service not connected. Please ensure Notification Access is enabled.", null) }
 									}
 								}
 								return@runOnIo
@@ -745,13 +813,13 @@ class MainActivity : FlutterFragmentActivity() {
 							val payload = jsonArray.toString()
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.success(payload) } catch (_: Exception) {}
+									replyToFlutter { result.success(payload) }
 								}
 							}
 						} catch (e: Exception) {
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+									replyToFlutter { result.error("ERROR", e.message, null) }
 								}
 							}
 						}
@@ -760,27 +828,16 @@ class MainActivity : FlutterFragmentActivity() {
 				"getInstalledApps" -> {
 					runOnIo {
 						try {
-							val pm = packageManager
-							val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-							val jsonArray = JSONArray()
-							for (app in apps) {
-								if ((app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 || (app.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
-									val obj = JSONObject()
-									obj.put("packageName", app.packageName)
-									obj.put("appName", pm.getApplicationLabel(app).toString())
-									jsonArray.put(obj)
-								}
-							}
-							val payload = jsonArray.toString()
+							val payload = launchableUserApps(packageManager, packageName).toString()
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.success(payload) } catch (_: Exception) {}
+									replyToFlutter { result.success(payload) }
 								}
 							}
 						} catch (e: Exception) {
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+									replyToFlutter { result.error("ERROR", e.message, null) }
 								}
 							}
 						}
@@ -811,20 +868,20 @@ class MainActivity : FlutterFragmentActivity() {
 								bitmap.recycle()
 								runOnUiThread {
 									if (!isDestroyed && !isFinishing) {
-										try { result.success(bytes) } catch (_: Exception) {}
+										replyToFlutter { result.success(bytes) }
 									}
 								}
 							} else {
 								runOnUiThread {
 									if (!isDestroyed && !isFinishing) {
-										try { result.error("ERROR", "Package name is null", null) } catch (_: Exception) {}
+										replyToFlutter { result.error("ERROR", "Package name is null", null) }
 									}
 								}
 							}
 						} catch (e: Exception) {
 							runOnUiThread {
 								if (!isDestroyed && !isFinishing) {
-									try { result.error("ERROR", e.message, null) } catch (_: Exception) {}
+									replyToFlutter { result.error("ERROR", e.message, null) }
 								}
 							}
 						}

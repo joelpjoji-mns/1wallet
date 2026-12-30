@@ -91,6 +91,7 @@ object WalletWidgets {
             action = Intent.ACTION_VIEW
             data = Uri.parse("onewallet://app$route")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            InternalRouteToken.attach(context, this)
         }
     }
 }
@@ -184,7 +185,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
             )
             editor.putString(
                 "theme_$id",
-                if (old != null) config.getString("theme_$old", "system") else "system",
+                if (old != null) config.getString("theme_$old", "app") else "app",
             )
         }
         for (old in oldIds) {
@@ -305,8 +306,10 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 null
             }
             val appThemeMode = appearance?.optString("themeMode", "")?.takeIf { it.isNotEmpty() }
-            val widgetTheme = config.getString("theme_$id", null)?.takeIf { it.isNotEmpty() && it != "app" }
-            val theme = themeOverride ?: widgetTheme ?: appThemeMode ?: "system"
+            // "app" (also passed by the config preview) means follow the app's theme.
+            val requestedTheme = themeOverride ?: config.getString("theme_$id", null)
+            val widgetTheme = requestedTheme?.takeIf { it.isNotEmpty() && it != "app" }
+            val theme = widgetTheme ?: appThemeMode ?: "system"
             val isAmoled = theme == "amoled"
             val dark = isAmoled || theme == "dark" || (
                 theme == "system" &&

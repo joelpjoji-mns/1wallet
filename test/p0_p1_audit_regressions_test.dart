@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,20 +14,18 @@ import 'package:one_wallet_flutter/src/auth/auth_user.dart';
 import 'package:one_wallet_flutter/src/capture/message_parser.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
-import 'package:one_wallet_flutter/src/data/exchange_rate_service.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_merge.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/capture/capture_queue.dart';
 import 'package:one_wallet_flutter/src/features/transactions/add_record_screen.dart';
-import 'package:one_wallet_flutter/src/imports/statement_parser.dart';
 import 'package:one_wallet_flutter/src/imports/wallet_csv_parser.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/offline_mode/offline_mode_controller.dart';
-import 'package:one_wallet_flutter/src/routing/app_router.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 import 'package:one_wallet_flutter/src/utils/number_formatter.dart';
+import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 
 import 'offline_mode_fakes.dart';
 
@@ -100,6 +97,9 @@ class _RecordingCaptureQueueClient implements CaptureQueueClient {
     String owner,
     List<String> candidateIds,
   ) async {}
+
+  @override
+  Future<void> cancelNotifications(List<String> candidateIds) async {}
 
   @override
   Future<void> append(
@@ -301,7 +301,7 @@ void main() {
     );
 
     expect(recorder.owners, isNotEmpty);
-    expect(recorder.owners.last, isNotNull);
+    expect(recorder.owners.last, 'local-user');
     expect(controller.state.userId, 'local-user');
   });
 
@@ -406,14 +406,21 @@ void main() {
           files.putIfAbsent(path, () => _CorruptBackupFile(path)),
     );
 
-    final selfDeleted = files.entries
-        .where((e) => !e.key.endsWith('1wallet-auto-backup.json'))
-        .any((e) => e.value.deleted);
-    final legacyDeleted = files.entries
-        .where((e) => e.key.endsWith('/1wallet-auto-backup.json'))
-        .any((e) => e.value.deleted);
-    expect(selfDeleted, isTrue);
-    expect(legacyDeleted, isFalse);
+    final legacyNames = {
+      for (final variant in const ['', 'safety', 'previous'])
+        buildAutoBackupFileName(variant: variant),
+    };
+    bool isLegacy(String path) =>
+        legacyNames.contains(path.split(RegExp(r'[\\/]')).last);
+    final selfFiles = files.entries.where((e) => !isLegacy(e.key)).toList();
+    final legacyFiles = files.entries.where((e) => isLegacy(e.key)).toList();
+    expect(selfFiles, isNotEmpty);
+    expect(legacyFiles, hasLength(legacyNames.length));
+    expect(selfFiles.every((e) => e.value.deleted), isTrue);
+    expect(
+      legacyFiles.where((e) => e.value.deleted).map((e) => e.key),
+      isEmpty,
+    );
   });
 
   test('F-10: fixStaleScheduledTransactions skips auto-posting on deleted accounts and past loans', () {
@@ -642,7 +649,13 @@ void main() {
         counterAccountId: 'eur',
         amountMinor: 2000,
       ),
-      throwsA(isA<StateError>()),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Enter the destination amount explicitly'),
+        ),
+      ),
     );
 
     await controller.upsertAccount(
@@ -661,31 +674,24 @@ void main() {
     expect(approved.accountId, isNot('del'));
   });
 
-  test('F-15: 3-decimal comma, European statement amounts, strict dates, and CSV trailing minus / currency validation', () {
-    expect(parseDecimalMinorUnits('1,234', 3), 1234);
+  test(
+    'F-15: 3-decimal comma and CSV trailing minus / currency validation',
+    () {
+      expect(parseDecimalMinorUnits('1,234', 3), 1234);
 
-    final euroStmt = parseStatement(
-      'Currency: EUR\n01/02/2026 Supermarkt 45,90\n31/02/2026 InvalidDate 10,00',
-    );
-    expect(euroStmt.rows.length, 1);
-    expect(euroStmt.rows.first.amount.amountMinor, 4590);
-    expect(
-      euroStmt.rows.any((r) => r.occurredAt == DateTime(2026, 3, 3)),
-      isFalse,
-    );
-
-    final csv = parseWalletCsv(
-      'date,account,amount,type,currency,notes\n'
-      '2026-01-05,Checking,50.00-,,USD,TrailingMinus\n'
-      '2026-01-06,Checking,(25.00),,USD,Parens\n'
-      '2026-01-07,Checking,10.00,expense,INVALID,BadCurr',
-    );
-    expect(csv.rows.length, 2);
-    expect(csv.rows[0].type, 'expense');
-    expect(csv.rows[0].amount.amountMinor, 5000);
-    expect(csv.rows[1].type, 'expense');
-    expect(csv.rows[1].amount.amountMinor, 2500);
-  });
+      final csv = parseWalletCsv(
+        'date,account,amount,type,currency,notes\n'
+        '2026-01-05,Checking,50.00-,,USD,TrailingMinus\n'
+        '2026-01-06,Checking,(25.00),,USD,Parens\n'
+        '2026-01-07,Checking,10.00,expense,INVALID,BadCurr',
+      );
+      expect(csv.rows.length, 2);
+      expect(csv.rows[0].type, 'expense');
+      expect(csv.rows[0].amount.amountMinor, 5000);
+      expect(csv.rows[1].type, 'expense');
+      expect(csv.rows[1].amount.amountMinor, 2500);
+    },
+  );
 
   test('F-16: message_parser prefers CNY before JPY, supports KWD, and bounds action keyword gap', () {
     final cny = parseTransactionMessage('Paid CNY ¥100.50 at Shop');
@@ -696,10 +702,15 @@ void main() {
     expect(kwd.amount?.currency, 'KWD');
     expect(kwd.amount?.amountMinor, 5500);
 
-    final refNoise = parseTransactionMessage(
-      'Your card payment was declined and reference number is very long text ref 999999',
+    // The old unbounded gap read the masked account digits as the amount.
+    final maskedAccount = parseTransactionMessage(
+      'received in your account XX4455 via NEFT',
     );
-    expect(refNoise.amount, isNull);
+    expect(maskedAccount.amount, isNull);
+    final longGap = parseTransactionMessage(
+      'debited from your savings account on Jan twelfth ref 98765',
+    );
+    expect(longGap.amount, isNull);
   });
 
   test('F-20: detectLedgerMergeConflicts flags importBatches and preference diffs; ExchangeRateService has timeouts', () {
@@ -739,7 +750,6 @@ void main() {
         .readAsStringSync();
     expect(svcSource, contains('receiveTimeout'));
     expect(svcSource, contains('sendTimeout'));
-    expect(ExchangeRateService, isNotNull);
   });
 
   test('F-21: ThemeController rolls back and throws when SharedPreferences returns false', () async {
@@ -784,16 +794,20 @@ void main() {
           reason: 'Route $route missing Android platform guard',
         );
       }
-      expect(appRouterProvider, isNotNull);
     },
   );
 
   testWidgets(
     'F-17: AddRecordScreen warns on rejected captureCandidateId and never flips it to approved',
     (tester) async {
+      final base = emptyLedgerState();
+      // An expense needs a category, otherwise Save returns before posting.
+      final expenseCategoryId = base.categories
+          .firstWhere((c) => c.kind == 'expense')
+          .id;
       final ledger = LedgerController(
-        _FailingSaveRepo(),
-        initialState: emptyLedgerState().copyWith(
+        MemoryLedgerRepository(),
+        initialState: base.copyWith(
           accounts: const [
             Account(
               id: 'a1',
@@ -814,6 +828,7 @@ void main() {
               merchant: 'Cafe',
               transactionType: 'expense',
               suggestedAccountId: 'a1',
+              suggestedCategoryId: expenseCategoryId,
             ),
           ],
         ),
@@ -832,7 +847,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.textContaining('already rejected'), findsOneWidget);
-      expect(defaultTargetPlatform, isNotNull);
+
+      final save = tester.widget<HeaderSaveAction>(
+        find.byType(HeaderSaveAction),
+      );
+      final saving = save.onPressed();
+      await tester.pump(const Duration(seconds: 1));
+      await saving;
+      await tester.pump();
+
+      expect(ledger.state.transactions, hasLength(1));
+      expect(ledger.state.transactions.single.amount.amountMinor, 1000);
+      expect(ledger.state.captureCandidates.single.status, 'rejected');
     },
   );
 }

@@ -23,6 +23,8 @@ import '../features/workflows/workflow_editor_screen.dart';
 import '../features/workflows/workflow_templates.dart';
 import '../features/workflows/workflows_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
+import '../features/settings/app_icon_catalog.dart'
+    show showAppIconPreviewProvider;
 import '../features/settings/app_icon_screen.dart';
 import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
@@ -50,6 +52,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshNotifier.notify();
   });
   final initialStartup = ref.read(startupStateProvider);
+  // Read once: Screen Studio copies these routes into a router that outlives
+  // this provider's container.
+  final showAppIconPreview = ref.read(showAppIconPreviewProvider);
   final initialLocation =
       (initialStartup.isPending || initialStartup.isRecoverableError)
       ? '/launch'
@@ -297,7 +302,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/app-icon',
         redirect: (context, state) =>
-            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ||
+                showAppIconPreview
             ? null
             : '/settings',
         builder: (context, state) => const AppGlassPage(child: AppIconScreen()),

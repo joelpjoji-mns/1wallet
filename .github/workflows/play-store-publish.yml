@@ -135,8 +135,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # Must match android/gradle/gradle-daemon-jvm.properties.
+          java-version: 21
+          cache: gradle
+
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: 'stable'
           cache: true
@@ -152,6 +160,44 @@ jobs:
 
       - name: Run Full Flutter Test Suite
         run: flutter test
+
+      - name: Ensure dummy google-services.json for Android tests
+        run: |
+          if [ ! -f android/app/google-services.json ]; then
+            cat > android/app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "dummy-ci-project",
+              "storage_bucket": "dummy-ci-project.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.joelpjoji.one.wallet"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "dummy-ci-api-key" }],
+                "services": {
+                  "appinvite_service": { "other_platform_oauth_client": [] }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
+      - name: Run Android Kotlin Unit Tests
+        working-directory: android
+        run: ./gradlew --console=plain :app:testDebugUnitTest
+
+      - name: Remove dummy google-services.json
+        if: always()
+        run: rm -f android/app/google-services.json
 
   build:
     name: "3 · Build · Signed Release AAB & Mapping"
@@ -169,11 +215,12 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
+          # Must match android/gradle/gradle-daemon-jvm.properties.
           java-version: 21
           cache: gradle
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: 'stable'
           cache: true
@@ -290,6 +337,8 @@ jobs:
     name: "4 · Deploy · ${{ needs.preflight.outputs.track_label }}"
     needs: [preflight, build]
     runs-on: ubuntu-latest
+    # Required reviewers for this environment are configured in GitHub repo settings.
+    environment: production
     steps:
       - name: Download Signed AAB
         uses: actions/download-artifact@v8
@@ -310,7 +359,7 @@ jobs:
           path: distribution/whatsnew
 
       - name: Upload AAB Atomically to Google Play Tracks
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_JSON_KEY }}
           packageName: com.joelpjoji.one.wallet

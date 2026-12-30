@@ -13,7 +13,6 @@ import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/transactions/transactions_components.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
-import 'package:one_wallet_flutter/src/startup/startup_state.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart' show AppPanel;
 import 'package:one_wallet_flutter/src/widgets/privacy_text.dart';
@@ -664,12 +663,7 @@ void main() {
       final seed = buildSeed(hideSkipped: false);
       final repository = _DelayedSaveLedgerRepository(seed);
       final container = ProviderContainer(
-        overrides: [
-          startupStateProvider.overrideWithValue(
-            const StartupState.ready(destination: StartupDestination.home),
-          ),
-          ledgerRepositoryProvider.overrideWithValue(repository),
-        ],
+        overrides: authenticatedSampleOverrides(repository: repository),
       );
       addTearDown(container.dispose);
       final router = container.read(appRouterProvider);

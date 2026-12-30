@@ -217,18 +217,18 @@ final _transactionsFlowProvider = Provider.autoDispose
           }
         }
         if (incomeTypes.contains(transaction.type)) {
-          income += convertMoneyForDisplay(
+          income += convertedMinorOrZero(
             state,
             transaction.amount,
             state.preferences.displayCurrency,
-          ).amountMinor;
+          );
         }
         if (expenseTypes.contains(transaction.type)) {
-          expense += convertMoneyForDisplay(
+          expense += convertedMinorOrZero(
             state,
             transaction.amount,
             state.preferences.displayCurrency,
-          ).amountMinor;
+          );
         }
       }
       return (
@@ -268,14 +268,11 @@ final _monthlyStatsProvider = Provider.autoDispose
                 ? a.effectiveOpeningBalances
                 : [a.openingBalance];
             for (final opening in openings) {
-              final converted = convertMoneyForDisplay(
+              sum += convertedMinorOrZero(
                 state,
                 opening,
                 params.displayCurrency,
               );
-              if (converted.currency == params.displayCurrency) {
-                sum += converted.amountMinor;
-              }
             }
             return sum;
           });
@@ -316,14 +313,11 @@ final _monthlyStatsProvider = Provider.autoDispose
                   ),
                 )
               : t.amount;
-          final sourceConverted = convertMoneyForDisplay(
+          delta += convertedMinorOrZero(
             state,
             Money(amountMinor: sourceDelta(t), currency: sourceMoney.currency),
             params.displayCurrency,
           );
-          if (sourceConverted.currency == params.displayCurrency) {
-            delta += sourceConverted.amountMinor;
-          }
         }
         if (counterIncluded) {
           final counterAccount = accountById(state, t.counterAccountId);
@@ -331,7 +325,7 @@ final _monthlyStatsProvider = Provider.autoDispose
               counterAccount != null && counterAccount.type == 'cash'
               ? cashDestinationTransferMoney(t, counterAccount)
               : (t.counterAmount ?? t.amount);
-          final counterConverted = convertMoneyForDisplay(
+          delta += convertedMinorOrZero(
             state,
             Money(
               amountMinor: counterDelta(t),
@@ -339,9 +333,6 @@ final _monthlyStatsProvider = Provider.autoDispose
             ),
             params.displayCurrency,
           );
-          if (counterConverted.currency == params.displayCurrency) {
-            delta += counterConverted.amountMinor;
-          }
         }
         running += delta;
         monthlyBalances[monthStr] = running;
@@ -352,38 +343,33 @@ final _monthlyStatsProvider = Provider.autoDispose
         int flowMinor = 0;
         if (t.type == 'transfer' || t.type == cardPaymentType) {
           if (sourceIncluded && !counterIncluded) {
-            final converted = convertMoneyForDisplay(
+            flowMinor = -convertedMinorOrZero(
               state,
               t.amount,
               params.displayCurrency,
             );
-            flowMinor = -converted.amountMinor;
           } else if (!sourceIncluded && counterIncluded) {
-            final counterAmt = t.counterAmount ?? t.amount;
-            final converted = convertMoneyForDisplay(
+            flowMinor = convertedMinorOrZero(
               state,
-              counterAmt,
+              t.counterAmount ?? t.amount,
               params.displayCurrency,
             );
-            flowMinor = converted.amountMinor;
           }
         } else if (incomeTypes.contains(t.type)) {
           if (sourceIncluded) {
-            final converted = convertMoneyForDisplay(
+            flowMinor = convertedMinorOrZero(
               state,
               t.amount,
               params.displayCurrency,
             );
-            flowMinor = converted.amountMinor;
           }
         } else if (expenseTypes.contains(t.type)) {
           if (sourceIncluded) {
-            final converted = convertMoneyForDisplay(
+            flowMinor = -convertedMinorOrZero(
               state,
               t.amount,
               params.displayCurrency,
             );
-            flowMinor = -converted.amountMinor;
           }
         }
 
@@ -712,10 +698,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           filteredMonthlyCounts[mStr] =
                               (filteredMonthlyCounts[mStr] ?? 0) + 1;
 
-                          if (t.status == 'scheduled' ||
-                              t.status == 'paused' ||
-                              t.status == 'void' ||
-                              t.isExcludedFromReports) {
+                          if (!isPostedRecord(t) || t.isExcludedFromReports) {
                             continue;
                           }
 
@@ -728,41 +711,38 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           if (!sourceIncluded && !counterIncluded) continue;
 
                           int flowMinor = 0;
+                          final displayCurrency =
+                              state.preferences.displayCurrency;
                           if (t.type == 'transfer' ||
                               t.type == cardPaymentType) {
                             if (sourceIncluded && !counterIncluded) {
-                              final converted = convertMoneyForDisplay(
+                              flowMinor = -convertedMinorOrZero(
                                 state,
                                 t.amount,
-                                state.preferences.displayCurrency,
+                                displayCurrency,
                               );
-                              flowMinor = -converted.amountMinor;
                             } else if (!sourceIncluded && counterIncluded) {
-                              final counterAmt = t.counterAmount ?? t.amount;
-                              final converted = convertMoneyForDisplay(
+                              flowMinor = convertedMinorOrZero(
                                 state,
-                                counterAmt,
-                                state.preferences.displayCurrency,
+                                t.counterAmount ?? t.amount,
+                                displayCurrency,
                               );
-                              flowMinor = converted.amountMinor;
                             }
                           } else if (incomeTypes.contains(t.type)) {
                             if (sourceIncluded) {
-                              final converted = convertMoneyForDisplay(
+                              flowMinor = convertedMinorOrZero(
                                 state,
                                 t.amount,
-                                state.preferences.displayCurrency,
+                                displayCurrency,
                               );
-                              flowMinor = converted.amountMinor;
                             }
                           } else if (expenseTypes.contains(t.type)) {
                             if (sourceIncluded) {
-                              final converted = convertMoneyForDisplay(
+                              flowMinor = -convertedMinorOrZero(
                                 state,
                                 t.amount,
-                                state.preferences.displayCurrency,
+                                displayCurrency,
                               );
-                              flowMinor = -converted.amountMinor;
                             }
                           }
                           filteredMonthlyFlows[mStr] =

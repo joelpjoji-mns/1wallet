@@ -732,7 +732,7 @@ class _NotificationCaptureScreenState
                                         ),
                                         const SizedBox(width: AppSpacing.xs),
                                         Expanded(
-                                          child: Text(
+                                          child: MaskedAmountText(
                                             dupType == 'transaction'
                                                 ? (matchedTx != null
                                                       ? 'View transaction: ${matchedTx.name ?? maskMoneyIfPrivate(state, formatMoney(matchedTx.amount, state.preferences.locale))}'

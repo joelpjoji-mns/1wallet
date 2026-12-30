@@ -842,6 +842,12 @@ export const EXPENSE_TYPES = new Set([
   "loan_repayment",
 ]);
 export const TRANSFER_TYPES = new Set(["transfer"]);
+/**
+ * Loan directions accepted by create_account. Flutter stores its own loans as
+ * "loan"/"overdraft", which every reader treats like "borrowed"; only "lent"
+ * flips the direction, so MCP accepts just the two canonical directions.
+ */
+export const MCP_LOAN_KINDS = ["borrowed", "lent"] as const;
 export const CARD_PAYMENT_TYPE = "card_payment";
 const INACTIVE_TX_STATUSES = new Set(["scheduled", "paused", "void", "finished"]);
 
@@ -1263,6 +1269,37 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
   return balances;
 }
 
+export function isLentLoan(account: Account | null | undefined): boolean {
+  return account?.loanDetails?.loanKind === "lent";
+}
+
+/** What is still owed on a loan, in the loan currency, never negative. */
+export function loanOutstandingMinor(
+  loan: Account,
+  balances: Map<string, Money>,
+): number {
+  const bal = balances.get(loan.id)?.amountMinor ?? loan.openingBalance.amountMinor;
+  return isLentLoan(loan) ? Math.max(bal, 0) : Math.max(-bal, 0);
+}
+
+/**
+ * The loan a repayment plan belongs to: the counter account of a
+ * loan_repayment, or the source of a transfer out of a lent loan.
+ */
+export function loanForPlan(
+  accountsById: Map<string, Account>,
+  tx: TransactionRecord,
+): Account | undefined {
+  if (tx.type === "loan_repayment") {
+    return tx.counterAccountId ? accountsById.get(tx.counterAccountId) : undefined;
+  }
+  if (TRANSFER_TYPES.has(tx.type)) {
+    const source = accountsById.get(tx.accountId);
+    if (isLentLoan(source)) return source;
+  }
+  return undefined;
+}
+
 export function isPastLoan(
   snapshot: LedgerSnapshot,
   loan: Account,
@@ -1287,19 +1324,29 @@ export function isPastLoan(
 }
 
 export function loanRepaidMinor(snapshot: LedgerSnapshot, loan: Account): number {
+  const lent = isLentLoan(loan);
   let total = 0;
   for (const tx of snapshot.transactions) {
-    if (tx.counterAccountId !== loan.id) continue;
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.type !== "loan_repayment" && !TRANSFER_TYPES.has(tx.type)) continue;
-    const counterMoney: Money = {
-      amountMinor: counterDelta(tx),
-      currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
-    };
+    let money: Money;
+    if (tx.counterAccountId === loan.id) {
+      money = {
+        amountMinor: counterDelta(tx),
+        currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
+      };
+    } else if (lent && tx.accountId === loan.id) {
+      money = {
+        amountMinor: -sourceDelta(tx),
+        currency: tx.amount.currency.toUpperCase(),
+      };
+    } else {
+      continue;
+    }
     const converted =
-      counterMoney.currency === loan.currency.toUpperCase()
-        ? counterMoney
-        : tryConvertMoneyMinor(snapshot, counterMoney, loan.currency);
+      money.currency === loan.currency.toUpperCase()
+        ? money
+        : tryConvertMoneyMinor(snapshot, money, loan.currency);
     if (converted != null) {
       total += converted.amountMinor;
     }
@@ -1312,16 +1359,17 @@ export function existingLoanEmi(
   loanId: string,
   includeHidden = false,
 ): TransactionRecord | null {
+  const lent = isLentLoan(snapshot.accounts.find((a) => a.id === loanId));
+  const isEmiFor = (tx: TransactionRecord) =>
+    (tx.type === "loan_repayment" && tx.counterAccountId === loanId) ||
+    (lent && TRANSFER_TYPES.has(tx.type) && tx.accountId === loanId);
   const candidates = includeHidden
     ? snapshot.transactions.filter(
         (tx) =>
-          tx.type === "loan_repayment" &&
-          tx.counterAccountId === loanId &&
+          isEmiFor(tx) &&
           (tx.status === "scheduled" || tx.status === "paused"),
       )
-    : scheduledTransactions(snapshot).filter(
-        (tx) => tx.type === "loan_repayment" && tx.counterAccountId === loanId,
-      );
+    : scheduledTransactions(snapshot).filter(isEmiFor);
   let earliest: TransactionRecord | null = null;
   for (const tx of candidates) {
     if (earliest === null) {
@@ -1348,7 +1396,8 @@ export function scheduledTransactions(snapshot: LedgerSnapshot): TransactionReco
     if (byId.get(tx.accountId)?.isDeleted) continue;
     const counter = tx.counterAccountId ? byId.get(tx.counterAccountId) : undefined;
     if (counter?.isDeleted) continue;
-    if (tx.type === "loan_repayment" && counter && isPastLoan(snapshot, counter, balances)) {
+    const loan = loanForPlan(byId, tx);
+    if (loan && isPastLoan(snapshot, loan, balances)) {
       continue;
     }
     items.push(tx);
@@ -2795,18 +2844,27 @@ export function applyRecordLoanRepayment(
     amountMinor: counterMinor,
     currency: loan.currency.toUpperCase(),
   };
+  // A lent loan is a receivable: the borrower's repayment moves money out of
+  // the loan into the receiving account, so it is a transfer from the loan.
+  const lent = isLentLoan(loan);
+  const recordAmount = lent ? counterAmount : amount;
+  const recordCounterAmount = lent ? amount : counterAmount;
   const repayment: TransactionRecord = {
     id: `tx_loan_${randomUUID()}`,
-    type: "loan_repayment",
+    type: lent ? "transfer" : "loan_repayment",
     status: "cleared",
     source: "mcp",
-    accountId: source.id,
-    counterAccountId: loan.id,
-    amount,
-    baseAmount: convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency),
-    counterAmount,
+    accountId: lent ? loan.id : source.id,
+    counterAccountId: lent ? source.id : loan.id,
+    amount: recordAmount,
+    baseAmount: convertMoneyMinor(
+      snapshot,
+      recordAmount,
+      snapshot.preferences.baseCurrency,
+    ),
+    counterAmount: recordCounterAmount,
     originalAmount: null,
-    fxRate: computeFxRate(amount, counterAmount),
+    fxRate: computeFxRate(recordAmount, recordCounterAmount),
     originalFxRate: null,
     categoryId: null,
     occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),
@@ -2922,7 +2980,7 @@ export function applyCreateAccount(
     input.loanKind === undefined || input.loanKind === null
       ? "borrowed"
       : (assertOptionalString(input.loanKind, "loanKind", 20) ?? "borrowed").toLowerCase();
-  if (isLoan && rawLoanKind !== "borrowed" && rawLoanKind !== "lent") {
+  if (isLoan && !(MCP_LOAN_KINDS as readonly string[]).includes(rawLoanKind)) {
     throw new WalletValidationError(
       "invalid_loan_kind",
       'loanKind must be "borrowed" or "lent".',
@@ -3062,6 +3120,30 @@ export function applyUpdateAccount(
         )
       : snapshot.transactions;
   return { updated, nextSnapshot: { ...snapshot, accounts, transactions } };
+}
+
+/** Mirrors Flutter `_recurrenceAnchorDay`: the plan's explicit day of month, else its own day. */
+function recurrenceAnchorDay(plan: TransactionRecord): number {
+  const day = plan.recurrenceDaysOfMonth?.[0];
+  if (typeof day === "number") {
+    if (day === -1 || day >= 32) return 31;
+    if (day >= 1) return Math.trunc(day);
+  }
+  return new Date(plan.occurredAt).getUTCDate();
+}
+
+/**
+ * Mirrors Flutter `anchoredRecurrenceDaysOfMonth`: once a monthly/yearly
+ * plan's cursor moves, persist a 29th-31st anchor so a short month's clamp
+ * does not stick (31 -> Feb 28 -> Mar 31, not Mar 28).
+ */
+function anchoredRecurrenceDaysOfMonth(plan: TransactionRecord): number[] | null | undefined {
+  const days = plan.recurrenceDaysOfMonth;
+  if (days && days.length > 0) return days;
+  const frequency = (plan.recurrenceFrequency ?? "monthly").toLowerCase();
+  const day = new Date(plan.occurredAt).getUTCDate();
+  if ((frequency === "monthly" || frequency === "yearly") && day >= 29) return [day];
+  return days;
 }
 
 function advanceRecurrenceIsoDate(
@@ -3301,6 +3383,7 @@ export function applyRecordPlannedPaymentOccurrence(
       plan.occurredAt,
       plan.recurrenceFrequency,
       plan.recurrenceInterval,
+      recurrenceAnchorDay(plan),
     );
     const pastEndDate =
       plan.recurrenceEndDate != null &&
@@ -3318,6 +3401,10 @@ export function applyRecordPlannedPaymentOccurrence(
       ...plan,
       occurredAt: pastEndDate || hitLimit ? plan.occurredAt : nextDue,
       status: pastEndDate || hitLimit ? "finished" : plan.status,
+      ...(pastEndDate || hitLimit ||
+      anchoredRecurrenceDaysOfMonth(plan) === plan.recurrenceDaysOfMonth
+        ? {}
+        : { recurrenceDaysOfMonth: anchoredRecurrenceDaysOfMonth(plan) }),
     };
   }
 

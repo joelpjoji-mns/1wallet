@@ -521,8 +521,13 @@ export function upcomingTransactions(
     .filter((t) => {
       if (accountById.get(t.accountId)?.isDeleted) return false;
       if (t.counterAccountId && accountById.get(t.counterAccountId)?.isDeleted) return false;
-      if (t.type === 'loan_repayment' && t.counterAccountId && balances) {
-        const loan = accountById.get(t.counterAccountId);
+      if (balances) {
+        const loan = t.type === 'loan_repayment' && t.counterAccountId
+          ? accountById.get(t.counterAccountId)
+          : t.type === 'transfer' &&
+              accountById.get(t.accountId)?.loanDetails?.loanKind === 'lent'
+            ? accountById.get(t.accountId)
+            : undefined;
         if (loan && isPastLoan(loan, balances)) return false;
       }
       const time = Date.parse(t.occurredAt);

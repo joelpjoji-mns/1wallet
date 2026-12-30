@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,18 @@ import '../../auth/auth_session_teardown.dart';
 import '../../design/tokens.dart';
 import '../../offline_mode/offline_mode_controller.dart';
 import '../../widgets/app_kit.dart';
+
+/// Confirmation copy for "use Google wallet". Only the installed app keeps
+/// an on-device copy of the offline wallet (see
+/// `LedgerController.getPreUpgradeBackupFile`); the web build keeps none.
+String keepCloudConfirmBody({bool web = kIsWeb}) => web
+    ? 'This browser will switch to the wallet stored in your Google account '
+          'and its offline wallet will be removed. Export a backup first from '
+          'Data backup if you want to keep it.'
+    : 'This device will switch to the wallet stored in your Google account. '
+          'An encrypted copy of this device\'s offline wallet stays on this '
+          'device; restore it from Data backup while signed in to this Google '
+          'account.';
 
 /// Offline-mode status plus the backup actions an offline user owns:
 /// encrypted export/import and the upgrade to Google backup & sync.
@@ -155,11 +168,7 @@ class _OfflineUpgradeSheetState extends ConsumerState<OfflineUpgradeSheet> {
       ),
       CloudWalletChoice.keepCloud => await _confirm(
         title: 'Replace this device\'s wallet?',
-        body:
-            'This device will switch to the wallet stored in your Google '
-            'account. An encrypted copy of this device\'s offline wallet is '
-            'kept in its on-device automatic backup. Export a backup first '
-            'from Data backup if you want a file you can restore later.',
+        body: keepCloudConfirmBody(),
         action: 'Use Google wallet',
       ),
       CloudWalletChoice.merge => await _confirm(

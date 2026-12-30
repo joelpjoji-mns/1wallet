@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/app_mode.dart';
 import '../../auth/auth_controller.dart';
-import '../../auth/auth_session_teardown.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../cloud_sync/cloud_sync_metadata.dart';
 import '../../data/ledger_providers.dart';
@@ -28,6 +27,7 @@ import '../onboarding/contextual_discovery_hint.dart';
 import 'account_deletion_controller.dart';
 import 'mcp_settings_screen.dart';
 import 'offline_mode_section.dart';
+import 'sign_out_flow.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
 import 'tags_screen.dart';
@@ -781,8 +781,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (ref.read(authControllerProvider).isLocalOnly) return;
     setState(() => _isSigningOut = true);
     try {
-      await signOutAppSession(ref);
-      if (!mounted) return;
+      final signedOut = await confirmGoogleSignOut(context, ref);
+      if (!signedOut || !mounted) return;
       context.go('/login');
     } finally {
       if (mounted) {
@@ -1439,16 +1439,27 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
                 ? 'Read-only on Web · Last synced: $lastSyncedLabel'
                 : 'Last synced: $lastSyncedLabel',
           ),
-          trailing: FilledButton.tonalIcon(
-            onPressed: isWorking
-                ? null
-                : () => ref
-                      .read(cloudSyncControllerProvider.notifier)
-                      .fullSync(reason: 'manual_settings'),
-            style: AppButtonStyles.compact(context),
-            icon: const Icon(Icons.sync_rounded, size: 16),
-            label: Text(isWorking ? 'Syncing…' : 'Sync now'),
-          ),
+          // Large text: an icon-only button keeps room for the status title.
+          trailing: MediaQuery.textScalerOf(context).scale(14) > 20
+              ? IconButton.filledTonal(
+                  onPressed: isWorking
+                      ? null
+                      : () => ref
+                            .read(cloudSyncControllerProvider.notifier)
+                            .fullSync(reason: 'manual_settings'),
+                  tooltip: isWorking ? 'Syncing…' : 'Sync now',
+                  icon: const Icon(Icons.sync_rounded),
+                )
+              : FilledButton.tonalIcon(
+                  onPressed: isWorking
+                      ? null
+                      : () => ref
+                            .read(cloudSyncControllerProvider.notifier)
+                            .fullSync(reason: 'manual_settings'),
+                  style: AppButtonStyles.compact(context),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: Text(isWorking ? 'Syncing…' : 'Sync now'),
+                ),
         ),
         const GlassDivider(),
         AppGroupedTile(

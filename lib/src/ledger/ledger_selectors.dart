@@ -33,6 +33,25 @@ const transferTypes = {'transfer'};
 /// already counted as expenses when they were made.
 const cardPaymentType = 'card_payment';
 
+/// Types that move money between two of the user's accounts and so need a
+/// counter account; without one the money leaves and arrives nowhere. Same
+/// set as `COUNTER_ACCOUNT_TYPES` in pwa/src/lib/ledgerSelectors.ts.
+const counterAccountTypes = {'transfer', cardPaymentType, 'loan_repayment'};
+
+/// Plan templates (scheduled, paused, finished) and voided records never move
+/// money. A finished template keeps the date of its last run, so counting it
+/// would show that payment twice.
+const nonPostedTransactionStatuses = {
+  'scheduled',
+  'paused',
+  'void',
+  'finished',
+};
+
+/// Whether [transaction] moved money and belongs in totals and history.
+bool isPostedRecord(TransactionRecord transaction) =>
+    !nonPostedTransactionStatuses.contains(transaction.status);
+
 /// Types that take money out of the source account.
 bool debitsSourceAccount(String type) =>
     expenseTypes.contains(type) ||
@@ -452,6 +471,27 @@ Money? tryConvertMoney(
   return Money(amountMinor: convertedMinor, currency: target);
 }
 
+/// [money] in [targetCurrency] minor units, or `0` when no exchange rate is
+/// available. Use this for totals: [convertMoneyForDisplay] falls back to the
+/// original currency, whose minor units must never be added to a total.
+int convertedMinorOrZero(
+  LedgerState state,
+  Money money, [
+  String? targetCurrency,
+]) => tryConvertMoney(state, money, targetCurrency)?.amountMinor ?? 0;
+
+/// [transaction]'s amount in the current base currency. Prefers the stored
+/// `baseAmount`, which keeps the rate from when it was recorded, and converts
+/// when that was saved in another currency (no rate at the time, or the base
+/// currency changed since). `null` when no rate is available.
+int? transactionBaseMinor(LedgerState state, TransactionRecord transaction) {
+  final base = state.preferences.baseCurrency.toUpperCase();
+  final stored = transaction.baseAmount;
+  if (stored.currency.toUpperCase() == base) return stored.amountMinor;
+  return tryConvertMoney(state, transaction.amount, base)?.amountMinor ??
+      tryConvertMoney(state, stored, base)?.amountMinor;
+}
+
 Money convertMoneyForDisplay(
   LedgerState state,
   Money money, [
@@ -856,11 +896,9 @@ List<TransactionRecord> scheduledTransactions(LedgerState state) {
         accountById(state, transaction.counterAccountId)?.isDeleted == true) {
       continue;
     }
-    if (transaction.type == 'loan_repayment') {
-      final counterAccount = accountById(state, transaction.counterAccountId);
-      if (counterAccount != null && isPastLoan(state, counterAccount)) {
-        continue;
-      }
+    final loan = loanForPlan(state, transaction);
+    if (loan != null && isPastLoan(state, loan)) {
+      continue;
     }
     items.add(transaction);
   }
@@ -896,10 +934,69 @@ String planDisplayName(LedgerState state, TransactionRecord plan) {
       transactionTypeLabel(plan.type);
 }
 
+/// A loan the user gave to someone else (MCP/PWA `loanKind: 'lent'`). Its
+/// balance is positive while the borrower still owes money, and repayments
+/// move money out of it into one of the user's accounts.
+bool isLentLoan(Account? account) => account?.loanDetails?.loanKind == 'lent';
+
+/// Amount still owed on [loan] in its own currency, never negative.
+int loanOutstandingMinor(LedgerState state, Account loan) {
+  final balance = accountBalance(state, loan).amountMinor;
+  if (isLentLoan(loan)) return balance > 0 ? balance : 0;
+  return balance < 0 ? -balance : 0;
+}
+
+/// The loan a recurring plan repays: a `loan_repayment` into a borrowed loan,
+/// or a `transfer` out of a lent loan (the borrower paying the user back).
+Account? loanForPlan(LedgerState state, TransactionRecord plan) {
+  if (plan.type == 'loan_repayment') {
+    return accountById(state, plan.counterAccountId);
+  }
+  if (plan.type == 'transfer') {
+    final source = accountById(state, plan.accountId);
+    if (isLentLoan(source)) return source;
+  }
+  return null;
+}
+
+/// Tracks how much is still owed on each loan while a run of plan occurrences
+/// is posted or projected, so the run stops once the loan is settled instead
+/// of overpaying it. Loans with nothing outstanding up front (no principal)
+/// are never capped, matching [isPastLoan].
+class LoanPayoffTracker {
+  LoanPayoffTracker(this._state);
+
+  final LedgerState _state;
+  final _remaining = <String, int?>{};
+
+  int? _remainingFor(Account loan) => _remaining.putIfAbsent(loan.id, () {
+    final outstanding = loanOutstandingMinor(_state, loan);
+    return outstanding > 0 ? outstanding : null;
+  });
+
+  /// Whether earlier recorded occurrences already settled [loan].
+  bool isSettled(Account? loan) {
+    if (loan == null) return false;
+    final remaining = _remainingFor(loan);
+    return remaining != null && remaining <= 0;
+  }
+
+  /// Records one occurrence of [plan] repaying [loan].
+  void record(Account? loan, TransactionRecord plan) {
+    if (loan == null) return;
+    final remaining = _remainingFor(loan);
+    if (remaining == null) return;
+    _remaining[loan.id] =
+        remaining -
+        (plan.accountId == loan.id ? -sourceDelta(plan) : counterDelta(plan));
+  }
+}
+
 bool isPastLoan(LedgerState state, Account loan) {
   if (loan.isArchived) return true;
   final remaining = accountBalance(state, loan).amountMinor;
-  if (remaining >= 0) {
+  final settled = isLentLoan(loan) ? remaining <= 0 : remaining >= 0;
+  if (settled) {
     final principalMinor =
         loan.loanDetails?.principal?.amountMinor.abs() ??
         loan.openingBalance.amountMinor.abs();
@@ -1205,23 +1302,26 @@ String formatCompactMoney(Money money, String locale) {
     symbol = money.currency;
   }
   // Indian (lakh/crore) grouping only for INR; Western (M/B) for everything else.
-  if (money.currency.toUpperCase() == 'INR') {
-    if (amount >= 10000000) {
-      return '$sign$symbol${(amount / 10000000).toStringAsFixed(1)}Cr';
-    }
-    if (amount >= 100000) {
-      return '$sign$symbol${(amount / 100000).toStringAsFixed(1)}L';
-    }
-  } else {
-    if (amount >= 1000000000) {
-      return '$sign$symbol${(amount / 1000000000).toStringAsFixed(1)}B';
-    }
-    if (amount >= 1000000) {
-      return '$sign$symbol${(amount / 1000000).toStringAsFixed(1)}M';
-    }
+  final units = money.currency.toUpperCase() == 'INR'
+      ? const <(int, String)>[(1000, 'k'), (100000, 'L'), (10000000, 'Cr')]
+      : const <(int, String)>[(1000, 'k'), (1000000, 'M'), (1000000000, 'B')];
+  final minorPerMajor = math.pow(10, minorUnits(money.currency)).toInt();
+  final absMinor = money.amountMinor.abs();
+  int tenthsOf(int size) => (absMinor * 10 / (size * minorPerMajor)).round();
+  var unit = -1;
+  for (var i = 0; i < units.length; i++) {
+    if (amount >= units[i].$1) unit = i;
   }
-  if (amount >= 1000) {
-    return '$sign$symbol${(amount / 1000).toStringAsFixed(1)}k';
+  if (unit < 0 && amount.round() >= 1000) unit = 0;
+  // Promote when rounding reaches the next unit (999,950 → 1.0M, not 1000.0k).
+  while (unit >= 0 &&
+      unit + 1 < units.length &&
+      tenthsOf(units[unit].$1) * units[unit].$1 >= units[unit + 1].$1 * 10) {
+    unit++;
+  }
+  if (unit >= 0) {
+    final (size, suffix) = units[unit];
+    return '$sign$symbol${(tenthsOf(size) / 10).toStringAsFixed(1)}$suffix';
   }
   final rounded = amount.round();
   if (rounded == 0) {
@@ -1665,11 +1765,19 @@ TransactionRecord? existingLoanEmi(
   bool includeHidden = false,
 }) {
   if (loanId == null) return null;
+  final lent = isLentLoan(accountById(state, loanId));
+  // A lent loan's plan is a transfer out of it. Older lent plans recorded as a
+  // repayment into the loan are still matched so saving the loan fixes them.
+  bool repaysLoan(TransactionRecord transaction) =>
+      (transaction.type == 'loan_repayment' &&
+          transaction.counterAccountId == loanId) ||
+      (lent &&
+          transaction.type == 'transfer' &&
+          transaction.accountId == loanId);
   if (includeHidden) {
     TransactionRecord? earliest;
     for (final transaction in state.transactions) {
-      if (transaction.type == 'loan_repayment' &&
-          transaction.counterAccountId == loanId &&
+      if (repaysLoan(transaction) &&
           (transaction.status == 'scheduled' ||
               transaction.status == 'paused')) {
         if (earliest == null ||
@@ -1682,8 +1790,7 @@ TransactionRecord? existingLoanEmi(
   }
   TransactionRecord? earliest;
   for (final transaction in scheduledTransactions(state)) {
-    if (transaction.type == 'loan_repayment' &&
-        transaction.counterAccountId == loanId) {
+    if (repaysLoan(transaction)) {
       if (earliest == null ||
           transaction.occurredAt.isBefore(earliest.occurredAt)) {
         earliest = transaction;
@@ -1693,13 +1800,19 @@ TransactionRecord? existingLoanEmi(
   return earliest;
 }
 
-/// Total posted repayments credited to [loan] (EMIs, custom repayments and
-/// transfers into it) in the loan's currency. Skipped, scheduled and paused
-/// entries are excluded, so this matches the count of posted payments.
+/// Total posted repayments on [loan] in the loan's currency: EMIs, custom
+/// repayments and transfers into a borrowed loan, or transfers out of a lent
+/// loan. Skipped, scheduled and paused entries are excluded, so this matches
+/// the count of posted payments.
 int loanRepaidMinor(LedgerState state, Account loan) {
+  final lent = isLentLoan(loan);
   var total = 0;
   for (final transaction in state.transactions) {
-    if (transaction.counterAccountId != loan.id) continue;
+    if (lent
+        ? transaction.accountId != loan.id
+        : transaction.counterAccountId != loan.id) {
+      continue;
+    }
     if (transaction.status == 'scheduled' ||
         transaction.status == 'paused' ||
         transaction.status == 'void' ||
@@ -1710,14 +1823,20 @@ int loanRepaidMinor(LedgerState state, Account loan) {
         !transferTypes.contains(transaction.type)) {
       continue;
     }
-    final counterMoney = Money(
-      amountMinor: counterDelta(transaction),
-      currency: (transaction.counterAmount ?? transaction.amount).currency,
-    );
+    final repaid = lent
+        ? Money(
+            amountMinor: -sourceDelta(transaction),
+            currency: transaction.amount.currency,
+          )
+        : Money(
+            amountMinor: counterDelta(transaction),
+            currency:
+                (transaction.counterAmount ?? transaction.amount).currency,
+          );
     final converted =
-        counterMoney.currency.toUpperCase() == loan.currency.toUpperCase()
-        ? counterMoney
-        : tryConvertMoney(state, counterMoney, loan.currency);
+        repaid.currency.toUpperCase() == loan.currency.toUpperCase()
+        ? repaid
+        : tryConvertMoney(state, repaid, loan.currency);
     if (converted != null) total += converted.amountMinor;
   }
   return total;
@@ -1739,8 +1858,7 @@ LoanProjection loanProjection(LedgerState state, Account loan) {
     );
   }
 
-  final bal = accountBalance(state, loan).amountMinor;
-  final remaining = bal < 0 ? -bal : 0;
+  final remaining = loanOutstandingMinor(state, loan);
   final details = effectiveLoanDetails(state, loan);
   final emiTx = existingLoanEmi(state, loan.id);
   int rawEmi = 0;

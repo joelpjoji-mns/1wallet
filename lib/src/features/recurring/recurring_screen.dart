@@ -708,10 +708,7 @@ class _RoundRecurringIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground =
-        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
+    final foreground = AppContrast.onSolid(color);
     return Container(
       width: size,
       height: size,
@@ -1374,6 +1371,12 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
     setState(() => _isSaving = true);
     try {
       final originalCurrency = _currency ?? state.preferences.baseCurrency;
+      final amountUnchanged = recurringPlanAmountUnchanged(
+        existing,
+        accountId: account.id,
+        amountMinor: amountMinor,
+        currency: originalCurrency,
+      );
 
       int finalAmountMinor = amountMinor;
       if (originalCurrency.toUpperCase() != account.currency.toUpperCase()) {
@@ -1385,9 +1388,8 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
         if (converted.currency.toUpperCase() ==
             account.currency.toUpperCase()) {
           finalAmountMinor = converted.amountMinor;
-        } else if (existing != null &&
-            existing.accountId == account.id &&
-            existing.amount.currency.toUpperCase() ==
+        } else if (amountUnchanged &&
+            existing!.amount.currency.toUpperCase() ==
                 account.currency.toUpperCase()) {
           finalAmountMinor = existing.amount.amountMinor;
         } else {
@@ -1419,8 +1421,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
           if (converted.currency.toUpperCase() ==
               counterAccount.currency.toUpperCase()) {
             counterAmountMinor = converted.amountMinor;
-          } else if (existing?.counterAmount != null &&
-              existing!.counterAmount!.currency.toUpperCase() ==
+          } else if (amountUnchanged &&
+              existing!.counterAmount != null &&
+              existing.counterAmount!.currency.toUpperCase() ==
                   counterAccount.currency.toUpperCase()) {
             counterAmountMinor = existing.counterAmount!.amountMinor;
           } else {
@@ -1464,11 +1467,9 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
             occurredAt: _nextDate,
             recurrenceFrequency: _frequency,
             recurrenceInterval: _interval,
-            recurrenceDaysOfWeek: _daysOfWeek.isEmpty
-                ? null
-                : (List<int>.from(_daysOfWeek)..sort()),
-            recurrenceDaysOfMonth: _daysOfMonth.isEmpty
-                ? null
+            recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
+            recurrenceDaysOfMonth: _frequency == 'yearly'
+                ? (_nextDate.day >= 29 ? <int>[_nextDate.day] : <int>[])
                 : (List<int>.from(_daysOfMonth)..sort()),
             recurrenceEndDate: _frequency == 'once'
                 ? null
@@ -1684,10 +1685,10 @@ class RecurringDetailView extends ConsumerWidget {
                           return const SizedBox();
                         }
 
-                        final balance = accountBalance(state, loanAccount!);
-                        final remainingMinor = balance.amountMinor < 0
-                            ? -balance.amountMinor
-                            : 0;
+                        final remainingMinor = loanOutstandingMinor(
+                          state,
+                          loanAccount!,
+                        );
                         final paid = loanRepaidMinor(state, loanAccount);
                         final progress = loanRepaidProgress(
                           paid,
@@ -1879,10 +1880,7 @@ class RecurringDetailView extends ConsumerWidget {
     final latestLedger = ref.read(ledgerProvider);
     final historyCount = latestLedger.transactions
         .where(
-          (t) =>
-              t.originalTransactionId == transaction.id &&
-              t.status != 'scheduled' &&
-              t.status != 'void',
+          (t) => t.originalTransactionId == transaction.id && isPostedRecord(t),
         )
         .length;
     final limitReached =
@@ -2120,6 +2118,20 @@ class _RecurringHistoryList extends ConsumerWidget {
 
 String? _firstCategoryId(LedgerState state, {String? preferred}) {
   return firstActiveCategory(state, preferred: preferred)?.id;
+}
+
+/// Whether an edited plan still has the stored amount, so its stored
+/// converted amounts may be reused when no exchange rate is available.
+bool recurringPlanAmountUnchanged(
+  TransactionRecord? existing, {
+  required String accountId,
+  required int amountMinor,
+  required String currency,
+}) {
+  if (existing == null || existing.accountId != accountId) return false;
+  final entered = existing.originalAmount ?? existing.amount;
+  return entered.amountMinor == amountMinor &&
+      entered.currency.toUpperCase() == currency.toUpperCase();
 }
 
 String _formatAmountInput(int amountMinor, String currency) {

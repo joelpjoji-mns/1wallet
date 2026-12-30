@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.91',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.91',
+    versionCode: 91,
+    runtimeVersion: '1.0.91',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-30T19:06:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added 48dp tap targets and screen-reader labels across headers, calculator keys, charts and hidden amounts',
+      ],
+      bugFixes: const [
+        'Fixed monthly recurring plans losing their month-end anchor, recurring edits re-converting unchanged amounts, and compact money rounding',
+        'Fixed app icon switching on the UI thread, colliding capture notification IDs, untrusted internal deep links, and unpruned capture history',
+        'Fixed crashes from corrupt glass optics settings, added confirmation to theme resets, and raised low-contrast icons, tags and tiles',
+        'Account deletion jobs now require recent sign-in and are purged by a daily cron that works on the free Firebase plan',
+      ],
+      notes: const [
+        'Verified with flutter analyze, the full Flutter test suite, Android unit tests (44/44), PWA (98/98), MCP host (21/21) and Functions (26/26).',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.90',
     platform: 'android',
     channel: 'stable',

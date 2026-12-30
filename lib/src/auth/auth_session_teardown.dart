@@ -84,13 +84,29 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
   ref.invalidate(mcpTokensControllerProvider);
 }
 
+/// Thrown before any teardown when a sign-out that must keep a local copy of
+/// unsynced edits could not write that backup. The session stays signed in.
+class SignOutBackupException implements Exception {
+  const SignOutBackupException(this.cause);
+  final Object cause;
+  @override
+  String toString() => 'SignOutBackupException($cause)';
+}
+
 /// Safely tears down all session data, queues, sync subscriptions, and signs out.
 /// Even if backup flush, sync detach, or remote sign out times out or throws,
 /// the local session is guaranteed to be terminated cleanly and reliably.
 /// Returns `false` if clearing local session data failed (in which case
 /// `last_active_user_id` is retained so the next login/cold start wipes the
 /// foreign wallet).
-Future<bool> signOutAppSession(WidgetRef ref) async {
+///
+/// With [requireBackup] (unsynced edits the user chose to leave behind), the
+/// device backup must be written first; otherwise [SignOutBackupException] is
+/// thrown and nothing is torn down.
+Future<bool> signOutAppSession(
+  WidgetRef ref, {
+  bool requireBackup = false,
+}) async {
   if (ref.read(authControllerProvider).isLocalOnly) return true;
   // Read everything up front: sign-out re-routes the app, which can dispose
   // the widget that owns [ref] before teardown finishes.
@@ -99,26 +115,41 @@ Future<bool> signOutAppSession(WidgetRef ref) async {
   final onboarding = ref.read(onboardingControllerProvider.notifier);
   final permissions = ref.read(permissionSetupControllerProvider.notifier);
   final auth = ref.read(authControllerProvider.notifier);
+  final endingUserId = ref.read(authControllerProvider).user?.id;
   var localClearSucceeded = true;
 
-  try {
-    await ledger.flushAutoBackupBeforeSignOut().timeout(
-      const Duration(seconds: 4),
-      onTimeout: () {
-        debugPrint('flushAutoBackupBeforeSignOut timed out');
-      },
-    );
-  } catch (e) {
-    debugPrint('flushAutoBackupBeforeSignOut failed: $e');
+  if (requireBackup) {
+    try {
+      await ledger.flushAutoBackupBeforeSignOut().timeout(
+        const Duration(seconds: 30),
+      );
+    } catch (e) {
+      debugPrint('Required pre-sign-out backup failed: ${e.runtimeType}');
+      throw SignOutBackupException(e);
+    }
+  } else {
+    try {
+      await ledger.flushAutoBackupBeforeSignOut().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () {
+          debugPrint('flushAutoBackupBeforeSignOut timed out');
+          return false;
+        },
+      );
+    } catch (e) {
+      debugPrint('flushAutoBackupBeforeSignOut failed: $e');
+    }
   }
 
   try {
-    await cloudSync.handleSignOut().timeout(
-      const Duration(seconds: 4),
-      onTimeout: () {
-        debugPrint('handleSignOut timed out');
-      },
-    );
+    await cloudSync
+        .handleSignOut(endingUserId: endingUserId)
+        .timeout(
+          const Duration(seconds: 4),
+          onTimeout: () {
+            debugPrint('handleSignOut timed out');
+          },
+        );
   } catch (e) {
     debugPrint('handleSignOut failed: $e');
   }

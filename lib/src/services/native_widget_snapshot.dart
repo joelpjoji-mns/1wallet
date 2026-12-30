@@ -9,6 +9,21 @@ import '../utils/date_range_utils.dart';
 
 enum NativeWidgetAvailability { ready, loading, signedOut, error, private }
 
+/// Formats an FX rate with [significantDigits] significant digits in plain
+/// decimal notation (never exponent) without trailing zeros.
+String formatWidgetRate(double rate, {int significantDigits = 6}) {
+  if (!rate.isFinite || rate == 0) return rate.toString();
+  final magnitude = (math.log(rate.abs()) / math.ln10).floor();
+  final decimals = (significantDigits - 1 - magnitude).clamp(0, 20);
+  var text = rate.toStringAsFixed(decimals);
+  if (text.contains('.')) {
+    text = text
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+  return text;
+}
+
 /// Versioned, atomic native payload. Money is formatted by the ledger helpers,
 /// never recomputed by a launcher or inferred from a missing field.
 Map<String, Object?> buildNativeWidgetSnapshot(
@@ -737,7 +752,7 @@ Map<String, Object?> buildNativeWidgetSnapshot(
         row(
           cur,
           rate != null && rate > 0 && rate.isFinite
-              ? rate.toStringAsPrecision(6)
+              ? formatWidgetRate(rate)
               : 'Unavailable',
           detail: '1 $currency',
           route: '/currencies',

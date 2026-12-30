@@ -1225,529 +1225,554 @@ class _BalanceTrendHomeWidgetState
     final subtitle = accountFilterName != null
         ? '$accountFilterName · $trendRangeLabel'
         : trendRangeLabel;
+    String spokenBalance(Money balance) => spokenMoneyIfPrivate(
+      widget.state,
+      formatMoney(balance, widget.state.preferences.locale),
+    );
+    final chartSummary = pastTrend.isEmpty
+        ? 'Balance trend, no data yet'
+        : 'Balance trend, $trendRangeLabel, from '
+              '${spokenBalance(pastTrend.first.balance)}, latest '
+              '${spokenBalance(pastTrend.last.balance)}';
 
-    return RepaintBoundary(
-      child: HomeWidgetCard(
-        title: 'Balance trend',
-        subtitle: subtitle,
-        icon: Icons.bar_chart_rounded,
-        iconColor: scheme.primary,
-        headerTrailing: _buildDropdown(),
-        child: GestureDetector(
-          onHorizontalDragUpdate: (details) {
-            setState(() {
-              _touchedIndex = null;
-              // Convert pixel drag to index-space movement.
-              // Dragging right => scroll into the past (decrease offset).
-              final pixelsPerDay =
-                  (MediaQuery.of(context).size.width - 64) / zoomDays;
-              _scrollOffset -= details.delta.dx / pixelsPerDay;
-            });
-          },
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(
-                  right: AppSpacing.md,
-                  top: AppSpacing.md,
-                ),
-                child: SizedBox(
-                  height: _chartHeight,
-                  child: RepaintBoundary(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final chartWidth = constraints.maxWidth - 52.0;
-                        final isTouchedVisible =
-                            _touchedIndex != null &&
-                            _touchedIndex! >= viewLeft &&
-                            _touchedIndex! <= viewRight &&
-                            chartWidth > 0;
-                        Widget? touchedDateBadge;
-                        if (isTouchedVisible) {
-                          final touchedIdx = _touchedIndex!.round().clamp(
-                            0,
-                            totalN - 1,
-                          );
-                          final touchedDate = pastTrend.isNotEmpty
-                              ? pastTrend.first.date.add(
-                                  Duration(days: touchedIdx),
-                                )
-                              : nowRounded.add(
-                                  Duration(days: touchedIdx - nowIndex),
-                                );
-                          final isNow = touchedIdx == nowIndex;
-                          final dateText = isNow
-                              ? 'Now · ${_shortDate(touchedDate, widget.state.preferences.locale)}'
-                              : _shortDate(
-                                  touchedDate,
-                                  widget.state.preferences.locale,
-                                );
-                          final rawCenterX =
-                              52.0 +
-                              ((_touchedIndex! - viewLeft) /
-                                      (viewRight - viewLeft)) *
-                                  chartWidth;
-                          final clampedCenterX = rawCenterX.clamp(
-                            52.0 + 20.0,
-                            constraints.maxWidth - 20.0,
-                          );
+    return Semantics(
+      container: true,
+      label: chartSummary,
+      child: RepaintBoundary(
+        child: HomeWidgetCard(
+          title: 'Balance trend',
+          subtitle: subtitle,
+          icon: Icons.bar_chart_rounded,
+          iconColor: scheme.primary,
+          headerTrailing: _buildDropdown(),
+          child: GestureDetector(
+            onHorizontalDragUpdate: (details) {
+              setState(() {
+                _touchedIndex = null;
+                // Convert pixel drag to index-space movement.
+                // Dragging right => scroll into the past (decrease offset).
+                final pixelsPerDay =
+                    (MediaQuery.of(context).size.width - 64) / zoomDays;
+                _scrollOffset -= details.delta.dx / pixelsPerDay;
+              });
+            },
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(
+                    right: AppSpacing.md,
+                    top: AppSpacing.md,
+                  ),
+                  child: SizedBox(
+                    height: _chartHeight,
+                    child: RepaintBoundary(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final chartWidth = constraints.maxWidth - 52.0;
+                          final isTouchedVisible =
+                              _touchedIndex != null &&
+                              _touchedIndex! >= viewLeft &&
+                              _touchedIndex! <= viewRight &&
+                              chartWidth > 0;
+                          Widget? touchedDateBadge;
+                          if (isTouchedVisible) {
+                            final touchedIdx = _touchedIndex!.round().clamp(
+                              0,
+                              totalN - 1,
+                            );
+                            final touchedDate = pastTrend.isNotEmpty
+                                ? pastTrend.first.date.add(
+                                    Duration(days: touchedIdx),
+                                  )
+                                : nowRounded.add(
+                                    Duration(days: touchedIdx - nowIndex),
+                                  );
+                            final isNow = touchedIdx == nowIndex;
+                            final dateText = isNow
+                                ? 'Now · ${_shortDate(touchedDate, widget.state.preferences.locale)}'
+                                : _shortDate(
+                                    touchedDate,
+                                    widget.state.preferences.locale,
+                                  );
+                            final rawCenterX =
+                                52.0 +
+                                ((_touchedIndex! - viewLeft) /
+                                        (viewRight - viewLeft)) *
+                                    chartWidth;
+                            final clampedCenterX = rawCenterX.clamp(
+                              52.0 + 20.0,
+                              constraints.maxWidth - 20.0,
+                            );
 
-                          touchedDateBadge = Positioned(
-                            left: clampedCenterX,
-                            bottom: AppSpacing.xxxs,
-                            child: FractionalTranslation(
-                              translation: const Offset(-0.5, 0),
-                              child: IgnorePointer(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.xs,
-                                    vertical: AppSpacing.xxxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: scheme.primary,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadii.xs,
+                            touchedDateBadge = Positioned(
+                              left: clampedCenterX,
+                              bottom: AppSpacing.xxxs,
+                              child: FractionalTranslation(
+                                translation: const Offset(-0.5, 0),
+                                child: IgnorePointer(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.xs,
+                                      vertical: AppSpacing.xxxs,
                                     ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: scheme.shadow.withAlphaFactor(
-                                          0.2,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 1),
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.xs,
                                       ),
-                                    ],
-                                  ),
-                                  child: Text(
-                                    dateText,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelSmall
-                                        ?.copyWith(
-                                          color: scheme.onPrimary,
-                                          fontWeight: FontWeight.bold,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: scheme.shadow.withAlphaFactor(
+                                            0.2,
+                                          ),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 1),
                                         ),
-                                    softWrap: false,
+                                      ],
+                                    ),
+                                    child: Text(
+                                      dateText,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: scheme.onPrimary,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                      softWrap: false,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        }
+                            );
+                          }
 
-                        return Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            LineChart(
-                              LineChartData(
-                                clipData: const FlClipData.all(),
-                                gridData: FlGridData(
-                                  horizontalInterval: niceInterval,
-                                  verticalInterval: 1.0,
-                                  getDrawingHorizontalLine: (value) => FlLine(
-                                    color: scheme.outlineVariant
-                                        .withAlphaFactor(0.25),
-                                    strokeWidth: 0.5,
-                                    dashArray: [3, 5],
-                                  ),
-                                  getDrawingVerticalLine: (value) {
-                                    final idx = value.round();
-                                    if ((value - idx).abs() < 0.05 &&
-                                        ((idx - nowIndex).abs() %
-                                                intervalDays) ==
-                                            0) {
-                                      return FlLine(
-                                        color: scheme.outlineVariant
-                                            .withAlphaFactor(0.25),
-                                        strokeWidth: 0.5,
-                                        dashArray: [3, 5],
-                                      );
-                                    }
-                                    return const FlLine(
-                                      color: Colors.transparent,
-                                      strokeWidth: 0,
-                                    );
-                                  },
-                                ),
-                                titlesData: FlTitlesData(
-                                  topTitles: const AxisTitles(),
-                                  rightTitles: const AxisTitles(),
-                                  leftTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 56,
-                                      interval: niceInterval,
-                                      getTitlesWidget: (value, meta) {
-                                        return PrivacyText(
-                                          formatCompact(value),
-                                          maxLines: 1,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall
-                                              ?.copyWith(
-                                                color: scheme.onSurfaceVariant,
-                                              ),
-                                        );
-                                      },
+                          return Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              LineChart(
+                                LineChartData(
+                                  clipData: const FlClipData.all(),
+                                  gridData: FlGridData(
+                                    horizontalInterval: niceInterval,
+                                    verticalInterval: 1.0,
+                                    getDrawingHorizontalLine: (value) => FlLine(
+                                      color: scheme.outlineVariant
+                                          .withAlphaFactor(0.25),
+                                      strokeWidth: 0.5,
+                                      dashArray: [3, 5],
                                     ),
+                                    getDrawingVerticalLine: (value) {
+                                      final idx = value.round();
+                                      if ((value - idx).abs() < 0.05 &&
+                                          ((idx - nowIndex).abs() %
+                                                  intervalDays) ==
+                                              0) {
+                                        return FlLine(
+                                          color: scheme.outlineVariant
+                                              .withAlphaFactor(0.25),
+                                          strokeWidth: 0.5,
+                                          dashArray: [3, 5],
+                                        );
+                                      }
+                                      return const FlLine(
+                                        color: Colors.transparent,
+                                        strokeWidth: 0,
+                                      );
+                                    },
                                   ),
-                                  bottomTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 32,
-                                      interval: 1.0,
-                                      getTitlesWidget: (value, meta) {
-                                        final idx = value.round();
-                                        if ((value - idx).abs() > 0.05 ||
-                                            idx < 0 ||
-                                            idx >= totalN) {
-                                          return const SizedBox.shrink();
-                                        }
-
-                                        final plotWidth = meta.parentAxisSize;
-                                        final visibleSpan = math.max(
-                                          1.0,
-                                          meta.max - meta.min,
-                                        );
-                                        final maxLabels = (plotWidth / 82)
-                                            .floor()
-                                            .clamp(2, 8);
-                                        final minSpacingDays =
-                                            (visibleSpan / (maxLabels - 1))
-                                                .ceil();
-                                        final effectiveInterval = maxLabels >= 6
-                                            ? math.max(1, minSpacingDays)
-                                            : math.max(
-                                                intervalDays,
-                                                minSpacingDays,
-                                              );
-
-                                        // Only show dates aligned with nowIndex using an interval
-                                        // wide enough for the actual plot width.
-                                        final distFromNow = (idx - nowIndex)
-                                            .abs();
-                                        if (maxLabels <= 2) {
-                                          final firstIdx = meta.min.ceil();
-                                          final lastIdx = meta.max.floor();
-                                          if (idx != firstIdx &&
-                                              idx != lastIdx) {
-                                            return const SizedBox.shrink();
-                                          }
-                                        } else if (distFromNow %
-                                                effectiveInterval !=
-                                            0) {
-                                          return const SizedBox.shrink();
-                                        } else if (idx != nowIndex) {
-                                          final nowPixel =
-                                              ((nowIndex - meta.min) /
-                                                  visibleSpan) *
-                                              plotWidth;
-                                          if ((meta.axisPosition - nowPixel)
-                                                  .abs() <
-                                              74.0) {
-                                            return const SizedBox.shrink();
-                                          }
-                                        }
-
-                                        // Hide this static date if it would collide with the touched date badge.
-                                        if (_touchedIndex != null &&
-                                            _touchedIndex! >= meta.min &&
-                                            _touchedIndex! <= meta.max) {
-                                          final touchedPixel =
-                                              ((_touchedIndex! - meta.min) /
-                                                  (meta.max - meta.min)) *
-                                              meta.parentAxisSize;
-                                          if ((meta.axisPosition - touchedPixel)
-                                                  .abs() <
-                                              34.0) {
-                                            return const SizedBox.shrink();
-                                          }
-                                        }
-
-                                        final date = pastTrend.isNotEmpty
-                                            ? pastTrend.first.date.add(
-                                                Duration(days: idx),
-                                              )
-                                            : nowRounded.add(
-                                                Duration(days: idx - nowIndex),
-                                              );
-
-                                        final isCurrentDate = idx == nowIndex;
-                                        final dateText = _shortDate(
-                                          date,
-                                          widget.state.preferences.locale,
-                                        );
-
-                                        return SideTitleWidget(
-                                          meta: meta,
-                                          fitInside:
-                                              SideTitleFitInsideData.fromTitleMeta(
-                                                meta,
-                                                distanceFromEdge: 4,
-                                              ),
-                                          child: Text(
-                                            dateText,
+                                  titlesData: FlTitlesData(
+                                    topTitles: const AxisTitles(),
+                                    rightTitles: const AxisTitles(),
+                                    leftTitles: AxisTitles(
+                                      sideTitles: SideTitles(
+                                        showTitles: true,
+                                        reservedSize: 56,
+                                        interval: niceInterval,
+                                        getTitlesWidget: (value, meta) {
+                                          return PrivacyText(
+                                            formatCompact(value),
+                                            maxLines: 1,
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .labelSmall
                                                 ?.copyWith(
-                                                  color: isCurrentDate
-                                                      ? scheme.primary
-                                                      : scheme.onSurfaceVariant,
-                                                  fontWeight: isCurrentDate
-                                                      ? FontWeight.w800
-                                                      : FontWeight.w600,
+                                                  color:
+                                                      scheme.onSurfaceVariant,
                                                 ),
-                                            softWrap: false,
-                                          ),
-                                        );
-                                      },
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    bottomTitles: AxisTitles(
+                                      sideTitles: SideTitles(
+                                        showTitles: true,
+                                        reservedSize: 32,
+                                        interval: 1.0,
+                                        getTitlesWidget: (value, meta) {
+                                          final idx = value.round();
+                                          if ((value - idx).abs() > 0.05 ||
+                                              idx < 0 ||
+                                              idx >= totalN) {
+                                            return const SizedBox.shrink();
+                                          }
+
+                                          final plotWidth = meta.parentAxisSize;
+                                          final visibleSpan = math.max(
+                                            1.0,
+                                            meta.max - meta.min,
+                                          );
+                                          final maxLabels = (plotWidth / 82)
+                                              .floor()
+                                              .clamp(2, 8);
+                                          final minSpacingDays =
+                                              (visibleSpan / (maxLabels - 1))
+                                                  .ceil();
+                                          final effectiveInterval =
+                                              maxLabels >= 6
+                                              ? math.max(1, minSpacingDays)
+                                              : math.max(
+                                                  intervalDays,
+                                                  minSpacingDays,
+                                                );
+
+                                          // Only show dates aligned with nowIndex using an interval
+                                          // wide enough for the actual plot width.
+                                          final distFromNow = (idx - nowIndex)
+                                              .abs();
+                                          if (maxLabels <= 2) {
+                                            final firstIdx = meta.min.ceil();
+                                            final lastIdx = meta.max.floor();
+                                            if (idx != firstIdx &&
+                                                idx != lastIdx) {
+                                              return const SizedBox.shrink();
+                                            }
+                                          } else if (distFromNow %
+                                                  effectiveInterval !=
+                                              0) {
+                                            return const SizedBox.shrink();
+                                          } else if (idx != nowIndex) {
+                                            final nowPixel =
+                                                ((nowIndex - meta.min) /
+                                                    visibleSpan) *
+                                                plotWidth;
+                                            if ((meta.axisPosition - nowPixel)
+                                                    .abs() <
+                                                74.0) {
+                                              return const SizedBox.shrink();
+                                            }
+                                          }
+
+                                          // Hide this static date if it would collide with the touched date badge.
+                                          if (_touchedIndex != null &&
+                                              _touchedIndex! >= meta.min &&
+                                              _touchedIndex! <= meta.max) {
+                                            final touchedPixel =
+                                                ((_touchedIndex! - meta.min) /
+                                                    (meta.max - meta.min)) *
+                                                meta.parentAxisSize;
+                                            if ((meta.axisPosition -
+                                                        touchedPixel)
+                                                    .abs() <
+                                                34.0) {
+                                              return const SizedBox.shrink();
+                                            }
+                                          }
+
+                                          final date = pastTrend.isNotEmpty
+                                              ? pastTrend.first.date.add(
+                                                  Duration(days: idx),
+                                                )
+                                              : nowRounded.add(
+                                                  Duration(
+                                                    days: idx - nowIndex,
+                                                  ),
+                                                );
+
+                                          final isCurrentDate = idx == nowIndex;
+                                          final dateText = _shortDate(
+                                            date,
+                                            widget.state.preferences.locale,
+                                          );
+
+                                          return SideTitleWidget(
+                                            meta: meta,
+                                            fitInside:
+                                                SideTitleFitInsideData.fromTitleMeta(
+                                                  meta,
+                                                  distanceFromEdge: 4,
+                                                ),
+                                            child: Text(
+                                              dateText,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    color: isCurrentDate
+                                                        ? scheme.primary
+                                                        : scheme
+                                                              .onSurfaceVariant,
+                                                    fontWeight: isCurrentDate
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w600,
+                                                  ),
+                                              softWrap: false,
+                                            ),
+                                          );
+                                        },
+                                      ),
                                     ),
                                   ),
-                                ),
-                                borderData: FlBorderData(show: false),
-                                minX: viewLeft,
-                                maxX: viewRight,
-                                minY: minY,
-                                maxY: maxY,
-                                extraLinesData: ExtraLinesData(
-                                  horizontalLines: [
-                                    HorizontalLine(
-                                      y: 0,
-                                      color: scheme.onSurfaceVariant
-                                          .withAlphaFactor(0.3),
-                                      strokeWidth: 1,
-                                    ),
-                                  ],
-                                  verticalLines: [
-                                    if (nowX >= viewLeft && nowX <= viewRight)
-                                      VerticalLine(
-                                        x: nowX,
-                                        color: scheme.primary.withAlphaFactor(
-                                          0.4,
+                                  borderData: FlBorderData(show: false),
+                                  minX: viewLeft,
+                                  maxX: viewRight,
+                                  minY: minY,
+                                  maxY: maxY,
+                                  extraLinesData: ExtraLinesData(
+                                    horizontalLines: [
+                                      HorizontalLine(
+                                        y: 0,
+                                        color: scheme.onSurfaceVariant
+                                            .withAlphaFactor(0.3),
+                                        strokeWidth: 1,
+                                      ),
+                                    ],
+                                    verticalLines: [
+                                      if (nowX >= viewLeft && nowX <= viewRight)
+                                        VerticalLine(
+                                          x: nowX,
+                                          color: scheme.primary.withAlphaFactor(
+                                            0.4,
+                                          ),
+                                          strokeWidth: 1.0,
+                                          dashArray: [4, 4],
+                                          label: VerticalLineLabel(),
                                         ),
-                                        strokeWidth: 1.0,
-                                        dashArray: [4, 4],
-                                        label: VerticalLineLabel(),
-                                      ),
-                                  ],
-                                ),
-                                lineBarsData: [
-                                  // Past line — full colour
-                                  if (pastSpots.length > 1)
-                                    LineChartBarData(
-                                      spots: pastSpots,
-                                      curveSmoothness: 0.3,
-                                      color: scheme.primary,
-                                      barWidth: 1.2,
-                                      isStrokeCapRound: true,
-                                      shadow: Shadow(
-                                        color: scheme.primary.withAlphaFactor(
-                                          0.25,
+                                    ],
+                                  ),
+                                  lineBarsData: [
+                                    // Past line — full colour
+                                    if (pastSpots.length > 1)
+                                      LineChartBarData(
+                                        spots: pastSpots,
+                                        curveSmoothness: 0.3,
+                                        color: scheme.primary,
+                                        barWidth: 1.2,
+                                        isStrokeCapRound: true,
+                                        shadow: Shadow(
+                                          color: scheme.primary.withAlphaFactor(
+                                            0.25,
+                                          ),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 3),
                                         ),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                      dotData: FlDotData(
-                                        checkToShowDot: (spot, barData) =>
-                                            spot.x == barData.spots.last.x,
-                                        getDotPainter:
-                                            (spot, percent, barData, index) =>
-                                                FlDotCirclePainter(
-                                                  radius: 4,
-                                                  color: scheme.primary,
-                                                  strokeWidth: 2,
-                                                  strokeColor: scheme.surface,
-                                                ),
-                                      ),
-                                      belowBarData: BarAreaData(
-                                        show: true,
-                                        cutOffY: minY,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            scheme.primary.withAlphaFactor(
-                                              0.35,
-                                            ),
-                                            scheme.primary.withAlphaFactor(0.0),
-                                          ],
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                        ),
-                                      ),
-                                    ),
-                                  // Future line — muted/greyed out
-                                  if (futureSpots.length > 1)
-                                    LineChartBarData(
-                                      spots: futureSpots,
-                                      color: scheme.onSurfaceVariant
-                                          .withAlphaFactor(0.45),
-                                      barWidth: 1.0,
-                                      isStrokeCapRound: true,
-                                      dashArray: [6, 4],
-                                      dotData: FlDotData(
-                                        checkToShowDot: (spot, barData) =>
-                                            spot.x == barData.spots.last.x,
-                                        getDotPainter:
-                                            (spot, percent, barData, index) =>
-                                                FlDotCirclePainter(
-                                                  radius: 3,
-                                                  color: scheme.onSurfaceVariant
-                                                      .withAlphaFactor(0.5),
-                                                  strokeWidth: 1,
-                                                  strokeColor: scheme.surface,
-                                                ),
-                                      ),
-                                      belowBarData: BarAreaData(
-                                        show: true,
-                                        cutOffY: minY,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            scheme.onSurfaceVariant
-                                                .withAlphaFactor(0.12),
-                                            scheme.onSurfaceVariant
-                                                .withAlphaFactor(0.0),
-                                          ],
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                                lineTouchData: LineTouchData(
-                                  touchCallback:
-                                      (
-                                        FlTouchEvent event,
-                                        LineTouchResponse? touchResponse,
-                                      ) {
-                                        if (!event
-                                                .isInterestedForInteractions ||
-                                            touchResponse == null ||
-                                            touchResponse.lineBarSpots ==
-                                                null ||
-                                            touchResponse
-                                                .lineBarSpots!
-                                                .isEmpty) {
-                                          if (_touchedIndex != null) {
-                                            setState(
-                                              () => _touchedIndex = null,
-                                            );
-                                          }
-                                          return;
-                                        }
-                                        final spot =
-                                            touchResponse.lineBarSpots!.first;
-                                        if (_touchedIndex != spot.x) {
-                                          setState(
-                                            () => _touchedIndex = spot.x,
-                                          );
-                                        }
-                                      },
-                                  getTouchedSpotIndicator:
-                                      (
-                                        LineChartBarData barData,
-                                        List<int> spotIndexes,
-                                      ) {
-                                        return spotIndexes.map((index) {
-                                          return TouchedSpotIndicatorData(
-                                            FlLine(
-                                              color: scheme.primary
-                                                  .withAlphaFactor(0.4),
-                                              strokeWidth: 1.5,
-                                              dashArray: [4, 4],
-                                            ),
-                                            FlDotData(
-                                              getDotPainter:
-                                                  (
-                                                    spot,
-                                                    percent,
-                                                    barData,
-                                                    index,
-                                                  ) => FlDotCirclePainter(
+                                        dotData: FlDotData(
+                                          checkToShowDot: (spot, barData) =>
+                                              spot.x == barData.spots.last.x,
+                                          getDotPainter:
+                                              (spot, percent, barData, index) =>
+                                                  FlDotCirclePainter(
                                                     radius: 4,
                                                     color: scheme.primary,
                                                     strokeWidth: 2,
                                                     strokeColor: scheme.surface,
                                                   ),
-                                            ),
-                                          );
-                                        }).toList();
-                                      },
-                                  touchTooltipData: LineTouchTooltipData(
-                                    getTooltipColor: (touchedSpot) =>
-                                        scheme.onSurface,
-                                    getTooltipItems: (touchedSpots) {
-                                      return touchedSpots
-                                          .map(
-                                            (spot) => LineTooltipItem(
-                                              maskMoneyIfPrivate(
-                                                widget.state,
-                                                formatMoney(
-                                                  Money(
-                                                    amountMinor: spot.y.toInt(),
-                                                    currency: displayCurrency,
-                                                  ),
-                                                  widget
-                                                      .state
-                                                      .preferences
-                                                      .locale,
-                                                ),
+                                        ),
+                                        belowBarData: BarAreaData(
+                                          show: true,
+                                          cutOffY: minY,
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              scheme.primary.withAlphaFactor(
+                                                0.35,
                                               ),
-                                              Theme.of(context)
-                                                  .textTheme
-                                                  .labelMedium!
-                                                  .copyWith(
-                                                    color: scheme.surface,
-                                                    fontWeight: FontWeight.bold,
+                                              scheme.primary.withAlphaFactor(
+                                                0.0,
+                                              ),
+                                            ],
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                          ),
+                                        ),
+                                      ),
+                                    // Future line — muted/greyed out
+                                    if (futureSpots.length > 1)
+                                      LineChartBarData(
+                                        spots: futureSpots,
+                                        color: scheme.onSurfaceVariant
+                                            .withAlphaFactor(0.45),
+                                        barWidth: 1.0,
+                                        isStrokeCapRound: true,
+                                        dashArray: [6, 4],
+                                        dotData: FlDotData(
+                                          checkToShowDot: (spot, barData) =>
+                                              spot.x == barData.spots.last.x,
+                                          getDotPainter:
+                                              (spot, percent, barData, index) =>
+                                                  FlDotCirclePainter(
+                                                    radius: 3,
+                                                    color: scheme
+                                                        .onSurfaceVariant
+                                                        .withAlphaFactor(0.5),
+                                                    strokeWidth: 1,
+                                                    strokeColor: scheme.surface,
                                                   ),
-                                            ),
-                                          )
-                                          .toList();
-                                    },
+                                        ),
+                                        belowBarData: BarAreaData(
+                                          show: true,
+                                          cutOffY: minY,
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              scheme.onSurfaceVariant
+                                                  .withAlphaFactor(0.12),
+                                              scheme.onSurfaceVariant
+                                                  .withAlphaFactor(0.0),
+                                            ],
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                  lineTouchData: LineTouchData(
+                                    touchCallback:
+                                        (
+                                          FlTouchEvent event,
+                                          LineTouchResponse? touchResponse,
+                                        ) {
+                                          if (!event
+                                                  .isInterestedForInteractions ||
+                                              touchResponse == null ||
+                                              touchResponse.lineBarSpots ==
+                                                  null ||
+                                              touchResponse
+                                                  .lineBarSpots!
+                                                  .isEmpty) {
+                                            if (_touchedIndex != null) {
+                                              setState(
+                                                () => _touchedIndex = null,
+                                              );
+                                            }
+                                            return;
+                                          }
+                                          final spot =
+                                              touchResponse.lineBarSpots!.first;
+                                          if (_touchedIndex != spot.x) {
+                                            setState(
+                                              () => _touchedIndex = spot.x,
+                                            );
+                                          }
+                                        },
+                                    getTouchedSpotIndicator:
+                                        (
+                                          LineChartBarData barData,
+                                          List<int> spotIndexes,
+                                        ) {
+                                          return spotIndexes.map((index) {
+                                            return TouchedSpotIndicatorData(
+                                              FlLine(
+                                                color: scheme.primary
+                                                    .withAlphaFactor(0.4),
+                                                strokeWidth: 1.5,
+                                                dashArray: [4, 4],
+                                              ),
+                                              FlDotData(
+                                                getDotPainter:
+                                                    (
+                                                      spot,
+                                                      percent,
+                                                      barData,
+                                                      index,
+                                                    ) => FlDotCirclePainter(
+                                                      radius: 4,
+                                                      color: scheme.primary,
+                                                      strokeWidth: 2,
+                                                      strokeColor:
+                                                          scheme.surface,
+                                                    ),
+                                              ),
+                                            );
+                                          }).toList();
+                                        },
+                                    touchTooltipData: LineTouchTooltipData(
+                                      getTooltipColor: (touchedSpot) =>
+                                          scheme.onSurface,
+                                      getTooltipItems: (touchedSpots) {
+                                        return touchedSpots
+                                            .map(
+                                              (spot) => LineTooltipItem(
+                                                maskMoneyIfPrivate(
+                                                  widget.state,
+                                                  formatMoney(
+                                                    Money(
+                                                      amountMinor: spot.y
+                                                          .toInt(),
+                                                      currency: displayCurrency,
+                                                    ),
+                                                    widget
+                                                        .state
+                                                        .preferences
+                                                        .locale,
+                                                  ),
+                                                ),
+                                                Theme.of(context)
+                                                    .textTheme
+                                                    .labelMedium!
+                                                    .copyWith(
+                                                      color: scheme.surface,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                              ),
+                                            )
+                                            .toList();
+                                      },
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            ?touchedDateBadge,
-                          ],
-                        );
-                      },
+                              ?touchedDateBadge,
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-              // Legend row
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: AppSpacing.xs,
-                  right: AppSpacing.md,
-                  bottom: AppSpacing.xxs,
-                  top: AppSpacing.xxxs,
+                // Legend row
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: AppSpacing.xs,
+                    right: AppSpacing.md,
+                    bottom: AppSpacing.xxs,
+                    top: AppSpacing.xxxs,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      _LegendDot(color: scheme.primary),
+                      const SizedBox(width: AppSpacing.xxs),
+                      Text(
+                        'Actual',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      _LegendDot(
+                        color: scheme.onSurfaceVariant.withAlphaFactor(0.5),
+                        dashed: true,
+                      ),
+                      const SizedBox(width: AppSpacing.xxs),
+                      Text(
+                        'Projected',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    _LegendDot(color: scheme.primary),
-                    const SizedBox(width: AppSpacing.xxs),
-                    Text(
-                      'Actual',
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _LegendDot(
-                      color: scheme.onSurfaceVariant.withAlphaFactor(0.5),
-                      dashed: true,
-                    ),
-                    const SizedBox(width: AppSpacing.xxs),
-                    Text(
-                      'Projected',
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2273,7 +2298,8 @@ class UpcomingDueHomeWidget extends ConsumerWidget {
         .where((transaction) => expenseTypes.contains(transaction.type))
         .fold<int>(
           0,
-          (sum, transaction) => sum + transaction.baseAmount.amountMinor,
+          (sum, transaction) =>
+              sum + (transactionBaseMinor(state, transaction) ?? 0),
         );
 
     final next = scheduled.take(4).toList();
@@ -2422,7 +2448,14 @@ class _UpcomingTransactionRow extends StatelessWidget {
     final (badgeText, badgeColor, badgeTextColor) = switch (daysUntilDue) {
       < 0 => ('OVERDUE', scheme.errorContainer, scheme.onErrorContainer),
       0 => ('TODAY', scheme.errorContainer, scheme.onErrorContainer),
-      1 => ('TOMORROW', scheme.warning.withValues(alpha: 0.16), scheme.warning),
+      1 => (
+        'TOMORROW',
+        AppContrast.tint(scheme.warning, scheme.surface, 0.16),
+        AppContrast.glyphOn(
+          scheme.warning,
+          AppContrast.tint(scheme.warning, scheme.surface, 0.16),
+        ),
+      ),
       _ => (
         'IN ${daysUntilDue}D',
         scheme.surfaceContainerHighest,
@@ -2693,7 +2726,7 @@ class _AccountGroupRow extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
-                      child: Text(
+                      child: MaskedAmountText(
                         amountLabel,
                         maxLines: 1,
                         style: textTheme.titleSmall?.copyWith(
@@ -2903,75 +2936,83 @@ class _CategoryItemWidget extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: hasChildren
-              ? onToggleExpand
-              : () => onSelectCategory(item.allCategoryIds),
-          borderRadius: BorderRadius.circular(AppRadii.sm),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.xxs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: netTone,
-                        shape: BoxShape.circle,
+        Semantics(
+          container: true,
+          expanded: hasChildren ? isExpanded : null,
+          child: InkWell(
+            onTap: hasChildren
+                ? onToggleExpand
+                : () => onSelectCategory(item.allCategoryIds),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension,
+              ),
+              alignment: AlignmentDirectional.centerStart,
+              padding: const EdgeInsets.all(AppSpacing.xxs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: netTone,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    PrivacyText(
-                      item.amountMinor > 0
-                          ? '+${formatMoney(_displayBaseMoney(state, item.amountMinor), state.preferences.locale)}'
-                          : formatMoney(
-                              _displayBaseMoney(state, item.amountMinor),
-                              state.preferences.locale,
-                            ),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: netTone,
+                      const SizedBox(width: AppSpacing.sm),
+                      PrivacyText(
+                        item.amountMinor > 0
+                            ? '+${formatMoney(_displayBaseMoney(state, item.amountMinor), state.preferences.locale)}'
+                            : formatMoney(
+                                _displayBaseMoney(state, item.amountMinor),
+                                state.preferences.locale,
+                              ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: netTone,
+                        ),
                       ),
-                    ),
-                    if (hasChildren) ...[
-                      const SizedBox(width: AppSpacing.xxs),
-                      Icon(
-                        isExpanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        size: 20,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ] else ...[
-                      const SizedBox(width: AppSpacing.xxs),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant.withAlphaFactor(0.5),
-                      ),
+                      if (hasChildren) ...[
+                        const SizedBox(width: AppSpacing.xxs),
+                        Icon(
+                          isExpanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ] else ...[
+                        const SizedBox(width: AppSpacing.xxs),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: scheme.onSurfaceVariant.withAlphaFactor(0.5),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                HomeLiveProgressBar(
-                  progress: progress,
-                  color: netTone,
-                  height: 8,
-                ),
-              ],
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  HomeLiveProgressBar(
+                    progress: progress,
+                    color: netTone,
+                    height: 8,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2997,7 +3038,11 @@ class _CategoryItemWidget extends StatelessWidget {
                 InkWell(
                   onTap: () => onSelectCategory(item.allCategoryIds),
                   borderRadius: BorderRadius.circular(AppRadii.sm),
-                  child: Padding(
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minHeight: kMinInteractiveDimension,
+                    ),
+                    alignment: AlignmentDirectional.centerStart,
                     padding: const EdgeInsets.all(AppSpacing.xxs),
                     child: Row(
                       children: [
@@ -3030,7 +3075,11 @@ class _CategoryItemWidget extends StatelessWidget {
                   InkWell(
                     onTap: () => onSelectCategory(sub.allCategoryIds),
                     borderRadius: BorderRadius.circular(AppRadii.sm),
-                    child: Padding(
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minHeight: kMinInteractiveDimension,
+                      ),
+                      alignment: AlignmentDirectional.centerStart,
                       padding: const EdgeInsets.all(AppSpacing.xxs),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3434,9 +3483,14 @@ class _AccountNamePainter extends CustomPainter {
   );
   if (account.type == 'cash') {
     final breakdown = cashCurrencyBalancesForAccount(state, account);
+    // A breakdown holding only the display currency repeats the primary.
+    final repeatsPrimary =
+        breakdown.length == 1 &&
+        breakdown.single.currency.toUpperCase() ==
+            state.preferences.displayCurrency.toUpperCase();
     return (
       primary: primary,
-      secondary: breakdown.isEmpty
+      secondary: breakdown.isEmpty || repeatsPrimary
           ? null
           : breakdown.map((m) => formatMoney(m, locale)).join(' | '),
     );
@@ -3545,11 +3599,7 @@ List<_CategoryTotal> _categoryTotals(
   final rootBuckets = <String, _CategoryBucket>{};
 
   for (final transaction in state.transactions) {
-    if (transaction.status == 'scheduled' ||
-        transaction.status == 'paused' ||
-        transaction.status == 'void') {
-      continue;
-    }
+    if (!isPostedRecord(transaction)) continue;
     if (transaction.isExcludedFromReports) continue;
     if (transaction.occurredAt.isBefore(start) ||
         !transaction.occurredAt.isBefore(end)) {
@@ -3565,7 +3615,8 @@ List<_CategoryTotal> _categoryTotals(
     }
 
     final category = categoryById(state, transaction.categoryId);
-    final rawAmount = transaction.baseAmount.amountMinor;
+    final rawAmount = transactionBaseMinor(state, transaction);
+    if (rawAmount == null) continue;
     final amount = net ? (isIncome ? rawAmount : -rawAmount) : rawAmount;
 
     if (category == null) {

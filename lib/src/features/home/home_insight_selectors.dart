@@ -272,17 +272,21 @@ List<PaydayBill> paydayBillsBefore(
   final day = _dateOnly(today ?? DateTime.now());
   final bills = <PaydayBill>[];
   final coveredCards = <String>{};
+  final loanPayoff = LoanPayoffTracker(state);
   for (final plan in scheduledTransactions(state)) {
     if (plan.status != 'scheduled' || !_billTypes.contains(plan.type)) {
       continue;
     }
     if (!_accountUsable(accountById(state, plan.accountId))) continue;
+    final repaidLoan = loanForPlan(state, plan);
     var posted = _postedChildren(state, plan).length;
     var cursor = plan.occurredAt;
     for (var i = 0; i < 60; i++) {
       final due = _dateOnly(cursor);
       if (!due.isBefore(payday)) break;
       if (!_planRunsOn(plan, due, posted)) break;
+      if (loanPayoff.isSettled(repaidLoan)) break;
+      loanPayoff.record(repaidLoan, plan);
       final converted = tryConvertMoney(
         state,
         plan.amount.copyWith(amountMinor: plan.amount.amountMinor.abs()),

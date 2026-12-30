@@ -230,7 +230,8 @@ int? _parseAmountMinor(String value, String currency) {
       .replaceAll(RegExp(r'(?<!^)-'), '');
   if (cleaned.isEmpty || cleaned == '-') return null;
   final signed = isNegative && !cleaned.startsWith('-') ? '-$cleaned' : cleaned;
-  return parseDecimalMinorUnits(signed, minorUnitsForCurrency(currency));
+  final digits = minorUnitsForCurrency(currency);
+  return parseDecimalMinorUnits(normalizeDotThousands(signed, digits), digits);
 }
 
 DateTime? _parseDate(String value) {

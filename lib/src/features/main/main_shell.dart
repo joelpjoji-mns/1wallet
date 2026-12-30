@@ -10,7 +10,6 @@ import 'package:g1455/glass_diagnostics.dart' show GlassProxyScope;
 import 'package:go_router/go_router.dart';
 
 import '../../auth/auth_controller.dart';
-import '../../auth/auth_session_teardown.dart';
 import '../../auth/auth_user.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/exchange_rate_service.dart';
@@ -19,12 +18,14 @@ import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../offline_mode/offline_mode_controller.dart';
+import '../../security/app_lock.dart';
 import '../../widgets/user_identity_widgets.dart';
 import '../../widgets/bottom_island_nav.dart';
 import 'main_drawer_components.dart';
 import '../accounts/accounts_screen.dart';
 import '../calendar/calendar_screen.dart';
 import '../settings/offline_mode_section.dart';
+import '../settings/sign_out_flow.dart';
 import '../home/home_screen.dart'
     show HomeScreen, homeSelectedAccountProvider, homeWidgetReorderModeProvider;
 import '../notifications/notification_engine.dart';
@@ -152,8 +153,9 @@ class _MainShellState extends ConsumerState<MainShell>
         if (!ref.read(isReadOnlyWebProvider)) {
           ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
         }
-        ref.read(ledgerProvider.notifier).processSpooledSms();
-        ref.read(ledgerProvider.notifier).processSpooledNotifications();
+        ref
+            .read(ledgerProvider.notifier)
+            .drainCaptureSpoolsInBackground('periodic refresh');
       },
     );
   }
@@ -251,8 +253,8 @@ class _MainShellState extends ConsumerState<MainShell>
       if (!ref.read(isReadOnlyWebProvider)) {
         ref.read(exchangeRateServiceProvider).refreshRatesIfStale();
       }
-      ref.read(ledgerProvider.notifier).processSpooledSms();
-      ref.read(ledgerProvider.notifier).processSpooledNotifications();
+      // Capture spools are drained once per resume by OneWalletApp through
+      // LedgerController.resumeSpoolPolling.
       final owner = ref.read(authControllerProvider).ownerId;
       if (owner != null) {
         unawaited(
@@ -356,7 +358,22 @@ class _MainShellState extends ConsumerState<MainShell>
 
     ref.listen<LedgerState>(ledgerProvider, (previous, next) {
       if (_shouldSyncScheduledNotifications(previous, next)) {
-        NotificationService.syncScheduledNotifications(next);
+        NotificationService.syncScheduledNotifications(
+          next,
+          appLockEnabled: ref.read(appLockProvider).enabled,
+        );
+      }
+    });
+
+    ref.listen<bool>(appLockProvider.select((lock) => lock.enabled), (
+      previous,
+      next,
+    ) {
+      if (previous != next) {
+        NotificationService.syncScheduledNotifications(
+          ref.read(ledgerProvider),
+          appLockEnabled: next,
+        );
       }
     });
 
@@ -880,9 +897,10 @@ class AppMainDrawer extends ConsumerWidget {
                               danger: true,
                               accentColor: scheme.error,
                               onTapOverride: () async {
-                                Navigator.of(context).pop();
-                                await signOutAppSession(ref);
-                                if (context.mounted) context.go('/login');
+                                final router = GoRouter.of(context);
+                                if (await confirmGoogleSignOut(context, ref)) {
+                                  router.go('/login');
+                                }
                               },
                             ),
                         ],

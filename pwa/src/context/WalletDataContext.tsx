@@ -30,6 +30,8 @@ import {
   shouldRetryPendingSaveOnReconnect,
 } from '../lib/walletSyncGuards';
 import { PendingSaveGuard } from '../lib/pendingSaveGuard';
+import { applyAccountPatch } from '../lib/accountPatch';
+import { resolveOverwriteBaseline } from '../lib/conflictBaseline';
 import {
   emptyLedgerSnapshot,
   type Account,
@@ -341,9 +343,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         if (activeUidRef.current !== uid) return;
         if (e instanceof WalletSyncConflictError) {
           // Never overwrite a newer edit queued while this persist() was in flight.
-          if (!saveGuardRef.current.hasPending()) {
-            saveGuardRef.current.schedule(uid, { snapshot: next, profile });
-          }
+          saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
           conflictGenerationRef.current += 1;
           const myConflictGen = conflictGenerationRef.current;
           setHasUnsyncedChanges(true);
@@ -367,9 +367,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
             });
           return;
         }
-        if (!saveGuardRef.current.hasPending()) {
-          saveGuardRef.current.schedule(uid, { snapshot: next, profile });
-        }
+        saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
         setHasUnsyncedChanges(true);
         if (e instanceof WalletSyncTooLargeError || e instanceof WalletSyncRevisionOverflowError) {
           phaseRef.current = 'error';
@@ -506,32 +504,8 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const updateAccount = useCallback(
     async (id: string, patch: Partial<Omit<Account, 'id' | 'encryptedDetails'>>) => {
-      const current = snapshotRef.current;
-      const existing = current.accounts.find((a) => a.id === id);
       // Strip encryptedDetails at runtime too so device-encrypted secrets are always preserved verbatim.
-      const safePatch = { ...(patch as Partial<Account>) };
-      delete safePatch.encryptedDetails;
-      delete safePatch.id;
-      const newlyArchived = safePatch.isArchived === true && existing?.isArchived !== true;
-      const accounts = current.accounts.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              ...safePatch,
-              ...(a.encryptedDetails !== undefined
-                ? { encryptedDetails: a.encryptedDetails }
-                : {}),
-            }
-          : a,
-      );
-      const transactions = newlyArchived
-        ? current.transactions.map((tx) =>
-            tx.status === 'scheduled' && (tx.accountId === id || tx.counterAccountId === id)
-              ? { ...tx, status: 'paused' }
-              : tx,
-          )
-        : current.transactions;
-      if (!scheduleSave({ ...current, accounts, transactions })) {
+      if (!scheduleSave(applyAccountPatch(snapshotRef.current, id, patch as Partial<Account>))) {
         throw new Error('Could not update account right now.');
       }
     },
@@ -639,11 +613,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       // Do NOT overwrite lastKnownMetaRef before persist() actually succeeds.
-      // Use downloadSnapshot() fallback instead of readCloudMeta() so
-      // `existingChunkIds` is populated for safe non-contiguous chunk pruning.
-      const latestMeta =
-        conflictCloud?.meta ??
-        (await downloadSnapshot(uid)).meta;
+      const latestMeta = await resolveOverwriteBaseline(conflictCloud?.meta, () => downloadSnapshot(uid));
       if (activeUidRef.current !== uid) {
         savingSelfRef.current = false;
         return;

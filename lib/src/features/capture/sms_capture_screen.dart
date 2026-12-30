@@ -383,7 +383,6 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
                             ActionChip(
                               label: Text(word),
                               padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
                               onPressed: () {
                                 final nextTriggers = [
                                   ...prefs.smsTriggerWords,
@@ -920,7 +919,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
                                         ),
                                         const SizedBox(width: AppSpacing.xs),
                                         Expanded(
-                                          child: Text(
+                                          child: MaskedAmountText(
                                             dupType == 'transaction'
                                                 ? (matchedTx != null
                                                       ? 'View transaction: ${matchedTx.name ?? maskMoneyIfPrivate(state, formatMoney(matchedTx.amount, state.preferences.locale))}'

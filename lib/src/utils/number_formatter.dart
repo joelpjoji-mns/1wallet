@@ -79,6 +79,19 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
 
 /// Parses a grouped, optionally signed decimal amount without floating point.
 /// Extra fractional digits round to the nearest minor unit, away from zero.
+/// Rewrites dot-grouped thousands ("1.500.000", or "1.500" in a zero-decimal
+/// currency) to plain digits so [parseDecimalMinorUnits] never reads the
+/// groups as a fraction. Anything else is returned unchanged.
+String normalizeDotThousands(String input, int fractionDigits) {
+  if (input.contains(',')) return input;
+  final parts = input.split('.');
+  if (parts.length < 2 || !parts.skip(1).every((p) => p.length == 3)) {
+    return input;
+  }
+  if (parts.length > 2 || fractionDigits == 0) return input.replaceAll('.', '');
+  return input;
+}
+
 int? parseDecimalMinorUnits(String input, int fractionDigits) {
   if (fractionDigits < 0) {
     throw RangeError.range(fractionDigits, 0, null, 'fractionDigits');

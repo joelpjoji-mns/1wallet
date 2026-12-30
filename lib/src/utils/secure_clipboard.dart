@@ -5,6 +5,23 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// How [SecureClipboard.copySensitive] placed a value on the clipboard.
+enum SensitiveCopyResult {
+  /// Nothing was copied because the text was empty.
+  skipped,
+
+  /// The system clipboard marked the value as sensitive (Android).
+  sensitive,
+
+  /// This platform has no sensitive-clipboard flag, so the value was copied
+  /// as plain text.
+  plainUnsupported,
+
+  /// The sensitive copy failed, so the value fell back to a plain copy that
+  /// clipboard previews and keyboards can show.
+  plainFallback,
+}
+
 /// Copies sensitive secrets (PAN, CVV, PIN, MCP bearer tokens) with Android 13+
 /// `ClipDescription.EXTRA_IS_SENSITIVE` protection and an app-scoped auto-clear
 /// timer that survives navigating away from the originating screen.
@@ -18,24 +35,35 @@ abstract final class SecureClipboard {
   static String _hash(String value) =>
       sha256.convert(utf8.encode(value)).toString();
 
-  static Future<void> copySensitive(
+  static Future<SensitiveCopyResult> copySensitive(
     String text, {
     Duration clearAfter = defaultClearAfter,
   }) async {
-    if (text.isEmpty) return;
-    var copiedViaNative = false;
+    if (text.isEmpty) return SensitiveCopyResult.skipped;
+    var result = SensitiveCopyResult.plainUnsupported;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
-        copiedViaNative =
-            await _channel.invokeMethod<bool>('copySensitive', {
-              'text': text,
-            }) ??
-            false;
-      } catch (_) {
-        copiedViaNative = false;
+        final copied = await _channel.invokeMethod<bool>('copySensitive', {
+          'text': text,
+        });
+        if (copied == true) {
+          result = SensitiveCopyResult.sensitive;
+        } else {
+          debugPrint(
+            'Sensitive clipboard copy was refused; using a plain copy.',
+          );
+          result = SensitiveCopyResult.plainFallback;
+        }
+      } catch (error) {
+        // Never log the copied text; the error type is enough to diagnose.
+        debugPrint(
+          'Sensitive clipboard copy failed (${error.runtimeType}); '
+          'using a plain copy.',
+        );
+        result = SensitiveCopyResult.plainFallback;
       }
     }
-    if (!copiedViaNative) {
+    if (result != SensitiveCopyResult.sensitive) {
       await Clipboard.setData(ClipboardData(text: text));
     }
 
@@ -44,6 +72,7 @@ abstract final class SecureClipboard {
     _clearTimer = Timer(clearAfter, () {
       unawaited(_clearIfUnchanged());
     });
+    return result;
   }
 
   static Future<void> _clearIfUnchanged() async {
@@ -58,8 +87,10 @@ abstract final class SecureClipboard {
       if (_hash(currentText) == expectedHash) {
         await Clipboard.setData(const ClipboardData(text: ''));
       }
-    } catch (_) {
-      // Never throw from an app-scoped background timer.
+    } catch (error) {
+      // Never throw from an app-scoped background timer, but record that the
+      // secret may still be on the clipboard.
+      debugPrint('Clipboard auto-clear failed (${error.runtimeType}).');
     }
   }
 

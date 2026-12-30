@@ -264,7 +264,9 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
       final currentOwner = ledger.activeUser?.userId;
       final syncMeta = await CloudSyncMetadata.load();
       if (syncMeta.userId == operation.owner.userId || isDeletingActiveOwner) {
-        await _ref.read(cloudSyncControllerProvider.notifier).handleSignOut();
+        await _ref
+            .read(cloudSyncControllerProvider.notifier)
+            .handleSignOut(endingUserId: operation.owner.userId);
         await CloudSyncMetadata.clear();
       }
       if (currentOwner == operation.owner.userId || currentOwner == null) {

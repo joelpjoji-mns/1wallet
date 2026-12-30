@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.91] - 2026-12-30
+
+### Fixed
+- **Ledger & recurring**: Monthly recurring plans and status changes keep their month-end anchor (31st → 28th → 31st); unchanged recurring amounts are no longer re-converted on edit; `FutureGenerationRule.copyWith` can clear optional fields; compact money rolls 999.9K over to 1M; Flutter codec drops non-string `encryptedDetails` entries.
+- **Sync, capture & privacy**: Native capture spool drains once per resume; cloud sync metadata recovery keeps the device ID; copying sensitive values warns when the clipboard is not protected; silent catch blocks in Dart and Kotlin now log diagnostics.
+- **Android**: App icon switching runs off the UI thread and restarts cleanly; capture notification IDs no longer collide; handled capture rows are pruned; internal deep-link routes require a per-install token.
+- **Theme & optics**: Corrupt glass optics settings fall back to defaults instead of crashing; theme and optics resets ask for confirmation; refraction slider range is 0–2.0; icon, no-spend strip, tag, cash tile, card header and metric tile colours meet contrast tokens (`AppContrast`).
+- **Accessibility**: Headers, close buttons and compact controls have 48dp tap targets; calculator keys, charts and edit targets have screen-reader labels; hidden amounts are announced as hidden.
+- **MCP, Firebase & CI**: MCP reports its real package version and accepts only `borrowed`/`lent` loan kinds; account deletion jobs release only owned leases, require recent sign-in and are purged 30 days after completion by a daily Vercel cron (works on the Firebase Spark plan); third-party GitHub Actions are pinned to SHAs with Dependabot updates, production deploys use the `production` environment, and Gradle runs on Java 21 via `android/gradle/gradle-daemon-jvm.properties`.
+
+---
+
 ## [1.0.90] - 2026-12-30
 
 ### Added

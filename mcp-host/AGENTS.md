@@ -12,6 +12,7 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
    - `firebase-admin@^14.7.0` pulls `jwks-rsa@4.x` which calls `require('jose')` on pure-ESM `jose@6.x`. Even on Vercel `nodejs26.x`, Vercel's Rust bytecode loader (`/opt/rust/bytecode.js`) throws `ERR_REQUIRE_ESM` at module load!
    - Keep `"overrides": { "jwks-rsa": "3.2.2" }` in `mcp-host/package.json` so `jwks-rsa` resolves to CJS-safe `jose@4.15.9` while keeping `firebase-admin@^14.7.0` with **0 vulnerabilities**.
    - Pinning `"engines": { "node": "22.x" }` also overrides Vercel Project Settings (`26.x`) — keep `"engines": { "node": ">=24" }`.
+   - `firebase/functions/package.json` is different: it must use a bare major, `"engines": { "node": "24" }`. firebase-tools turns `engines.node` into the runtime id `nodejs${engines.node}`, so `">=24"` fails deploy and the emulator with "not a supported version". `host.test.mjs` checks both files and the functions lockfile.
    - When debugging Vercel `FUNCTION_INVOCATION_FAILED` errors, always check the **Vercel Runtime Logs** and Node version first rather than downgrading `firebase-admin`.
 
 2. **Post-Deploy Live Smoke Check**

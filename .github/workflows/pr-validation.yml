@@ -1,10 +1,19 @@
 name: PR Validation
 
+# Also runs on pushes so direct commits to main cannot skip the Kotlin,
+# emulator, rules and PWA gates that only exist in this workflow.
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
-      - development
+  workflow_dispatch:
+
+concurrency:
+  group: pr-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,11 +30,12 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
+          # Must match android/gradle/gradle-daemon-jvm.properties.
           java-version: 21
           cache: gradle
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: 'stable'
           cache: true
@@ -92,7 +102,7 @@ jobs:
         run: bash android/gradlew -p android :app:testDebugUnitTest :app:assembleDebug
 
       - name: Test release resource validator
-        run: node --test scripts/validate-android-notification-resources.test.mjs scripts/android-apk-tools.test.mjs
+        run: node --test scripts/validate-android-notification-resources.test.mjs scripts/android-apk-tools.test.mjs scripts/workflow-guards.test.mjs
 
       - name: Validate PWA TypeScript, lint, and tests
         run: |
@@ -121,7 +131,7 @@ jobs:
           cache: gradle
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: 'stable'
           cache: true

@@ -1974,12 +1974,8 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                 ? null
                 : _notesController.text.trim(),
             tags: _tags,
-            locationLabel: _locationController.text.trim().isEmpty
-                ? null
-                : _locationController.text.trim(),
-            paymentMethod: _paymentMethodController.text.trim().isEmpty
-                ? null
-                : _paymentMethodController.text.trim(),
+            locationLabel: _locationController.text.trim(),
+            paymentMethod: _paymentMethodController.text.trim(),
             name:
                 resolveCleanMerchant(
                   captureCandidate?.merchant,
@@ -1998,8 +1994,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
             .where(
               (t) =>
                   t.originalTransactionId == plannedTransaction.id &&
-                  t.status != 'scheduled' &&
-                  t.status != 'void',
+                  isPostedRecord(t),
             )
             .length;
 
@@ -2010,19 +2005,13 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         }
 
         bool isLoanPaidOff = false;
-        if (plannedTransaction.type == 'loan_repayment' &&
-            plannedTransaction.counterAccountId != null) {
-          final loanAccount = accountById(
-            latestLedger,
-            plannedTransaction.counterAccountId,
-          );
-          if (loanAccount != null) {
-            if (isPastLoan(latestLedger, loanAccount)) {
-              isLoanPaidOff = true;
-            } else if (loanAccount.loanDetails?.repaymentCount != null &&
-                historyCount >= loanAccount.loanDetails!.repaymentCount!) {
-              isLimitReached = true;
-            }
+        final loanAccount = loanForPlan(latestLedger, plannedTransaction);
+        if (loanAccount != null) {
+          if (isPastLoan(latestLedger, loanAccount)) {
+            isLoanPaidOff = true;
+          } else if (loanAccount.loanDetails?.repaymentCount != null &&
+              historyCount >= loanAccount.loanDetails!.repaymentCount!) {
+            isLimitReached = true;
           }
         }
 

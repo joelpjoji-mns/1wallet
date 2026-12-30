@@ -1,0 +1,2 @@
+- Added 48dp tap targets and screen-reader labels across headers, calculator keys, charts and hidden amounts
+- Fixed monthly recurring plans losing their month-end anchor, recurring edits re-converting unchanged amounts, and compact money rounding

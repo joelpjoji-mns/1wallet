@@ -353,28 +353,42 @@ void main() {
         isTrue,
       );
 
-      final cleanedFiles = [
-        'lib/src/auth/app_mode.dart',
-        'lib/src/auth/auth_controller.dart',
-        'lib/src/cloud_sync/cloud_sync_controller.dart',
-        'lib/src/data/ledger_providers.dart',
-        'lib/src/features/onboarding/onboarding_controller.dart',
-        'lib/src/features/settings/permissions_setup_screen.dart',
-        'lib/src/features/settings/permission_setup_controller.dart',
-        'lib/src/features/transactions/attachment_thumbnail.dart',
-        'lib/src/features/transactions/transactions_screen.dart',
-        'lib/src/features/updates/app_update_provider.dart',
-        'lib/src/services/notification_service.dart',
-      ];
-      final emptyCatch = RegExp(r'catch\s*\([^)]*\)\s*\{\s*\}');
-      for (final path in cleanedFiles) {
-        final content = File(path).readAsStringSync();
-        expect(
-          emptyCatch.hasMatch(content),
-          isFalse,
-          reason: '$path still contains an empty catch block',
-        );
+      // TST-3: every catch in lib/ must handle or log; empty and comment-only
+      // bodies are silent. Only these benign fallbacks may stay silent.
+      const allowedSilentCatches = {
+        // Provider fallbacks for unit tests that do not override prefs/auth.
+        'lib/src/auth/app_mode.dart': 1,
+        'lib/src/data/ledger_providers.dart': 2,
+        'lib/src/features/onboarding/onboarding_controller.dart': 2,
+        'lib/src/features/settings/permission_setup_controller.dart': 2,
+        'lib/src/theme/theme_controller.dart': 1,
+        // Search text that is not a valid regex falls back to plain matching.
+        'lib/src/features/transactions/transactions_screen.dart': 1,
+      };
+      final handler = RegExp(
+        r'\}\s*(?:on\s+[\w<>?.]+\s*)?(?:catch\s*\([^)]*\)\s*)?\{',
+      );
+      final comments = RegExp(r'/\*[\s\S]*?\*/|//[^\n]*');
+      final silent = <String, int>{};
+      for (final file in Directory('lib').listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final content = file.readAsStringSync();
+        final path = file.path.replaceAll(r'\', '/');
+        for (final match in handler.allMatches(content)) {
+          final head = match.group(0)!;
+          if (!head.contains('catch') && !head.contains(RegExp(r'\bon\s'))) {
+            continue;
+          }
+          final body = content.substring(
+            match.end,
+            content.indexOf('}', match.end),
+          );
+          if (body.replaceAll(comments, '').trim().isEmpty) {
+            silent[path] = (silent[path] ?? 0) + 1;
+          }
+        }
       }
+      expect(silent, allowedSilentCatches);
     });
   });
 }
