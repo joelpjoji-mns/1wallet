@@ -162,7 +162,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('New to 1Wallet?'), findsOneWidget);
-        expect(find.text('Start from the beginning'), findsOneWidget);
+        expect(find.text('Start guide'), findsOneWidget);
         expect(find.text('Start here'), findsOneWidget);
         expect(find.text('Welcome & where everything is'), findsOneWidget);
 

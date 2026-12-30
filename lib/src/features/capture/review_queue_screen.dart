@@ -840,8 +840,6 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
     final rawText = candidate.rawText ?? '';
     if (rawText.isEmpty) return;
 
-    final controller = TextEditingController();
-
     // Suggest some words by splitting the raw text
     final words = rawText
         .replaceAll(RegExp(r'[^\w\s]'), ' ')
@@ -850,115 +848,24 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
         .take(10)
         .toList();
 
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => AlertDialog(
-          title: const Text('Block Message Pattern'),
-          // Keeps the dialog's previous width cap on wide screens.
-          constraints: const BoxConstraints(minWidth: 280, maxWidth: 420),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Messages matching this regex pattern will be automatically ignored.',
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Original Message:',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.xs),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                  ),
-                  child: Text(
-                    rawText,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontFamily: AppFonts.mono,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                if (words.isNotEmpty) ...[
-                  Text(
-                    'Tap to add word:',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Wrap(
-                    spacing: AppSpacing.xxs,
-                    runSpacing: AppSpacing.xxs,
-                    children: words.map((word) {
-                      return ActionChip(
-                        label: Text(word),
-                        labelStyle: Theme.of(context).textTheme.labelMedium,
-                        onPressed: () {
-                          final escaped = RegExp.escape(word);
-                          final text = controller.text;
-                          controller.text = text.isEmpty
-                              ? escaped
-                              : '$text.*$escaped';
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                ],
-                AppGlassTextField(
-                  controller: controller,
-                  decoration: const InputDecoration(
-                    labelText: 'Regex Pattern',
-                    border: OutlineInputBorder(),
-                    hintText: 'e.g. promo.*sale',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: appDialogActions([
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final pattern = controller.text.trim();
-                if (pattern.isNotEmpty) {
-                  final ledger = ref.read(ledgerProvider.notifier);
-                  final prefs = ref.read(ledgerProvider).preferences;
-                  final patterns = List<String>.from(prefs.smsBlockPatterns);
-                  if (!patterns.contains(pattern)) {
-                    patterns.add(pattern);
-                    await ledger.updatePreferencesWith(
-                      (livePreferences) =>
-                          livePreferences.copyWith(smsBlockPatterns: patterns),
-                    );
-                  }
-                  await ledger.updateCaptureCandidateStatus(
-                    candidate.id,
-                    'rejected',
-                  );
-                }
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              child: const Text('Block Pattern'),
-            ),
-          ]),
-        ),
+    final pattern = await showDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) =>
+          _BlockMessagePatternDialog(rawText: rawText, words: words),
+    );
+    if (pattern == null || pattern.isEmpty) return;
+    final ledger = ref.read(ledgerProvider.notifier);
+    final prefs = ref.read(ledgerProvider).preferences;
+    final patterns = List<String>.from(prefs.smsBlockPatterns);
+    if (!patterns.contains(pattern)) {
+      patterns.add(pattern);
+      await ledger.updatePreferencesWith(
+        (livePreferences) =>
+            livePreferences.copyWith(smsBlockPatterns: patterns),
       );
-    } finally {
-      controller.dispose();
     }
+    await ledger.updateCaptureCandidateStatus(candidate.id, 'rejected');
   }
 
   Future<void> _updateCandidateStatus(
@@ -1667,6 +1574,115 @@ class _ReviewQueueChip extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _BlockMessagePatternDialog extends StatefulWidget {
+  const _BlockMessagePatternDialog({
+    required this.rawText,
+    required this.words,
+  });
+
+  final String rawText;
+  final List<String> words;
+
+  @override
+  State<_BlockMessagePatternDialog> createState() =>
+      _BlockMessagePatternDialogState();
+}
+
+class _BlockMessagePatternDialogState
+    extends State<_BlockMessagePatternDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Block Message Pattern'),
+      // Keeps the dialog's previous width cap on wide screens.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 420),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Messages matching this regex pattern will be automatically ignored.',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Original Message:',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: Text(
+                widget.rawText,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontFamily: AppFonts.mono,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (widget.words.isNotEmpty) ...[
+              Text(
+                'Tap to add word:',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              Wrap(
+                spacing: AppSpacing.xxs,
+                runSpacing: AppSpacing.xxs,
+                children: widget.words.map((word) {
+                  return ActionChip(
+                    label: Text(word),
+                    labelStyle: Theme.of(context).textTheme.labelMedium,
+                    onPressed: () {
+                      final escaped = RegExp.escape(word);
+                      final text = _controller.text;
+                      _controller.text = text.isEmpty
+                          ? escaped
+                          : '$text.*$escaped';
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            AppGlassTextField(
+              controller: _controller,
+              decoration: const InputDecoration(
+                labelText: 'Regex Pattern',
+                border: OutlineInputBorder(),
+                hintText: 'e.g. promo.*sale',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Block Pattern'),
+        ),
+      ]),
     );
   }
 }

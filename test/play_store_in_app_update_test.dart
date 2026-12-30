@@ -11,6 +11,7 @@ import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
 import 'package:one_wallet_flutter/src/features/updates/play_store_update_service.dart';
 import 'package:one_wallet_flutter/src/features/updates/play_update_sheet.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
+import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 
 import 'test_harness.dart';
 
@@ -66,8 +67,12 @@ void main() {
         gateway: gateway,
         autoInstall: false,
       );
+      final prefs = await SharedPreferences.getInstance();
       final container = ProviderContainer(
-        overrides: [playStoreUpdateProvider.overrideWith((ref) => service)],
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playStoreUpdateProvider.overrideWith((ref) => service),
+        ],
       );
       addTearDown(container.dispose);
       await tester.pumpWidget(

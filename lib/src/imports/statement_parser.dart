@@ -1039,8 +1039,9 @@ List<ParsedWalletCsvRow> _parseViaCreditCardScanner(
       combined = '$line ${lines[i + 1]}';
     }
 
-    final amountMatches = amountRegex
-        .allMatches(_stripDateForZeroDecimal(combined, currency));
+    final amountMatches = amountRegex.allMatches(
+      _stripDateForZeroDecimal(combined, currency),
+    );
 
     if (amountMatches.isEmpty) continue;
 

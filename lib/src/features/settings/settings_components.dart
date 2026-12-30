@@ -45,6 +45,28 @@ class SettingsProfileSection extends StatelessWidget {
               user: user,
               fallbackLabel: user?.initials ?? '1W',
             );
+            final editButton = onEditName == null
+                ? null
+                : Semantics(
+                    button: true,
+                    label: 'Edit display name',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: onEditName,
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
             final identity = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -61,28 +83,9 @@ class SettingsProfileSection extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onEditName != null) ...[
+                    if (!stacked && editButton != null) ...[
                       const SizedBox(width: AppSpacing.xxs),
-                      Semantics(
-                        button: true,
-                        label: 'Edit display name',
-                        excludeSemantics: true,
-                        child: InkWell(
-                          onTap: onEditName,
-                          borderRadius: BorderRadius.circular(AppRadii.sm),
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(
-                              child: Icon(
-                                Icons.edit_outlined,
-                                size: 16,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      editButton,
                     ],
                   ],
                 ),
@@ -161,7 +164,9 @@ class SettingsProfileSection extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  profile,
+                  Row(children: [avatar, const Spacer(), ?editButton]),
+                  const SizedBox(height: AppSpacing.xs),
+                  identity,
                   const SizedBox(height: AppSpacing.sm),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,

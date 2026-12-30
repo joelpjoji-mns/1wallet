@@ -50,62 +50,72 @@ void main() {
       );
     });
 
-    testWidgets('P1-16: AppLockGate preserves child widget state across inactive lifecycle', (tester) async {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('one_wallet.device.app_lock.enabled.v1', true);
-      final auth = _FakeAuth();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLockProvider.overrideWith((ref) => AppLockController(prefs, auth)),
-          ],
-          child: const MaterialApp(
-            home: AppLockGate(child: _DraftCounter()),
+    testWidgets(
+      'P1-16: AppLockGate preserves child widget state across inactive lifecycle',
+      (tester) async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('one_wallet.device.app_lock.enabled.v1', true);
+        final auth = _FakeAuth();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appLockProvider.overrideWith(
+                (ref) => AppLockController(prefs, auth),
+              ),
+            ],
+            child: const MaterialApp(home: AppLockGate(child: _DraftCounter())),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Draft:0'));
-      await tester.pump();
-      expect(find.text('Draft:1'), findsOneWidget);
+        await tester.tap(find.text('Draft:0'));
+        await tester.pump();
+        expect(find.text('Draft:1'), findsOneWidget);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pump();
-      expect(find.text('Draft:1'), findsNothing);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump();
+        expect(find.text('Draft:1'), findsNothing);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
-      expect(find.text('Draft:1'), findsOneWidget);
-    });
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(find.text('Draft:1'), findsOneWidget);
+      },
+    );
 
-    testWidgets('P1-19: RouteScaffold renders fallback back button when non-drawer direct route cannot pop', (tester) async {
-      final router = GoRouter(
-        initialLocation: '/direct',
-        routes: [
-          GoRoute(
-            path: '/',
-            builder: (_, _) => const Scaffold(body: Text('Home')),
-          ),
-          GoRoute(
-            path: '/direct',
-            builder: (_, _) => const RouteScaffold(
-              title: 'Direct Route',
-              hasDrawer: false,
-              child: Text('Body'),
+    testWidgets(
+      'P1-19: RouteScaffold renders fallback back button when non-drawer direct route cannot pop',
+      (tester) async {
+        final router = GoRouter(
+          initialLocation: '/direct',
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(body: Text('Home')),
             ),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
+            GoRoute(
+              path: '/direct',
+              builder: (_, _) => const RouteScaffold(
+                title: 'Direct Route',
+                hasDrawer: false,
+                child: Text('Body'),
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(AppBackAction), findsOneWidget);
-      await tester.tap(find.byType(AppBackAction));
-      await tester.pumpAndSettle();
-      expect(find.text('Home'), findsOneWidget);
-    });
+        expect(find.byType(AppBackAction), findsOneWidget);
+        await tester.tap(find.byType(AppBackAction));
+        await tester.pumpAndSettle();
+        expect(find.text('Home'), findsOneWidget);
+      },
+    );
 
     test('P1-14 / P1-15 / P1-17 / P1-18 / P2-29 / P2-31 source guards', () {
       final appSrc = File('lib/src/app/one_wallet_app.dart').readAsStringSync();
@@ -113,16 +123,27 @@ void main() {
       expect(appSrc.contains('lock.locked'), isTrue);
       expect(appSrc.contains('Uri.decodeFull'), isTrue);
 
-      final ktSrc = File('android/app/src/main/kotlin/com/joelpjoji/one/wallet/MainActivity.kt').readAsStringSync();
+      final ktSrc = File(
+        'android/app/src/main/kotlin/com/joelpjoji/one/wallet/MainActivity.kt',
+      ).readAsStringSync();
       expect(ktSrc.contains('URLDecoder.decode'), isTrue);
       expect(ktSrc.contains('/account/[^/]+/secure'), isTrue);
 
-      final notifSrc = File('lib/src/services/notification_service.dart').readAsStringSync();
-      expect(notifSrc.contains('AndroidScheduleMode.exactAllowWhileIdle'), isFalse);
+      final notifSrc = File('lib/src/services/notification_service.dart')
+          .readAsStringSync();
+      expect(
+        notifSrc.contains('AndroidScheduleMode.exactAllowWhileIdle'),
+        isFalse,
+      );
       expect(notifSrc.contains('NotificationVisibility.private'), isTrue);
 
-      final updateSrc = File('lib/src/features/updates/app_update_provider.dart').readAsStringSync();
-      expect(updateSrc.contains(r"RegExp(r'^[A-Za-z0-9._-]{1,156}\.apk$')"), isTrue);
+      final updateSrc = File(
+        'lib/src/features/updates/app_update_provider.dart',
+      ).readAsStringSync();
+      expect(
+        updateSrc.contains(r"RegExp(r'^[A-Za-z0-9._-]{1,156}\.apk$')"),
+        isTrue,
+      );
 
       final rulesSrc = File('firebase/firestore.rules').readAsStringSync();
       expect(rulesSrc.contains(r"chunkId.matches('^chunk_[0-9]+$')"), isTrue);

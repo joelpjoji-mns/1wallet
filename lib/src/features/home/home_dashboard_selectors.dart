@@ -506,14 +506,15 @@ int _includedTotalDelta(
   }
   if (transaction.counterAccountId != null &&
       accountIds.contains(transaction.counterAccountId)) {
-    delta += convertMoneyForDisplay(
+    final converted = tryConvertMoney(
       state,
       Money(
         amountMinor: counterDelta(transaction),
         currency: (transaction.counterAmount ?? transaction.amount).currency,
       ),
-      targetCurrency,
-    ).amountMinor;
+      target,
+    );
+    if (converted != null) delta += converted.amountMinor;
   }
   return delta;
 }

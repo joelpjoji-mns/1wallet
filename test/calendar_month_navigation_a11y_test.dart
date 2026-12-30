@@ -185,7 +185,7 @@ void main() {
     expect(todayFinder, findsOneWidget);
     final todayData = tester.getSemantics(todayFinder).getSemanticsData();
     expect(todayData.hasAction(SemanticsAction.tap), isTrue);
-    expect(todayData.label, contains('•'));
+    expect(todayData.label, contains('Amount hidden'));
     expect(todayData.label, isNot(contains('876')));
 
     var month = DateTime(now.year, now.month);

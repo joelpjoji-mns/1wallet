@@ -573,10 +573,12 @@ addRecordCalculatorPadColors(BuildContext context, String type) {
   final scheme = Theme.of(context).colorScheme;
   return switch (type) {
     'income' => (
-      operatorBackground: scheme.tertiaryContainer.withValues(alpha: 0.43),
-      operatorForeground: scheme.tertiary,
-      equalsBackground: scheme.tertiary,
-      equalsForeground: scheme.onTertiary,
+      operatorBackground: scheme.positive.withValues(alpha: 0.16),
+      operatorForeground: scheme.positive,
+      equalsBackground: scheme.positive,
+      equalsForeground: scheme.brightness == Brightness.dark
+          ? AppColors.amoledBackground
+          : Colors.white,
     ),
     'transfer' => (
       operatorBackground: scheme.primaryContainer.withValues(alpha: 0.43),

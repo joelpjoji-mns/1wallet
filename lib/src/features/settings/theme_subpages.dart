@@ -58,80 +58,10 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
   }
 
   Future<void> _showCustomColorDialog() async {
-    final controller = TextEditingController();
-    final hex6 = RegExp(r'^[0-9a-fA-F]{6}$');
-    String? errorText;
-    Color? color;
-    try {
-      color = await showDialog<Color>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (dialogCtx, setDialogState) {
-            return AlertDialog(
-              title: const Text('Custom accent color'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    maxLength: 7,
-                    decoration: InputDecoration(
-                      prefixText: '#',
-                      hintText: 'FA233B',
-                      errorText: errorText,
-                    ),
-                    onChanged: (val) {
-                      final clean = val.replaceAll('#', '').trim();
-                      if (clean.length == 6) {
-                        setDialogState(
-                          () => errorText = hex6.hasMatch(clean)
-                              ? null
-                              : 'Invalid hex color',
-                        );
-                      } else if (errorText != null) {
-                        setDialogState(() => errorText = null);
-                      }
-                    },
-                  ),
-                ],
-              ),
-              actions: appDialogActions([
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final clean = controller.text.replaceAll('#', '').trim();
-                    if (hex6.hasMatch(clean)) {
-                      final parsed = int.parse(clean, radix: 16);
-                      final r = (parsed >> 16) & 0xFF;
-                      final g = (parsed >> 8) & 0xFF;
-                      final b = parsed & 0xFF;
-                      Navigator.of(ctx).pop(Color.fromARGB(255, r, g, b));
-                    } else {
-                      setDialogState(
-                        () => errorText = 'Enter 6 hex characters',
-                      );
-                    }
-                  },
-                  child: const Text('Apply'),
-                ),
-              ]),
-            );
-          },
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+    final color = await showDialog<Color>(
+      context: context,
+      builder: (_) => const _CustomColorDialog(),
+    );
 
     if (color == null || !mounted) return;
     HapticFeedback.selectionClick();
@@ -1284,6 +1214,86 @@ class _PresetChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CustomColorDialog extends StatefulWidget {
+  const _CustomColorDialog();
+
+  @override
+  State<_CustomColorDialog> createState() => _CustomColorDialogState();
+}
+
+class _CustomColorDialogState extends State<_CustomColorDialog> {
+  static final _hex6 = RegExp(r'^[0-9a-fA-F]{6}$');
+  final _controller = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Custom accent color'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLength: 7,
+            decoration: InputDecoration(
+              prefixText: '#',
+              hintText: 'FA233B',
+              errorText: _errorText,
+            ),
+            onChanged: (val) {
+              final clean = val.replaceAll('#', '').trim();
+              if (clean.length == 6) {
+                setState(
+                  () => _errorText = _hex6.hasMatch(clean)
+                      ? null
+                      : 'Invalid hex color',
+                );
+              } else if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+          ),
+        ],
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final clean = _controller.text.replaceAll('#', '').trim();
+            if (_hex6.hasMatch(clean)) {
+              final parsed = int.parse(clean, radix: 16);
+              final r = (parsed >> 16) & 0xFF;
+              final g = (parsed >> 8) & 0xFF;
+              final b = parsed & 0xFF;
+              Navigator.of(context).pop(Color.fromARGB(255, r, g, b));
+            } else {
+              setState(() => _errorText = 'Enter 6 hex characters');
+            }
+          },
+          child: const Text('Apply'),
+        ),
+      ]),
     );
   }
 }

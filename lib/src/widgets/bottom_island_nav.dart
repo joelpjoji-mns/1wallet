@@ -231,6 +231,7 @@ class BottomIslandNavBar extends StatelessWidget {
                             finish ?? g1455.GlassFinish.clear;
 
                         Widget islandSurface = DecoratedBox(
+                          key: const ValueKey('bottom-island-pill'),
                           decoration: BoxDecoration(
                             borderRadius: pillRadius,
                             border: hasIslandBorder

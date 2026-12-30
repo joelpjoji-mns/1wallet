@@ -368,62 +368,99 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
     LedgerState state,
     String currency,
   ) async {
-    final controller = TextEditingController();
-    try {
-      final rate = latestExchangeRate(
-        state,
-        currency,
-        state.preferences.baseCurrency,
-      );
-      if (rate != null) {
-        final raw = rate.rate.toString();
-        controller.text = raw.contains('e') || raw.contains('E')
-            ? rate.rate
-                  .toStringAsFixed(10)
-                  .replaceAll(RegExp(r'0+$'), '')
-                  .replaceAll(RegExp(r'\.$'), '')
-            : raw;
-      }
-
-      final result = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Set rate for $currency'),
-          content: AppGlassTextField(
-            controller: controller,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [ThousandsSeparatorInputFormatter()],
-            decoration: InputDecoration(
-              labelText: '1 $currency = ? ${state.preferences.baseCurrency}',
-            ),
-          ),
-          actions: appDialogActions([
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(controller.text),
-              child: const Text('Save'),
-            ),
-          ]),
-        ),
-      );
-
-      if (result != null && result.isNotEmpty) {
-        final value = double.tryParse(result.replaceAll(',', ''));
-        if (value != null && value.isFinite && value > 0) {
-          await ref
-              .read(ledgerProvider.notifier)
-              .setExchangeRate(
-                base: currency,
-                quote: state.preferences.baseCurrency,
-                rate: value,
-              );
-        }
-      }
-    } finally {
-      controller.dispose();
+    final rate = latestExchangeRate(
+      state,
+      currency,
+      state.preferences.baseCurrency,
+    );
+    var initialText = '';
+    if (rate != null) {
+      final raw = rate.rate.toString();
+      initialText = raw.contains('e') || raw.contains('E')
+          ? rate.rate
+                .toStringAsFixed(10)
+                .replaceAll(RegExp(r'0+$'), '')
+                .replaceAll(RegExp(r'\.$'), '')
+          : raw;
     }
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditExchangeRateDialog(
+        currency: currency,
+        baseCurrency: state.preferences.baseCurrency,
+        initialText: initialText,
+      ),
+    );
+
+    if (result != null && result.isNotEmpty) {
+      final value = double.tryParse(result.replaceAll(',', ''));
+      if (value != null && value.isFinite && value > 0) {
+        await ref
+            .read(ledgerProvider.notifier)
+            .setExchangeRate(
+              base: currency,
+              quote: state.preferences.baseCurrency,
+              rate: value,
+            );
+      }
+    }
+  }
+}
+
+class _EditExchangeRateDialog extends StatefulWidget {
+  const _EditExchangeRateDialog({
+    required this.currency,
+    required this.baseCurrency,
+    required this.initialText,
+  });
+
+  final String currency;
+  final String baseCurrency;
+  final String initialText;
+
+  @override
+  State<_EditExchangeRateDialog> createState() =>
+      _EditExchangeRateDialogState();
+}
+
+class _EditExchangeRateDialogState extends State<_EditExchangeRateDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Set rate for ${widget.currency}'),
+      content: AppGlassTextField(
+        controller: _controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [ThousandsSeparatorInputFormatter()],
+        decoration: InputDecoration(
+          labelText: '1 ${widget.currency} = ? ${widget.baseCurrency}',
+        ),
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save'),
+        ),
+      ]),
+    );
   }
 }

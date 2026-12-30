@@ -294,5 +294,20 @@ Opening Balance: KWD 100.500
         }
       },
     );
+
+    test('no showDialog caller disposes a TextEditingController immediately after Navigator pop', () {
+      final violations = <String>[];
+      final pattern = RegExp(
+        r'final\s+(\w+)\s*=\s*TextEditingController\([^)]*\);[\s\S]{0,6000}?await\s+showDialog[\s\S]{0,6000}?\1\.dispose\(\);',
+      );
+      for (final entity in Directory('lib/src').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final source = entity.readAsStringSync();
+        for (final match in pattern.allMatches(source)) {
+          violations.add('${entity.path} (controller: ${match.group(1)})');
+        }
+      }
+      expect(violations, isEmpty, reason: violations.join('\n'));
+    });
   });
 }

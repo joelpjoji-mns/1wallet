@@ -104,14 +104,19 @@ void main() {
       ),
     );
 
-    expect(incomeCategoryColor, theme.colorScheme.tertiary);
+    expect(incomeCategoryColor, theme.colorScheme.positive);
     expect(
       incomePadColors.operatorBackground,
-      theme.colorScheme.tertiaryContainer.withValues(alpha: 0.43),
+      theme.colorScheme.positive.withValues(alpha: 0.16),
     );
-    expect(incomePadColors.operatorForeground, theme.colorScheme.tertiary);
-    expect(incomePadColors.equalsBackground, theme.colorScheme.tertiary);
-    expect(incomePadColors.equalsForeground, theme.colorScheme.onTertiary);
+    expect(incomePadColors.operatorForeground, theme.colorScheme.positive);
+    expect(incomePadColors.equalsBackground, theme.colorScheme.positive);
+    expect(
+      incomePadColors.equalsForeground,
+      theme.colorScheme.brightness == Brightness.dark
+          ? AppColors.amoledBackground
+          : Colors.white,
+    );
   });
 
   testWidgets('add-record FAB glass icon uses the theme accent', (

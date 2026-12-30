@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,14 @@ class _ForeignFile implements File {
 
   @override
   Future<bool> exists() async => true;
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) async =>
+      throw PathNotFoundException(
+        path,
+        const OSError('No such file or directory', 2),
+        'Cannot read file',
+      );
 
   @override
   Future<FileSystemEntity> delete({bool recursive = false}) async =>

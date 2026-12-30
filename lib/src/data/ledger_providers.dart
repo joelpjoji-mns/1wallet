@@ -5747,7 +5747,13 @@ class LedgerController extends StateNotifier<LedgerState> {
       try {
         if (await file.exists()) {
           if (candidate.isLegacyUnsuffixed || isAuthenticatedUser) {
-            final content = await file.readAsString();
+            final String content;
+            try {
+              content = await file.readAsString();
+            } on PathNotFoundException catch (e) {
+              debugPrint('Backup file not readable, skipping ${file.path}: $e');
+              continue;
+            }
             final decoded = await decodeBackup(
               content,
               targetUserId: user?.userId ?? 'local-user',

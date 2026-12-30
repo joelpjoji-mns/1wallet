@@ -759,37 +759,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     WidgetRef ref,
     String? currentName,
   ) async {
-    final controller = TextEditingController(text: currentName ?? '');
-    final String? saved;
-    try {
-      saved = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Your name'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              hintText: 'Enter your name',
-            ),
-            onSubmitted: (val) => Navigator.of(ctx).pop(val),
-          ),
-          actions: appDialogActions([
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(controller.text),
-              child: const Text('Save'),
-            ),
-          ]),
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditProfileNameDialog(initialName: currentName ?? ''),
+    );
     if (saved != null) {
       final trimmed = saved.trim();
       if (trimmed.isNotEmpty) {
@@ -1497,6 +1470,57 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
           onTap: () => context.push('/sync'),
         ),
       ],
+    );
+  }
+}
+
+class _EditProfileNameDialog extends StatefulWidget {
+  const _EditProfileNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditProfileNameDialog> createState() => _EditProfileNameDialogState();
+}
+
+class _EditProfileNameDialogState extends State<_EditProfileNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Your name'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          hintText: 'Enter your name',
+        ),
+        onSubmitted: (val) => Navigator.of(context).pop(val),
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save'),
+        ),
+      ]),
     );
   }
 }
