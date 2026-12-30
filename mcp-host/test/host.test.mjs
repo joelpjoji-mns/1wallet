@@ -8,9 +8,11 @@ import { Readable } from "node:stream";
 import {
   applySecurityHeaders,
   enforceTokenRateLimitForTest,
+  handleAccountDeletionStatusHttp,
   handleHealthRequest,
   handleMcpHttp,
   handleMcpTokensHttp,
+  handleRequestAccountDeletionHttp,
   readJsonBody,
   resetRateLimitersForTest,
 } from "../lib/src/handlers.js";
@@ -59,6 +61,7 @@ test("shared MCP core modules match firebase/functions/src identically", () => {
     "wallet-snapshot.ts",
     "mcp-server.ts",
     "mcp-firestore.ts",
+    "deletion-job.ts",
   ];
   for (const name of shared) {
     const fnBuf = readFileSync(resolve("..", "firebase", "functions", "src", name));
@@ -484,9 +487,13 @@ test("BDD: Given compiled Vercel API entrypoints, every handler module imports c
   const healthMod = await import("../lib/api/health.js");
   const mcpMod = await import("../lib/api/mcp.js");
   const tokensMod = await import("../lib/api/mcpTokens.js");
+  const reqDelMod = await import("../lib/api/requestAccountDeletion.js");
+  const statusDelMod = await import("../lib/api/accountDeletionStatus.js");
   assert.equal(typeof healthMod.default, "function");
   assert.equal(typeof mcpMod.default, "function");
   assert.equal(typeof tokensMod.default, "function");
+  assert.equal(typeof reqDelMod.default, "function");
+  assert.equal(typeof statusDelMod.default, "function");
 });
 
 test("BDD: Given an unauthenticated ping to /mcpTokens, server returns 401 with security headers", async () => {
@@ -822,4 +829,115 @@ test("BDD: firebase/functions/src/index.ts sanitizes query keys, rejects array b
   assert.ok(fnIndex.includes('"__path"'));
   assert.ok(fnIndex.includes("!Array.isArray(request.body)"));
   assert.match(fnIndex, /try\s*\{\s*await stage\("failed"\);\s*\}\s*catch/);
+});
+
+test("BDD: Spark-compatible account deletion endpoints enforce method, CORS, auth, receipt validation, size limits, rate limits, and vercel rewrites", async () => {
+  resetRateLimitersForTest();
+  const vercel = JSON.parse(readFileSync(resolve("vercel.json"), "utf8"));
+  const rewrites = new Map((vercel.rewrites ?? []).map((r) => [r.source, r.destination]));
+  assert.equal(rewrites.get("/requestAccountDeletion"), "/api/requestAccountDeletion");
+  assert.equal(rewrites.get("/accountDeletionStatus"), "/api/accountDeletionStatus");
+
+  const prevOrigins = process.env.APP_ORIGINS;
+  const prevEmu = process.env.FIRESTORE_EMULATOR_HOST;
+  process.env.APP_ORIGINS = "https://wallet-1a5af.web.app";
+  process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
+  try {
+    // OPTIONS preflight
+    for (const [handler, url] of [
+      [handleRequestAccountDeletionHttp, "/requestAccountDeletion"],
+      [handleAccountDeletionStatusHttp, "/accountDeletionStatus"],
+    ]) {
+      const optReq = Readable.from([]);
+      optReq.method = "OPTIONS";
+      optReq.url = url;
+      optReq.headers = { origin: "https://wallet-1a5af.web.app" };
+      const optRes = createMockRes();
+      await handler(optReq, optRes);
+      assert.equal(optRes.statusCode, 204);
+      assert.equal(optRes.headers["access-control-allow-origin"], "https://wallet-1a5af.web.app");
+      assertSecurityHeaders(optRes.headers);
+
+      // GET rejected with 405
+      const getReq = Readable.from([]);
+      getReq.method = "GET";
+      getReq.url = url;
+      getReq.headers = {};
+      const getRes = createMockRes();
+      await handler(getReq, getRes);
+      assert.equal(getRes.statusCode, 405);
+      assert.equal(getRes.headers["allow"], "POST, OPTIONS");
+      assertSecurityHeaders(getRes.headers);
+
+      // Oversized body rejected with 413
+      const bigReq = Readable.from([JSON.stringify({ receipt: "a".repeat(5000) })]);
+      bigReq.method = "POST";
+      bigReq.url = url;
+      bigReq.headers = {};
+      const bigRes = createMockRes();
+      await handler(bigReq, bigRes);
+      assert.equal(bigRes.statusCode, 413);
+      assertSecurityHeaders(bigRes.headers);
+    }
+
+    // Missing Bearer token rejected cleanly with 401
+    const unauthReq = Readable.from([JSON.stringify({ receipt: "a".repeat(43) })]);
+    unauthReq.method = "POST";
+    unauthReq.url = "/requestAccountDeletion";
+    unauthReq.headers = { "x-forwarded-for": "198.51.100.1" };
+    const unauthRes = createMockRes();
+    await handleRequestAccountDeletionHttp(unauthReq, unauthRes);
+    assert.equal(unauthRes.statusCode, 401);
+    assert.equal(JSON.parse(unauthRes.getBody()).error, "authentication-required");
+    assertSecurityHeaders(unauthRes.headers);
+
+    // Invalid JSON rejected with 400
+    const badJsonReq = Readable.from(["{not-json"]);
+    badJsonReq.method = "POST";
+    badJsonReq.url = "/requestAccountDeletion";
+    badJsonReq.headers = { "x-forwarded-for": "198.51.100.2" };
+    const badJsonRes = createMockRes();
+    await handleRequestAccountDeletionHttp(badJsonReq, badJsonRes);
+    assert.equal(badJsonRes.statusCode, 400);
+    assert.equal(JSON.parse(badJsonRes.getBody()).error, "invalid_json");
+
+    // Invalid receipt rejected with 400 on status endpoint
+    const badReceiptReq = Readable.from([JSON.stringify({ receipt: "short" })]);
+    badReceiptReq.method = "POST";
+    badReceiptReq.url = "/accountDeletionStatus";
+    badReceiptReq.headers = { "x-forwarded-for": "198.51.100.3" };
+    const badReceiptRes = createMockRes();
+    await handleAccountDeletionStatusHttp(badReceiptReq, badReceiptRes);
+    assert.equal(badReceiptRes.statusCode, 400);
+    assert.equal(JSON.parse(badReceiptRes.getBody()).error, "status-unavailable");
+    assertSecurityHeaders(badReceiptRes.headers);
+
+    // Rate limit enforces 20 req/min with 429 + Retry-After: 60
+    resetRateLimitersForTest();
+    for (let i = 0; i < 20; i++) {
+      const req = Readable.from([JSON.stringify({ receipt: "a".repeat(43) })]);
+      req.method = "POST";
+      req.url = "/requestAccountDeletion";
+      req.headers = { "x-forwarded-for": "198.51.100.44" };
+      const res = createMockRes();
+      await handleRequestAccountDeletionHttp(req, res);
+      assert.equal(res.statusCode, 401);
+    }
+    const limitedReq = Readable.from([JSON.stringify({ receipt: "a".repeat(43) })]);
+    limitedReq.method = "POST";
+    limitedReq.url = "/requestAccountDeletion";
+    limitedReq.headers = { "x-forwarded-for": "198.51.100.44" };
+    const limitedRes = createMockRes();
+    await handleRequestAccountDeletionHttp(limitedReq, limitedRes);
+    assert.equal(limitedRes.statusCode, 429);
+    assert.equal(limitedRes.headers["retry-after"], "60");
+    assert.equal(JSON.parse(limitedRes.getBody()).error, "rate_limit_exceeded");
+    assertSecurityHeaders(limitedRes.headers);
+  } finally {
+    resetRateLimitersForTest();
+    if (prevOrigins === undefined) delete process.env.APP_ORIGINS;
+    else process.env.APP_ORIGINS = prevOrigins;
+    if (prevEmu === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
+    else process.env.FIRESTORE_EMULATOR_HOST = prevEmu;
+  }
 });

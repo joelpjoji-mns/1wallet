@@ -80,12 +80,14 @@ abstract final class FirebaseEnv {
 
   static bool get useFirebaseEmulator => _bool('FIREBASE_USE_EMULATOR');
   static String? get accountDeletionBaseUrl =>
-      _value('ACCOUNT_DELETION_BASE_URL');
+      _value('ACCOUNT_DELETION_BASE_URL') ??
+      _value('MCP_BASE_URL') ??
+      _emulatorFunctionsBaseUrl;
 
   static String? get mcpBaseUrl =>
       _value('MCP_BASE_URL') ??
       _value('FUNCTIONS_BASE_URL') ??
-      accountDeletionBaseUrl ??
+      _value('ACCOUNT_DELETION_BASE_URL') ??
       _emulatorFunctionsBaseUrl;
 
   static String? get mcpServerUrl {

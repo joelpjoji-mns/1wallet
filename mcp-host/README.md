@@ -1,6 +1,6 @@
 # 1Wallet MCP & Token API Host (Vercel / Standalone Node)
 
-Free Firebase Spark–compatible Node.js host for 1Wallet's MCP Server (`POST /mcp`), Companion REST API (`/mcp/v1/*`), and Per-User Token Management (`mcpTokens`). Connect directly to Cloud Firestore (`wallet-1a5af`) using Firebase Admin SDK without requiring Firebase Blaze billing.
+Free Firebase Spark–compatible Node.js host for 1Wallet's MCP Server (`POST /mcp`), Companion REST API (`/mcp/v1/*`), Per-User Token Management (`mcpTokens`), and Account Deletion (`POST /requestAccountDeletion`, `POST /accountDeletionStatus`). Connect directly to Cloud Firestore (`wallet-1a5af`) and Firebase Auth using Firebase Admin SDK without requiring Firebase Blaze billing or Cloud Tasks.
 
 ## Deploy free on Vercel (Hobby plan)
 
@@ -12,8 +12,10 @@ Free Firebase Spark–compatible Node.js host for 1Wallet's MCP Server (`POST /m
 3. Deploy! Vercel automatically maps:
    - `https://<your-project>.vercel.app/mcp` (MCP Streamable HTTP + `/mcp/v1/*` REST API)
    - `https://<your-project>.vercel.app/mcpTokens` (Token management API)
+   - `https://<your-project>.vercel.app/requestAccountDeletion` (Spark-compatible account deletion request + inline worker)
+   - `https://<your-project>.vercel.app/accountDeletionStatus` (Account deletion receipt status check)
    - `https://<your-project>.vercel.app/health`
-4. Set `MCP_BASE_URL=https://<your-project>.vercel.app` in `config.env` (for local builds) and GitHub Actions Secrets, then rebuild Web (`.\scripts\build-web.ps1` + `firebase deploy --only hosting --project wallet-1a5af`) and Android.
+4. Set both `MCP_BASE_URL=https://<your-project>.vercel.app` and `ACCOUNT_DELETION_BASE_URL=https://<your-project>.vercel.app` in `config.env` (for local builds) and GitHub Actions Secrets, then rebuild Web (`.\scripts\build-web.ps1` + `firebase deploy --only hosting --project wallet-1a5af`) and Android.
 
 ## Local HTTP or `stdio` MCP Mode
 

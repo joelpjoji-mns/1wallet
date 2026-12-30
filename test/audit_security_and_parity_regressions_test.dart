@@ -593,5 +593,17 @@ void main() {
       expect(withoutAtt.recurrenceLimit, 12);
       expect(withoutAtt.postMode, 'auto');
     });
+
+    test('FirebaseEnv.accountDeletionBaseUrl falls back to MCP_BASE_URL without recursion', () {
+      final src = File('lib/src/config/firebase_env.dart').readAsStringSync();
+      expect(src, contains("accountDeletionBaseUrl =>"));
+      expect(src, contains("_value('ACCOUNT_DELETION_BASE_URL')"));
+      expect(src, contains("_value('MCP_BASE_URL')"));
+      final mcpGetter = src.substring(
+        src.indexOf('get mcpBaseUrl =>'),
+        src.indexOf('get mcpServerUrl'),
+      );
+      expect(mcpGetter, isNot(contains('accountDeletionBaseUrl')));
+    });
   });
 }

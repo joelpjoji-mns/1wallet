@@ -28,6 +28,7 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
   - `wallet-snapshot.ts`
   - `mcp-server.ts`
   - `mcp-firestore.ts`
+  - `deletion-job.ts`
 - Always mirror edits to both directories and run `npm test` in both `mcp-host/` and `firebase/functions/`.
 
 ---
