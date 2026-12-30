@@ -90,6 +90,11 @@ abstract final class SecureKeyStore {
     if (_isNewFormat(stored)) {
       return _decryptNew(stored);
     }
+    if (!allowLegacyMigration) {
+      throw const FormatException(
+        'Refusing hardcoded legacy key decrypt without explicit migration opt-in.',
+      );
+    }
     try {
       return await _decryptLegacy(stored);
     } catch (e) {

@@ -1048,7 +1048,6 @@ class _ThemeSliderBlock extends StatelessWidget {
             ),
             child: Semantics(
               label: title,
-              value: valueDisplay,
               child: Slider(
                 value: value.clamp(min, max),
                 min: min,
@@ -1189,28 +1188,34 @@ class _PresetChip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadii.pill),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withAlphaFactor(0.18)
-              : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(
-            color: selected
-                ? scheme.primary
-                : scheme.outlineVariant.withAlphaFactor(0.5),
-            width: selected ? 1.4 : 1.0,
-          ),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Center(
+          widthFactor: 1.0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.primary.withAlphaFactor(0.18)
+                  : scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              border: Border.all(
+                color: selected
+                    ? scheme.primary
+                    : scheme.outlineVariant.withAlphaFactor(0.5),
+                width: selected ? 1.4 : 1.0,
+              ),
+            ),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ),

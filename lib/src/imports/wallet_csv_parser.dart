@@ -1,4 +1,5 @@
 import '../data/ledger_models.dart';
+import '../utils/currency_utils.dart';
 import '../utils/number_formatter.dart';
 
 class ParsedWalletCsvRow {
@@ -74,9 +75,13 @@ ParsedWalletCsvResult parseWalletCsv(
   for (var index = startIndex; index < lines.length; index++) {
     final values = _splitCsvLine(lines[index]);
     final rowNumber = index + 1;
-    final currency = _value(values, indexes['currency']).isEmpty
-        ? fallbackCurrency
-        : _value(values, indexes['currency']).toUpperCase();
+    final rawCurrency = _value(values, indexes['currency']).toUpperCase();
+    final currency = RegExp(r'^[A-Z]{3}$').hasMatch(rawCurrency)
+        ? rawCurrency
+        : (rawCurrency.isEmpty ? fallbackCurrency.trim().toUpperCase() : '');
+    if (currency.isEmpty || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+      continue;
+    }
     final rawAmount = _value(values, indexes['amount']);
     final amountMinor = _parseAmountMinor(rawAmount, currency);
     if (amountMinor == null) {
@@ -215,36 +220,18 @@ String _value(List<String> values, int? index) {
 }
 
 int? _parseAmountMinor(String value, String currency) {
-  // Keep commas so European decimal notation (e.g. "12,50" / "1.234,56")
-  // is interpreted accurately by parseDecimalMinorUnits instead of inflating 100x.
-  final cleaned = value
+  final trimmed = value.trim();
+  // Support accounting/trailing negative signs (e.g. "50.00-" or "(50.00)").
+  final isNegative =
+      RegExp(r'-\s*$').hasMatch(trimmed) ||
+      (trimmed.startsWith('(') && trimmed.endsWith(')'));
+  final cleaned = trimmed
       .replaceAll(RegExp(r'[^0-9.,\-]'), '')
       .replaceAll(RegExp(r'(?<!^)-'), '');
   if (cleaned.isEmpty || cleaned == '-') return null;
-  return parseDecimalMinorUnits(cleaned, _minorDigits(currency));
+  final signed = isNegative && !cleaned.startsWith('-') ? '-$cleaned' : cleaned;
+  return parseDecimalMinorUnits(signed, minorUnitsForCurrency(currency));
 }
-
-// Mirrors minorUnits() in ledger_selectors.dart; kept local so the parser
-int _minorDigits(String currency) => switch (currency.toUpperCase()) {
-  'JPY' ||
-  'KRW' ||
-  'VND' ||
-  'CLP' ||
-  'ISK' ||
-  'PYG' ||
-  'UGX' ||
-  'RWF' ||
-  'XAF' ||
-  'XOF' ||
-  'XPF' ||
-  'DJF' ||
-  'GNF' ||
-  'KMF' ||
-  'BIF' ||
-  'VUV' => 0,
-  'BHD' || 'KWD' || 'OMR' || 'TND' || 'IQD' || 'JOD' || 'LYD' => 3,
-  _ => 2,
-};
 
 DateTime? _parseDate(String value) {
   if (value.trim().isEmpty) return null;

@@ -387,7 +387,14 @@ class AutomationRule {
         ? raw.whereType<String>().where((s) => s.trim().isNotEmpty).toList()
         : const [];
     String? text(Object? raw) => raw is String && raw.isNotEmpty ? raw : null;
-    int? amount(Object? raw) => raw is num ? raw.round() : null;
+    int? amount(Object? raw) {
+      if (raw is int) return raw;
+      if (raw is num && raw.isFinite && raw == raw.truncateToDouble()) {
+        return raw.toInt();
+      }
+      return null;
+    }
+
     DateTime? date(Object? raw) {
       final parsed = raw is String ? DateTime.tryParse(raw) : null;
       return parsed == null

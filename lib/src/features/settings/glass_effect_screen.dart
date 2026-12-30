@@ -532,7 +532,6 @@ class GlassOpticsSliderTile extends StatelessWidget {
             ),
             child: Semantics(
               label: title,
-              value: valueDisplay,
               child: Slider(
                 value: value.clamp(min, max),
                 min: min,
@@ -1083,7 +1082,15 @@ class LiveGlassPreview extends StatelessWidget {
               ),
             ],
           ),
-          child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+          child: Icon(
+            Icons.add_rounded,
+            color:
+                ThemeData.estimateBrightnessForColor(scheme.primary) ==
+                    Brightness.dark
+                ? Colors.white
+                : Colors.black87,
+            size: 32,
+          ),
         ),
       ),
     );
@@ -1244,7 +1251,7 @@ class LiveGlassPreview extends StatelessWidget {
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
           color: isSelected
-              ? Colors.white
+              ? scheme.onPrimary
               : (isDark ? Colors.white70 : Colors.black87),
         ),
       ),
@@ -1303,7 +1310,11 @@ class LiveGlassPreview extends StatelessWidget {
                     AppGlassFinish.clear => Icons.water_drop_rounded,
                     AppGlassFinish.regular => Icons.blur_linear_rounded,
                   },
-                  color: Colors.white,
+                  color:
+                      ThemeData.estimateBrightnessForColor(scheme.primary) ==
+                          Brightness.dark
+                      ? Colors.white
+                      : Colors.black87,
                   size: 24,
                 ),
               ),

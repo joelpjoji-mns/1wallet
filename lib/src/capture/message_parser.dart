@@ -388,13 +388,33 @@ final Map<String, RegExp> _currencyPatterns = {
   'AUD': RegExp(r'\bAUD\b|A\$', caseSensitive: false),
   'CAD': RegExp(r'\bCAD\b|C\$', caseSensitive: false),
   'SGD': RegExp(r'\bSGD\b|S\$', caseSensitive: false),
+  'NZD': RegExp(r'\bNZD\b', caseSensitive: false),
+  'HKD': RegExp(r'\bHKD\b', caseSensitive: false),
   'USD': RegExp(r'\bUSD\b|\$', caseSensitive: false),
   'GBP': RegExp(r'\bGBP\b|£', caseSensitive: false),
   'EUR': RegExp(r'\bEUR\b|€', caseSensitive: false),
   'AED': RegExp(r'\bAED\b', caseSensitive: false),
+  'SAR': RegExp(r'\bSAR\b', caseSensitive: false),
+  'QAR': RegExp(r'\bQAR\b', caseSensitive: false),
+  'KWD': RegExp(r'\bKWD\b', caseSensitive: false),
+  'BHD': RegExp(r'\bBHD\b', caseSensitive: false),
+  'OMR': RegExp(r'\bOMR\b', caseSensitive: false),
+  'TND': RegExp(r'\bTND\b', caseSensitive: false),
+  'IQD': RegExp(r'\bIQD\b', caseSensitive: false),
+  'JOD': RegExp(r'\bJOD\b', caseSensitive: false),
+  'LYD': RegExp(r'\bLYD\b', caseSensitive: false),
+  'KRW': RegExp(r'\bKRW\b', caseSensitive: false),
+  'VND': RegExp(r'\bVND\b', caseSensitive: false),
+  'CLP': RegExp(r'\bCLP\b', caseSensitive: false),
+  'ISK': RegExp(r'\bISK\b', caseSensitive: false),
+  'TRY': RegExp(r'\bTRY\b', caseSensitive: false),
+  'SEK': RegExp(r'\bSEK\b', caseSensitive: false),
+  'NOK': RegExp(r'\bNOK\b', caseSensitive: false),
+  'DKK': RegExp(r'\bDKK\b', caseSensitive: false),
+  'PLN': RegExp(r'\bPLN\b', caseSensitive: false),
+  'CNY': RegExp(r'\bCNY\b', caseSensitive: false),
   'JPY': RegExp(r'\bJPY\b|¥', caseSensitive: false),
   'CHF': RegExp(r'\bCHF\b|₣', caseSensitive: false),
-  'CNY': RegExp(r'\bCNY\b', caseSensitive: false),
 };
 
 String? _detectCurrency(String text) {
@@ -430,23 +450,23 @@ int _minorDigits(String currency) => switch (currency.toUpperCase()) {
 final List<RegExp> _amountPatterns = [
   // 1. Explicit amount markers with currency codes
   RegExp(
-    r'(?:Amt|Amount|Sum|Value|INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)[:\s]*([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
+    r'(?:Amt|Amount|Sum|Value|INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)[:\s]*([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
     caseSensitive: false,
   ),
   // 2. Numeric values followed by currency
   RegExp(
-    r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)',
+    r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)',
     caseSensitive: false,
   ),
-  // 3. Action keywords followed by amount
+  // 3. Action keywords followed by amount (bounded gap to avoid matching ref numbers/years)
   RegExp(
-    r'(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\D+([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
+    r'(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\D{1,24}?([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)',
     caseSensitive: false,
   ),
 ];
 final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,3}$');
 final RegExp _balanceAndLimitClauseRegex = RegExp(
-  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|JPY|¥|CHF|₣|CNY)?\s*[0-9]+(?:[.,][0-9]+|\s[0-9]{3})*',
+  r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|new\s+bal(?:ance)?|curr(?:ent)?\s+bal(?:ance)?|closing\s+bal(?:ance)?|total\s+bal(?:ance)?|bal(?:ance)?|available\s+limit|credit\s+limit|limit\s+left)\s*(?:is|:)?\s*(?:INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)?\s*[0-9]+(?:[.,][0-9]+|\s[0-9]{3})*',
   caseSensitive: false,
 );
 

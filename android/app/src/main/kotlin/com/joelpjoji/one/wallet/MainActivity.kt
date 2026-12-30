@@ -43,7 +43,8 @@ class MainActivity : FlutterFragmentActivity() {
                         "onCaptureDismissed",
                         mapOf("owner" to owner, "candidateId" to candidateId),
                     )
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    android.util.Log.w("1WalletCapture", "onCaptureDismissed callback failed: ${error.javaClass.simpleName}")
                 }
             }
         }
@@ -247,8 +248,8 @@ class MainActivity : FlutterFragmentActivity() {
         val directRoute = sanitizeInternalRoute(intent?.getStringExtra("flutter_route"))
         if (directRoute != null) return directRoute
         val dataUri = intent?.data
-        if (dataUri != null) {
-            if (dataUri.scheme == "onewallet" && dataUri.host == "app") {
+        if (dataUri != null && dataUri.scheme == "onewallet") {
+            if (dataUri.host == "app") {
                 val path = dataUri.path ?: ""
                 val query = dataUri.query?.let { "?$it" } ?: ""
                 return sanitizeInternalRoute(path + query)
@@ -596,13 +597,9 @@ class MainActivity : FlutterFragmentActivity() {
 						try {
 							val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
 							pm.isIgnoringBatteryOptimizations(packageName)
-						} catch (_: Exception) {
-							try {
-								startActivity(Intent(Settings.ACTION_SETTINGS))
-								true
-							} catch (_: Exception) {
-								false
-							}
+						} catch (e: Exception) {
+							android.util.Log.w("1Wallet", "Battery optimization check failed: ${e.javaClass.simpleName}")
+							false
 						}
 					} else {
 						true
@@ -695,13 +692,22 @@ class MainActivity : FlutterFragmentActivity() {
 								val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
 								val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
 								val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
+								val textLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+									?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+									?.joinToString(" ")
+									?: ""
 
-								val contentBody = when {
+								val primaryBody = when {
 									bigText.isNotBlank() && text.isNotBlank() && bigText.contains(text) -> bigText
 									text.isNotBlank() && bigText.isNotBlank() && text.contains(bigText) -> text
 									bigText.isNotBlank() && text.isNotBlank() -> "$text $bigText"
 									bigText.isNotBlank() -> bigText
 									else -> text
+								}.trim()
+								val contentBody = when {
+									textLines.isNotBlank() && primaryBody.isNotBlank() && !primaryBody.contains(textLines) -> "$primaryBody $textLines"
+									textLines.isNotBlank() && primaryBody.isBlank() -> textLines
+									else -> primaryBody
 								}.trim()
 								val combinedText = if (title.isNotBlank()) {
 									if (contentBody.isNotBlank()) "$title: $contentBody" else title
@@ -787,10 +793,22 @@ class MainActivity : FlutterFragmentActivity() {
 							if (pkg != null) {
 								val pm = packageManager
 								val icon = pm.getApplicationIcon(pkg)
-								val bitmap = getBitmapFromDrawable(icon)
+								val rawBitmap = getBitmapFromDrawable(icon)
+								val maxDim = 96
+								val bitmap = if (rawBitmap.width > maxDim || rawBitmap.height > maxDim) {
+									val scale = maxDim.toFloat() / maxOf(rawBitmap.width, rawBitmap.height)
+									val w = (rawBitmap.width * scale).toInt().coerceAtLeast(1)
+									val h = (rawBitmap.height * scale).toInt().coerceAtLeast(1)
+									val scaled = Bitmap.createScaledBitmap(rawBitmap, w, h, true)
+									if (scaled !== rawBitmap) rawBitmap.recycle()
+									scaled
+								} else {
+									rawBitmap
+								}
 								val stream = ByteArrayOutputStream()
-								bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+								bitmap.compress(Bitmap.CompressFormat.PNG, 90, stream)
 								val bytes = stream.toByteArray()
+								bitmap.recycle()
 								runOnUiThread {
 									if (!isDestroyed && !isFinishing) {
 										try { result.success(bytes) } catch (_: Exception) {}

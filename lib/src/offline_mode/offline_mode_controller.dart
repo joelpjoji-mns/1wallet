@@ -237,14 +237,17 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
         (cloudAccountCount == null || cloudTransactionCount == null)) {
       try {
         final cloud = await gateway.fetchSnapshot(user.id);
+        if (!mounted || gen != _upgradeGeneration) return;
         cloudAccountCount = cloud.ledger.accounts.length;
         cloudTransactionCount = cloud.ledger.transactions.length;
       } catch (error) {
+        if (!mounted || gen != _upgradeGeneration) return;
         debugPrint(
           'Could not load cloud wallet counts for choice sheet: $error',
         );
       }
     }
+    if (!mounted || gen != _upgradeGeneration) return;
     _pendingProbe = probe;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.awaitingChoice,

@@ -12,11 +12,15 @@ final permissionSetupControllerProvider =
       SharedPreferences? prefs;
       try {
         prefs = ref.watch(sharedPreferencesProvider);
-      } catch (_) {}
+      } catch (_) {
+        // SharedPreferences override may be absent in isolated unit tests.
+      }
       String? initialUserId;
       try {
         initialUserId = ref.read(authControllerProvider).ownerId;
-      } catch (_) {}
+      } catch (_) {
+        // Auth provider override may be absent in isolated unit tests.
+      }
       final controller = PermissionSetupController(
         prefs: prefs,
         initialUserId: initialUserId,

@@ -75,23 +75,7 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
 
-        val builtInBillIgnores = listOf(
-            "bill generated", "statement generated", "bill is generated", "statement is generated",
-            "bill has been generated", "statement has been generated", "bill has generated",
-            "statement has generated", "statement ready", "bill ready", "bill is ready",
-            "statement is ready", "total amount due", "minimum amount due", "total due",
-            "min due", "payment due", "bill due", "amount due", "e-statement", "e-bill"
-        )
-        val matchedBillNotice =
-            CaptureNotificationHelper.findMatchingWord(lowerBody, builtInBillIgnores)
-                ?: if (
-                    CaptureNotificationHelper.findMatchingWord(lowerBody, listOf("statement")) != null &&
-                    CaptureNotificationHelper.findMatchingWord(lowerBody, listOf("balance")) != null
-                ) {
-                    "statement balance"
-                } else {
-                    null
-                }
+        val matchedBillNotice = CaptureNotificationHelper.findBillStatementMatch(lowerBody)
         if (matchedBillNotice != null) {
             val amount = CaptureNotificationHelper.extractAmount(body)
             val last4 = CaptureNotificationHelper.extractLast4(body)
@@ -284,38 +268,18 @@ class SmsReceiver : BroadcastReceiver() {
         notificationShown: Boolean = false,
         nativeAccepted: Boolean = false
     ) {
-        try {
-            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val owner = CaptureQueue.owner(context) ?: "unassigned"
-            val key = "flutter.one_wallet_flutter.capture_diagnostics.$owner"
-            val existingRaw = try { prefs.getString(key, "") ?: "" } catch (e: Exception) { "" }
-            val existing = if (existingRaw.isNotEmpty()) {
-                try { org.json.JSONArray(existingRaw) } catch (e: Exception) { org.json.JSONArray() }
-            } else {
-                org.json.JSONArray()
-            }
-            val payload = org.json.JSONObject()
-            payload.put("id", "native-${java.util.UUID.randomUUID()}")
-            payload.put("timestamp", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }.format(java.util.Date()))
-            payload.put("source", source)
-            payload.put("stage", stage)
-            payload.put("decision", decision)
-            if (reason != null) payload.put("reason", reason)
-            if (rawText != null) payload.put("rawText", rawText)
-            if (amount != null) payload.put("nativeMatchedAmount", amount)
-            if (matchedTriggerWord != null) payload.put("matchedTriggerWord", matchedTriggerWord)
-            if (matchedIgnoreWord != null) payload.put("matchedIgnoreWord", matchedIgnoreWord)
-            payload.put("notificationShown", notificationShown)
-            payload.put("nativeAccepted", nativeAccepted)
-
-            val next = org.json.JSONArray()
-            next.put(payload.toString())
-            val keep = kotlin.math.min(existing.length(), 149)
-            for (i in 0 until keep) next.put(existing.get(i))
-            prefs.edit().putString(key, next.toString()).apply()
-        } catch (_: Exception) {
-        }
+        CaptureNotificationHelper.appendDiagnostic(
+            context = context,
+            source = source,
+            stage = stage,
+            decision = decision,
+            reason = reason,
+            rawText = rawText,
+            amount = amount,
+            matchedTriggerWord = matchedTriggerWord,
+            matchedIgnoreWord = matchedIgnoreWord,
+            notificationShown = notificationShown,
+            nativeAccepted = nativeAccepted,
+        )
     }
 }

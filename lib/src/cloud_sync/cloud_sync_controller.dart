@@ -461,9 +461,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!mounted || epoch != _syncEpoch) return;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || epoch != _syncEpoch) return;
-      await prefs.remove('has_unsynced_changes');
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
       if (!mounted || epoch != _syncEpoch) return;
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
       if (!mounted || epoch != _syncEpoch) return;
       _disableSync();
     } finally {
@@ -570,8 +574,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
     if (isReadOnlyClient) {
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes') ||
+          !await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear stale read-only sync flags.');
+      }
       if (!_isCurrent(user.id, epoch)) return;
       if (state.pendingUpload || !state.isReadOnly) {
         state = state.copyWith(pendingUpload: false, isReadOnly: true);
@@ -653,8 +659,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(user.id, epoch);
       if (isReadOnlyClient) {
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(user.id, epoch);
         state = state.copyWith(
           isReadOnly: true,
@@ -1298,8 +1306,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           _ensureCurrent(userId, epoch);
           final prefs = await SharedPreferences.getInstance();
           _ensureCurrent(userId, epoch);
-          await prefs.remove('has_unsynced_changes');
-          await prefs.remove('last_local_modified_at');
+          if (!await prefs.remove('has_unsynced_changes') ||
+              !await prefs.remove('last_local_modified_at')) {
+            throw StateError('Could not clear unsynced sync flags.');
+          }
         } finally {
           _localClearInProgress = false;
         }
@@ -1387,8 +1397,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (isReadOnlyClient) {
         final prefs = await SharedPreferences.getInstance();
         _ensureCurrent(userId, epoch);
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(userId, epoch);
         state = state.copyWith(isReadOnly: true, pendingUpload: false);
       }
@@ -2079,7 +2091,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             if (enclosing != null) {
               try {
                 await enclosing;
-              } catch (_) {}
+              } catch (error) {
+                debugPrint(
+                  'Enclosing upload failed before auto-merge: ${error.runtimeType}',
+                );
+              }
             } else {
               await Future<void>.microtask(() {});
             }
@@ -2147,8 +2163,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(userId, epoch);
       if (isReadOnlyClient) {
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(userId, epoch);
       }
       final hasUnsyncedChanges = isReadOnlyClient
@@ -2366,8 +2384,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
     if (isReadOnlyClient) {
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes') ||
+          !await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear stale read-only sync flags.');
+      }
       if (!_isCurrent(user.id, epoch)) return;
     }
     final hasUnsyncedChanges = isReadOnlyClient

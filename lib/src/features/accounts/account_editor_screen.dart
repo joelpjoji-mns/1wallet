@@ -729,6 +729,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               context: versioned
                   ? SecureKeyStore.fieldContext(latest.id, entry.key)
                   : null,
+              allowLegacyMigration: !versioned,
             );
             if (!mounted || ref.read(ledgerProvider).userId != owner) return;
             final k = entry.key;

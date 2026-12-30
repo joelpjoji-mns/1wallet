@@ -261,17 +261,20 @@ StartupState _offlineStartupState(
           .verifyLocalOwnership(normalizedOwner),
     );
     String? lastActiveOwner;
+    bool prefsUnavailable = false;
     try {
       lastActiveOwner = ref
           .read(sharedPreferencesProvider)
           .getString('last_active_user_id')
           ?.trim();
     } catch (_) {
-      lastActiveOwner = null;
+      // Fail closed until local ownership verification finishes.
+      prefsUnavailable = true;
     }
-    if (lastActiveOwner != null &&
-        lastActiveOwner.isNotEmpty &&
-        lastActiveOwner != ownerId) {
+    if (prefsUnavailable ||
+        (lastActiveOwner != null &&
+            lastActiveOwner.isNotEmpty &&
+            lastActiveOwner != ownerId)) {
       return const StartupState.pending(
         stage: StartupStage.wallet,
         message: 'Checking your offline wallet',

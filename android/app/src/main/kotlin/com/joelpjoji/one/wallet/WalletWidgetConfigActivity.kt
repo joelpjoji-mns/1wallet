@@ -71,9 +71,24 @@ class WalletWidgetConfigActivity : Activity() {
         val dp = resources.displayMetrics.density
         val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val foreground = android.graphics.Color.parseColor(if (dark) "#F1F5F9" else "#0F172A")
-        val secondary = android.graphics.Color.parseColor(if (dark) "#94A3B8" else "#475569")
-        val accent = android.graphics.Color.parseColor(if (dark) "#FFB2B9" else "#BA1A36")
+        val savedSnapshot = try {
+            es.antonborri.home_widget.HomeWidgetPlugin.getData(this)
+                .getString("native_widgets_v2", null)
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletWidgets", "Appearance load failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val palette = try {
+            savedSnapshot
+                ?.let { org.json.JSONObject(it).optJSONObject("appearance") }
+                ?.optJSONObject(if (dark) "dark" else "light")
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletWidgets", "Appearance parse failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val foreground = WalletWidgetAppearance.color(palette, "foreground", if (dark) "#F1F5F9" else "#0F172A")
+        val secondary = WalletWidgetAppearance.color(palette, "secondary", if (dark) "#94A3B8" else "#475569")
+        val accent = WalletWidgetAppearance.color(palette, "primary", if (dark) "#FFB2B9" else "#BA1A36")
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((24 * dp).toInt(), (32 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
@@ -131,7 +146,9 @@ class WalletWidgetConfigActivity : Activity() {
             previewHost.addView(preview)
         }
         radios.setOnCheckedChangeListener { group, checked ->
-            theme = group.findViewById<RadioButton>(checked).tag as String
+            val selectedButton = group.findViewById<RadioButton>(checked) ?: return@setOnCheckedChangeListener
+            val tagValue = selectedButton.tag as? String ?: return@setOnCheckedChangeListener
+            theme = tagValue
             selectedTheme = theme
             updatePreview()
         }

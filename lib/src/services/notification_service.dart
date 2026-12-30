@@ -162,7 +162,9 @@ class NotificationService {
       await _notificationsPlugin.cancelAll().timeout(
         const Duration(milliseconds: 500),
       );
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Failed to cancel notifications: ${error.runtimeType}');
+    }
   }
 
   static Future<void> syncScheduledNotifications(LedgerState state) async {

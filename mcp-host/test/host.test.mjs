@@ -22,8 +22,10 @@ import {
 } from "../lib/src/mcp-tokens.js";
 import {
   accountBalanceMap,
+  cashCurrencyBalancesForAccount,
   computeNetWorth,
   decodeSnapshot,
+  loanRepaidMinor,
   rateBetween,
   sourceDelta,
 } from "../lib/src/wallet-snapshot.js";
@@ -940,4 +942,84 @@ test("BDD: Spark-compatible account deletion endpoints enforce method, CORS, aut
     if (prevEmu === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
     else process.env.FIRESTORE_EMULATOR_HOST = prevEmu;
   }
+});
+
+test("F-11: wallet-snapshot respects currency boundaries, negative income sign, and cash counter legs", () => {
+  const snapshot = decodeSnapshot({
+    preferences: { baseCurrency: "USD", displayCurrency: "USD" },
+    accounts: [
+      { id: "usd", name: "USD Bank", type: "bank", currency: "USD", openingBalance: { amountMinor: 1000, currency: "USD" } },
+      {
+        id: "cash",
+        name: "Cash",
+        type: "cash",
+        currency: "USD",
+        openingBalance: { amountMinor: 1000, currency: "USD" },
+        openingBalances: [{ amountMinor: 1000, currency: "USD" }],
+      },
+      { id: "loan", name: "Loan", type: "loan", currency: "USD", openingBalance: { amountMinor: -5000, currency: "USD" } },
+    ],
+    transactions: [
+      {
+        id: "fx-mismatch",
+        type: "expense",
+        status: "cleared",
+        accountId: "usd",
+        amount: { amountMinor: 500, currency: "EUR" },
+        baseAmount: { amountMinor: 500, currency: "EUR" },
+        occurredAt: "2026-01-02T00:00:00.000Z",
+      },
+      {
+        id: "neg-income",
+        type: "income",
+        status: "cleared",
+        accountId: "cash",
+        amount: { amountMinor: -200, currency: "USD" },
+        baseAmount: { amountMinor: -200, currency: "USD" },
+        occurredAt: "2026-01-03T00:00:00.000Z",
+      },
+      {
+        id: "cash-repay",
+        type: "loan_repayment",
+        status: "cleared",
+        accountId: "usd",
+        counterAccountId: "cash",
+        amount: { amountMinor: 300, currency: "USD" },
+        baseAmount: { amountMinor: 300, currency: "USD" },
+        counterAmount: { amountMinor: 300, currency: "USD" },
+        occurredAt: "2026-01-04T00:00:00.000Z",
+      },
+      {
+        id: "loan-bad-fx",
+        type: "loan_repayment",
+        status: "cleared",
+        accountId: "usd",
+        counterAccountId: "loan",
+        amount: { amountMinor: 100, currency: "EUR" },
+        baseAmount: { amountMinor: 100, currency: "EUR" },
+        counterAmount: { amountMinor: 100, currency: "EUR" },
+        occurredAt: "2026-01-05T00:00:00.000Z",
+      },
+    ],
+  });
+
+  const balances = accountBalanceMap(snapshot);
+  assert.equal(balances.get("usd")?.amountMinor, 700);
+  const cashPockets = cashCurrencyBalancesForAccount(snapshot, snapshot.accounts[1]);
+  assert.equal(cashPockets.find((m) => m.currency === "USD")?.amountMinor, 1100);
+  assert.equal(loanRepaidMinor(snapshot, snapshot.accounts[2]), 0);
+});
+
+test("handlers.ts releases deletion job lease only inside a lease-checked transaction", () => {
+  const handlersSrc = readFileSync(new URL("../src/handlers.ts", import.meta.url), "utf8");
+  const releases = handlersSrc.match(/leaseUntil:\s*Timestamp\.fromMillis\(0\)/g) ?? [];
+  assert.equal(releases.length, 2, "expected success-path and failure-path lease releases");
+  assert.match(
+    handlersSrc,
+    /runTransaction\(async \(transaction\) => \{[\s\S]*?if \(snap\.get\("lease"\) === lease\) \{[\s\S]*?leaseUntil:\s*Timestamp\.fromMillis\(0\)/,
+  );
+  assert.match(
+    handlersSrc,
+    /runTransaction\(async \(transaction\) => \{[\s\S]*?if \(snap\.get\("lease"\) === ownedLease\) \{[\s\S]*?leaseUntil:\s*Timestamp\.fromMillis\(0\)/,
+  );
 });

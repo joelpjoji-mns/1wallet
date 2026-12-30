@@ -214,6 +214,16 @@ List<String> detectLedgerMergeConflicts({
     }
   }
 
+  final cloudImports = {for (final b in cloud.importBatches) b.id: b};
+  for (final localBatch in local.importBatches) {
+    final remoteBatch = cloudImports[localBatch.id];
+    if (remoteBatch != null &&
+        _canonicalJson(importBatchToJson(remoteBatch)) !=
+            _canonicalJson(importBatchToJson(localBatch))) {
+      conflicts.add('importBatch:${localBatch.id}');
+    }
+  }
+
   final cloudAutomation = {
     for (final r in cloud.preferences.automationRules) r.id: r,
   };
@@ -244,6 +254,35 @@ List<String> detectLedgerMergeConflicts({
     if (remoteValue != null && remoteValue != entry.value) {
       conflicts.add('merchantRule:${entry.key}');
     }
+  }
+
+  if (cloud.preferences.baseCurrency.toUpperCase() !=
+      local.preferences.baseCurrency.toUpperCase()) {
+    conflicts.add('preference:baseCurrency');
+  }
+  if (cloud.preferences.displayCurrency.toUpperCase() !=
+      local.preferences.displayCurrency.toUpperCase()) {
+    conflicts.add('preference:displayCurrency');
+  }
+  if (cloud.preferences.startDayOfMonth != local.preferences.startDayOfMonth) {
+    conflicts.add('preference:startDayOfMonth');
+  }
+  if (cloud.preferences.locale != local.preferences.locale) {
+    conflicts.add('preference:locale');
+  }
+  if (_canonicalJson(cloud.preferences.smsTriggerWords) !=
+          _canonicalJson(local.preferences.smsTriggerWords) ||
+      _canonicalJson(cloud.preferences.smsIgnoreWords) !=
+          _canonicalJson(local.preferences.smsIgnoreWords) ||
+      _canonicalJson(cloud.preferences.smsBlockPatterns) !=
+          _canonicalJson(local.preferences.smsBlockPatterns)) {
+    conflicts.add('preference:smsRules');
+  }
+  if (_canonicalJson(cloud.preferences.notificationTriggerWords) !=
+          _canonicalJson(local.preferences.notificationTriggerWords) ||
+      _canonicalJson(cloud.preferences.notificationIgnoreWords) !=
+          _canonicalJson(local.preferences.notificationIgnoreWords)) {
+    conflicts.add('preference:notificationRules');
   }
 
   return conflicts;

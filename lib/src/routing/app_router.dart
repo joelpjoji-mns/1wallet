@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -107,10 +107,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.search_off_rounded,
                   size: 64,
-                  color: Colors.grey,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -296,6 +296,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/settings/app-icon',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) => const AppGlassPage(child: AppIconScreen()),
       ),
       GoRoute(
@@ -502,16 +506,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/import-sms',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: SmsCaptureScreen()),
       ),
       GoRoute(
         path: '/notification-capture',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: NotificationCaptureScreen()),
       ),
       GoRoute(
         path: '/notification-capture/apps',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: NotificationAppsScreen()),
       ),
@@ -523,12 +539,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/auto-capture',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) => const AppGlassPage(
           child: DrawerConfig(hasDrawer: true, child: AutoCaptureHubScreen()),
         ),
       ),
       GoRoute(
         path: '/auto-capture/debug',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: CaptureDiagnosticsScreen()),
       ),

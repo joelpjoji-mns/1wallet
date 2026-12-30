@@ -666,7 +666,15 @@ export async function handleRequestAccountDeletionHttp(
         }
       },
     });
-    await ref.update({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: null });
+    await db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      if (snap.get("lease") === lease) {
+        transaction.update(ref, {
+          leaseUntil: Timestamp.fromMillis(0),
+          lastErrorCode: null,
+        });
+      }
+    });
     sendJson(res, 202, { status: "complete" });
   } catch (error) {
     if (error instanceof McpHttpError) {
@@ -689,9 +697,16 @@ export async function handleRequestAccountDeletionHttp(
         console.error("Account deletion failed-stage update skipped:", safeErrorCode(stageError));
       }
       try {
-        await leaseRef.update({
-          leaseUntil: Timestamp.fromMillis(0),
-          lastErrorCode: "worker-failed",
+        const ownedRef = leaseRef;
+        const ownedLease = leaseId;
+        await getFirebaseAdmin().db.runTransaction(async (transaction) => {
+          const snap = await transaction.get(ownedRef);
+          if (snap.get("lease") === ownedLease) {
+            transaction.update(ownedRef, {
+              leaseUntil: Timestamp.fromMillis(0),
+              lastErrorCode: "worker-failed",
+            });
+          }
         });
       } catch (releaseError) {
         console.error("Account deletion lease release skipped:", safeErrorCode(releaseError));

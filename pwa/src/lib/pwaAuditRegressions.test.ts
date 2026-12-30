@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readOrCreateDeviceId } from './deviceId.ts';
-import { decodeSnapshot, encodeSnapshot, preferencesFromJson, transactionFromJson } from './ledgerCodec.ts';
+import { decodeSnapshot, encodeSnapshot, isIncomingSnapshotSafer, preferencesFromJson, transactionFromJson } from './ledgerCodec.ts';
 import {
   accountBalanceMap,
   cashCurrencyBalancesForAccount,
   convertForDisplayWithFallback,
   dailyCashflow,
   formatTransactionAmount,
+  isPastLoan,
   parseLocalDateKey,
   shouldIncludeAccountInTotals,
   toLocalDateKey,
@@ -689,4 +690,74 @@ test('PWA source guards: HomePage, HistoryPage, PlannerPage, TransactionModal, A
   assert.match(sw, /text\/html/);
   assert.match(sw, /config\.env/);
   assert.match(sw, /\.catch\(\(\) => \{\}\)/);
+});
+
+test('F-08/F-11/F-18/F-19: PWA user-data check, currency boundaries, cash counter legs, and conflict guard', () => {
+  const withTags = decodeSnapshot({
+    preferences: { savedTags: ['trip'] },
+    accounts: [],
+    categories: [],
+    transactions: [],
+  });
+  const empty = decodeSnapshot({});
+  assert.equal(isIncomingSnapshotSafer(withTags, empty), false);
+
+  const usdBank = makeAccount({ id: 'usd', name: 'USD', openingBalance: { amountMinor: 1000, currency: 'USD' } });
+  const cash = makeAccount({
+    id: 'cash',
+    name: 'Cash',
+    type: 'cash',
+    openingBalance: { amountMinor: 1000, currency: 'USD' },
+    openingBalances: [{ amountMinor: 1000, currency: 'USD' }],
+  });
+  const txs = [
+    makeTx({ id: 'fx-mismatch', accountId: 'usd', amount: { amountMinor: 500, currency: 'EUR' } }),
+    makeTx({ id: 'neg-income', accountId: 'cash', type: 'income', amount: { amountMinor: -200, currency: 'USD' } }),
+    makeTx({
+      id: 'repay-cash',
+      accountId: 'usd',
+      counterAccountId: 'cash',
+      type: 'loan_repayment',
+      amount: { amountMinor: 300, currency: 'USD' },
+      counterAmount: { amountMinor: 300, currency: 'USD' },
+    }),
+  ];
+  const balances = accountBalanceMap([usdBank, cash], txs);
+  assert.equal(balances.get('usd')?.amountMinor, 700);
+  const cashPockets = cashCurrencyBalancesForAccount(cash, txs);
+  assert.equal(cashPockets.find((m) => m.currency === 'USD')?.amountMinor, 1100);
+
+  const context = readSource('../context/WalletDataContext.tsx');
+  assert.match(context, /!saveGuardRef\.current\.hasPending\(\)/);
+  assert.match(context, /newlyArchived/);
+  assert.match(context, /downloadSnapshot\(uid\)\)\.meta/);
+  assert.doesNotMatch(context, /await readCloudMeta\(/);
+});
+
+test('F-26/F-34: transactionDisplayMeta uses CSS tokens and isPastLoan requires positive principal for lent loans', () => {
+  const incomeMeta = transactionDisplayMeta(makeTx({ id: 'inc', type: 'income' }));
+  const expenseMeta = transactionDisplayMeta(makeTx({ id: 'exp', type: 'expense' }));
+  assert.equal(incomeMeta.color, 'var(--positive, #8ED99F)');
+  assert.equal(expenseMeta.color, 'var(--negative, #FFB4AB)');
+
+  const zeroLentLoan = makeAccount({
+    id: 'lent-zero',
+    name: 'Lent Zero',
+    type: 'loan',
+    openingBalance: { amountMinor: 0, currency: 'USD' },
+    loanDetails: { loanKind: 'lent', principal: { amountMinor: 0, currency: 'USD' } },
+  });
+  const activeLentLoan = makeAccount({
+    id: 'lent-active',
+    name: 'Lent Active',
+    type: 'loan',
+    openingBalance: { amountMinor: 5000, currency: 'USD' },
+    loanDetails: { loanKind: 'lent', principal: { amountMinor: 5000, currency: 'USD' } },
+  });
+  const repaidBalances = new Map([
+    [zeroLentLoan.id, { amountMinor: 0, currency: 'USD' }],
+    [activeLentLoan.id, { amountMinor: 0, currency: 'USD' }],
+  ]);
+  assert.equal(isPastLoan(zeroLentLoan, repaidBalances), false);
+  assert.equal(isPastLoan(activeLentLoan, repaidBalances), true);
 });

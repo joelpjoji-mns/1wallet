@@ -50,6 +50,7 @@ LedgerState normalizeLedgerState(
       source: transaction.source,
       accountId: transaction.accountId,
       counterAccountId: transaction.counterAccountId,
+      categoryId: next,
       amount: transaction.amount,
       baseAmount: transaction.baseAmount,
       counterAmount: transaction.counterAmount,
@@ -117,6 +118,7 @@ LedgerState normalizeLedgerState(
       type: rule.type,
       accountId: rule.accountId,
       counterAccountId: rule.counterAccountId,
+      categoryId: next,
       amountMinor: rule.amountMinor,
       currency: rule.currency,
       frequency: rule.frequency,
@@ -993,7 +995,9 @@ String? _nullableString(Object? value) {
 
 int _int(Object? value, {int fallback = 0}) {
   if (value is int) return value;
-  if (value is num) return value.round();
+  if (value is num && value.isFinite && value == value.truncateToDouble()) {
+    return value.toInt();
+  }
   if (value is String) return int.tryParse(value) ?? fallback;
   return fallback;
 }
@@ -1001,7 +1005,9 @@ int _int(Object? value, {int fallback = 0}) {
 int? _nullableInt(Object? value) {
   if (value == null) return null;
   if (value is int) return value;
-  if (value is num) return value.round();
+  if (value is num && value.isFinite && value == value.truncateToDouble()) {
+    return value.toInt();
+  }
   if (value is String) return int.tryParse(value);
   return null;
 }

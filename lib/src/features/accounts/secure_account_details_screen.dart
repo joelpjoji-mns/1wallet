@@ -99,6 +99,7 @@ class _SecureAccountDetailsScreenState
               context: versioned
                   ? SecureKeyStore.fieldContext(account.id, entry.key)
                   : null,
+              allowLegacyMigration: !versioned,
             );
             if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
               return;

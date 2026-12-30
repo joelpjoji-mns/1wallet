@@ -155,7 +155,8 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 } finally {
                     try {
                         pending.finish()
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        android.util.Log.w("1WalletWidgets", "pending.finish() failed: ${e.javaClass.simpleName}")
                     }
                 }
             }
@@ -316,15 +317,18 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 WalletWidgetAppearance.color(palette, name, if (dark) night else light)
 
             val surfaceColor = when {
-                isAmoled -> Color.parseColor("#0A0B0E")
+                isAmoled -> color("surface", "#FFFFFF", "#0A0B0E")
                 dark -> color("surface", "#FFFFFF", "#121418")
                 else -> color("surface", "#FFFFFF", "#121418")
             }
             val outlineColor = when {
-                isAmoled -> Color.parseColor("#24FFFFFF")
+                isAmoled -> color("outline", "#1A0F172A", "#24FFFFFF")
                 dark -> color("outline", "#1A0F172A", "#22FFFFFF")
                 else -> color("outline", "#1A0F172A", "#22FFFFFF")
             }
+            val outlineStrokeDp = palette?.optDouble("outlineThickness", 0.5)
+                ?.takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 && it <= 3.0 }
+                ?.toFloat() ?: 0.5f
             val foreground = color("foreground", "#0F172A", "#F1F5F9")
             val secondary = color("secondary", "#64748B", "#94A3B8")
             val accent = color("primary", "#FA233B", "#FFB2B9")
@@ -420,7 +424,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                     14f * panelScale,
                     surfaceColor,
                     outlineColor,
-                    0.5f * panelScale,
+                    outlineStrokeDp * panelScale,
                     dark = dark,
                 ),
             )

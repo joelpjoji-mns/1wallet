@@ -1,4 +1,2 @@
-- Hardened offline/Google upgrade rollback, deletion recovery, MCP token isolation, and Firestore rules
-- Fixed multi-currency math, European decimals, JPY/KWD statement parsing, DST dates, and recurring anchors
-- Fixed Turkish-locale capture, Android 11+ app discovery, notification icon retention, Samsung PIN lock, and light splash
-- Calibrated Dark/Light glass tints, semantic colors, App Icon/Guides 320px layout, and TalkBack accessibility
+- Added automatic capture queue capping, synced AMOLED widget outlines, adaptive accent foreground contrast, and stricter JSON backup depth and legacy key migration guards
+- Fixed P0/P1 audit findings across ledger persistence rollback, multi-currency FX math, statement/CSV/capture parsing, offline upgrade atomicity, MCP/PWA parity, and Android notification/battery handling

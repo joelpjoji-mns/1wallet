@@ -45,7 +45,9 @@ final _filteredTransactionsProvider = Provider.autoDispose
       if (query.isNotEmpty) {
         try {
           regex = RegExp(query, caseSensitive: false);
-        } catch (_) {}
+        } catch (_) {
+          // Invalid regex; fall back to literal substring matching.
+        }
       }
       return sortedTransactions(state, includeScheduled: false)
           .where((transaction) {

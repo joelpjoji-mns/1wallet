@@ -15,7 +15,8 @@ class CaptureNotificationActionReceiver : BroadcastReceiver() {
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(notificationId)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.w("1WalletCapture", "Failed to cancel capture notification: ${error.javaClass.simpleName}")
             }
         }
 

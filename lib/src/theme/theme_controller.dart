@@ -121,12 +121,21 @@ class ThemeController extends StateNotifier<AppThemeState> {
   static const _fabOutlineOpacityKey =
       'one_wallet_flutter.theme.fab_outline_opacity.v1';
 
+  Future<void> _requirePref(Future<bool> op, String key) async {
+    if (!await op) {
+      throw StateError('Failed to persist theme preference "$key".');
+    }
+  }
+
   Future<void> setPreference(AppThemePreference preference) async {
     final previousPreference = state.preference;
     state = state.copyWith(preference: preference, isLoaded: true);
     if (_preferences == null) return;
     try {
-      await _preferences.setString(_storageKey, preference.name);
+      await _requirePref(
+        _preferences.setString(_storageKey, preference.name),
+        _storageKey,
+      );
     } catch (error) {
       if (state.preference == preference) {
         state = state.copyWith(preference: previousPreference);
@@ -141,7 +150,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(useSystemColor: useSystemColor, isLoaded: true);
     if (_preferences == null) return;
     try {
-      await _preferences.setBool(_useSystemColorKey, useSystemColor);
+      await _requirePref(
+        _preferences.setBool(_useSystemColorKey, useSystemColor),
+        _useSystemColorKey,
+      );
     } catch (error) {
       if (state.useSystemColor == useSystemColor) {
         state = state.copyWith(useSystemColor: previousUseSystem);
@@ -161,8 +173,14 @@ class ThemeController extends StateNotifier<AppThemeState> {
     );
     if (_preferences == null) return;
     try {
-      await _preferences.setInt(_accentColorKey, color.toARGB32());
-      await _preferences.setBool(_useSystemColorKey, false);
+      await _requirePref(
+        _preferences.setInt(_accentColorKey, color.toARGB32()),
+        _accentColorKey,
+      );
+      await _requirePref(
+        _preferences.setBool(_useSystemColorKey, false),
+        _useSystemColorKey,
+      );
     } catch (error) {
       if (state.customAccentColor == color) {
         state = state.copyWith(
@@ -186,7 +204,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(colorIntensity: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_colorIntensityKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_colorIntensityKey, clamped),
+        _colorIntensityKey,
+      );
     } catch (error) {
       if (state.colorIntensity == clamped) {
         state = state.copyWith(colorIntensity: previousIntensity);
@@ -205,7 +226,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(surfaceContrast: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_surfaceContrastKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_surfaceContrastKey, clamped),
+        _surfaceContrastKey,
+      );
     } catch (error) {
       if (state.surfaceContrast == clamped) {
         state = state.copyWith(surfaceContrast: previousContrast);
@@ -226,7 +250,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(outlineThickness: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_outlineThicknessKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_outlineThicknessKey, clamped),
+        _outlineThicknessKey,
+      );
     } catch (error) {
       if (state.outlineThickness == clamped) {
         state = state.copyWith(outlineThickness: previousThickness);
@@ -244,7 +271,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(outlineOpacity: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_outlineOpacityKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_outlineOpacityKey, clamped),
+        _outlineOpacityKey,
+      );
     } catch (error) {
       if (state.outlineOpacity == clamped) {
         state = state.copyWith(outlineOpacity: previousOpacity);
@@ -263,7 +293,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(islandOutlineThickness: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_islandOutlineThicknessKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineThicknessKey, clamped),
+        _islandOutlineThicknessKey,
+      );
     } catch (error) {
       if (state.islandOutlineThickness == clamped) {
         state = state.copyWith(islandOutlineThickness: previous);
@@ -284,7 +317,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(islandOutlineOpacity: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_islandOutlineOpacityKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineOpacityKey, clamped),
+        _islandOutlineOpacityKey,
+      );
     } catch (error) {
       if (state.islandOutlineOpacity == clamped) {
         state = state.copyWith(islandOutlineOpacity: previous);
@@ -305,7 +341,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(fabOutlineThickness: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_fabOutlineThicknessKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineThicknessKey, clamped),
+        _fabOutlineThicknessKey,
+      );
     } catch (error) {
       if (state.fabOutlineThickness == clamped) {
         state = state.copyWith(fabOutlineThickness: previous);
@@ -326,7 +365,10 @@ class ThemeController extends StateNotifier<AppThemeState> {
     state = state.copyWith(fabOutlineOpacity: clamped, isLoaded: true);
     if (!persist || _preferences == null) return;
     try {
-      await _preferences.setDouble(_fabOutlineOpacityKey, clamped);
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineOpacityKey, clamped),
+        _fabOutlineOpacityKey,
+      );
     } catch (error) {
       if (state.fabOutlineOpacity == clamped) {
         state = state.copyWith(fabOutlineOpacity: previous);
@@ -348,9 +390,15 @@ class ThemeController extends StateNotifier<AppThemeState> {
     );
     if (_preferences == null) return;
     try {
-      await _preferences.setBool(_useSystemColorKey, true);
-      await _preferences.remove(_accentColorKey);
-      await _preferences.setDouble(_colorIntensityKey, 1.0);
+      await _requirePref(
+        _preferences.setBool(_useSystemColorKey, true),
+        _useSystemColorKey,
+      );
+      await _requirePref(_preferences.remove(_accentColorKey), _accentColorKey);
+      await _requirePref(
+        _preferences.setDouble(_colorIntensityKey, 1.0),
+        _colorIntensityKey,
+      );
     } catch (error) {
       state = previousState;
       debugPrint(
@@ -373,12 +421,30 @@ class ThemeController extends StateNotifier<AppThemeState> {
     );
     if (_preferences == null) return;
     try {
-      await _preferences.setDouble(_outlineThicknessKey, 0.4);
-      await _preferences.setDouble(_outlineOpacityKey, 0.15);
-      await _preferences.setDouble(_islandOutlineThicknessKey, 0.0);
-      await _preferences.setDouble(_islandOutlineOpacityKey, 0.0);
-      await _preferences.setDouble(_fabOutlineThicknessKey, 0.0);
-      await _preferences.setDouble(_fabOutlineOpacityKey, 0.0);
+      await _requirePref(
+        _preferences.setDouble(_outlineThicknessKey, 0.4),
+        _outlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_outlineOpacityKey, 0.15),
+        _outlineOpacityKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineThicknessKey, 0.0),
+        _islandOutlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineOpacityKey, 0.0),
+        _islandOutlineOpacityKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineThicknessKey, 0.0),
+        _fabOutlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineOpacityKey, 0.0),
+        _fabOutlineOpacityKey,
+      );
     } catch (error) {
       state = previousState;
       debugPrint(
@@ -406,17 +472,47 @@ class ThemeController extends StateNotifier<AppThemeState> {
     );
     if (_preferences == null) return;
     try {
-      await _preferences.setString(_storageKey, AppThemePreference.amoled.name);
-      await _preferences.setBool(_useSystemColorKey, true);
-      await _preferences.remove(_accentColorKey);
-      await _preferences.setDouble(_colorIntensityKey, 1.0);
-      await _preferences.setDouble(_surfaceContrastKey, 1.0);
-      await _preferences.setDouble(_outlineThicknessKey, 0.4);
-      await _preferences.setDouble(_outlineOpacityKey, 0.15);
-      await _preferences.setDouble(_islandOutlineThicknessKey, 0.0);
-      await _preferences.setDouble(_islandOutlineOpacityKey, 0.0);
-      await _preferences.setDouble(_fabOutlineThicknessKey, 0.0);
-      await _preferences.setDouble(_fabOutlineOpacityKey, 0.0);
+      await _requirePref(
+        _preferences.setString(_storageKey, AppThemePreference.amoled.name),
+        _storageKey,
+      );
+      await _requirePref(
+        _preferences.setBool(_useSystemColorKey, true),
+        _useSystemColorKey,
+      );
+      await _requirePref(_preferences.remove(_accentColorKey), _accentColorKey);
+      await _requirePref(
+        _preferences.setDouble(_colorIntensityKey, 1.0),
+        _colorIntensityKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_surfaceContrastKey, 1.0),
+        _surfaceContrastKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_outlineThicknessKey, 0.4),
+        _outlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_outlineOpacityKey, 0.15),
+        _outlineOpacityKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineThicknessKey, 0.0),
+        _islandOutlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_islandOutlineOpacityKey, 0.0),
+        _islandOutlineOpacityKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineThicknessKey, 0.0),
+        _fabOutlineThicknessKey,
+      );
+      await _requirePref(
+        _preferences.setDouble(_fabOutlineOpacityKey, 0.0),
+        _fabOutlineOpacityKey,
+      );
     } catch (error) {
       state = previousState;
       debugPrint('ThemeController.resetToDefaults failed to persist: $error');

@@ -181,6 +181,34 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.90',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.90',
+    versionCode: 90,
+    runtimeVersion: '1.0.90',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-30T12:26:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Added automatic capture queue capping, synced AMOLED widget outlines, adaptive accent foreground contrast, and stricter JSON backup depth and legacy key migration guards',
+      ],
+      bugFixes: const [
+        'Fixed P0/P1 audit findings across ledger persistence rollback, multi-currency FX math, statement/CSV/capture parsing, offline upgrade atomicity, MCP/PWA parity, and Android notification/battery handling',
+        'Fixed P2/P3 findings across onewallet deep-link scheme gating, update notification ID isolation, widget config palette/null safety, root tab navigation, and deletion lease release transactions',
+        'Fixed App Lock backgrounding during disable, snackbar clearing while locked, fail-closed startup ownership checks, strict integer parsing, and 48dp accessibility tap targets and Slider semantics',
+        'Hardened CI signing property escaping, always-on secret scrubbing, and npm production dependency audits, and replaced silent empty catch blocks with explicit diagnostics',
+      ],
+      notes: const [
+        'Verified with full Flutter test suite (1,171 tests passing after 2 targeted ledger_providers fixes), Android unit tests (36/36), Firestore rules emulator (43/43), PWA (97/97 + lint/build), MCP host (19/19), Functions (20/20), scripts (8/8), and npm audit (0 high).',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.89',
     platform: 'android',
     channel: 'stable',
@@ -3245,7 +3273,9 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
           }
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Update APK cleanup failed: ${error.runtimeType}');
+    }
   }
 
   Future<void> _init() async {
@@ -3354,7 +3384,9 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
                 latestVersionCode,
                 releaseId: latestReleaseId,
               );
-            } catch (_) {}
+            } catch (error) {
+              debugPrint('Release lookup failed: ${error.runtimeType}');
+            }
           }
         }
       }
@@ -3418,7 +3450,11 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('cached_latest_release_json');
-      } catch (_) {}
+      } catch (error) {
+        debugPrint(
+          'Failed to clear cached release metadata: ${error.runtimeType}',
+        );
+      }
       state = state.copyWith(
         status: UpdateStatus.idle,
         currentRelease: currentRelease ?? candidateRelease,
@@ -3460,7 +3496,9 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
         'cached_latest_release_json',
         jsonEncode(release.toJson()),
       );
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Failed to cache release metadata: ${error.runtimeType}');
+    }
     // Notification delivery is optional; only deliver if custom handler was supplied.
     if (_notifyUpdate != null) {
       try {
@@ -3741,7 +3779,9 @@ class AppUpdateProvider extends StateNotifier<AppUpdateState> {
     } catch (_) {
       try {
         await launchUrl(webUri, mode: LaunchMode.externalApplication);
-      } catch (_) {}
+      } catch (error) {
+        debugPrint('Failed to launch update URL: ${error.runtimeType}');
+      }
     }
   }
 }

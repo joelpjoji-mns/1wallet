@@ -70,11 +70,13 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
     await SecureKeyStore.clear(userId: localOwnerId);
   } catch (e) {
     debugPrint('Offline SecureKeyStore clear failed: ${e.runtimeType}');
+    rethrow;
   }
   try {
     await CloudSyncMetadata.clear();
   } catch (e) {
     debugPrint('CloudSyncMetadata clear failed on offline sign-out: $e');
+    rethrow;
   }
   await auth.leaveOfflineMode();
   onboarding.clear();
@@ -85,8 +87,11 @@ Future<void> signOutOfflineWallet(WidgetRef ref) async {
 /// Safely tears down all session data, queues, sync subscriptions, and signs out.
 /// Even if backup flush, sync detach, or remote sign out times out or throws,
 /// the local session is guaranteed to be terminated cleanly and reliably.
-Future<void> signOutAppSession(WidgetRef ref) async {
-  if (ref.read(authControllerProvider).isLocalOnly) return;
+/// Returns `false` if clearing local session data failed (in which case
+/// `last_active_user_id` is retained so the next login/cold start wipes the
+/// foreign wallet).
+Future<bool> signOutAppSession(WidgetRef ref) async {
+  if (ref.read(authControllerProvider).isLocalOnly) return true;
   // Read everything up front: sign-out re-routes the app, which can dispose
   // the widget that owns [ref] before teardown finishes.
   final ledger = ref.read(ledgerProvider.notifier);
@@ -94,6 +99,7 @@ Future<void> signOutAppSession(WidgetRef ref) async {
   final onboarding = ref.read(onboardingControllerProvider.notifier);
   final permissions = ref.read(permissionSetupControllerProvider.notifier);
   final auth = ref.read(authControllerProvider.notifier);
+  var localClearSucceeded = true;
 
   try {
     await ledger.flushAutoBackupBeforeSignOut().timeout(
@@ -121,11 +127,22 @@ Future<void> signOutAppSession(WidgetRef ref) async {
     await ledger.clearSessionOnSignOut().timeout(
       const Duration(seconds: 4),
       onTimeout: () {
+        localClearSucceeded = false;
         debugPrint('clearSessionOnSignOut timed out');
       },
     );
   } catch (e) {
+    localClearSucceeded = false;
     debugPrint('clearSessionOnSignOut failed: $e');
+  }
+
+  if (!localClearSucceeded) {
+    try {
+      await ledger.clearSessionOnSignOut().timeout(const Duration(seconds: 4));
+      localClearSucceeded = true;
+    } catch (retryError) {
+      debugPrint('clearSessionOnSignOut retry failed: $retryError');
+    }
   }
 
   try {
@@ -148,4 +165,5 @@ Future<void> signOutAppSession(WidgetRef ref) async {
   } catch (e) {
     debugPrint('authController.signOut failed: $e');
   }
+  return localClearSucceeded;
 }

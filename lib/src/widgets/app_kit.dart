@@ -753,7 +753,15 @@ class IslandFloatingActionButton extends StatelessWidget {
               ],
             ),
             child: GlassButton(
-              icon: Icon(icon, color: Colors.white, size: 34),
+              icon: Icon(
+                icon,
+                color:
+                    ThemeData.estimateBrightnessForColor(brightPrimary) ==
+                        Brightness.dark
+                    ? Colors.white
+                    : Colors.black87,
+                size: 34,
+              ),
               label: tooltip ?? 'Action',
               onTap: onPressed,
               width: 64,

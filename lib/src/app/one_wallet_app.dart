@@ -376,7 +376,11 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     final currentLoc = router.routerDelegate.currentConfiguration.uri
         .toString();
     if (currentLoc != trimmed) {
-      await router.push(trimmed);
+      if (trimmed == '/' || trimmed.startsWith('/?tab=')) {
+        router.go(trimmed);
+      } else {
+        await router.push(trimmed);
+      }
     }
   }
 
@@ -440,8 +444,25 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       // processing + navigation atomically. Only fire background processing
       // here when there is no pending route, to avoid double-processing.
       if (_pendingSmsRoute == null && _pendingNotificationRoute == null) {
-        ref.read(ledgerProvider.notifier).processSpooledSms();
-        ref.read(ledgerProvider.notifier).processSpooledNotifications();
+        unawaited(
+          ref.read(ledgerProvider.notifier).processSpooledSms().catchError((
+            Object error,
+          ) {
+            debugPrint('Resume SMS spool processing failed: $error');
+            return 0;
+          }),
+        );
+        unawaited(
+          ref
+              .read(ledgerProvider.notifier)
+              .processSpooledNotifications()
+              .catchError((Object error) {
+                debugPrint(
+                  'Resume notification spool processing failed: $error',
+                );
+                return 0;
+              }),
+        );
       }
       if (!ref.read(authControllerProvider).isLocalOnly) {
         ref
@@ -461,9 +482,19 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.inactive) {
+      if (ref.read(appLockProvider).enabled) {
+        rootScaffoldMessengerKey.currentState?.clearSnackBars();
+      }
       ref.read(ledgerProvider.notifier).pauseSpoolPolling();
       if (state == AppLifecycleState.paused ||
           state == AppLifecycleState.hidden) {
+        unawaited(
+          ref.read(ledgerProvider.notifier).flushPendingWrites().catchError((
+            Object error,
+          ) {
+            debugPrint('Pause ledger flush failed: $error');
+          }),
+        );
         PaintingBinding.instance.imageCache.clearLiveImages();
       }
     }
@@ -509,6 +540,9 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
 
     ref.listen(appLockProvider, (prev, next) {
       if (prev?.enabled != next.enabled) _syncNativeWidgets();
+      if (next.locked && !(prev?.locked ?? false)) {
+        rootScaffoldMessengerKey.currentState?.clearSnackBars();
+      }
       if ((prev?.locked ?? false) && !next.locked) {
         _tryPushPendingRoute();
         final startup = ref.read(startupStateProvider);

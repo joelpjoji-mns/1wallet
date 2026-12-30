@@ -260,7 +260,7 @@ class SettingsPreferencesSection extends StatelessWidget {
               maxWidth: MediaQuery.textScalerOf(context)
                   .scale(56)
                   .clamp(56.0, 96.0),
-              minHeight: 40,
+              minHeight: 48,
             ),
             child: Semantics(
               label: 'Month start day, 1 to 28',

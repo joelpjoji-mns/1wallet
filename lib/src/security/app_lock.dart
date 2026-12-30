@@ -210,11 +210,9 @@ class AppLockController extends StateNotifier<AppLockState> {
     state = state.copyWith(busy: true, clearMessage: true);
     try {
       if (state.enabled && await _auth.isDeviceSupported()) {
-        _authPromptInFlight = true;
-        _authPromptClock = Stopwatch()..start();
+        // Do not grant background grace during disable(): backgrounding while
+        // disabling app lock must immediately re-lock the app on resume.
         final ok = await _auth.authenticate();
-        _authPromptInFlight = false;
-        _authPromptClock = null;
         if (!mounted || generation != _authenticationGeneration) return;
         if (!ok) {
           state = state.copyWith(

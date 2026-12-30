@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'automation_rules.dart';
+import 'category_taxonomy.dart';
 
 export 'automation_rules.dart';
 
@@ -689,13 +690,21 @@ class LedgerPreferences {
   final Map<String, String> homeWidgetFilters;
   final List<FutureGenerationRule>? futureGenerationRules;
   final AppGlassFinish glassFinish;
+
+  /// Internal calibration constant retained for persisted schema compatibility.
   final GlassIntensity glassIntensity;
   final double glassSpecularOpacity;
+
+  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassSpecularSaturation;
   final double glassRefractionLevel;
   final double glassBlurLevel;
+
+  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassProgressiveBlurStrength;
   final double glassBackgroundOpacity;
+
+  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassInteractionStrength;
   final Map<String, GlassComponentOptics> glassComponentOptics;
   final bool notificationInboxEnabled;
@@ -1610,8 +1619,31 @@ class LedgerState {
   /// is safe to overwrite the current local ledger.
   /// This prevents empty or severely outdated backups from destroying local data
   /// just because their export timestamp happens to be newer.
+  static final Set<String> _defaultCategoryIds = lifeCategoryTaxonomy()
+      .map((c) => c.id)
+      .toSet();
+
+  static bool _hasAnyUserData(LedgerState ledger) {
+    if (ledger.accounts.isNotEmpty ||
+        ledger.transactions.isNotEmpty ||
+        ledger.captureCandidates.isNotEmpty ||
+        ledger.importBatches.isNotEmpty ||
+        ledger.exchangeRates.isNotEmpty ||
+        ledger.preferences.savedTags.isNotEmpty ||
+        ledger.preferences.automationRules.isNotEmpty ||
+        ledger.preferences.loanPriorityIds.isNotEmpty ||
+        ledger.preferences.merchantCategoryRules.isNotEmpty ||
+        (ledger.preferences.futureGenerationRules?.isNotEmpty ?? false)) {
+      return true;
+    }
+    return ledger.categories.any((c) => !_defaultCategoryIds.contains(c.id));
+  }
+
   static bool isIncomingLedgerSafer(LedgerState local, LedgerState incoming) {
-    // 1. Empty Backup Protection (transactions & accounts)
+    // 1. Empty Backup Protection across every user-data collection
+    if (!_hasAnyUserData(incoming) && _hasAnyUserData(local)) {
+      return false;
+    }
     if (incoming.transactions.isEmpty && local.transactions.isNotEmpty) {
       return false;
     }

@@ -87,7 +87,9 @@ class NotificationReceiver : NotificationListenerService() {
                 if (bitmap != null && !bitmap.isRecycled) {
                     builder.setLargeIcon(bitmap)
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                android.util.Log.w("1WalletCapture", "Large icon decode failed: ${e.javaClass.simpleName}")
+            }
         }
 
         // Legacy native update polling has been retired: Play Store builds use
@@ -168,7 +170,7 @@ class NotificationReceiver : NotificationListenerService() {
                     addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     data = android.net.Uri.parse("onewallet://app/settings?ts=${System.currentTimeMillis()}")
                 }
-                val reqCode = 99999
+                val reqCode = 200001
                 val pendingIntent = PendingIntent.getActivity(
                     context,
                     reqCode,
@@ -189,8 +191,9 @@ class NotificationReceiver : NotificationListenerService() {
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)
 
-                notificationManager.notify(99999, builder.build())
-            } catch (_: Exception) {
+                notificationManager.notify(200001, builder.build())
+            } catch (e: Exception) {
+                android.util.Log.w("1WalletCapture", "Update notification failed: ${e.javaClass.simpleName}")
             }
         }
     }
@@ -295,29 +298,7 @@ class NotificationReceiver : NotificationListenerService() {
         val lowerText = combinedText.lowercase(java.util.Locale.ROOT)
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
-        val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
-        val matchedBlockPattern = CaptureNotificationHelper.findMatchingBlockPattern(combinedText, blockPatterns)
-        if (matchedBlockPattern != null) {
-            appendDiagnostic(
-                context,
-                source = "notification",
-                stage = "native-notification",
-                decision = "ignored",
-                reason = "matched block pattern",
-                rawText = null,
-                matchedIgnoreWord = matchedBlockPattern
-            )
-            return
-        }
-
-        val builtInBillIgnores = listOf(
-            "bill generated", "statement generated", "bill is generated", "statement is generated",
-            "bill has been generated", "statement has been generated", "bill has generated",
-            "statement has generated", "statement ready", "bill ready", "bill is ready",
-            "statement is ready", "total amount due", "minimum amount due", "total due",
-            "min due", "payment due", "bill due", "amount due", "e-statement", "e-bill"
-        )
-        val matchedBillNotice = CaptureNotificationHelper.findMatchingWord(lowerText, builtInBillIgnores)
+        val matchedBillNotice = CaptureNotificationHelper.findBillStatementMatch(lowerText)
         if (matchedBillNotice != null) {
             val amount = CaptureNotificationHelper.extractAmount(combinedText)
             val last4 = CaptureNotificationHelper.extractLast4(combinedText)
@@ -515,38 +496,18 @@ class NotificationReceiver : NotificationListenerService() {
         notificationShown: Boolean = false,
         nativeAccepted: Boolean = false
     ) {
-        try {
-            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val owner = CaptureQueue.owner(context) ?: "unassigned"
-            val key = "flutter.one_wallet_flutter.capture_diagnostics.$owner"
-            val existingRaw = try { prefs.getString(key, "") ?: "" } catch (e: Exception) { "" }
-            val existing = if (existingRaw.isNotEmpty()) {
-                try { org.json.JSONArray(existingRaw) } catch (e: Exception) { org.json.JSONArray() }
-            } else {
-                org.json.JSONArray()
-            }
-            val payload = org.json.JSONObject()
-            payload.put("id", "native-${java.util.UUID.randomUUID()}")
-            payload.put("timestamp", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }.format(java.util.Date()))
-            payload.put("source", source)
-            payload.put("stage", stage)
-            payload.put("decision", decision)
-            if (reason != null) payload.put("reason", reason)
-            if (rawText != null) payload.put("rawText", rawText)
-            if (amount != null) payload.put("nativeMatchedAmount", amount)
-            if (matchedTriggerWord != null) payload.put("matchedTriggerWord", matchedTriggerWord)
-            if (matchedIgnoreWord != null) payload.put("matchedIgnoreWord", matchedIgnoreWord)
-            payload.put("notificationShown", notificationShown)
-            payload.put("nativeAccepted", nativeAccepted)
-
-            val next = org.json.JSONArray()
-            next.put(payload.toString())
-            val keep = kotlin.math.min(existing.length(), 149)
-            for (i in 0 until keep) next.put(existing.get(i))
-            prefs.edit().putString(key, next.toString()).apply()
-        } catch (_: Exception) {
-        }
+        CaptureNotificationHelper.appendDiagnostic(
+            context = context,
+            source = source,
+            stage = stage,
+            decision = decision,
+            reason = reason,
+            rawText = rawText,
+            amount = amount,
+            matchedTriggerWord = matchedTriggerWord,
+            matchedIgnoreWord = matchedIgnoreWord,
+            notificationShown = notificationShown,
+            nativeAccepted = nativeAccepted,
+        )
     }
 }

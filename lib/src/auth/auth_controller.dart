@@ -387,7 +387,11 @@ class AuthController extends StateNotifier<AuthState> {
     if (!available) {
       try {
         message = _repository.availability.message;
-      } catch (_) {}
+      } catch (error) {
+        debugPrint(
+          'Could not read auth availability message: ${error.runtimeType}',
+        );
+      }
     }
     state = AuthState(
       phase: available ? AuthPhase.signedOut : AuthPhase.unavailable,
@@ -568,14 +572,18 @@ class AuthController extends StateNotifier<AuthState> {
       if (rethrowOnError) rethrow;
     } finally {
       if (!failed || !rethrowOnError) {
-        await _appModeStore.setLocalDisplayName('');
+        try {
+          await _appModeStore.setLocalDisplayName('');
+        } catch (error) {
+          debugPrint('Could not clear local display name on sign-out: $error');
+        }
         if (mounted) {
           state = state.copyWith(
             phase: AuthPhase.signedOut,
             user: null,
             localDisplayName: null,
             isSigningIn: false,
-            errorMessage: null,
+            errorMessage: failed ? state.errorMessage : null,
           );
         }
       }

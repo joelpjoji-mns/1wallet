@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:g1455/g1455.dart' as g1455;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import '../auth/auth_controller.dart';
 import '../capture/capture_pipeline.dart';
@@ -293,7 +294,9 @@ final ledgerLoadStateProvider = StateProvider<LedgerLoadState>((ref) {
   SharedPreferences? prefs;
   try {
     prefs = ref.watch(sharedPreferencesProvider);
-  } catch (_) {}
+  } catch (_) {
+    // SharedPreferences override may be absent in isolated unit tests.
+  }
   if (prefs != null) {
     final payload = prefs.getString(_ledgerStorageKey);
     return LedgerLoadState.ready(
@@ -319,7 +322,9 @@ final ledgerProvider = StateNotifierProvider<LedgerController, LedgerState>((
   SharedPreferences? syncPrefs;
   try {
     syncPrefs = ref.read(sharedPreferencesProvider);
-  } catch (_) {}
+  } catch (_) {
+    // SharedPreferences override may be absent in isolated unit tests.
+  }
 
   LedgerState? syncRestored;
   bool preloadedFromPrefs = false;
@@ -532,7 +537,11 @@ class LedgerRepository {
             await backupFile.exists()) {
           try {
             await backupFile.rename(file.path);
-          } catch (_) {}
+          } catch (restoreError) {
+            debugPrint(
+              'Failed to restore backup ledger file: ${restoreError.runtimeType}',
+            );
+          }
         }
         debugPrint('Failed to write atomic local ledger file: $e');
         rethrow;
@@ -562,7 +571,11 @@ class LedgerRepository {
     if (backupFile != null && await backupFile.exists()) {
       try {
         await backupFile.delete();
-      } catch (_) {}
+      } catch (deleteError) {
+        debugPrint(
+          'Failed to clean up backup ledger file: ${deleteError.runtimeType}',
+        );
+      }
     }
   }
 
@@ -604,7 +617,11 @@ class LedgerRepository {
     if (pendingDelete != null && await pendingDelete.exists()) {
       try {
         await pendingDelete.delete();
-      } catch (_) {}
+      } catch (deleteError) {
+        debugPrint(
+          'Failed to remove pending delete ledger file: ${deleteError.runtimeType}',
+        );
+      }
     }
   }
 }
@@ -661,8 +678,21 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
   }
 
   // 2. Generate auto-posted transactions
+  final accountsById = {for (final a in ledger.accounts) a.id: a};
   for (final scheduled in updatedTransactions) {
     if (scheduled.status == 'scheduled' && scheduled.postMode == 'auto') {
+      final srcAccount = accountsById[scheduled.accountId];
+      final dstAccount = scheduled.counterAccountId == null
+          ? null
+          : accountsById[scheduled.counterAccountId];
+      if (srcAccount?.isDeleted == true || dstAccount?.isDeleted == true) {
+        continue;
+      }
+      if (scheduled.type == 'loan_repayment' &&
+          dstAccount != null &&
+          isPastLoan(ledger, dstAccount)) {
+        continue;
+      }
       if (scheduled.recurrenceFrequency == 'once' ||
           scheduled.recurrenceFrequency == null) {
         if (scheduled.occurredAt.isBefore(now)) {
@@ -973,9 +1003,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           throw StateError('Could not acknowledge the uploaded wallet.');
         }
         _checkSession();
-        if (state.accounts.isEmpty &&
-            state.transactions.isEmpty &&
-            !state.hasAuthoritativeEmptyWallet) {
+        if (!hasWalletUserData(state) && !state.hasAuthoritativeEmptyWallet) {
           state = state.copyWith(hasAuthoritativeEmptyWallet: true);
           await _repository.save(state);
           _checkSession();
@@ -1114,6 +1142,16 @@ class LedgerController extends StateNotifier<LedgerState> {
                     storedOwnerId != active.userId));
 
         if (isForeignLedger) {
+          if (restored.userId.isNotEmpty &&
+              restored.userId != 'local-user' &&
+              hasWalletUserData(restored) &&
+              !LedgerProvidersConfig.disableAutoBackup) {
+            await _performAutoBackup(
+              restored,
+              userOverride: LedgerUserIdentity(userId: restored.userId),
+            );
+            if (!mounted || loadEpoch != _sessionEpoch) return;
+          }
           await _repository.clear();
           if (!await prefs.remove('has_unsynced_changes')) {
             throw StateError('Could not clear unsynced flag.');
@@ -1134,10 +1172,13 @@ class LedgerController extends StateNotifier<LedgerState> {
                   (restored.userId.isEmpty || restored.userId == 'local-user'))
               ? restored.copyWith(userId: active.userId)
               : restored;
-          state = stamped;
           if (active != null && active.isAuthenticated) {
-            unawaited(prefs.setString(_lastActiveUserIdKey, active.userId));
+            if (!await prefs.setString(_lastActiveUserIdKey, active.userId)) {
+              throw StateError('Could not persist wallet ownership.');
+            }
+            if (!mounted || loadEpoch != _sessionEpoch) return;
           }
+          state = stamped;
           if (stamped.userId != restored.userId) {
             await _repository.save(stamped);
             _checkSession();
@@ -1185,7 +1226,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         if (!identical(repaired, state)) {
           await _commit(repaired, markUnsynced: true);
         }
-        await prefs.setBool(kUncategorizedRepairDoneKey, true);
+        if (!await prefs.setBool(kUncategorizedRepairDoneKey, true)) {
+          debugPrint('Could not persist uncategorized repair completion flag.');
+        }
       }
     }
 
@@ -1210,7 +1253,9 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     if (_activeUser?.userId == user.userId) {
       _activeUser = user;
-      await prefs.setString(_lastActiveUserIdKey, user.userId);
+      if (!await prefs.setString(_lastActiveUserIdKey, user.userId)) {
+        throw StateError('Could not persist wallet ownership.');
+      }
       _checkSession();
       if (user.isAuthenticated &&
           (state.userId.isEmpty || state.userId == 'local-user')) {
@@ -1248,8 +1293,6 @@ class LedgerController extends StateNotifier<LedgerState> {
       _prefsSaveTimer = null;
       _autoBackupTimer?.cancel();
       _autoBackupTimer = null;
-      _activeUser = user;
-      state = emptyLedgerState(userId: user.userId);
       await _repository.clear();
       _checkSession();
       if (!await prefs.remove('has_unsynced_changes')) {
@@ -1262,6 +1305,8 @@ class LedgerController extends StateNotifier<LedgerState> {
         throw StateError('Could not persist wallet ownership.');
       }
       _checkSession();
+      _activeUser = user;
+      state = emptyLedgerState(userId: user.userId);
       _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
       return;
     }
@@ -1322,19 +1367,41 @@ class LedgerController extends StateNotifier<LedgerState> {
       _autoBackupTimer?.cancel();
       _autoBackupTimer = null;
     }
+    final prefs = await SharedPreferences.getInstance();
+    final previousUnsynced = prefs.getBool('has_unsynced_changes');
+    final previousModifiedAt = prefs.getString('last_local_modified_at');
+    final previousOwnerId = prefs.getString(_lastActiveUserIdKey);
     await _repository.clear();
     _checkSession();
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.remove('has_unsynced_changes')) {
-      throw StateError('Could not clear unsynced flag.');
+    try {
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
+      if (!await prefs.remove(_lastActiveUserIdKey)) {
+        throw StateError('Could not clear wallet ownership.');
+      }
+      _checkSession();
+    } catch (error) {
+      if (error is! StaleLedgerSessionException) {
+        try {
+          await _repository.save(previousState);
+        } catch (restoreError) {
+          debugPrint(
+            'Could not restore wallet after sign-out pref cleanup failure: ${restoreError.runtimeType}',
+          );
+        }
+        await _restoreLedgerPrefFlags(
+          prefs,
+          previousLastOwnerId: previousOwnerId,
+          previousUnsynced: previousUnsynced,
+          previousModifiedAt: previousModifiedAt,
+        );
+      }
+      rethrow;
     }
-    if (!await prefs.remove('last_local_modified_at')) {
-      throw StateError('Could not clear local modified timestamp.');
-    }
-    if (!await prefs.remove(_lastActiveUserIdKey)) {
-      throw StateError('Could not clear wallet ownership.');
-    }
-    _checkSession();
     _activeUser = null;
     state = emptyLedgerState();
     _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
@@ -1353,10 +1420,60 @@ class LedgerController extends StateNotifier<LedgerState> {
         userId == 'local-user' && (_activeUser?.isAuthenticated ?? false)
         ? _activeUser!.userId
         : userId;
+    final previousState = state;
+    final prefs = await SharedPreferences.getInstance();
+    final previousUnsynced = prefs.getBool('has_unsynced_changes');
+    final previousModifiedAt = prefs.getString('last_local_modified_at');
     final next = emptyLedgerState(userId: effectiveUserId);
-    state = next;
     await _repository.clear();
-    await _clearLocalSyncFlags();
+    try {
+      await _clearLocalSyncFlags();
+    } catch (error) {
+      try {
+        await _repository.save(previousState);
+      } catch (restoreError) {
+        debugPrint(
+          'Could not restore wallet after clear sync flags failure: ${restoreError.runtimeType}',
+        );
+      }
+      await _restoreLedgerPrefFlags(
+        prefs,
+        restoreOwnerId: false,
+        previousUnsynced: previousUnsynced,
+        previousModifiedAt: previousModifiedAt,
+      );
+      rethrow;
+    }
+    state = next;
+  }
+
+  Future<void> _restoreLedgerPrefFlags(
+    SharedPreferences prefs, {
+    bool restoreOwnerId = true,
+    String? previousLastOwnerId,
+    bool? previousUnsynced,
+    String? previousModifiedAt,
+  }) async {
+    if (restoreOwnerId) {
+      final ok = previousLastOwnerId == null
+          ? await prefs.remove(_lastActiveUserIdKey)
+          : await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
+      if (!ok) {
+        debugPrint('Rollback failed for $_lastActiveUserIdKey');
+      }
+    }
+    final unsyncedOk = previousUnsynced == null
+        ? await prefs.remove('has_unsynced_changes')
+        : await prefs.setBool('has_unsynced_changes', previousUnsynced);
+    if (!unsyncedOk) {
+      debugPrint('Rollback failed for has_unsynced_changes');
+    }
+    final modifiedOk = previousModifiedAt == null
+        ? await prefs.remove('last_local_modified_at')
+        : await prefs.setString('last_local_modified_at', previousModifiedAt);
+    if (!modifiedOk) {
+      debugPrint('Rollback failed for last_local_modified_at');
+    }
   }
 
   /// An erased wallet has no local edits left to protect. A stale
@@ -1490,6 +1607,13 @@ class LedgerController extends StateNotifier<LedgerState> {
       debugPrint('Ignoring capture drain error during offline upgrade: $error');
     }
     _checkSession();
+    final previousActiveUser = _activeUser;
+    final previousState = state;
+    final prefs = await SharedPreferences.getInstance();
+    _checkSession();
+    final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
+    final previousUnsynced = prefs.getBool('has_unsynced_changes');
+    final previousModifiedAt = prefs.getString('last_local_modified_at');
     _spoolPollTimer?.cancel();
     _spoolPollTimer = null;
     try {
@@ -1501,41 +1625,33 @@ class LedgerController extends StateNotifier<LedgerState> {
       );
     }
     _checkSession();
-    final rekeyed = await rekeyLedgerForOwner(state, owner.userId);
-    _checkSession();
-    final next = transform == null ? rekeyed : transform(rekeyed);
-    if (next.userId != owner.userId) {
-      throw StateError('The migrated wallet has the wrong owner.');
-    }
-    final previousActiveUser = _activeUser;
-    final previousState = state;
-    final prefs = await SharedPreferences.getInstance();
-    _checkSession();
-    final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
-    final previousUnsynced = prefs.getBool('has_unsynced_changes');
-    final previousModifiedAt = prefs.getString('last_local_modified_at');
     try {
+      final rekeyed = await rekeyLedgerForOwner(state, owner.userId);
+      _checkSession();
+      final next = transform == null ? rekeyed : transform(rekeyed);
+      if (next.userId != owner.userId) {
+        throw StateError('The migrated wallet has the wrong owner.');
+      }
       _activeUser = owner;
       await _commit(next, publishAfterSave: true, runAutomations: false);
     } catch (error) {
       if (error is! StaleLedgerSessionException) {
         _activeUser = previousActiveUser;
         state = previousState;
-        if (previousLastOwnerId == null) {
-          await prefs.remove(_lastActiveUserIdKey);
-        } else {
-          await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
+        await _restoreLedgerPrefFlags(
+          prefs,
+          previousLastOwnerId: previousLastOwnerId,
+          previousUnsynced: previousUnsynced,
+          previousModifiedAt: previousModifiedAt,
+        );
+        try {
+          await _publishCaptureConfiguration();
+        } catch (captureError) {
+          debugPrint(
+            'Could not restore capture config after failed upgrade: $captureError',
+          );
         }
-        if (previousUnsynced == null) {
-          await prefs.remove('has_unsynced_changes');
-        } else {
-          await prefs.setBool('has_unsynced_changes', previousUnsynced);
-        }
-        if (previousModifiedAt == null) {
-          await prefs.remove('last_local_modified_at');
-        } else {
-          await prefs.setString('last_local_modified_at', previousModifiedAt);
-        }
+        _syncSpoolPolling();
       }
       rethrow;
     }
@@ -1578,71 +1694,76 @@ class LedgerController extends StateNotifier<LedgerState> {
       );
     }
     _checkSession();
-    if (_hasWalletData(state) && !LedgerProvidersConfig.disableAutoBackup) {
-      await _performAutoBackup(
-        state,
-        userOverride: state.userId.trim() == owner.userId.trim()
-            ? owner
-            : LedgerUserIdentity.localOwner,
-      );
-      _checkSession();
-    }
-    final prefs = await SharedPreferences.getInstance();
-    _checkSession();
-    final previousActiveUser = _activeUser;
-    final previousState = state;
-    final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
-    final previousUnsynced = prefs.getBool('has_unsynced_changes');
-    final previousModifiedAt = prefs.getString('last_local_modified_at');
-    var clearedRepository = false;
     try {
-      // Persist ownership before clearing disk storage so a failed preference
-      // write never leaves the local wallet wiped behind an offline owner.
-      if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
-        throw StateError('Could not persist wallet ownership.');
+      if (_hasWalletData(state) && !LedgerProvidersConfig.disableAutoBackup) {
+        await _performAutoBackup(
+          state,
+          userOverride: state.userId.trim() == owner.userId.trim()
+              ? owner
+              : LedgerUserIdentity.localOwner,
+        );
+        _checkSession();
       }
+      final prefs = await SharedPreferences.getInstance();
       _checkSession();
-      _activeUser = owner;
-      state = emptyLedgerState(userId: owner.userId);
-      await _repository.clear();
-      clearedRepository = true;
-      _checkSession();
-      if (!await prefs.remove('has_unsynced_changes')) {
-        throw StateError('Could not clear unsynced flag.');
+      final previousActiveUser = _activeUser;
+      final previousState = state;
+      final previousLastOwnerId = prefs.getString(_lastActiveUserIdKey);
+      final previousUnsynced = prefs.getBool('has_unsynced_changes');
+      final previousModifiedAt = prefs.getString('last_local_modified_at');
+      var clearedRepository = false;
+      try {
+        // Persist ownership before clearing disk storage so a failed preference
+        // write never leaves the local wallet wiped behind an offline owner.
+        if (!await prefs.setString(_lastActiveUserIdKey, owner.userId)) {
+          throw StateError('Could not persist wallet ownership.');
+        }
+        _checkSession();
+        await _repository.clear();
+        clearedRepository = true;
+        _checkSession();
+        if (!await prefs.remove('has_unsynced_changes')) {
+          throw StateError('Could not clear unsynced flag.');
+        }
+        if (!await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear local modified timestamp.');
+        }
+        _checkSession();
+        _activeUser = owner;
+        state = emptyLedgerState(userId: owner.userId);
+        _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
+      } catch (error) {
+        if (error is! StaleLedgerSessionException) {
+          _activeUser = previousActiveUser;
+          state = previousState;
+          if (clearedRepository) {
+            try {
+              await _repository.save(previousState);
+            } catch (restoreError) {
+              debugPrint(
+                'Could not restore local wallet after failed reset: ${restoreError.runtimeType}',
+              );
+            }
+          }
+          await _restoreLedgerPrefFlags(
+            prefs,
+            previousLastOwnerId: previousLastOwnerId,
+            previousUnsynced: previousUnsynced,
+            previousModifiedAt: previousModifiedAt,
+          );
+        }
+        rethrow;
       }
-      if (!await prefs.remove('last_local_modified_at')) {
-        throw StateError('Could not clear local modified timestamp.');
-      }
-      _checkSession();
-      _setLoadState(const LedgerLoadState.ready(hasPersistedLedger: false));
     } catch (error) {
       if (error is! StaleLedgerSessionException) {
-        _activeUser = previousActiveUser;
-        state = previousState;
-        if (clearedRepository) {
-          try {
-            await _repository.save(previousState);
-          } catch (restoreError) {
-            debugPrint(
-              'Could not restore local wallet after failed reset: ${restoreError.runtimeType}',
-            );
-          }
+        try {
+          await _publishCaptureConfiguration();
+        } catch (captureError) {
+          debugPrint(
+            'Could not restore capture config after failed reset: $captureError',
+          );
         }
-        if (previousLastOwnerId == null) {
-          await prefs.remove(_lastActiveUserIdKey);
-        } else {
-          await prefs.setString(_lastActiveUserIdKey, previousLastOwnerId);
-        }
-        if (previousUnsynced == null) {
-          await prefs.remove('has_unsynced_changes');
-        } else {
-          await prefs.setBool('has_unsynced_changes', previousUnsynced);
-        }
-        if (previousModifiedAt == null) {
-          await prefs.remove('last_local_modified_at');
-        } else {
-          await prefs.setString('last_local_modified_at', previousModifiedAt);
-        }
+        _syncSpoolPolling();
       }
       rethrow;
     }
@@ -2268,14 +2389,17 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (_hasSyncablePreferencesChange(before, preferences)) {
       final prefs = await SharedPreferences.getInstance();
       _checkSession();
-      if (!await prefs.setBool('has_unsynced_changes', true) ||
-          !await prefs.setString(
-            'last_local_modified_at',
-            DateTime.now().toUtc().toIso8601String(),
-          )) {
-        throw StateError('Could not record the preference edit.');
+      final alreadyDirty = prefs.getBool('has_unsynced_changes') == true;
+      if (!alreadyDirty || _prefsSaveTimer == null) {
+        if (!await prefs.setBool('has_unsynced_changes', true) ||
+            !await prefs.setString(
+              'last_local_modified_at',
+              DateTime.now().toUtc().toIso8601String(),
+            )) {
+          throw StateError('Could not record the preference edit.');
+        }
+        _checkSession();
       }
-      _checkSession();
     }
     state = state.copyWith(
       localRevision: state.localRevision + 1,
@@ -2515,8 +2639,15 @@ class LedgerController extends StateNotifier<LedgerState> {
           sourceAccount.currency.toUpperCase()) {
         counterAmount = amount;
       } else {
+        final lookupState = existing == null
+            ? state
+            : state.copyWith(
+                transactions: state.transactions
+                    .where((t) => t.id != existing.id)
+                    .toList(),
+              );
         final converted = convertMoneyForDisplay(
-          state,
+          lookupState,
           amount,
           counterAccount.currency,
         );
@@ -2526,7 +2657,8 @@ class LedgerController extends StateNotifier<LedgerState> {
         } else if (existing?.counterAmount != null &&
             existing!.counterAmount!.currency.toUpperCase() ==
                 counterAccount.currency.toUpperCase() &&
-            existing.counterAmount!.amountMinor > 0) {
+            existing.counterAmount!.amountMinor > 0 &&
+            existing.amount.amountMinor == effectiveAmountMinor) {
           counterAmount = existing.counterAmount;
         } else {
           throw StateError(
@@ -3040,7 +3172,40 @@ class LedgerController extends StateNotifier<LedgerState> {
     final existing = accountById(state, id);
     final isCash = type == 'cash';
     final resolvedOpeningBalances = isCash
-        ? (openingBalances ?? existing?.openingBalances ?? const [])
+        ? (openingBalances ??
+              (openingBalanceMinor != null &&
+                      existing != null &&
+                      existing.openingBalances.isNotEmpty
+                  ? (() {
+                      final targetCode =
+                          (currency.isNotEmpty ? currency : existing.currency)
+                              .toUpperCase();
+                      var replaced = false;
+                      final nextList = [
+                        for (final entry in existing.openingBalances)
+                          if (entry.currency.toUpperCase() == targetCode &&
+                              !replaced)
+                            (() {
+                              replaced = true;
+                              return Money(
+                                amountMinor: openingBalanceMinor,
+                                currency: entry.currency,
+                              );
+                            })()
+                          else
+                            entry,
+                      ];
+                      if (!replaced) {
+                        nextList.add(
+                          Money(
+                            amountMinor: openingBalanceMinor,
+                            currency: targetCode,
+                          ),
+                        );
+                      }
+                      return nextList;
+                    })()
+                  : (existing?.openingBalances ?? const [])))
         : const <Money>[];
     final effectiveCurrency = isCash
         ? (resolvedOpeningBalances.isNotEmpty
@@ -3325,10 +3490,9 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     if (isUsed) {
       // Mark as deleted so it is completely removed from all active and archived
-      // account screens, but retain its historical snapshot (isDeleted = true, isArchived = true)
-      // so older posted transactions keep their full account context and names.
-      // Its history can no longer be edited, so it always stays in totals,
-      // reports and net worth even if it was excluded before deletion.
+      // account screens and excluded from active totals, while retaining its
+      // historical snapshot (isDeleted = true, isArchived = true) so older
+      // posted transactions keep their full account context and names.
       final accounts = [
         for (final account in state.accounts)
           account.id == id
@@ -3993,10 +4157,15 @@ class LedgerController extends StateNotifier<LedgerState> {
     if (candidate.parsedAmount == null) {
       throw StateError('Candidate has no parsed amount to post.');
     }
+    final requestedAccount = accountById(state, candidate.suggestedAccountId);
     final account =
-        accountById(state, candidate.suggestedAccountId) ??
-        state.accounts.where((account) => !account.isArchived).firstOrNull ??
-        (state.accounts.isEmpty ? null : state.accounts.first);
+        (requestedAccount != null && !requestedAccount.isDeleted
+            ? requestedAccount
+            : null) ??
+        state.accounts
+            .where((account) => !account.isDeleted && !account.isArchived)
+            .firstOrNull ??
+        state.accounts.where((account) => !account.isDeleted).firstOrNull;
     if (account == null) {
       throw StateError('Create an account before confirming captures.');
     }
@@ -4044,7 +4213,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         throw StateError('Source and destination accounts must be different.');
       }
       final counterAccount = accountById(state, transferCounterAccountId);
-      if (counterAccount == null) {
+      if (counterAccount == null || counterAccount.isDeleted) {
         throw StateError('Destination account no longer exists.');
       }
       final counterCurrency = counterAccount.currency.toUpperCase();
@@ -4576,29 +4745,31 @@ class LedgerController extends StateNotifier<LedgerState> {
     final actualReceivedAt = (rawTxDate ?? receivedAt ?? DateTime.now())
         .toLocal();
 
-    for (final pattern in state.preferences.smsBlockPatterns) {
-      if (pattern.trim().isEmpty) continue;
-      try {
-        final regex = RegExp(pattern, caseSensitive: false);
-        if (regex.hasMatch(rawText)) {
-          return CaptureImportResult(
-            source: source,
-            status: CaptureImportStatus.ignored,
-            reason: CaptureBlockReason.blockedPattern,
-            receivedAt: actualReceivedAt,
-            parsed: ParsedTransactionMessage(
-              rawText: '',
-              ignored: true,
-              sender: sender,
-              packageName: packageName,
-              appName: appName,
-            ),
-            nativeAccepted: nativeAccepted,
-            notificationShown: notificationShown,
-          );
+    if (source == 'sms') {
+      for (final pattern in state.preferences.smsBlockPatterns) {
+        if (pattern.trim().isEmpty) continue;
+        try {
+          final regex = RegExp(pattern, caseSensitive: false);
+          if (regex.hasMatch(rawText)) {
+            return CaptureImportResult(
+              source: source,
+              status: CaptureImportStatus.ignored,
+              reason: CaptureBlockReason.blockedPattern,
+              receivedAt: actualReceivedAt,
+              parsed: ParsedTransactionMessage(
+                rawText: '',
+                ignored: true,
+                sender: sender,
+                packageName: packageName,
+                appName: appName,
+              ),
+              nativeAccepted: nativeAccepted,
+              notificationShown: notificationShown,
+            );
+          }
+        } catch (_) {
+          // Ignore invalid regex patterns
         }
-      } catch (_) {
-        // Ignore invalid regex patterns
       }
     }
 
@@ -5186,7 +5357,9 @@ class LedgerController extends StateNotifier<LedgerState> {
   /// Auto-archives loan accounts whose current balance has reached
   /// zero (fully paid off) and pauses their associated scheduled EMIs.
   LedgerState _applyAutoArchiveForPaidOffLoans(LedgerState next) {
-    if (!next.accounts.any((a) => !a.isArchived && a.type == 'loan')) {
+    if (!next.accounts.any(
+      (a) => !a.isArchived && !a.isDeleted && a.type == 'loan',
+    )) {
       return next;
     }
     final accounts = [...next.accounts];
@@ -5195,7 +5368,7 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     for (int i = 0; i < accounts.length; i++) {
       final account = accounts[i];
-      if (account.isArchived) continue;
+      if (account.isArchived || account.isDeleted) continue;
       if (account.type != 'loan') continue;
 
       // Only auto-archive loans that had a principal or initial negative balance
@@ -5326,25 +5499,48 @@ class LedgerController extends StateNotifier<LedgerState> {
     // (Dart only switches tasks at `await`/microtask boundaries), any other
     // callback can only ever observe both together, never the flag stale
     // and `state` already updated.
+    SharedPreferences? unsyncedPrefs;
+    bool? previousUnsynced;
+    String? previousModifiedAt;
+    String? previousOwnerId;
+    var mutatedUnsyncedPrefs = false;
     if (!_isRestoring && markUnsynced) {
       final prefs = await SharedPreferences.getInstance();
       _checkSession();
-      if (!await prefs.setBool('has_unsynced_changes', true)) {
-        throw StateError('Could not mark the wallet unsynced.');
-      }
-      _checkSession();
-      if (!await prefs.setString(
-        'last_local_modified_at',
-        DateTime.now().toUtc().toIso8601String(),
-      )) {
-        throw StateError('Could not record the wallet edit.');
-      }
-      _checkSession();
-      if (active != null && active.isAuthenticated) {
-        if (!await prefs.setString(_lastActiveUserIdKey, active.userId)) {
-          throw StateError('Could not persist wallet ownership.');
+      unsyncedPrefs = prefs;
+      previousUnsynced = prefs.getBool('has_unsynced_changes');
+      previousModifiedAt = prefs.getString('last_local_modified_at');
+      previousOwnerId = prefs.getString(_lastActiveUserIdKey);
+      mutatedUnsyncedPrefs = true;
+      try {
+        if (!await prefs.setBool('has_unsynced_changes', true)) {
+          throw StateError('Could not mark the wallet unsynced.');
         }
         _checkSession();
+        if (!await prefs.setString(
+          'last_local_modified_at',
+          DateTime.now().toUtc().toIso8601String(),
+        )) {
+          throw StateError('Could not record the wallet edit.');
+        }
+        _checkSession();
+        if (active != null && active.isAuthenticated) {
+          if (!await prefs.setString(_lastActiveUserIdKey, active.userId)) {
+            throw StateError('Could not persist wallet ownership.');
+          }
+          _checkSession();
+        }
+      } catch (error) {
+        if (error is! StaleLedgerSessionException) {
+          await _restoreLedgerPrefFlags(
+            prefs,
+            restoreOwnerId: active != null && active.isAuthenticated,
+            previousLastOwnerId: previousOwnerId,
+            previousUnsynced: previousUnsynced,
+            previousModifiedAt: previousModifiedAt,
+          );
+        }
+        rethrow;
       }
     }
 
@@ -5356,14 +5552,34 @@ class LedgerController extends StateNotifier<LedgerState> {
       nextPrefs,
     );
 
+    final previousState = state;
+    if (!publishAfterSave) {
+      // Publish optimistically so UI guards and follow-up reads see the update
+      // immediately; roll back below if persisting fails (never leave ghosts).
+      state = normalized;
+    }
+    try {
+      await _repository.save(normalized);
+      _checkSession();
+    } catch (error) {
+      if (!publishAfterSave && mounted && identical(state, normalized)) {
+        state = previousState;
+      }
+      if (mutatedUnsyncedPrefs &&
+          unsyncedPrefs != null &&
+          error is! StaleLedgerSessionException) {
+        await _restoreLedgerPrefFlags(
+          unsyncedPrefs,
+          restoreOwnerId: active != null && active.isAuthenticated,
+          previousLastOwnerId: previousOwnerId,
+          previousUnsynced: previousUnsynced,
+          previousModifiedAt: previousModifiedAt,
+        );
+      }
+      rethrow;
+    }
     if (publishAfterSave) {
-      await _repository.save(normalized);
-      _checkSession();
       state = normalized;
-    } else {
-      state = normalized;
-      await _repository.save(normalized);
-      _checkSession();
     }
 
     if (capturePrefsChanged) {
@@ -5460,6 +5676,15 @@ class LedgerController extends StateNotifier<LedgerState> {
         ledger,
         suffix: suffix,
       );
+    } on FileSystemException catch (e) {
+      if (e.osError?.errorCode == 13) {
+        debugPrint(
+          'Auto backup denied storage permission (EACCES): ${e.osError?.message}',
+        );
+      } else {
+        debugPrint('Auto backup filesystem error: ${e.osError?.errorCode} $e');
+      }
+      rethrow;
     } catch (e) {
       debugPrint('Auto backup failed: $e');
       rethrow;
@@ -5543,7 +5768,11 @@ class LedgerController extends StateNotifier<LedgerState> {
     try {
       final docsDir = await getOneWalletDocumentsDirectory();
       dirs.add(docsDir.path);
-    } catch (_) {}
+    } catch (error) {
+      debugPrint(
+        'Could not resolve 1Wallet documents dir: ${error.runtimeType}',
+      );
+    }
 
     try {
       final docsFuture = getApplicationDocumentsDirectory();
@@ -5560,7 +5789,9 @@ class LedgerController extends StateNotifier<LedgerState> {
           dirs.add(androidDoc);
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Could not resolve app documents dir: ${error.runtimeType}');
+    }
 
     // Legacy migration fallback: check old app support directory if no file found in Documents
     try {
@@ -5688,7 +5919,11 @@ class LedgerController extends StateNotifier<LedgerState> {
             }
           }
         }
-      } catch (_) {}
+      } catch (error) {
+        debugPrint(
+          'Skipping unreadable auto-backup candidate: ${error.runtimeType}',
+        );
+      }
     }
     return bestFile;
   }
@@ -5754,11 +5989,26 @@ class LedgerController extends StateNotifier<LedgerState> {
               debugPrint('Backup file not readable, skipping ${file.path}: $e');
               continue;
             }
-            final decoded = await decodeBackup(
-              content,
-              targetUserId: user?.userId ?? 'local-user',
-              allowLegacy: true,
-            );
+            LedgerState decoded;
+            try {
+              decoded = await decodeBackup(
+                content,
+                targetUserId: user?.userId ?? 'local-user',
+                allowLegacy: true,
+              );
+            } catch (e) {
+              debugPrint(
+                'Corrupt/undecryptable backup file ${file.path}: ${e.runtimeType}',
+              );
+              if (candidate.isLegacyUnsuffixed) {
+                // Skip undecryptable legacy/other-owner backups rather than
+                // permanently blocking purge or deleting another user's copy.
+                continue;
+              }
+              // User-suffixed backups belong to this authenticated user; fall
+              // through to remove the corrupt file so deletion can finish.
+              decoded = emptyLedgerState(userId: user?.userId ?? 'local-user');
+            }
             final backupOwner = decoded.userId.trim();
             final isLocalBackup =
                 backupOwner.isEmpty || backupOwner == 'local-user';
@@ -5811,8 +6061,10 @@ bool hasWalletUserData(LedgerState ledger) {
 
 bool _hasWalletData(LedgerState ledger) => hasWalletUserData(ledger);
 
+const _idUuid = Uuid();
+
 String _newId(String prefix) {
-  return '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  return '$prefix-${_idUuid.v4()}';
 }
 
 String? _blankToNull(String? value) {

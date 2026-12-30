@@ -124,14 +124,14 @@ export function transactionDisplayMeta(t: TransactionRecord): {
   color: string;
 } {
   if (INCOME_TYPES.has(t.type)) {
-    return { sign: '+', tone: 'income', color: '#8ED99F' };
+    return { sign: '+', tone: 'income', color: 'var(--positive, #8ED99F)' };
   }
   if (EXPENSE_TYPES.has(t.type)) {
-    return { sign: '-', tone: 'expense', color: '#FFB4AB' };
+    return { sign: '-', tone: 'expense', color: 'var(--negative, #FFB4AB)' };
   }
   if (t.type === 'adjustment') {
-    if (t.amount.amountMinor > 0) return { sign: '+', tone: 'income', color: '#8ED99F' };
-    if (t.amount.amountMinor < 0) return { sign: '-', tone: 'expense', color: '#FFB4AB' };
+    if (t.amount.amountMinor > 0) return { sign: '+', tone: 'income', color: 'var(--positive, #8ED99F)' };
+    if (t.amount.amountMinor < 0) return { sign: '-', tone: 'expense', color: 'var(--negative, #FFB4AB)' };
     return { sign: '', tone: 'neutral', color: 'var(--text-main)' };
   }
   return { sign: '', tone: 'neutral', color: 'var(--text-muted)' };
@@ -201,7 +201,7 @@ export function cashCurrencyBalancesForAccount(
   ]);
   for (const t of transactions) {
     if (INACTIVE_STATUSES.has(t.status)) continue;
-    if (TRANSFER_TYPES.has(t.type) && t.counterAccountId === account.id) {
+    if (COUNTER_ACCOUNT_TYPES.has(t.type) && t.counterAccountId === account.id) {
       held.add((t.counterAmount ?? t.amount).currency.toUpperCase());
     }
   }
@@ -223,9 +223,7 @@ export function cashCurrencyBalancesForAccount(
     if (t.accountId === account.id) {
       const sourceMoney = cashSourceTransactionMoney(t, held);
       if (INCOME_TYPES.has(t.type) || t.type === 'adjustment') {
-        const direction =
-          t.type === 'adjustment' && t.amount.amountMinor < 0 ? -1 : 1;
-        add({ ...sourceMoney, amountMinor: Math.abs(sourceMoney.amountMinor) }, direction);
+        add(sourceMoney, 1);
       } else if (
         EXPENSE_TYPES.has(t.type) ||
         TRANSFER_TYPES.has(t.type) ||
@@ -234,7 +232,7 @@ export function cashCurrencyBalancesForAccount(
         add({ amountMinor: Math.abs(sourceMoney.amountMinor), currency: sourceMoney.currency }, -1);
       }
     }
-    if (TRANSFER_TYPES.has(t.type) && t.counterAccountId === account.id) {
+    if (COUNTER_ACCOUNT_TYPES.has(t.type) && t.counterAccountId === account.id) {
       const dest = t.counterAmount ?? t.amount;
       add({ amountMinor: Math.abs(dest.amountMinor), currency: dest.currency }, 1);
     }
@@ -295,16 +293,34 @@ export function accountBalanceMap(
 
     const source = balances.get(t.accountId);
     if (source) {
-      balances.set(t.accountId, { ...source, amountMinor: source.amountMinor + sourceDelta(t) });
+      const rawDelta = sourceDelta(t);
+      const srcCurr = t.amount.currency.toUpperCase();
+      const targetCurr = source.currency.toUpperCase();
+      const converted =
+        srcCurr === targetCurr
+          ? rawDelta
+          : convertMinor(rawDelta, srcCurr, targetCurr, exchangeRates, baseCurrency);
+      if (converted !== null) {
+        balances.set(t.accountId, { ...source, amountMinor: source.amountMinor + converted });
+      }
     }
 
     if (t.counterAccountId) {
       const counter = balances.get(t.counterAccountId);
       if (counter) {
-        balances.set(t.counterAccountId, {
-          ...counter,
-          amountMinor: counter.amountMinor + counterDelta(t),
-        });
+        const rawCounterDelta = counterDelta(t);
+        const dstCurr = (t.counterAmount ?? t.amount).currency.toUpperCase();
+        const targetCurr = counter.currency.toUpperCase();
+        const converted =
+          dstCurr === targetCurr
+            ? rawCounterDelta
+            : convertMinor(rawCounterDelta, dstCurr, targetCurr, exchangeRates, baseCurrency);
+        if (converted !== null) {
+          balances.set(t.counterAccountId, {
+            ...counter,
+            amountMinor: counter.amountMinor + converted,
+          });
+        }
       }
     }
   }
@@ -467,14 +483,14 @@ export function isPastLoan(
 ): boolean {
   if (loan.isArchived || loan.isDeleted) return true;
   const remaining = accountBalance(balances, loan).amountMinor;
+  const principalMinor = Math.abs(
+    loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,
+  );
   if (loan.loanDetails?.loanKind === 'lent') {
-    return remaining <= 0;
+    return remaining <= 0 && principalMinor > 0;
   }
-  if (remaining >= 0) {
-    const principalMinor = Math.abs(
-      loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,
-    );
-    if (principalMinor > 0) return true;
+  if (remaining >= 0 && principalMinor > 0) {
+    return true;
   }
   return false;
 }

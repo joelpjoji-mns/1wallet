@@ -47,24 +47,101 @@ object CaptureNotificationHelper {
     )
 
     private val BALANCE_AND_LIMIT_CLAUSE_REGEX = Regex(
-        "(?:avl\\.?\\s*bal(?:ance)?|available\\s+bal(?:ance)?|new\\s+bal(?:ance)?|curr(?:ent)?\\s+bal(?:ance)?|closing\\s+bal(?:ance)?|total\\s+bal(?:ance)?|bal(?:ance)?|available\\s+limit|credit\\s+limit|limit\\s+left)\\s*(?:is|:)?\\s*(?:INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|JPY|¥|CHF|₣|CNY)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*",
+        "(?:avl\\.?\\s*bal(?:ance)?|available\\s+bal(?:ance)?|new\\s+bal(?:ance)?|curr(?:ent)?\\s+bal(?:ance)?|closing\\s+bal(?:ance)?|total\\s+bal(?:ance)?|bal(?:ance)?|available\\s+limit|credit\\s+limit|limit\\s+left)\\s*(?:is|:)?\\s*(?:INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*",
         RegexOption.IGNORE_CASE,
     )
 
     private val AMOUNT_PATTERNS = listOf(
         Regex(
-            "(?:Amt|Amount|Sum|Value|INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|JPY|¥|CHF|₣|CNY)[:\\s]*([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)",
+            "(?:Amt|Amount|Sum|Value|INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)[:\\s]*([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)",
             RegexOption.IGNORE_CASE,
         ),
         Regex(
-            "([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\\s*(?:INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|JPY|¥|CHF|₣|CNY)",
+            "([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)\\s*(?:INR|\\bRs\\.?|₹|USD|\\\$|GBP|£|AED|EUR|€|AUD|A\\\$|CAD|C\\\$|SGD|S\\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD)",
             RegexOption.IGNORE_CASE,
         ),
         Regex(
-            "(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\\D+([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)",
+            "(?:debited|credited|spent|paid|received|withdrawn|purchase(?:d)?|sent|charge of|Refund of|fee of|deducted|remitted|txn of|transfer of)\\D{1,24}?([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)",
             RegexOption.IGNORE_CASE,
         ),
     )
+
+    private val BILL_STATEMENT_IGNORES = listOf(
+        "bill generated", "statement generated", "bill is generated", "statement is generated",
+        "bill has been generated", "statement has been generated", "bill has generated",
+        "statement has generated", "statement ready", "bill ready", "bill is ready",
+        "statement is ready", "total amount due", "minimum amount due", "total due",
+        "total amt due", "min amount due", "payment due date",
+        "min due", "payment due", "bill due", "amount due", "e-statement", "e-bill"
+    )
+
+    private val DIAGNOSTICS_LOCK = Any()
+
+    fun findBillStatementMatch(lowerText: String): String? {
+        return findMatchingWord(lowerText, BILL_STATEMENT_IGNORES)
+            ?: if (
+                findMatchingWord(lowerText, listOf("statement")) != null &&
+                findMatchingWord(lowerText, listOf("balance")) != null
+            ) {
+                "statement balance"
+            } else {
+                null
+            }
+    }
+
+    fun appendDiagnostic(
+        context: Context,
+        source: String,
+        stage: String,
+        decision: String,
+        reason: String? = null,
+        rawText: String? = null,
+        amount: String? = null,
+        matchedTriggerWord: String? = null,
+        matchedIgnoreWord: String? = null,
+        notificationShown: Boolean = false,
+        nativeAccepted: Boolean = false,
+    ) {
+        synchronized(DIAGNOSTICS_LOCK) {
+            try {
+                val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val owner = CaptureQueue.owner(context) ?: "unassigned"
+                val key = "flutter.one_wallet_flutter.capture_diagnostics.$owner"
+                val existingRaw = try { prefs.getString(key, "") ?: "" } catch (_: Exception) { "" }
+                val existing = if (existingRaw.isNotEmpty()) {
+                    try { org.json.JSONArray(existingRaw) } catch (_: Exception) { org.json.JSONArray() }
+                } else {
+                    org.json.JSONArray()
+                }
+                val payload = org.json.JSONObject()
+                payload.put("id", "native-${java.util.UUID.randomUUID()}")
+                payload.put(
+                    "timestamp",
+                    java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }.format(java.util.Date()),
+                )
+                payload.put("source", source)
+                payload.put("stage", stage)
+                payload.put("decision", decision)
+                if (reason != null) payload.put("reason", reason)
+                if (rawText != null) payload.put("rawText", rawText)
+                if (amount != null) payload.put("nativeMatchedAmount", amount)
+                if (matchedTriggerWord != null) payload.put("matchedTriggerWord", matchedTriggerWord)
+                if (matchedIgnoreWord != null) payload.put("matchedIgnoreWord", matchedIgnoreWord)
+                payload.put("notificationShown", notificationShown)
+                payload.put("nativeAccepted", nativeAccepted)
+
+                val next = org.json.JSONArray()
+                next.put(payload.toString())
+                val keep = kotlin.math.min(existing.length(), 149)
+                for (i in 0 until keep) next.put(existing.get(i))
+                prefs.edit().putString(key, next.toString()).commit()
+            } catch (e: Exception) {
+                android.util.Log.w("1WalletCapture", "Diagnostic write failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
 
     private val LAST4_PATTERNS = listOf(
         Regex("(?:card|acct|account|a/c|ac|ending|ending in|ending with)[^\\d]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
@@ -75,14 +152,26 @@ object CaptureNotificationHelper {
 
     fun extractAmount(rawText: String): String? {
         val sanitized = BALANCE_AND_LIMIT_CLAUSE_REGEX.replace(rawText, " ")
+        val fullHint = CaptureNotificationTracker.currencyHint(sanitized)
         for (pattern in AMOUNT_PATTERNS) {
             val match = pattern.find(sanitized) ?: continue
             val value = match.value.trim()
-            val normalized = CaptureNotificationTracker.normalizeAmount(value) ?: continue
-            val minorDigits = CaptureNotificationTracker.minorUnitsForRaw(value)
+            val valueHint = CaptureNotificationTracker.currencyHint(value)
+            val currencyHint = if (fullHint == "CNY" && valueHint == "JPY") {
+                "CNY"
+            } else {
+                valueHint ?: fullHint
+            }
+            val candidate = if (currencyHint != null && valueHint != currencyHint) {
+                "$currencyHint $value"
+            } else {
+                value
+            }
+            val normalized = CaptureNotificationTracker.normalizeAmount(candidate) ?: continue
+            val minorDigits = CaptureNotificationTracker.minorUnitsForRaw(currencyHint ?: value)
             val scale = if (minorDigits == 0) 100L else Math.pow(10.0, minorDigits.toDouble()).toLong()
             if (normalized > 0L && normalized < 10_000_000L * scale) {
-                return value
+                return candidate
             }
         }
         return null

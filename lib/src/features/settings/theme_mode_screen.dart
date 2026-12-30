@@ -533,9 +533,9 @@ class ThemeLivePreview extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.add_rounded,
-                    color: Colors.white,
+                    color: scheme.onPrimary,
                     size: 24,
                   ),
                 ),

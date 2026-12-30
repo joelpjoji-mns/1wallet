@@ -74,7 +74,9 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
       await ref
           .read(sharedPreferencesProvider)
           .setBool(kBatteryOptimizationPromptShownKey, true);
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Could not persist battery prompt flag: ${error.runtimeType}');
+    }
     final opened = await openAndroidBatteryOptimizationSettings();
     if (!opened && mounted) {
       await showAppConfirmDialog(
@@ -158,7 +160,11 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
           await ref
               .read(sharedPreferencesProvider)
               .setBool(kBatteryOptimizationPromptShownKey, true);
-        } catch (_) {}
+        } catch (error) {
+          debugPrint(
+            'Could not persist battery prompt flag: ${error.runtimeType}',
+          );
+        }
       }
       await ref
           .read(permissionSetupControllerProvider.notifier)

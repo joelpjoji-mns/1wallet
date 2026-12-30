@@ -30,7 +30,44 @@ String encodeLedgerArchive(
   });
 }
 
+const maximumArchiveJsonNestingDepth = 64;
+
+void ensureSupportedJsonNestingDepth(
+  String source, {
+  int maxDepth = maximumArchiveJsonNestingDepth,
+}) {
+  var depth = 0;
+  var inString = false;
+  var escaped = false;
+  for (var i = 0; i < source.length; i++) {
+    final code = source.codeUnitAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (code == 0x5C /* \ */ ) {
+        escaped = true;
+      } else if (code == 0x22 /* " */ ) {
+        inString = false;
+      }
+      continue;
+    }
+    if (code == 0x22 /* " */ ) {
+      inString = true;
+    } else if (code == 0x7B /* { */ || code == 0x5B /* [ */ ) {
+      depth++;
+      if (depth > maxDepth) {
+        throw const FormatException(
+          'Backup JSON nesting exceeds the supported depth.',
+        );
+      }
+    } else if (code == 0x7D /* } */ || code == 0x5D /* ] */ ) {
+      if (depth > 0) depth--;
+    }
+  }
+}
+
 LedgerState decodeLedgerArchive(String source) {
+  ensureSupportedJsonNestingDepth(source);
   final decoded = jsonDecode(source);
   if (decoded is! Map<String, dynamic>) {
     throw const FormatException('Archive root must be a JSON object.');
@@ -56,6 +93,7 @@ LedgerState decodeLedgerArchive(String source) {
   if (checksum is! String || checksum != fnv1a32Hex(payload)) {
     throw const FormatException('Archive checksum mismatch.');
   }
+  ensureSupportedJsonNestingDepth(payload);
   return decodeLedgerState(payload);
 }
 

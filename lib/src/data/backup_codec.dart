@@ -90,6 +90,7 @@ Future<LedgerState> _rewrapFields(
             context: versioned
                 ? SecureKeyStore.fieldContext(account.id, entry.key)
                 : null,
+            allowLegacyMigration: !versioned,
           );
         } catch (error) {
           debugPrint('Secure field kept during export: ${error.runtimeType}');
@@ -167,6 +168,7 @@ Future<LedgerState> decodeBackup(
       explicitLocalTarget: adoptAsLocalOwner,
     );
   }
+  ensureSupportedJsonNestingDepth(source);
   final envelope = await compute(jsonDecode, source);
   if (envelope is! Map<String, dynamic> || envelope['format'] != _format) {
     if (!allowLegacy) {
@@ -286,6 +288,7 @@ Future<LedgerState> rekeyLedgerForOwner(
           entry.value,
           userId: versioned ? ledger.userId : null,
           context: versioned ? context : null,
+          allowLegacyMigration: !versioned,
         );
         next[entry.key] = await SecureKeyStore.encrypt(
           plain,

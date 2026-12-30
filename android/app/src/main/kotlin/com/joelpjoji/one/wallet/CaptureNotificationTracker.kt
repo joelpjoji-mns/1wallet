@@ -54,7 +54,9 @@ object CaptureNotificationTracker {
                     recentNotifications.add(NotificationRecord(amt, dir, l4, ts))
                 }
             }
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Failed to hydrate notification tracker: ${error.javaClass.simpleName}")
+        }
     }
 
     @Synchronized
@@ -150,6 +152,16 @@ object CaptureNotificationTracker {
     }
 
     internal fun minorUnitsForRaw(raw: String): Int = detectMinorUnits(raw)
+
+    internal fun currencyHint(raw: String): String? {
+        val three = THREE_DECIMAL_CURRENCY_REGEX.find(raw)
+        if (three != null) return three.value.uppercase(java.util.Locale.ROOT)
+        if (CNY_REGEX.containsMatchIn(raw)) return "CNY"
+        val zero = ZERO_DECIMAL_CURRENCY_REGEX.find(raw)
+        if (zero != null) return zero.value.uppercase(java.util.Locale.ROOT)
+        if (raw.contains("¥")) return "JPY"
+        return null
+    }
 
     private fun detectMinorUnits(raw: String): Int = when {
         THREE_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) -> 3
@@ -248,6 +260,8 @@ object CaptureNotificationTracker {
                 array.put(obj)
             }
             prefs.edit().putString(KEY_RECENT_NOTIFICATIONS, array.toString()).apply()
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Failed to persist notification tracker: ${error.javaClass.simpleName}")
+        }
     }
 }

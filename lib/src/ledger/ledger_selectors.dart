@@ -170,18 +170,40 @@ Map<String, Money> accountBalanceMap(LedgerState state) {
 
     final sourceBalance = balances[transaction.accountId];
     if (sourceBalance != null) {
-      balances[transaction.accountId] = sourceBalance.copyWith(
-        amountMinor: sourceBalance.amountMinor + sourceDelta(transaction),
+      final deltaMoney = Money(
+        amountMinor: sourceDelta(transaction),
+        currency: transaction.amount.currency,
       );
+      final converted =
+          deltaMoney.currency.toUpperCase() ==
+              sourceBalance.currency.toUpperCase()
+          ? deltaMoney
+          : tryConvertMoney(state, deltaMoney, sourceBalance.currency);
+      if (converted != null) {
+        balances[transaction.accountId] = sourceBalance.copyWith(
+          amountMinor: sourceBalance.amountMinor + converted.amountMinor,
+        );
+      }
     }
 
     final counterAccountId = transaction.counterAccountId;
     if (counterAccountId != null) {
       final counterBalance = balances[counterAccountId];
       if (counterBalance != null) {
-        balances[counterAccountId] = counterBalance.copyWith(
-          amountMinor: counterBalance.amountMinor + counterDelta(transaction),
+        final counterMoney = Money(
+          amountMinor: counterDelta(transaction),
+          currency: (transaction.counterAmount ?? transaction.amount).currency,
         );
+        final converted =
+            counterMoney.currency.toUpperCase() ==
+                counterBalance.currency.toUpperCase()
+            ? counterMoney
+            : tryConvertMoney(state, counterMoney, counterBalance.currency);
+        if (converted != null) {
+          balances[counterAccountId] = counterBalance.copyWith(
+            amountMinor: counterBalance.amountMinor + converted.amountMinor,
+          );
+        }
       }
     }
   }
@@ -237,10 +259,26 @@ Money accountBalance(LedgerState state, Account account) {
       continue;
     }
     if (transaction.accountId == account.id) {
-      amountMinor += sourceDelta(transaction);
+      final deltaMoney = Money(
+        amountMinor: sourceDelta(transaction),
+        currency: transaction.amount.currency,
+      );
+      final converted =
+          deltaMoney.currency.toUpperCase() == account.currency.toUpperCase()
+          ? deltaMoney
+          : tryConvertMoney(state, deltaMoney, account.currency);
+      if (converted != null) amountMinor += converted.amountMinor;
     }
     if (transaction.counterAccountId == account.id) {
-      amountMinor += counterDelta(transaction);
+      final counterMoney = Money(
+        amountMinor: counterDelta(transaction),
+        currency: (transaction.counterAmount ?? transaction.amount).currency,
+      );
+      final converted =
+          counterMoney.currency.toUpperCase() == account.currency.toUpperCase()
+          ? counterMoney
+          : tryConvertMoney(state, counterMoney, account.currency);
+      if (converted != null) amountMinor += converted.amountMinor;
     }
   }
   return Money(amountMinor: amountMinor, currency: account.currency);
@@ -290,7 +328,9 @@ Set<String> cashHeldCurrenciesForAccount(LedgerState state, Account account) {
         transaction.status == 'finished') {
       continue;
     }
-    if (transferTypes.contains(transaction.type) &&
+    if ((transferTypes.contains(transaction.type) ||
+            transaction.type == cardPaymentType ||
+            transaction.type == 'loan_repayment') &&
         transaction.counterAccountId == account.id) {
       held.add(
         cashDestinationTransferMoney(
@@ -340,29 +380,30 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
     }
 
     if (transaction.accountId == account.id) {
-      int direction = 0;
       if (incomeTypes.contains(transaction.type) ||
           transaction.type == 'adjustment') {
-        direction =
-            transaction.type == 'adjustment' &&
-                transaction.amount.amountMinor < 0
-            ? -1
-            : 1;
-      } else if (debitsSourceAccount(transaction.type)) {
-        direction = -1;
-      }
-      if (direction != 0) {
         addMoney(
           cashSourceTransactionMoney(
             transaction,
             heldCurrencies: heldCurrencies,
           ),
-          direction,
+          1,
+          preserveSign: true,
+        );
+      } else if (debitsSourceAccount(transaction.type)) {
+        addMoney(
+          cashSourceTransactionMoney(
+            transaction,
+            heldCurrencies: heldCurrencies,
+          ),
+          -1,
         );
       }
     }
 
-    if (transferTypes.contains(transaction.type) &&
+    if ((transferTypes.contains(transaction.type) ||
+            transaction.type == cardPaymentType ||
+            transaction.type == 'loan_repayment') &&
         transaction.counterAccountId == account.id) {
       addMoney(cashDestinationTransferMoney(transaction, account), 1);
     }
@@ -1669,7 +1710,15 @@ int loanRepaidMinor(LedgerState state, Account loan) {
         !transferTypes.contains(transaction.type)) {
       continue;
     }
-    total += counterDelta(transaction);
+    final counterMoney = Money(
+      amountMinor: counterDelta(transaction),
+      currency: (transaction.counterAmount ?? transaction.amount).currency,
+    );
+    final converted =
+        counterMoney.currency.toUpperCase() == loan.currency.toUpperCase()
+        ? counterMoney
+        : tryConvertMoney(state, counterMoney, loan.currency);
+    if (converted != null) total += converted.amountMinor;
   }
   return total;
 }

@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object CaptureQueue {
+    internal const val MAX_ENTRIES = 2000
     val executor = Executors.newSingleThreadExecutor()
     private var helper: Store? = null
     internal fun closeForTesting() {
@@ -148,9 +149,40 @@ object CaptureQueue {
                 put("owner", expectedOwner); put("payload", storedPayload.toString())
                 put("state", "pending"); put("created", System.currentTimeMillis())
             })
+            pruneEntriesLocked(db)
             db.setTransactionSuccessful()
             return id
         } finally { db.endTransaction() }
+    }
+
+    private fun pruneEntriesLocked(db: SQLiteDatabase) {
+        val total = db.rawQuery("SELECT COUNT(*) FROM entries", null).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
+        var excess = total - MAX_ENTRIES
+        if (excess <= 0) return
+        val nonPendingIds = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT id FROM entries WHERE state NOT IN ('pending','unassigned') ORDER BY created ASC, id ASC LIMIT ?",
+            arrayOf(excess.toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) nonPendingIds.add(cursor.getString(0))
+        }
+        for (oldId in nonPendingIds) {
+            db.delete("entries", "id=?", arrayOf(oldId))
+        }
+        excess -= nonPendingIds.size
+        if (excess <= 0) return
+        val oldestIds = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT id FROM entries ORDER BY created ASC, id ASC LIMIT ?",
+            arrayOf(excess.toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) oldestIds.add(cursor.getString(0))
+        }
+        for (oldId in oldestIds) {
+            db.delete("entries", "id=?", arrayOf(oldId))
+        }
     }
 
     fun dismiss(context: Context, owner: String, entryId: String, candidateId: String): Boolean {

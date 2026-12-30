@@ -88,13 +88,16 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
         }
       }
       // Save before calling native so an immediate launcher kill leaves prefs consistent.
-      await prefs.setString(kAppIconStorageKey, option.id);
+      if (!await prefs.setString(kAppIconStorageKey, option.id)) {
+        throw StateError('Could not persist the selected app icon.');
+      }
       final applied = await setAndroidAppIconId(option.id, restart: _isAndroid);
       if (!applied) {
-        if (previousStoredId == null) {
-          await prefs.remove(kAppIconStorageKey);
-        } else {
-          await prefs.setString(kAppIconStorageKey, previousStoredId);
+        final restored = previousStoredId == null
+            ? await prefs.remove(kAppIconStorageKey)
+            : await prefs.setString(kAppIconStorageKey, previousStoredId);
+        if (!restored && kDebugMode) {
+          debugPrint('Could not roll back app icon preference.');
         }
         if (!mounted) return;
         setState(() => _selectedId = previousId);

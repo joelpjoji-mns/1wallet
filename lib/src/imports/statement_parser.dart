@@ -242,6 +242,40 @@ const _validCurrencies = {
   'JPY',
   'CHF',
   'NZD',
+  'CNY',
+  'HKD',
+  'KRW',
+  'VND',
+  'TRY',
+  'KWD',
+  'BHD',
+  'OMR',
+  'TND',
+  'IQD',
+  'JOD',
+  'LYD',
+  'SAR',
+  'QAR',
+  'SEK',
+  'NOK',
+  'DKK',
+  'PLN',
+  'CZK',
+  'HUF',
+  'ZAR',
+  'BRL',
+  'MXN',
+  'THB',
+  'MYR',
+  'IDR',
+  'PHP',
+  'PKR',
+  'BDT',
+  'EGP',
+  'ILS',
+  'TWD',
+  'CLP',
+  'ISK',
 };
 
 String detectCurrency(String text, {String fallback = 'INR'}) {
@@ -313,8 +347,8 @@ String? extractStatementPeriod(String text) {
 RegExp _amountRegexForCurrency(String currency, {bool capture = true}) {
   final digits = minorUnitsForCurrency(currency);
   final core = digits == 0
-      ? r'[+\-]?(?:\d{1,3}(?:,\d{2,3})+|\d{2,})'
-      : '[+\\-]?(?:\\d{1,3}(?:,\\d{2,3})*|\\d+)\\.\\d{$digits}';
+      ? r'[+\-]?(?:\d{1,3}(?:[.,]\d{2,3})+|\d{2,})'
+      : '[+\\-]?(?:\\d{1,3}(?:,\\d{2,3})*|\\d+)\\.\\d{$digits}|[+\\-]?(?:\\d{1,3}(?:\\.\\d{3})*|\\d+),\\d{$digits}';
   final body = capture ? '($core)' : core;
   return digits == 0
       ? RegExp('(?<![\\d/\\-.])$body(?![\\d/\\-.])')
@@ -523,6 +557,13 @@ bool _isNoiseOrHeaderLine(String line) {
   return false;
 }
 
+DateTime? _strictCalendarDate(int y, int m, int d) {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  final date = DateTime(y, m, d);
+  if (date.year != y || date.month != m || date.day != d) return null;
+  return date;
+}
+
 DateTime? _parseAnyDate(
   String raw, {
   int? fallbackYear,
@@ -556,8 +597,7 @@ DateTime? _parseAnyDate(
       m = p2;
     }
 
-    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-    return DateTime(y, m, d);
+    return _strictCalendarDate(y, m, d);
   }
 
   final m4 = RegExp(r'^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$')
@@ -567,8 +607,7 @@ DateTime? _parseAnyDate(
     final m = int.tryParse(m4.group(2)!);
     final d = int.tryParse(m4.group(3)!);
     if (y == null || m == null || d == null) return null;
-    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-    return DateTime(y, m, d);
+    return _strictCalendarDate(y, m, d);
   }
 
   final m2 = RegExp(r'^(\d{1,2})[\s\-]([A-Za-z]{3,9})[\s\-](\d{2,4})$')
@@ -580,8 +619,7 @@ DateTime? _parseAnyDate(
     final m = _monthMap[mStr];
     if (d == null || m == null || y == null) return null;
     if (y < 100) y += 2000;
-    if (d < 1 || d > 31) return null;
-    return DateTime(y, m, d);
+    return _strictCalendarDate(y, m, d);
   }
 
   final m3 = RegExp(r'^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{2,4})$')
@@ -593,8 +631,7 @@ DateTime? _parseAnyDate(
     final m = _monthMap[mStr];
     if (d == null || m == null || y == null) return null;
     if (y < 100) y += 2000;
-    if (d < 1 || d > 31) return null;
-    return DateTime(y, m, d);
+    return _strictCalendarDate(y, m, d);
   }
 
   final m5 = RegExp(r'^(\d{1,2})[\s\-]([A-Za-z]{3,9})$').firstMatch(cleaned);
@@ -602,9 +639,9 @@ DateTime? _parseAnyDate(
     final d = int.tryParse(m5.group(1)!);
     final mStr = m5.group(2)!.toLowerCase();
     final m = _monthMap[mStr];
-    if (d == null || m == null || d < 1 || d > 31) return null;
+    if (d == null || m == null) return null;
     final y = fallbackYear ?? DateTime.now().year;
-    return DateTime(y, m, d);
+    return _strictCalendarDate(y, m, d);
   }
 
   return null;

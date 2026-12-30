@@ -1122,7 +1122,12 @@ function cashHeldCurrenciesForAccount(
   }
   for (const tx of snapshot.transactions) {
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
-    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+    if (
+      (TRANSFER_TYPES.has(tx.type) ||
+        tx.type === CARD_PAYMENT_TYPE ||
+        tx.type === "loan_repayment") &&
+      tx.counterAccountId === account.id
+    ) {
       const dst = tx.counterAmount ?? tx.amount;
       held.add(dst.currency.toUpperCase());
     }
@@ -1167,17 +1172,18 @@ export function cashCurrencyBalancesForAccount(
   for (const tx of snapshot.transactions) {
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.accountId === account.id) {
-      let direction = 0;
       if (INCOME_TYPES.has(tx.type) || tx.type === "adjustment") {
-        direction = tx.type === "adjustment" && tx.amount.amountMinor < 0 ? -1 : 1;
+        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), 1, true);
       } else if (debitsSourceAccount(tx.type)) {
-        direction = -1;
-      }
-      if (direction !== 0) {
-        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), direction);
+        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), -1);
       }
     }
-    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+    if (
+      (TRANSFER_TYPES.has(tx.type) ||
+        tx.type === CARD_PAYMENT_TYPE ||
+        tx.type === "loan_repayment") &&
+      tx.counterAccountId === account.id
+    ) {
       addMoney(tx.counterAmount ?? tx.amount, 1);
     }
   }
@@ -1201,18 +1207,38 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     const src = balances.get(tx.accountId);
     if (src) {
-      balances.set(tx.accountId, {
-        amountMinor: src.amountMinor + sourceDelta(tx),
-        currency: src.currency,
-      });
+      const deltaMoney: Money = {
+        amountMinor: sourceDelta(tx),
+        currency: tx.amount.currency.toUpperCase(),
+      };
+      const converted =
+        deltaMoney.currency === src.currency
+          ? deltaMoney
+          : tryConvertMoneyMinor(snapshot, deltaMoney, src.currency);
+      if (converted != null) {
+        balances.set(tx.accountId, {
+          amountMinor: src.amountMinor + converted.amountMinor,
+          currency: src.currency,
+        });
+      }
     }
     if (tx.counterAccountId) {
       const dst = balances.get(tx.counterAccountId);
       if (dst) {
-        balances.set(tx.counterAccountId, {
-          amountMinor: dst.amountMinor + counterDelta(tx),
-          currency: dst.currency,
-        });
+        const counterMoney: Money = {
+          amountMinor: counterDelta(tx),
+          currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
+        };
+        const converted =
+          counterMoney.currency === dst.currency
+            ? counterMoney
+            : tryConvertMoneyMinor(snapshot, counterMoney, dst.currency);
+        if (converted != null) {
+          balances.set(tx.counterAccountId, {
+            amountMinor: dst.amountMinor + converted.amountMinor,
+            currency: dst.currency,
+          });
+        }
       }
     }
   }
@@ -1266,7 +1292,17 @@ export function loanRepaidMinor(snapshot: LedgerSnapshot, loan: Account): number
     if (tx.counterAccountId !== loan.id) continue;
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.type !== "loan_repayment" && !TRANSFER_TYPES.has(tx.type)) continue;
-    total += counterDelta(tx);
+    const counterMoney: Money = {
+      amountMinor: counterDelta(tx),
+      currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
+    };
+    const converted =
+      counterMoney.currency === loan.currency.toUpperCase()
+        ? counterMoney
+        : tryConvertMoneyMinor(snapshot, counterMoney, loan.currency);
+    if (converted != null) {
+      total += converted.amountMinor;
+    }
   }
   return total;
 }

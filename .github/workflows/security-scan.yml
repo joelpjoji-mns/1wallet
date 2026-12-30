@@ -84,3 +84,21 @@ jobs:
           name: software-bill-of-materials
           path: build/sbom.spdx.json
           retention-days: 30
+
+  npm-audit:
+    name: npm Production Dependency Audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Audit mcp-host, firebase/functions, and pwa
+        run: |
+          npm --prefix mcp-host audit --omit=dev --audit-level=high
+          npm --prefix firebase/functions audit --omit=dev --audit-level=high
+          npm --prefix pwa audit --omit=dev --audit-level=high
