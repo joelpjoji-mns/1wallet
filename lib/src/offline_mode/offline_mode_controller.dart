@@ -124,6 +124,10 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
   final Ref _ref;
   AuthUser? _pendingUser;
   CloudWalletProbe? _pendingProbe;
+  // The cloud wallet already downloaded to count it for the choice sheet; a
+  // merge reuses it (its version is the primed baseline, so later cloud
+  // writes still surface as a conflict) instead of downloading it again.
+  CloudWalletSnapshot? _pendingSnapshot;
   int _upgradeGeneration = 0;
 
   /// Enters offline mode from the signed-out entry screen.
@@ -189,6 +193,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     }
     if (!mounted || gen != _upgradeGeneration) return;
     _pendingUser = user;
+    _pendingSnapshot = null;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.checkingCloud,
       accountEmail: user.email,
@@ -237,14 +242,18 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
         (cloudAccountCount == null || cloudTransactionCount == null)) {
       try {
         final cloud = await gateway.fetchSnapshot(user.id);
+        if (!mounted || gen != _upgradeGeneration) return;
+        _pendingSnapshot = cloud;
         cloudAccountCount = cloud.ledger.accounts.length;
         cloudTransactionCount = cloud.ledger.transactions.length;
       } catch (error) {
+        if (!mounted || gen != _upgradeGeneration) return;
         debugPrint(
           'Could not load cloud wallet counts for choice sheet: $error',
         );
       }
     }
+    if (!mounted || gen != _upgradeGeneration) return;
     _pendingProbe = probe;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.awaitingChoice,
@@ -275,6 +284,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
         state.stage == OfflineUpgradeStage.completed) {
       return;
     }
+    _upgradeGeneration++;
     if (_pendingUser == null) {
       state = const OfflineModeState();
       return;
@@ -304,6 +314,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     _upgradeGeneration++;
     _pendingUser = null;
     _pendingProbe = null;
+    _pendingSnapshot = null;
     await _ref.read(authControllerProvider.notifier).discardUpgradeSession();
     if (!mounted) return;
     state = OfflineModeState(errorMessage: message);
@@ -328,7 +339,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     );
     CloudSyncMetadata? previousMetadata;
     var metadataPrimed = false;
-    var migrationCompleted = false;
+    var walletCommitted = false;
     final startedAsSameOwner =
         _ref.read(ledgerProvider).userId.trim() == user.id;
     try {
@@ -346,7 +357,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
       }
       previousMetadata = await CloudSyncMetadata.load();
       final cloud = choice == CloudWalletChoice.merge
-          ? await gateway.fetchSnapshot(user.id)
+          ? _pendingSnapshot ?? await gateway.fetchSnapshot(user.id)
           : null;
       final hasLiveBaseline =
           probe.exists ||
@@ -379,15 +390,22 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
                 mergeLedgerStates(cloud: cloudLedger, local: rekeyed),
           );
       }
-      await _carryOverSetupFlags(user.id);
-      migrationCompleted = true;
+      walletCommitted = true;
+      try {
+        await _carryOverSetupFlags(user.id);
+      } catch (flagError) {
+        debugPrint(
+          'Ignoring setup flag carry-over error after commit: ${flagError.runtimeType}',
+        );
+      }
     } catch (error, stack) {
-      debugPrint('Offline upgrade migration failed: $error');
+      debugPrint('Offline upgrade migration failed: ${error.runtimeType}');
       debugPrintStack(stackTrace: stack);
       // The wallet move is a single serialized mutation: unless it already
       // committed, offline mode and the local wallet are exactly as before.
-      if (_ref.read(ledgerProvider).userId.trim() != user.id.trim() ||
-          (startedAsSameOwner && !migrationCompleted)) {
+      if (!walletCommitted &&
+          (_ref.read(ledgerProvider).userId.trim() != user.id.trim() ||
+              startedAsSameOwner)) {
         if (metadataPrimed && previousMetadata != null) {
           try {
             await previousMetadata.save();
@@ -423,6 +441,7 @@ class OfflineModeController extends StateNotifier<OfflineModeState> {
     }
     _pendingUser = null;
     _pendingProbe = null;
+    _pendingSnapshot = null;
     if (!mounted) return;
     state = OfflineModeState(
       stage: OfflineUpgradeStage.completed,

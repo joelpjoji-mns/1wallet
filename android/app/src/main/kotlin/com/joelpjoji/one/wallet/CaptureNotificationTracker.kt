@@ -12,9 +12,15 @@ object CaptureNotificationTracker {
     private const val PREFS_NAME = "capture_notification_tracker"
     private const val KEY_RECENT_NOTIFICATIONS = "recent_notifications"
     private const val DEDUPE_WINDOW_MS = 120_000L // 2 minutes
-    private const val CLEANUP_WINDOW_MS = 300_000L // 5 minutes
+    // Same amount on the same card/account: the bank SMS and the app push for
+    // one payment can land minutes apart. Mirrors the 15-minute window of the
+    // in-app review-queue dedupe (Dart `isDuplicateCandidate`).
+    internal const val SAME_ACCOUNT_DEDUPE_WINDOW_MS = 900_000L // 15 minutes
+    private const val CLEANUP_WINDOW_MS = SAME_ACCOUNT_DEDUPE_WINDOW_MS
     private const val SBN_DEDUPE_WINDOW_MS = 60_000L // 1 minute
-    private val NUMERIC_TOKEN_REGEX = Regex("[0-9][0-9.,]*")
+    private val NUMERIC_TOKEN_REGEX = Regex(
+        "[0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9][0-9.,]*",
+    )
     private val ZERO_DECIMAL_CURRENCY_REGEX = Regex(
         "\\b(?:JPY|KRW|VND|CLP|ISK|PYG|UGX|RWF|XAF|XOF|XPF|DJF|GNF|KMF|BIF|VUV)\\b",
         RegexOption.IGNORE_CASE,
@@ -35,6 +41,19 @@ object CaptureNotificationTracker {
     private val recentNotifications = CopyOnWriteArrayList<NotificationRecord>()
     private val recentSbnEvents = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    internal var clock: () -> Long = System::currentTimeMillis
+
+    internal fun resetForTesting(context: Context) {
+        recentNotifications.clear()
+        recentSbnEvents.clear()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /** Simulates process death: in-memory records go, persisted ones stay. */
+    internal fun dropMemoryForTesting() {
+        recentNotifications.clear()
+    }
+
     private fun hydrateFromPrefsIfEmpty(context: Context, now: Long) {
         if (recentNotifications.isNotEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,7 +71,9 @@ object CaptureNotificationTracker {
                     recentNotifications.add(NotificationRecord(amt, dir, l4, ts))
                 }
             }
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Failed to hydrate notification tracker: ${error.javaClass.simpleName}")
+        }
     }
 
     @Synchronized
@@ -62,7 +83,7 @@ object CaptureNotificationTracker {
         text: String,
         last4: String?,
     ): Boolean {
-        val now = System.currentTimeMillis()
+        val now = clock()
         hydrateFromPrefsIfEmpty(context, now)
         cleanOldRecords(context, now)
 
@@ -70,17 +91,18 @@ object CaptureNotificationTracker {
         val direction = detectDirection(text)
 
         for (record in recentNotifications) {
-            if (now - record.timestamp <= DEDUPE_WINDOW_MS && record.normalizedAmount == normalized) {
-                val directionsCompatible = record.direction == "unknown" ||
-                    direction == "unknown" ||
-                    record.direction == direction
-                val accountsCompatible = record.last4 == null ||
-                    last4 == null ||
-                    record.last4 == last4
-                if (directionsCompatible && accountsCompatible) {
-                    return false
-                }
-            }
+            if (record.normalizedAmount != normalized) continue
+            val directionsCompatible = record.direction == "unknown" ||
+                direction == "unknown" ||
+                record.direction == direction
+            if (!directionsCompatible) continue
+            val age = now - record.timestamp
+            val sameAccount = record.last4 != null && record.last4 == last4
+            val accountsCompatible = record.last4 == null ||
+                last4 == null ||
+                record.last4 == last4
+            if (sameAccount && age <= SAME_ACCOUNT_DEDUPE_WINDOW_MS) return false
+            if (accountsCompatible && age <= DEDUPE_WINDOW_MS) return false
         }
         return true
     }
@@ -92,7 +114,7 @@ object CaptureNotificationTracker {
         text: String,
         last4: String?,
     ) {
-        val now = System.currentTimeMillis()
+        val now = clock()
         hydrateFromPrefsIfEmpty(context, now)
         cleanOldRecords(context, now)
         val normalized = normalizeAmount(rawAmount) ?: return
@@ -134,7 +156,8 @@ object CaptureNotificationTracker {
         return false
     }
 
-    fun notificationIdForEntry(entryId: String): Int =
+    /** Pre-v4 hashed id; only used to cancel alerts posted before ids came from [CaptureQueue]. */
+    fun legacyNotificationIdForEntry(entryId: String): Int =
         4000 + ((entryId.hashCode() and 0x7FFFFFFF) % 100_000)
 
     fun getNotificationId(rawAmount: String?, last4: String?): Int {
@@ -147,16 +170,29 @@ object CaptureNotificationTracker {
         }
     }
 
+    internal fun minorUnitsForRaw(raw: String): Int = detectMinorUnits(raw)
+
+    internal fun currencyHint(raw: String): String? {
+        val three = THREE_DECIMAL_CURRENCY_REGEX.find(raw)
+        if (three != null) return three.value.uppercase(java.util.Locale.ROOT)
+        if (CNY_REGEX.containsMatchIn(raw)) return "CNY"
+        val zero = ZERO_DECIMAL_CURRENCY_REGEX.find(raw)
+        if (zero != null) return zero.value.uppercase(java.util.Locale.ROOT)
+        if (raw.contains("₩")) return "KRW"
+        if (raw.contains("¥")) return "JPY"
+        return null
+    }
+
     private fun detectMinorUnits(raw: String): Int = when {
         THREE_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) -> 3
         CNY_REGEX.containsMatchIn(raw) -> 2
-        ZERO_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) || raw.contains("¥") -> 0
+        ZERO_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) || raw.contains("¥") || raw.contains("₩") -> 0
         else -> 2
     }
 
     fun normalizeAmount(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
-        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.trimEnd('.', ',') ?: return null
+        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.replace(" ", "")?.trimEnd('.', ',') ?: return null
         if (token.isEmpty()) return null
 
         val minorDigits = detectMinorUnits(raw)
@@ -172,7 +208,7 @@ object CaptureNotificationTracker {
             }
             hasComma -> {
                 val parts = token.split(',')
-                if (parts.size == 2 && parts[1].length in 1..2 && minorDigits > 0) {
+                if (parts.size == 2 && parts[1].length in 1..minorDigits && minorDigits > 0) {
                     "${parts[0]}.${parts[1]}"
                 } else {
                     token.replace(",", "")
@@ -208,7 +244,7 @@ object CaptureNotificationTracker {
         RegexOption.IGNORE_CASE,
     )
     private val EXPLICIT_DEBIT_REGEX = Regex(
-        "\\b(?:debited|spent|paid|withdrawn|cash\\s+withdrawal|charged|charge\\s+of|deducted|remitted|remittance|direct\\s+debit|standing\\s+order|payment\\s+of|paiement|transfer\\s+to|sent|purchase(?:d)?|dr|fee)\\b",
+        "\\b(?:debited|spent|paid|withdrawn|cash\\s+withdrawal|charged|charge\\s+of|deducted|remitted|remittance|direct\\s+debit|standing\\s+order|payment\\s+of|paiement|transfer\\s+to|sent|purchase(?:d)?|fee)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -218,7 +254,7 @@ object CaptureNotificationTracker {
         if (creditMatch != null && debitMatch == null) return "credit"
         if (debitMatch != null && creditMatch == null) return "debit"
         if (creditMatch != null && debitMatch != null) {
-            val creditText = creditMatch.value.lowercase()
+            val creditText = creditMatch.value.lowercase(java.util.Locale.ROOT)
             if (creditText.contains("refund") || creditText.contains("revers") || creditText.contains("you")) {
                 return "credit"
             }
@@ -244,6 +280,8 @@ object CaptureNotificationTracker {
                 array.put(obj)
             }
             prefs.edit().putString(KEY_RECENT_NOTIFICATIONS, array.toString()).apply()
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Failed to persist notification tracker: ${error.javaClass.simpleName}")
+        }
     }
 }

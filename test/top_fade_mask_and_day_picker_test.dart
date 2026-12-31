@@ -20,13 +20,9 @@ void main() {
 
       final contentFinder = find.text('Content');
       expect(contentFinder, findsOneWidget);
-
-      final stackFinder = find.byType(Stack);
-      expect(stackFinder, findsWidgets);
-
-      final stack = tester.widget<Stack>(stackFinder.first);
-      expect(stack.alignment, equals(Alignment.center));
-      expect(stack.fit, equals(StackFit.passthrough));
+      final mask = tester.widget<AppTopFadeMask>(find.byType(AppTopFadeMask));
+      expect(mask.fadeHeight, 20.0);
+      expect(mask.enabled, isTrue);
     },
   );
 

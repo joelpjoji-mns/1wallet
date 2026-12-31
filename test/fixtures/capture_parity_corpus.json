@@ -1,0 +1,429 @@
+{
+  "description": "Shared capture parser corpus. Read by test/capture_parity_corpus_test.dart (Dart parseTransactionMessage) and android/app/src/test/.../CaptureParityCorpusTest.kt (native CaptureNotificationHelper/Tracker) so live capture and in-app parsing can never disagree. accept uses the default trigger/ignore words; amountMinor is the parsed amount (null = no amount); currency is the Dart-detected currency (fallbackCurrency when the message has none); direction is credit/debit/unknown; last4 is the extracted account/card hint. billRows assert isBillStatementMessage (Dart) and findBillStatementMatch (Kotlin); every transaction row must not be a bill.",
+  "fallbackCurrency": "INR",
+  "rows": [
+    {
+      "id": "myr-masked-account",
+      "text": "RM 45.00 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 4500,
+      "currency": "MYR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "idr-multi-dot",
+      "text": "Rp 1.500.000 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 150000000,
+      "currency": "IDR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "try-multi-dot",
+      "text": "TRY 1.500.000 paid at MIGROS",
+      "accept": true,
+      "amountMinor": 150000000,
+      "currency": "TRY",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "eur-multi-dot-card",
+      "text": "EUR 1.500.000 spent at IKEA card XX1234",
+      "accept": true,
+      "amountMinor": 150000000,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "kr-prefix-card",
+      "text": "kr 250,00 debited from card XX5678",
+      "accept": true,
+      "amountMinor": 25000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "5678"
+    },
+    {
+      "id": "php-symbol-account",
+      "text": "₱1,250.00 paid from account XX9876",
+      "accept": true,
+      "amountMinor": 125000,
+      "currency": "PHP",
+      "direction": "debit",
+      "last4": "9876"
+    },
+    {
+      "id": "krw-symbol-zero-decimal",
+      "text": "₩15,000 spent at GS25 card XX4321",
+      "accept": true,
+      "amountMinor": 15000,
+      "currency": "KRW",
+      "direction": "debit",
+      "last4": "4321"
+    },
+    {
+      "id": "inr-control",
+      "text": "Rs 500 debited from A/c XX1234 at SWIGGY",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "keyword-amount-no-currency",
+      "text": "Your a/c XX1234 debited for 750.00 on 01-Jan-26",
+      "accept": true,
+      "amountMinor": 75000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "keyword-gap-reference-number",
+      "text": "debited from your savings account on Jan twelfth ref 98765",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "debit",
+      "last4": "8765"
+    },
+    {
+      "id": "inr-received-control",
+      "text": "Rs 1,200 received in your account XX4455",
+      "accept": true,
+      "amountMinor": 120000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "4455"
+    },
+    {
+      "id": "keyword-gap-masked-account",
+      "text": "received in your account XX4455 via NEFT",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "credit",
+      "last4": "4455"
+    },
+    {
+      "id": "refunded-verb",
+      "text": "INR 500 refunded to your card XX1234 by AMAZON",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "cashback-mentions-purchase",
+      "text": "Cashback of Rs 50 credited to your a/c XX1234 for your purchase at Amazon",
+      "accept": true,
+      "amountMinor": 5000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "credit-from-dr-reddys",
+      "text": "Rs 2,000 credited to A/c XX1234 from DR REDDYS LABS",
+      "accept": true,
+      "amountMinor": 200000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "credit-fee-waived",
+      "text": "Rs 1,000 credited to A/c XX1234 via IMPS. IMPS fee waived",
+      "accept": true,
+      "amountMinor": 100000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "credit-from-doctor",
+      "text": "Rs 300 credited to A/c XX1234 from Dr. Mehta",
+      "accept": true,
+      "amountMinor": 30000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "received-from-doctor",
+      "text": "Payment from Dr Smith received: Rs 1,500 in A/c XX5678",
+      "accept": true,
+      "amountMinor": 150000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "5678"
+    },
+    {
+      "id": "currency-not-from-limit-clause",
+      "text": "USD 12.50 spent on Card XX1234 at AMAZON. Avl Lmt INR 50,000",
+      "accept": true,
+      "amountMinor": 1250,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "currency-not-from-balance-clause",
+      "text": "$12.50 spent on Card XX1234 at AMAZON. Avl Bal Rs 50,000",
+      "accept": true,
+      "amountMinor": 1250,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "charged-verb",
+      "text": "Your card ending 9876 was charged EUR 25,50 at CAFE",
+      "accept": true,
+      "amountMinor": 2550,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": "9876"
+    },
+    {
+      "id": "p2p-sent-you",
+      "text": "John sent you $20.00 on Venmo",
+      "accept": true,
+      "amountMinor": 2000,
+      "currency": "USD",
+      "direction": "credit",
+      "last4": null
+    },
+    {
+      "id": "p2p-you-paid",
+      "text": "You paid $15.00 to Alex",
+      "accept": true,
+      "amountMinor": 1500,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "salary",
+      "text": "Salary of INR 50,000.00 credited to A/c XX1234",
+      "accept": true,
+      "amountMinor": 5000000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "refund-of-credited",
+      "text": "Refund of Rs 499 from Flipkart has been credited to your card XX1234",
+      "accept": true,
+      "amountMinor": 49900,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "otp-ignored",
+      "text": "Your OTP for txn of Rs 500 is 123456",
+      "accept": false,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "kwd-three-decimals",
+      "text": "KWD 5.500 debited at Cafe",
+      "accept": true,
+      "amountMinor": 5500,
+      "currency": "KWD",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "jpy-zero-decimals",
+      "text": "JPY 1.500 paid at Lawson",
+      "accept": true,
+      "amountMinor": 1500,
+      "currency": "JPY",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "myr-attached-purchased",
+      "text": "Purchased RM45.00 at Starbucks with card XX2222",
+      "accept": true,
+      "amountMinor": 4500,
+      "currency": "MYR",
+      "direction": "debit",
+      "last4": "2222"
+    },
+    {
+      "id": "bare-dr-abbreviation",
+      "text": "Debit Alert: INR 500.00 Dr from A/c XX1234 UPI/123456",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": "1234"
+    },
+    {
+      "id": "try-symbol",
+      "text": "₺250,00 paid at BIM",
+      "accept": true,
+      "amountMinor": 25000,
+      "currency": "TRY",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "pln-suffix",
+      "text": "45,00 zł paid at Biedronka",
+      "accept": true,
+      "amountMinor": 4500,
+      "currency": "PLN",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "kes-ksh",
+      "text": "Ksh 1,500.00 sent to JOHN DOE",
+      "accept": true,
+      "amountMinor": 150000,
+      "currency": "KES",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "zar-rand-dotted-account",
+      "text": "R450.00 paid from cheq a/c..2345 @ Checkers",
+      "accept": true,
+      "amountMinor": 45000,
+      "currency": "ZAR",
+      "direction": "debit",
+      "last4": "2345"
+    },
+    {
+      "id": "currency-only-in-balance",
+      "text": "Your a/c XX1234 debited for 750.00. Avl Bal INR 12,345.00",
+      "fallbackCurrency": "USD",
+      "accept": true,
+      "amountMinor": 75000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "last4-your-account",
+      "text": "Your 4321 account was debited for $45.00",
+      "accept": true,
+      "amountMinor": 4500,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "4321"
+    },
+    {
+      "id": "last4-not-decimal-tail",
+      "text": "BHD 2.750 debited at Cafe",
+      "accept": true,
+      "amountMinor": 2750,
+      "currency": "BHD",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "point-of-sale-debit",
+      "text": "Rs 1,200 debited from A/c XX1234 at DMART (Point of Sale)",
+      "accept": true,
+      "amountMinor": 120000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "point-of-sale-hyphen",
+      "text": "Point-of-sale purchase of USD 18.50 on card ending 4821",
+      "accept": true,
+      "amountMinor": 1850,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "4821"
+    },
+    {
+      "id": "sale-promo-still-ignored",
+      "text": "Mega sale! Flat Rs 500 off when you pay Rs 2,000 with your card",
+      "accept": false,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": null
+    }
+  ],
+  "billRows": [
+    {
+      "id": "statement-generated-total-due",
+      "text": "Statement generated for your HDFC Bank Credit Card ending 1234. Total Amount Due: INR 12,450.00, Payment Due Date: 15-Nov-2026.",
+      "isBill": true
+    },
+    {
+      "id": "statement-ready-due-on",
+      "text": "Chase Card ending 4321: Your monthly statement is ready. Payment of $342.18 is due on Nov 18, 2026.",
+      "isBill": true
+    },
+    {
+      "id": "e-statement-only",
+      "text": "Your e-statement for Jan 2026 has been sent to your registered email",
+      "isBill": true
+    },
+    {
+      "id": "bill-has-generated",
+      "text": "Your SBI Card bill has generated. Pay by 05-Feb",
+      "isBill": true
+    },
+    {
+      "id": "bill-ready",
+      "text": "Your credit card bill ready: Rs 5,000",
+      "isBill": true
+    },
+    {
+      "id": "credit-card-bill-is-due-on",
+      "text": "Your credit card bill of Rs 5,000 is due on 05-Feb",
+      "isBill": true
+    },
+    {
+      "id": "statement-now-ready",
+      "text": "Your statement for January is now ready to view",
+      "isBill": true
+    },
+    {
+      "id": "statement-balance",
+      "text": "Monthly statement balance Rs 1,200 for card XX1234",
+      "isBill": true
+    },
+    {
+      "id": "double-space-total-amount-due",
+      "text": "Total  Amount Due: Rs 500 on card XX1234",
+      "isBill": true
+    },
+    {
+      "id": "residue-is-not-due",
+      "text": "Rs 100 residue charge debited for statement request",
+      "isBill": false
+    },
+    {
+      "id": "mini-statement-debit",
+      "text": "Rs 500 debited from A/c XX1234. Avl balance Rs 10,000. For mini statement call 1800",
+      "isBill": false
+    },
+    {
+      "id": "plain-debit",
+      "text": "Rs.500 debited from a/c XX1234 at AMAZON on 01-01-24.",
+      "isBill": false
+    }
+  ]
+}

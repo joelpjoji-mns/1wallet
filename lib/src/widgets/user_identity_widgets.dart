@@ -213,33 +213,43 @@ class AuthUserActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // The circle keeps its visual size; the InkWell spans a 48dp hit area, so
+    // the press splash shows as a halo around the circle.
     Widget button = Material(
       color: Colors.transparent,
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xxs),
-          child: AuthUserAvatar(
-            user: user,
-            radius: radius,
-            fallbackLabel: user?.initials ?? '1W',
-            showGlow: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: kMinInteractiveDimension,
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.45),
+                  width: 0.8,
+                ),
+                color: scheme.surfaceContainerLow,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xxs),
+                child: AuthUserAvatar(
+                  user: user,
+                  radius: radius,
+                  fallbackLabel: user?.initials ?? '1W',
+                  showGlow: false,
+                ),
+              ),
+            ),
           ),
         ),
       ),
-    );
-
-    button = DecoratedBox(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.45),
-          width: 0.8,
-        ),
-        color: scheme.surfaceContainerLow,
-      ),
-      child: button,
     );
 
     final effectiveTooltip = tooltip;

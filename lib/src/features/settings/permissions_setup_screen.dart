@@ -26,6 +26,8 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
   bool _finishing = false;
   bool _notificationAccessGranted = false;
   bool _batteryOptimizationExempt = false;
+  bool _smsGranted = false;
+  bool _requestingSms = false;
   String? _errorMessage;
 
   bool get _isAndroid =>
@@ -56,11 +58,27 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
   Future<void> _refreshAndroidAccess() async {
     final granted = await getAndroidNotificationPermissionState();
     final batteryExempt = await getAndroidBatteryOptimizationExempt();
+    final sms = await getAndroidSmsPermissionState();
     if (!mounted) return;
     setState(() {
       _notificationAccessGranted = granted;
       _batteryOptimizationExempt = batteryExempt;
+      _smsGranted = sms.overall == 'granted';
     });
+  }
+
+  // SMS is a Play-restricted permission: request it only from its own
+  // explicit opt-in, never bundled into "Allow access".
+  Future<void> _requestSms() async {
+    if (_requestingSms) return;
+    setState(() => _requestingSms = true);
+    try {
+      await requestAndroidSmsPermission();
+      if (!mounted) return;
+      await _refreshAndroidAccess();
+    } finally {
+      if (mounted) setState(() => _requestingSms = false);
+    }
   }
 
   Future<void> _requestNotificationAccess() async {
@@ -74,8 +92,20 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
       await ref
           .read(sharedPreferencesProvider)
           .setBool(kBatteryOptimizationPromptShownKey, true);
-    } catch (_) {}
-    await openAndroidBatteryOptimizationSettings();
+    } catch (error) {
+      debugPrint('Could not persist battery prompt flag: ${error.runtimeType}');
+    }
+    final opened = await openAndroidBatteryOptimizationSettings();
+    if (!opened && mounted) {
+      await showAppConfirmDialog(
+        context,
+        title: 'Open Settings manually',
+        message: 'Go to Settings > Apps > 1Wallet > Battery and choose Unrestricted.',
+        confirmLabel: 'OK',
+        showCancel: false,
+        icon: Icons.settings_outlined,
+      );
+    }
     if (!mounted) return;
     await _refreshAndroidAccess();
   }
@@ -98,8 +128,8 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
         final permissions = [
           Permission.notification,
           Permission.camera,
-          if (!kIsWeb) Permission.photos,
-          if (_isAndroid) ...[Permission.storage, Permission.sms],
+          // Android 13+ uses system Photo Picker / SAF (no READ_MEDIA_* / storage).
+          if (!kIsWeb && !_isAndroid) Permission.photos,
         ];
         await permissions.request();
         if (_isAndroid && mounted) {
@@ -147,7 +177,11 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
           await ref
               .read(sharedPreferencesProvider)
               .setBool(kBatteryOptimizationPromptShownKey, true);
-        } catch (_) {}
+        } catch (error) {
+          debugPrint(
+            'Could not persist battery prompt flag: ${error.runtimeType}',
+          );
+        }
       }
       await ref
           .read(permissionSetupControllerProvider.notifier)
@@ -234,6 +268,25 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                               icon: Icons.sms_rounded,
                               title: 'Auto-Capture (SMS)',
                               description: 'Automatically track expenses from bank messages.',
+                              trailing: _smsGranted
+                                  ? Text(
+                                      'Granted',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: scheme.positive,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    )
+                                  : FilledButton.tonal(
+                                      onPressed: _finishing || _requestingSms
+                                          ? null
+                                          : _requestSms,
+                                      style: AppButtonStyles.compact(context),
+                                      child: const Text(
+                                        'Allow SMS',
+                                        semanticsLabel: 'Grant SMS permission',
+                                      ),
+                                    ),
                             ),
                             Divider(
                               height: 1,

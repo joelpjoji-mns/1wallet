@@ -79,21 +79,35 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
 
 /// Parses a grouped, optionally signed decimal amount without floating point.
 /// Extra fractional digits round to the nearest minor unit, away from zero.
+/// Rewrites dot-grouped thousands ("1.500.000", or "1.500" in a zero-decimal
+/// currency) to plain digits so [parseDecimalMinorUnits] never reads the
+/// groups as a fraction. Anything else is returned unchanged.
+String normalizeDotThousands(String input, int fractionDigits) {
+  if (input.contains(',')) return input;
+  final parts = input.split('.');
+  if (parts.length < 2 || !parts.skip(1).every((p) => p.length == 3)) {
+    return input;
+  }
+  if (parts.length > 2 || fractionDigits == 0) return input.replaceAll('.', '');
+  return input;
+}
+
 int? parseDecimalMinorUnits(String input, int fractionDigits) {
   if (fractionDigits < 0) {
     throw RangeError.range(fractionDigits, 0, null, 'fractionDigits');
   }
   var clean = input.trim();
   if (clean.isEmpty) return 0;
-  // Treat European dot-thousands + decimal comma (e.g. "1.234,56") or a
-  // single comma with 1–2 trailing digits (and no dot) as a decimal separator
-  // when the target currency has fractional minor units.
+  // Treat European dot-thousands + decimal comma (e.g. "1.234,56"), a
+  // single comma with 1–2 trailing digits, or a single comma with 3 trailing
+  // digits on 3-decimal currencies (matching PWA `money.ts`) as decimal.
   if (fractionDigits > 0 &&
       RegExp(r'^-?\d{1,3}(?:\.\d{3})+,\d+$').hasMatch(clean)) {
     clean = clean.replaceAll('.', '').replaceAll(',', '.');
   } else if (fractionDigits > 0 &&
       !clean.contains('.') &&
-      RegExp(r'^-?\d+,\d{1,2}$').hasMatch(clean)) {
+      (RegExp(r'^-?\d+,\d{1,2}$').hasMatch(clean) ||
+          (fractionDigits == 3 && RegExp(r'^-?\d+,\d{3}$').hasMatch(clean)))) {
     clean = clean.replaceAll(',', '.');
   } else {
     clean = clean.replaceAll(',', '');

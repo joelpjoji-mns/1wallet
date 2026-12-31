@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/features/home/home_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/data_backup_screen.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
@@ -67,42 +68,57 @@ void main() {
   testWidgets('Widgets screen persists home widget order changes', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1080, 2400));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final handle = tester.ensureSemantics();
     final container = ProviderContainer(
       overrides: authenticatedSampleOverrides(),
     );
     addTearDown(container.dispose);
     final router = container.read(appRouterProvider);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.amoled(),
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            routerConfig: router,
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.amoled(),
+          ),
         ),
-      ),
-    );
-    router.go('/widgets');
-    await tester.pumpAndSettle();
+      );
+      router.go('/');
+      await tester.pumpAndSettle();
+      container.read(homeWidgetReorderModeProvider.notifier).state = true;
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Move down Balance Hero'));
-    await tester.pumpAndSettle();
+      final moveDown = find.bySemanticsLabel('Move down Balance Hero');
+      expect(moveDown, findsOneWidget);
+      await tester.tap(moveDown);
+      await tester.pumpAndSettle();
+      await container.read(ledgerProvider.notifier).flushPendingWrites();
 
-    expect(container.read(ledgerProvider).preferences.homeWidgetOrder.take(2), [
-      'accountGrid',
-      'balanceHero',
-    ]);
+      expect(
+        container.read(ledgerProvider).preferences.homeWidgetOrder.take(2),
+        ['accountGrid', 'balanceHero'],
+      );
 
-    await tester.tap(find.byTooltip('Reset widget order'));
-    await tester.pumpAndSettle();
+      container.read(homeWidgetReorderModeProvider.notifier).state = false;
+      await tester.pumpAndSettle();
+      router.go('/widgets');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset order'));
+      await tester.pumpAndSettle();
+      await container.read(ledgerProvider.notifier).flushPendingWrites();
 
-    expect(container.read(ledgerProvider).preferences.homeWidgetOrder.take(2), [
-      'balanceHero',
-      'accountGrid',
-    ]);
-  }, skip: true);
+      expect(
+        container.read(ledgerProvider).preferences.homeWidgetOrder.take(2),
+        ['balanceHero', 'accountGrid'],
+      );
+    } finally {
+      handle.dispose();
+    }
+  });
 }

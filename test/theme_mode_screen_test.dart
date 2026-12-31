@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/features/settings/glass_effect_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/theme_mode_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/theme_subpages.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
@@ -222,7 +227,29 @@ void main() {
     final resetFinder = find.text('Reset theme settings');
     await tester.ensureVisible(resetFinder);
     await tester.pumpAndSettle();
+
+    // Cancelling the confirmation keeps every customised theme value.
     await tester.tap(resetFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Reset theme settings?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(controller.state.preference, AppThemePreference.light);
+    expect(controller.state.useSystemColor, isFalse);
+    expect(controller.state.customAccentColor, const Color(0xFF10B981));
+    expect(controller.state.colorIntensity, 0.5);
+
+    // The trailing button also asks first.
+    final trailingReset = find.descendant(
+      of: find.byKey(const Key('theme-reset-defaults-tile')),
+      matching: find.widgetWithText(TextButton, 'Reset'),
+    );
+    await tester.tap(trailingReset);
+    await tester.pumpAndSettle();
+    expect(find.text('Reset theme settings?'), findsOneWidget);
+    expect(controller.state.preference, AppThemePreference.light);
+
+    await tester.tap(find.byKey(const Key('theme-reset-defaults-confirm')));
     await tester.pumpAndSettle();
 
     expect(controller.state.preference, AppThemePreference.amoled);
@@ -237,6 +264,122 @@ void main() {
     expect(controller.state.fabOutlineThickness, 0.0);
     expect(controller.state.fabOutlineOpacity, 0.0);
   });
+
+  testWidgets('reset glass & lens settings asks before resetting optics', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(await buildSubject(const ThemeModeScreen()));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ThemeModeScreen)),
+    );
+    final defaultBlur = GlassComponentOptics.defaultFor(
+      GlassComponentTarget.general,
+    ).blur;
+    final customBlur = defaultBlur == 33.0 ? 31.0 : 33.0;
+    await container
+        .read(ledgerProvider.notifier)
+        .updatePreferencesWith(
+          (live) => live.withGlassCustomOptics(blur: customBlur),
+        );
+    await tester.pumpAndSettle();
+    double generalBlur() => container
+        .read(ledgerProvider)
+        .preferences
+        .opticsFor(GlassComponentTarget.general)
+        .blur;
+    expect(generalBlur(), customBlur);
+
+    final resetFinder = find.text('Reset glass & lens settings');
+    await tester.ensureVisible(resetFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(resetFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Reset glass & lens settings?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(generalBlur(), customBlur);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('theme-reset-glass-tile')),
+        matching: find.widgetWithText(TextButton, 'Reset'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('theme-reset-glass-confirm')));
+    await tester.pumpAndSettle();
+    expect(generalBlur(), defaultBlur);
+  });
+
+  for (final (name, screen, dialogTitle, confirmKey) in [
+    (
+      'Glass effect',
+      const GlassEffectScreen(),
+      'Reset all components?',
+      'glass-reset-all-confirm',
+    ),
+    (
+      'Lens & specular',
+      const ThemeLensScreen(),
+      'Reset all lens settings?',
+      'lens-reset-all-confirm',
+    ),
+  ]) {
+    testWidgets('$name "Reset all" asks before resetting every component', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(await buildSubject(screen));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byWidget(screen)),
+      );
+      final defaults = GlassComponentOptics.defaultFor(
+        GlassComponentTarget.toolbars,
+      );
+      final customRefraction = defaults.refractionLevel == 2.0 ? 1.5 : 2.0;
+      await container
+          .read(ledgerProvider.notifier)
+          .updatePreferencesWith(
+            (live) => live.withComponentOptics(
+              GlassComponentTarget.toolbars,
+              refractionLevel: customRefraction,
+            ),
+          );
+      await tester.pumpAndSettle();
+      double toolbarsRefraction() => container
+          .read(ledgerProvider)
+          .preferences
+          .opticsFor(GlassComponentTarget.toolbars)
+          .refractionLevel;
+
+      final resetAll = find.widgetWithText(TextButton, 'Reset all');
+      await tester.ensureVisible(resetAll);
+      await tester.pumpAndSettle();
+      await tester.tap(resetAll);
+      await tester.pumpAndSettle();
+      expect(find.text(dialogTitle), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(toolbarsRefraction(), customRefraction);
+
+      await tester.tap(resetAll);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(confirmKey)));
+      await tester.pumpAndSettle();
+      expect(toolbarsRefraction(), defaults.refractionLevel);
+    });
+  }
 
   test(
     'ThemeController supports custom outline and contrast parameters',
@@ -270,4 +413,81 @@ void main() {
       expect(controller.state.fabOutlineOpacity, 0.0);
     },
   );
+
+  testWidgets('a theme setting that fails to save is reported, not thrown', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final controller = _FailingThemeController(
+      await SharedPreferences.getInstance(),
+    );
+    await tester.pumpWidget(
+      await buildSubject(const ThemeColorsScreen(), controller: controller),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Sapphire'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Couldn't save theme setting"), findsOneWidget);
+  });
+
+  testWidgets('Match system wallpaper is disabled without dynamic colours', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final controller = ThemeController(await SharedPreferences.getInstance());
+    await tester.pumpWidget(
+      await buildSubject(const ThemeColorsScreen(), controller: controller),
+    );
+    await tester.pumpAndSettle();
+
+    // Tests have no dynamic_color platform, like iOS, web and Android < 12.
+    expect(
+      find.text('Not available on this device. Pick an accent below.'),
+      findsOneWidget,
+    );
+    final useSystemBefore = controller.state.useSystemColor;
+    await tester.tap(find.text('Match system wallpaper'));
+    await tester.pumpAndSettle();
+    expect(controller.state.useSystemColor, useSystemBefore);
+  });
+
+  test('theme setters in lib/ are awaited or routed through runThemeWrite', () {
+    final call = RegExp(
+      r'themeControllerProvider\.notifier\)\s*\.(?:set|reset)\w+\(',
+    );
+    final guarded = RegExp(
+      r'(?:await\s+|runThemeWrite\(\s*context,\s*\(\)\s*=>\s*)ref\s*\.read\($',
+    );
+    final offenders = <String>[];
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      final source = file.readAsStringSync();
+      for (final match in call.allMatches(source)) {
+        final before = source.substring(
+          (match.start - 400).clamp(0, match.start),
+          match.start,
+        );
+        if (!guarded.hasMatch(before)) {
+          offenders.add('${file.path}:${match.start}');
+        }
+      }
+    }
+    expect(offenders, isEmpty);
+  });
+}
+
+class _FailingThemeController extends ThemeController {
+  _FailingThemeController(super.prefs);
+
+  @override
+  Future<void> setCustomAccentColor(Color color) async {
+    throw Exception('simulated preferences write failure');
+  }
 }

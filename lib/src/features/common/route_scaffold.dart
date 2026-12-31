@@ -158,6 +158,9 @@ class RouteScaffold extends StatelessWidget {
                     : null));
 
       return GlassAppBar(
+        // The package default (44) clamps 48dp header actions below the
+        // minimum tap target.
+        toolbarHeight: kMinInteractiveDimension,
         backgroundColor: Colors.transparent,
         surfaceStyle: GlassAppBarSurfaceStyle.transparent,
         automaticSurfaceVisibility: false,

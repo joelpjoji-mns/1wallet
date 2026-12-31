@@ -582,6 +582,10 @@ void main() {
     await tester.tap(finish);
     await _pumpBounded(tester);
 
+    expect(find.text('Could not finish setup'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'OK'));
+    await _pumpBounded(tester);
+
     expect(container.read(ledgerProvider).accounts, isEmpty);
     expect(
       container.read(ledgerProvider).preferences.smsCaptureEnabled,

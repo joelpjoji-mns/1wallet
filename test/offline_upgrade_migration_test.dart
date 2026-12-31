@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -266,6 +268,48 @@ void main() {
       expect(h.gateway.primed, [(_uid, null)]);
     });
 
+    Directory useBackupDirectory() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final docs = Directory.systemTemp.createTempSync('pre_upgrade_');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => docs.path);
+      LedgerProvidersConfig.disableAutoBackup = false;
+      addTearDown(() {
+        LedgerProvidersConfig.disableAutoBackup = true;
+        messenger.setMockMethodCallHandler(channel, null);
+        if (docs.existsSync()) docs.deleteSync(recursive: true);
+      });
+      return docs;
+    }
+
+    test('keep cloud keeps the offline wallet restorable for the Google owner (SYN-4)', () async {
+      final (h, localIds) = await awaitingChoice();
+      final docs = useBackupDirectory();
+
+      await h.offline.resolveCloudWalletChoice(CloudWalletChoice.keepCloud);
+      expect(h.ledger.transactions, isEmpty);
+
+      final ledger = h.container.read(ledgerProvider.notifier);
+      final copy = await ledger.getPreUpgradeBackupFile();
+      expect(
+        copy,
+        isNotNull,
+        reason: 'the keep-cloud confirmation promises this copy',
+      );
+      expect(copy!.path, startsWith(docs.path));
+
+      await ledger.restoreFromAutoBackup(copy);
+      expect(h.ledger.userId, _uid);
+      expect(_ids(h.ledger.transactions), localIds);
+      expect(await _readCard(h.ledger, _uid), _cardNumber);
+
+      // Deleting the account's backups must include the set-aside copy.
+      await ledger.deleteAllAutoBackupFiles();
+      expect(await ledger.getPreUpgradeBackupFile(), isNull);
+    });
+
     test(
       'merge keeps both wallets and supersedes the fetched version',
       () async {
@@ -288,6 +332,38 @@ void main() {
         expect(h.gateway.fetchCalls, 1);
         expect(h.gateway.primed.single.$2?.cloudRevision, 8);
         expect(h.prefs.getBool('has_unsynced_changes'), isTrue);
+      },
+    );
+
+    test(
+      'merge reuses the cloud wallet downloaded for the choice sheet (SYN-6)',
+      () async {
+        final h = await _setUp();
+        // Live probes never carry counts, so the sheet downloads the wallet.
+        h.gateway.probeResult = CloudWalletProbe(
+          exists: true,
+          live: CloudWriteState(
+            cloudRevision: 8,
+            updatedAt: DateTime.utc(2026),
+          ),
+        );
+        h.gateway.snapshot = CloudWalletSnapshot(
+          ledger: _cloudWallet(),
+          version: const CloudWriteState(cloudRevision: 8),
+        );
+        final localIds = _ids(h.ledger.transactions);
+
+        await h.offline.startGoogleUpgrade();
+        expect(h.upgrade.stage, OfflineUpgradeStage.awaitingChoice);
+        expect(h.upgrade.cloudTransactionCount, 1);
+        expect(h.gateway.fetchCalls, 1);
+
+        await h.offline.resolveCloudWalletChoice(CloudWalletChoice.merge);
+
+        expect(h.upgrade.stage, OfflineUpgradeStage.completed);
+        expect(_ids(h.ledger.transactions), {...localIds, 'tx-cloud'});
+        expect(h.gateway.fetchCalls, 1, reason: 'one cloud download per merge');
+        expect(h.gateway.primed.single.$2?.cloudRevision, 8);
       },
     );
 

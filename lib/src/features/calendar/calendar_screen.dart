@@ -104,24 +104,18 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       final baseCurrency = state.preferences.baseCurrency;
       final income = monthTransactions
           .where((tx) => incomeTypes.contains(tx.type))
-          .fold<int>(0, (sum, tx) {
-            final converted = convertMoneyForDisplay(
-              state,
-              tx.amount,
-              baseCurrency,
-            );
-            return sum + converted.amountMinor;
-          });
+          .fold<int>(
+            0,
+            (sum, tx) =>
+                sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+          );
       final expense = monthTransactions
           .where((tx) => expenseTypes.contains(tx.type))
-          .fold<int>(0, (sum, tx) {
-            final converted = convertMoneyForDisplay(
-              state,
-              tx.amount,
-              baseCurrency,
-            );
-            return sum + converted.amountMinor;
-          });
+          .fold<int>(
+            0,
+            (sum, tx) =>
+                sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+          );
 
       final net = _projectedNetThroughMonthEnd(
         state,
@@ -483,11 +477,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   ) {
     final result = <String, List<TransactionRecord>>{};
     for (final transaction in _filteredTransactions(state)) {
-      if (transaction.status == 'void' || transaction.status == 'paused') {
-        continue;
-      }
-      if (transaction.status == 'scheduled' &&
-          transaction.source == 'recurring') {
+      // Templates the forecast expands are added from `forecasts` below. A
+      // scheduled record it skips is a one-off planned item and stays.
+      if (isForecastTemplate(transaction)) continue;
+      if (!isPostedRecord(transaction) && transaction.status != 'scheduled') {
         continue;
       }
 
@@ -541,16 +534,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     required DateTime through,
   }) {
     final selectedAccountIds = _selectedCalendarAccountIds(state);
+    final baseCurrency = state.preferences.baseCurrency;
     var balanceMinor = 0;
 
     for (final account in state.accounts) {
       if (!selectedAccountIds.contains(account.id)) continue;
-      final balance = convertMoneyForDisplay(
+      balanceMinor += convertedMinorOrZero(
         state,
         accountBalance(state, account),
-        state.preferences.baseCurrency,
+        baseCurrency,
       );
-      balanceMinor += balance.amountMinor;
     }
 
     final now = DateTime.now();
@@ -566,24 +559,22 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         }
         if (!tx.occurredAt.isBefore(through)) {
           if (selectedAccountIds.contains(tx.accountId)) {
-            final delta = convertMoneyForDisplay(
+            balanceMinor -= convertedMinorOrZero(
               state,
               Money(amountMinor: sourceDelta(tx), currency: tx.amount.currency),
-              state.preferences.baseCurrency,
+              baseCurrency,
             );
-            balanceMinor -= delta.amountMinor;
           }
           if (tx.counterAccountId != null &&
               selectedAccountIds.contains(tx.counterAccountId)) {
-            final delta = convertMoneyForDisplay(
+            balanceMinor -= convertedMinorOrZero(
               state,
               Money(
                 amountMinor: counterDelta(tx),
                 currency: tx.counterAmount?.currency ?? tx.amount.currency,
               ),
-              state.preferences.baseCurrency,
+              baseCurrency,
             );
-            balanceMinor -= delta.amountMinor;
           }
         }
       }
@@ -599,29 +590,27 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       }
 
       if (selectedAccountIds.contains(forecast.accountId)) {
-        final delta = convertMoneyForDisplay(
+        balanceMinor += convertedMinorOrZero(
           state,
           Money(
             amountMinor: sourceDelta(forecast),
             currency: forecast.amount.currency,
           ),
-          state.preferences.baseCurrency,
+          baseCurrency,
         );
-        balanceMinor += delta.amountMinor;
       }
 
       if (forecast.counterAccountId != null &&
           selectedAccountIds.contains(forecast.counterAccountId)) {
-        final delta = convertMoneyForDisplay(
+        balanceMinor += convertedMinorOrZero(
           state,
           Money(
             amountMinor: counterDelta(forecast),
             currency:
                 forecast.counterAmount?.currency ?? forecast.amount.currency,
           ),
-          state.preferences.baseCurrency,
+          baseCurrency,
         );
-        balanceMinor += delta.amountMinor;
       }
     }
 
@@ -821,7 +810,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       IconButton.filledTonal(
                         tooltip: 'Close',
                         icon: const Icon(Icons.close_rounded, size: 20),
-                        visualDensity: VisualDensity.compact,
+                        style: AppButtonStyles.compactIcon,
                         onPressed: () => Navigator.of(modalContext).pop(),
                       ),
                     ],
@@ -1063,24 +1052,18 @@ class _DayCell extends StatelessWidget {
     final baseCurrency = state.preferences.baseCurrency;
     final income = records
         .where((tx) => incomeTypes.contains(tx.type))
-        .fold<int>(0, (sum, tx) {
-          final converted = convertMoneyForDisplay(
-            state,
-            tx.amount,
-            baseCurrency,
-          );
-          return sum + converted.amountMinor;
-        });
+        .fold<int>(
+          0,
+          (sum, tx) =>
+              sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+        );
     final expense = records
         .where((tx) => expenseTypes.contains(tx.type))
-        .fold<int>(0, (sum, tx) {
-          final converted = convertMoneyForDisplay(
-            state,
-            tx.amount,
-            baseCurrency,
-          );
-          return sum + converted.amountMinor;
-        });
+        .fold<int>(
+          0,
+          (sum, tx) =>
+              sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+        );
     final today = DateTime.now();
     final isToday =
         date.year == today.year &&

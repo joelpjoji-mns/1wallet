@@ -366,11 +366,7 @@ class TagCloudHomeWidget extends ConsumerWidget {
     final tagTotals = <String, int>{};
 
     for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
+      if (!isPostedRecord(t)) continue;
       if (!expenseTypes.contains(t.type) && !incomeTypes.contains(t.type)) {
         continue;
       }
@@ -382,14 +378,14 @@ class TagCloudHomeWidget extends ConsumerWidget {
       final tags = t.tags;
       if (tags.isEmpty) continue;
 
-      final converted = convertMoneyForDisplay(
+      final convertedMinor = convertedMinorOrZero(
         state,
         t.amount,
         displayCurrency,
-      );
+      ).abs();
       final signedMinor = incomeTypes.contains(t.type)
-          ? converted.amountMinor.abs()
-          : -converted.amountMinor.abs();
+          ? convertedMinor
+          : -convertedMinor;
       for (final rawTag in tags) {
         final tag = rawTag.trim();
         if (tag.isEmpty) continue;
@@ -454,15 +450,19 @@ class TagCloudHomeWidget extends ConsumerWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            tagEntry.key.startsWith('#')
-                                ? tagEntry.key
-                                : '#${tagEntry.key}',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: scheme.primary,
-                                ),
+                          Flexible(
+                            child: Text(
+                              tagEntry.key.startsWith('#')
+                                  ? tagEntry.key
+                                  : '#${tagEntry.key}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.primary,
+                                  ),
+                            ),
                           ),
                           const SizedBox(width: AppSpacing.xs),
                           PrivacyText(
@@ -537,26 +537,22 @@ class SafeToSpendHomeWidget extends ConsumerWidget {
     int monthIncomeMinor = 0;
 
     for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
+      if (!isPostedRecord(t)) continue;
       if (t.occurredAt.isBefore(startOfMonth)) continue;
 
-      final converted = convertMoneyForDisplay(
+      final convertedMinor = convertedMinorOrZero(
         state,
         t.amount,
         displayCurrency,
       );
       if (expenseTypes.contains(t.type)) {
-        monthExpensesMinor += converted.amountMinor;
+        monthExpensesMinor += convertedMinor;
         if (!t.occurredAt.isBefore(todayStart) &&
             t.occurredAt.isBefore(tomorrowStart)) {
-          todayExpensesMinor += converted.amountMinor;
+          todayExpensesMinor += convertedMinor;
         }
       } else if (incomeTypes.contains(t.type)) {
-        monthIncomeMinor += converted.amountMinor;
+        monthIncomeMinor += convertedMinor;
       }
     }
 
@@ -637,7 +633,7 @@ class SafeToSpendHomeWidget extends ConsumerWidget {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xxs,
             children: [
-              Text(
+              MaskedAmountText(
                 'Spent today: ${maskMoneyIfPrivate(state, formatMoney(Money(amountMinor: todayExpensesMinor, currency: displayCurrency), state.preferences.locale))}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
@@ -671,34 +667,32 @@ class SafeToSpendHomeWidget extends ConsumerWidget {
 // 7. No-Spend Days Streak Widget
 // ─────────────────────────────────────────────────────────────────────────────
 class NoSpendStreakHomeWidget extends ConsumerWidget {
-  const NoSpendStreakHomeWidget({required this.state, super.key});
+  const NoSpendStreakHomeWidget({required this.state, this.now, super.key});
 
   final LedgerState state;
+
+  /// Overrides the clock (tests only).
+  final DateTime? now;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final now = DateTime.now();
+    final now = this.now ?? DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final daysInMonthSoFar = now.day;
 
-    // Identify days with expenses this month
-    final expenseDays = <int>{};
+    // Bucket posted expenses by calendar date once, so the strip and streak
+    // can look back across month boundaries.
+    final expenseDates = <DateTime>{};
     for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
+      if (!isPostedRecord(t)) continue;
       if (!expenseTypes.contains(t.type)) continue;
-      if (t.occurredAt.year == now.year && t.occurredAt.month == now.month) {
-        expenseDays.add(t.occurredAt.day);
-      }
+      expenseDates.add(DateUtils.dateOnly(t.occurredAt));
     }
 
     int noSpendDaysCount = 0;
     for (int day = 1; day <= daysInMonthSoFar; day++) {
-      if (!expenseDays.contains(day)) {
+      if (!expenseDates.contains(DateTime(now.year, now.month, day))) {
         noSpendDaysCount++;
       }
     }
@@ -706,26 +700,14 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
     // Current streak (counting backwards from today)
     int streak = 0;
     for (int i = 0; i < 30; i++) {
-      final checkDate = today.subtract(Duration(days: i));
-      final hasExpense = state.transactions.any(
-        (t) =>
-            !t.occurredAt.isBefore(checkDate) &&
-            t.occurredAt.isBefore(checkDate.add(const Duration(days: 1))) &&
-            expenseTypes.contains(t.type) &&
-            t.status != 'void' &&
-            t.status != 'scheduled' &&
-            t.status != 'paused',
-      );
-      if (!hasExpense) {
-        streak++;
-      } else {
-        break;
-      }
+      final checkDate = DateTime(today.year, today.month, today.day - i);
+      if (expenseDates.contains(checkDate)) break;
+      streak++;
     }
 
     return HomeWidgetCard(
       title: 'No-spend days',
-      subtitle: 'Discretionary spending discipline',
+      subtitle: 'Days without any spending',
       icon: Icons.local_fire_department_outlined,
       iconColor: scheme.primary,
       child: Column(
@@ -762,10 +744,10 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
                   vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.tertiary.withAlphaFactor(0.15),
+                  color: scheme.positive.withAlphaFactor(0.15),
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: Border.all(
-                    color: scheme.tertiary.withAlphaFactor(0.4),
+                    color: scheme.positive.withAlphaFactor(0.4),
                   ),
                 ),
                 child: Row(
@@ -774,14 +756,14 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
                     Icon(
                       Icons.local_fire_department_rounded,
                       size: 16,
-                      color: scheme.tertiary,
+                      color: scheme.positive,
                     ),
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
                       '$streak day streak',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w900,
-                        color: scheme.tertiary,
+                        color: scheme.positive,
                       ),
                     ),
                   ],
@@ -797,8 +779,12 @@ class NoSpendStreakHomeWidget extends ConsumerWidget {
               for (int i = 6; i >= 0; i--) ...[
                 Builder(
                   builder: (context) {
-                    final dayDate = today.subtract(Duration(days: i));
-                    final isNoSpend = !expenseDays.contains(dayDate.day);
+                    final dayDate = DateTime(
+                      today.year,
+                      today.month,
+                      today.day - i,
+                    );
+                    final isNoSpend = !expenseDates.contains(dayDate);
                     final dayLabel = [
                       'M',
                       'T',
@@ -887,27 +873,23 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
     int weekdayTotalMinor = 0;
 
     for (final t in state.transactions) {
-      if (t.status == 'void' ||
-          t.status == 'scheduled' ||
-          t.status == 'paused') {
-        continue;
-      }
+      if (!isPostedRecord(t)) continue;
       if (!expenseTypes.contains(t.type)) continue;
       if (t.occurredAt.isBefore(range.start) ||
           !t.occurredAt.isBefore(range.end)) {
         continue;
       }
 
-      final converted = convertMoneyForDisplay(
+      final convertedMinor = convertedMinorOrZero(
         state,
         t.amount,
         displayCurrency,
       );
       if (t.occurredAt.weekday == DateTime.saturday ||
           t.occurredAt.weekday == DateTime.sunday) {
-        weekendTotalMinor += converted.amountMinor;
+        weekendTotalMinor += convertedMinor;
       } else {
-        weekdayTotalMinor += converted.amountMinor;
+        weekdayTotalMinor += convertedMinor;
       }
     }
 
@@ -966,7 +948,7 @@ class WeekendWeekdayRatioHomeWidget extends ConsumerWidget {
                       if (weekendPct > 0)
                         Expanded(
                           flex: weekendPct,
-                          child: Container(height: 8, color: scheme.tertiary),
+                          child: Container(height: 8, color: scheme.secondary),
                         ),
                     ],
                   ),

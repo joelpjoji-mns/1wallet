@@ -11,7 +11,12 @@ const CACHE_NAME = 'onewallet-shell-v3';
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 
 function isCacheableResponse(response) {
-  return Boolean(response && response.ok && response.type === 'basic');
+  if (!(response && response.ok && response.type === 'basic')) return false;
+  const cacheControl = (response.headers.get('cache-control') || '').toLowerCase();
+  if (cacheControl.includes('no-store') || cacheControl.includes('private')) {
+    return false;
+  }
+  return true;
 }
 
 function isSensitiveConfigPath(pathname) {
@@ -52,8 +57,16 @@ self.addEventListener('fetch', (event) => {
   // so the service worker can never serve stale/cached auth or wallet data.
   if (url.origin !== self.location.origin) return;
 
-  // Skip Firebase Auth's own same-origin popup/redirect handler path and env files.
-  if (url.pathname.startsWith('/__/auth') || isSensitiveConfigPath(url.pathname)) return;
+  // Skip Firebase Auth's own same-origin popup/redirect handler path, API/MCP endpoints, and env files.
+  if (
+    url.pathname.startsWith('/__/auth') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/mcp' ||
+    url.pathname.startsWith('/mcp/') ||
+    isSensitiveConfigPath(url.pathname)
+  ) {
+    return;
+  }
 
   // Network-first for HTML / navigation so newly deployed app bundles are
   // always picked up immediately, falling back to cache only when offline.

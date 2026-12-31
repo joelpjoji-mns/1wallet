@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.93] - 2026-12-31
+
+### Fixed
+- Restored the 1.0.91 application and Spark-compatible account deletion, and fixed cloud merge conflict detection for future-generation rules.
+
+---
+
 ## [1.0.92] - 2026-12-31
 
 ### Changed

@@ -1,0 +1,3 @@
+- Restored Spark-compatible account deletion.
+- Restored the 1.0.91 application and fixed cloud sync for future-generation rules.
+- Conflicting local and cloud rule edits remain protected.

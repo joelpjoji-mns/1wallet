@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:one_wallet_flutter/src/design/tokens.dart';
 import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
@@ -70,14 +69,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final islandRect = tester.getRect(find.byType(GlassTabBar));
+    final islandRect = tester.getRect(
+      find.byKey(const ValueKey('bottom-island-pill')),
+    );
     final fabRect = tester.getRect(find.byKey(fabKey));
     expect(
       islandRect.bottom,
-      size.height - bottomInset - AppSizes.bottomBarOuterVerticalPadding,
+      size.height - bottomInset - AppSizes.bottomBarOuterVerticalPadding - 2,
     );
-    expect(islandRect.height, AppSizes.bottomBar);
-    expect(islandRect.top - fabRect.bottom, AppSizes.bottomBarGap);
+    expect(islandRect.height, AppSizes.bottomBarContentHeight);
+    expect(islandRect.top - fabRect.bottom, AppSizes.bottomBarGap + 2);
   });
 
   testWidgets('top-right save action exposes disabled saving state', (
@@ -183,7 +184,10 @@ void main() {
           reason: '$title overlaps the action',
         );
       }
-      expect(tester.getSemantics(find.bySemanticsLabel('Accounts')).value, '3');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Accounts')).value,
+        '3 pending',
+      );
       expect(
         tester
             .renderObject<RenderParagraph>(find.text('Calendar'))

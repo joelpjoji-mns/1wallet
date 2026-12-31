@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/app_mode.dart';
 import '../../auth/auth_controller.dart';
-import '../../auth/auth_session_teardown.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../cloud_sync/cloud_sync_metadata.dart';
 import '../../data/ledger_providers.dart';
@@ -28,6 +27,7 @@ import '../onboarding/contextual_discovery_hint.dart';
 import 'account_deletion_controller.dart';
 import 'mcp_settings_screen.dart';
 import 'offline_mode_section.dart';
+import 'sign_out_flow.dart';
 import 'permission_setup_controller.dart';
 import 'settings_components.dart';
 import 'tags_screen.dart';
@@ -141,7 +141,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             AppThemePreference.light => 'Light',
                             AppThemePreference.amoled => 'Dark (AMOLED)',
                           };
-                          final finish = state.preferences.glassFinish.label;
+                          final finish = state.preferences
+                              .opticsFor(GlassComponentTarget.islandBar)
+                              .finish
+                              .label;
                           return '$mode · Colors, surfaces, glass & lens ($finish)';
                         }()),
                         showChevron: true,
@@ -643,7 +646,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  bool _clearingOfflineData = false;
+
   Future<void> _showClearOfflineDataDialog() async {
+    if (_clearingOfflineData) return;
     final confirmed = await showAppConfirmDialog(
       context,
       title: 'Clear all wallet data?',
@@ -654,37 +660,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       destructive: true,
     );
 
-    if (!mounted) return;
-    if (confirmed == true) {
-      final owner = ref.read(authControllerProvider).ownerId;
-      final discovery = owner == null
-          ? null
-          : ref.read(discoveryControllerProvider(owner).notifier);
-      await ref.read(ledgerProvider.notifier).purgeAllLocalData();
-      if (ref.read(authControllerProvider).isLocalOnly) {
-        await ref.read(ledgerProvider.notifier).claimForLocalOwner();
+    if (!mounted || confirmed != true) return;
+    _clearingOfflineData = true;
+    final isLocalOnly = ref.read(authControllerProvider).isLocalOnly;
+    final owner = ref.read(authControllerProvider).ownerId;
+    final ledger = ref.read(ledgerProvider.notifier);
+    final auth = ref.read(authControllerProvider.notifier);
+    final onboarding = ref.read(onboardingControllerProvider.notifier);
+    final permissions = ref.read(permissionSetupControllerProvider.notifier);
+    final discovery = owner == null
+        ? null
+        : ref.read(discoveryControllerProvider(owner).notifier);
+    try {
+      await ledger.purgeAllLocalData();
+      if (isLocalOnly) {
+        await ledger.claimForLocalOwner();
       }
       await discovery?.clearLocal();
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('balance_trend_period');
-      await prefs.remove(kUncategorizedRepairDoneKey);
-      await prefs.remove('one_wallet.device.privacy_mode.v1');
-      await prefs.remove(
+      for (final key in [
+        'balance_trend_period',
+        kUncategorizedRepairDoneKey,
+        'one_wallet.device.privacy_mode.v1',
         'one_wallet_flutter.onboarding.completed.$localOwnerId',
-      );
-      await prefs.remove(
         'one_wallet_flutter.permissions_setup.completed.$localOwnerId',
-      );
-      await prefs.remove('last_active_user_id');
+        if (!isLocalOnly) 'last_active_user_id',
+      ]) {
+        if (!await prefs.remove(key)) {
+          throw StateError('Could not clear preference "$key".');
+        }
+      }
       NotificationService.pendingNotificationRoute = null;
       await NotificationService.cancelAll();
       await CloudSyncMetadata.clear();
       await SecureKeyStore.clear(userId: localOwnerId);
-      ref.read(onboardingControllerProvider.notifier).clear();
-      ref.read(permissionSetupControllerProvider.notifier).clear();
-      await ref.read(authControllerProvider.notifier).setLocalDisplayName('');
+      onboarding.clear();
+      permissions.clear();
+      await auth.setLocalDisplayName('');
       if (!mounted) return;
       context.go('/onboarding');
+    } catch (error) {
+      debugPrint('Clear offline data failed: ${error.runtimeType}');
+      if (mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Could not clear data',
+          message: 'Your local wallet data could not be completely cleared. Please try again.',
+          confirmLabel: 'OK',
+          showCancel: false,
+          icon: Icons.error_outline_rounded,
+        );
+      }
+    } finally {
+      _clearingOfflineData = false;
     }
   }
 
@@ -731,31 +759,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     WidgetRef ref,
     String? currentName,
   ) async {
-    final controller = TextEditingController(text: currentName ?? '');
     final saved = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Your name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Name',
-            hintText: 'Enter your name',
-          ),
-          onSubmitted: (val) => Navigator.of(ctx).pop(val),
-        ),
-        actions: appDialogActions([
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('Save'),
-          ),
-        ]),
-      ),
+      builder: (_) => _EditProfileNameDialog(initialName: currentName ?? ''),
     );
     if (saved != null) {
       final trimmed = saved.trim();
@@ -775,8 +781,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (ref.read(authControllerProvider).isLocalOnly) return;
     setState(() => _isSigningOut = true);
     try {
-      await signOutAppSession(ref);
-      if (!mounted) return;
+      final signedOut = await confirmGoogleSignOut(context, ref);
+      if (!signedOut || !mounted) return;
       context.go('/login');
     } finally {
       if (mounted) {
@@ -813,49 +819,64 @@ class _PrivacyQuickCard extends StatelessWidget {
       label: 'Privacy mode',
       toggled: enabled,
       onTap: toggle,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: toggle,
-        child: MergeSemantics(
-          child: ExcludeFocus(
-            child: ExcludeSemantics(
-              child: AppGroupedSection(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: FocusableActionDetector(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              toggle();
+              return null;
+            },
+          ),
+        },
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: toggle,
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            child: MergeSemantics(
+              child: ExcludeFocus(
+                child: ExcludeSemantics(
+                  child: AppGroupedSection(
                     children: [
-                      AppGroupedTile.toggle(
-                        leading: Icon(
-                          enabled
-                              ? Icons.visibility_off_rounded
-                              : Icons.visibility_outlined,
-                        ),
-                        title: const Text('Privacy mode'),
-                        subtitle: stackDescription ? null : Text(description),
-                        value: enabled,
-                        onChanged: onChanged,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AppGroupedTile.toggle(
+                            leading: Icon(
+                              enabled
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_outlined,
+                            ),
+                            title: const Text('Privacy mode'),
+                            subtitle: stackDescription
+                                ? null
+                                : Text(description),
+                            value: enabled,
+                            onChanged: onChanged,
+                          ),
+                          if (stackDescription)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.md,
+                                0,
+                                AppSpacing.md,
+                                AppSpacing.sm,
+                              ),
+                              child: Text(
+                                description,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                        ],
                       ),
-                      if (stackDescription)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.md,
-                            0,
-                            AppSpacing.md,
-                            AppSpacing.sm,
-                          ),
-                          child: Text(
-                            description,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
-                        ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1011,8 +1032,8 @@ class _AppUpdatesSection extends ConsumerWidget {
     final updateState = ref.watch(playStoreUpdateProvider);
     final packageInfo = ref.watch(packageInfoProvider).valueOrNull;
 
-    final version = packageInfo?.version ?? '1.0.14';
-    final buildNumber = packageInfo?.buildNumber ?? '14';
+    final version = packageInfo?.version ?? '—';
+    final buildNumber = packageInfo?.buildNumber ?? '—';
 
     Widget leadingIcon;
     String statusSubtitle;
@@ -1418,16 +1439,27 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
                 ? 'Read-only on Web · Last synced: $lastSyncedLabel'
                 : 'Last synced: $lastSyncedLabel',
           ),
-          trailing: FilledButton.tonalIcon(
-            onPressed: isWorking
-                ? null
-                : () => ref
-                      .read(cloudSyncControllerProvider.notifier)
-                      .fullSync(reason: 'manual_settings'),
-            style: AppButtonStyles.compact(context),
-            icon: const Icon(Icons.sync_rounded, size: 16),
-            label: Text(isWorking ? 'Syncing…' : 'Sync now'),
-          ),
+          // Large text: an icon-only button keeps room for the status title.
+          trailing: MediaQuery.textScalerOf(context).scale(14) > 20
+              ? IconButton.filledTonal(
+                  onPressed: isWorking
+                      ? null
+                      : () => ref
+                            .read(cloudSyncControllerProvider.notifier)
+                            .fullSync(reason: 'manual_settings'),
+                  tooltip: isWorking ? 'Syncing…' : 'Sync now',
+                  icon: const Icon(Icons.sync_rounded),
+                )
+              : FilledButton.tonalIcon(
+                  onPressed: isWorking
+                      ? null
+                      : () => ref
+                            .read(cloudSyncControllerProvider.notifier)
+                            .fullSync(reason: 'manual_settings'),
+                  style: AppButtonStyles.compact(context),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: Text(isWorking ? 'Syncing…' : 'Sync now'),
+                ),
         ),
         const GlassDivider(),
         AppGroupedTile(
@@ -1449,6 +1481,57 @@ class _SettingsCloudSyncSection extends ConsumerWidget {
           onTap: () => context.push('/sync'),
         ),
       ],
+    );
+  }
+}
+
+class _EditProfileNameDialog extends StatefulWidget {
+  const _EditProfileNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditProfileNameDialog> createState() => _EditProfileNameDialogState();
+}
+
+class _EditProfileNameDialogState extends State<_EditProfileNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Your name'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          hintText: 'Enter your name',
+        ),
+        onSubmitted: (val) => Navigator.of(context).pop(val),
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save'),
+        ),
+      ]),
     );
   }
 }

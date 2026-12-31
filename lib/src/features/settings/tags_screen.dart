@@ -258,13 +258,11 @@ class _TagRow extends StatelessWidget {
           IconButton(
             tooltip: 'Rename $tag',
             icon: const Icon(Icons.edit_outlined),
-            visualDensity: VisualDensity.compact,
             onPressed: onEdit,
           ),
           IconButton(
             tooltip: 'Delete $tag',
             icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
-            visualDensity: VisualDensity.compact,
             onPressed: onDelete,
           ),
         ],
@@ -368,7 +366,7 @@ class _TagEditorDialogState extends State<_TagEditorDialog> {
           ],
         ],
       ),
-      actions: [
+      actions: appDialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
@@ -378,7 +376,7 @@ class _TagEditorDialogState extends State<_TagEditorDialog> {
           onPressed: _submit,
           child: Text(_isEditing ? 'Save' : 'Create'),
         ),
-      ],
+      ]),
     );
   }
 }

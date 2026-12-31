@@ -9,13 +9,13 @@ Defines GitHub Actions automated pipelines for testing, validating pull requests
 
 | Workflow | Triggers & Responsibilities |
 | :--- | :--- |
-| `pr-validation.yml` | Triggered on pull requests to `main`. Executes `flutter analyze`, `flutter test`, and validates release notes with `scripts/validate-pr-release-notes.mjs`. |
-| `play-store-publish.yml` | Automated Google Play publishing pipeline: auto-generates localized release notes (`whatsNewDirectory`) from in-app changelog & git commits, builds signed AAB bundle, archives artifacts, and uploads to Google Play tracks (`internal`, `alpha`, `production`). |
-| `android-release.yml` | Full Android release pipeline: sets up Java 17, Flutter SDK, decodes signing keystore from secrets, builds signed APK & AAB bundles, generates release tags, and updates the in-app update manifest. |
-| `android-stable-release.yml` | Stable production track deployment for Google Play / GitHub Releases. |
-| `beta-release.yml` | Fast-track release workflow building preview APKs for internal testers. |
-| `ios-release.yml` | macOS runner workflow configuring iOS certificates, provisioning profiles, CocoaPods, and compiling IPA artifacts. |
-| `dependabot-auto-merge.yml` | Automatically validates and merges safe Dependabot minor version updates. |
+| `pr-validation.yml` | Triggered on pull requests to `main`, pushes to `main` and manual dispatch, so direct pushes cannot skip its gates. Executes `flutter analyze`, `flutter test`, and validates release notes with `scripts/validate-pr-release-notes.mjs`. |
+| `play-store-publish.yml` | Manual dispatch. Google Play publishing pipeline: preflight version/track checks and release notes (`whatsNewDirectory`), verify (Flutter analyze/tests plus Android Kotlin `:app:testDebugUnitTest` on Java 21, skippable via `skip_tests`), builds the signed AAB, and deploys to Play tracks without an environment approval gate. |
+| `full-bdd-suite.yml` | Push/PR to `main` and manual dispatch. Runs the MCP host, Firebase Functions and PWA Node suites, then the full Flutter format/analyze/test suite and Android Kotlin unit tests. |
+| `ios-release.yml` | Manual dispatch. Verifies analyze and critical tests, then on macOS imports signing certificates and provisioning profiles, builds and exports the signed IPA, and uploads it to App Store Connect. |
+| `ios-unsigned-ipa.yml` | Manual dispatch. Builds an unsigned iOS app on macOS, packages it as an IPA and uploads it as a workflow artifact. |
+| `release-please.yml` | Manual dispatch. Runs release-please to prepare automated versioning and release PRs. |
+| `security-scan.yml` | Push/PR to `main` and a weekly schedule. Gitleaks secret scanning, CodeQL JS/TS analysis, Dart security lints with SBOM generation, and an npm production dependency audit. |
 
 ---
 

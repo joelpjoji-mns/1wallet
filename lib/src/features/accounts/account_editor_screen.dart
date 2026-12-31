@@ -201,41 +201,53 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (account != null) ...[
-            GestureDetector(
-              onTap: () {
-                if (_isCardUnlocked) {
-                  setState(() => _isCardUnlocked = false);
-                } else {
-                  _unlockCardInline(account);
-                }
-              },
-              child: CreditCardView(
-                type: isCardType ? 'card' : 'bank',
-                cardNumber: _isCardUnlocked
-                    ? _unlockedNumber
-                    : (account.displayLast4 ?? '0000'),
-                expiry: isCardType
-                    ? (_isCardUnlocked
-                          ? _unlockedExpiry
-                          : (account.encryptedDetails != null ? 'MM/YY' : ''))
-                    : '',
-                ccv: isCardType
-                    ? (_isCardUnlocked
-                          ? _unlockedCcv
-                          : (account.encryptedDetails != null ? '***' : ''))
-                    : '',
-                cardHolder: account.name,
-                gradientStart:
-                    _selectedColor ??
-                    account.color ??
-                    Theme.of(context).colorScheme.primary,
-                gradientEnd:
-                    (_selectedColor ??
-                            account.color ??
-                            Theme.of(context).colorScheme.primary)
-                        .withValues(alpha: 0.59),
-                isUnlocked: _isCardUnlocked,
-                customFields: _unlockedCustomFields,
+            Semantics(
+              button: true,
+              label: _isCardUnlocked
+                  ? 'Hide secure card details'
+                  : 'Unlock secure card details',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  onTap: () {
+                    if (_isCardUnlocked) {
+                      setState(() => _isCardUnlocked = false);
+                    } else {
+                      _unlockCardInline(account);
+                    }
+                  },
+                  child: CreditCardView(
+                    type: isCardType ? 'card' : 'bank',
+                    cardNumber: _isCardUnlocked
+                        ? _unlockedNumber
+                        : (account.displayLast4 ?? '0000'),
+                    expiry: isCardType
+                        ? (_isCardUnlocked
+                              ? _unlockedExpiry
+                              : (account.encryptedDetails != null
+                                    ? 'MM/YY'
+                                    : ''))
+                        : '',
+                    ccv: isCardType
+                        ? (_isCardUnlocked
+                              ? _unlockedCcv
+                              : (account.encryptedDetails != null ? '***' : ''))
+                        : '',
+                    cardHolder: account.name,
+                    gradientStart:
+                        _selectedColor ??
+                        account.color ??
+                        Theme.of(context).colorScheme.primary,
+                    gradientEnd:
+                        (_selectedColor ??
+                                account.color ??
+                                Theme.of(context).colorScheme.primary)
+                            .withValues(alpha: 0.59),
+                    isUnlocked: _isCardUnlocked,
+                    customFields: _unlockedCustomFields,
+                  ),
+                ),
               ),
             ),
             const Gap(AppSpacing.md),
@@ -717,6 +729,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
               context: versioned
                   ? SecureKeyStore.fieldContext(latest.id, entry.key)
                   : null,
+              allowLegacyMigration: !versioned,
             );
             if (!mounted || ref.read(ledgerProvider).userId != owner) return;
             final k = entry.key;
@@ -753,6 +766,15 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     } catch (e, stack) {
       debugPrint('Secure card access failed: ${e.runtimeType}');
       debugPrintStack(stackTrace: stack);
+      if (mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Could not unlock card details',
+          message: 'Please try again.',
+          confirmLabel: 'OK',
+          showCancel: false,
+        );
+      }
     }
   }
 
@@ -793,7 +815,16 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         }
       }
     } catch (e) {
-      debugPrint('Auth error: $e');
+      debugPrint('Auth error: ${e.runtimeType}');
+      if (context.mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Authentication failed',
+          message: 'Could not verify your identity. Please try again.',
+          confirmLabel: 'OK',
+          showCancel: false,
+        );
+      }
     }
   }
 
@@ -915,12 +946,27 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         RegExp(r'[^0-9.]'),
         '',
       );
-      final openingBalanceMagnitude =
-          parseDecimalMinorUnits(openingBalanceDigits, minorUnits(currency)) ??
-          0;
-      openingBalanceMinor = openingBalanceIsNegative
-          ? -openingBalanceMagnitude
-          : openingBalanceMagnitude;
+      if (openingBalanceDigits.isNotEmpty) {
+        final parsed = parseDecimalMinorUnits(
+          openingBalanceDigits,
+          minorUnits(currency),
+        );
+        if (parsed == null) {
+          if (mounted) {
+            await showAppConfirmDialog(
+              context,
+              title: 'Invalid opening balance',
+              message: 'Enter a valid opening balance amount.',
+              confirmLabel: 'OK',
+              showCancel: false,
+            );
+          }
+          return;
+        }
+        openingBalanceMinor = openingBalanceIsNegative ? -parsed : parsed;
+      } else {
+        openingBalanceMinor = 0;
+      }
     }
 
     Money? parsedCreditLimit;
@@ -967,9 +1013,13 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             isArchived: _isArchived,
             encryptedDetails: account?.encryptedDetails,
             creditLimit: parsedCreditLimit,
+            clearCreditLimit: isCardType && parsedCreditLimit == null,
             statementDay: statementDay,
+            clearStatementDay: isCardType && statementDay == null,
             dueDay: dueDay,
+            clearDueDay: isCardType && dueDay == null,
             notifyDaysBeforeDue: notifyDays,
+            clearNotifyDaysBeforeDue: isCardType && notifyDays == null,
           );
       if (!mounted) return;
       if (context.canPop()) {

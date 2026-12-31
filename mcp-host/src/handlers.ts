@@ -1,4 +1,17 @@
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Timestamp, type DocumentReference } from "firebase-admin/firestore";
+import {
+  canClaimDeletion,
+  completedJobExpiryMillis,
+  executeDeletion,
+  isPurgeableDeletionJob,
+  isRecentAuthentication,
+  purgeExpiredDeletionJobs,
+  receiptHash,
+  releaseOwnedLease,
+  sameReceipt,
+} from "./deletion-job.js";
 import { FirestoreTokenStore, FirestoreWalletGateway } from "./mcp-firestore.js";
 import { handleJsonRpcMessage, handleRestApiRequest } from "./mcp-server.js";
 import {
@@ -38,9 +51,17 @@ const ipRateLimiter = new SlidingWindowRateLimiter({
   errorMessage: `Rate limit exceeded (${MCP_IP_RATE_LIMIT_MAX_REQUESTS} requests per minute per IP). Please slow down and retry.`,
 });
 
+const deletionRateLimiter = new SlidingWindowRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  maxBuckets: 5000,
+  errorMessage: "Too many account deletion requests. Please wait a minute and retry.",
+});
+
 export function resetRateLimitersForTest(): void {
   tokenRateLimiter.clear();
   ipRateLimiter.clear();
+  deletionRateLimiter.clear();
 }
 
 export function enforceTokenRateLimitForTest(tokenId: string, cost = 1, nowMs = Date.now()): void {
@@ -268,6 +289,22 @@ export async function handleMcpTokensHttp(req: HttpReqLike, res: HttpResLike): P
     }
 
     if (method === "POST" && path === "/") {
+      const requestedScope = body.scope === "write" ? "write" : "read";
+      const hasExplicitExpiry =
+        (typeof body.expiresAt === "string" && body.expiresAt.length > 0) ||
+        typeof body.expiresInDays === "number" ||
+        typeof body.expiresInMinutes === "number";
+      if (requestedScope === "write" || !hasExplicitExpiry) {
+        const authTimeSec = typeof decoded.auth_time === "number" ? decoded.auth_time : 0;
+        const ageSec = Math.floor(Date.now() / 1000) - authTimeSec;
+        if (!authTimeSec || ageSec > 900) {
+          sendJson(res, 401, {
+            error: "recent_auth_required",
+            message: "Sign in again within the last 15 minutes to create write or non-expiring tokens.",
+          });
+          return;
+        }
+      }
       const created = await tokenStore.createForUser(decoded.uid, {
         name: body.name,
         scope: body.scope,
@@ -494,5 +531,303 @@ export async function handleMcpHttp(req: HttpReqLike, res: HttpResLike): Promise
       id: null,
       error: { code: -32603, message: "Internal MCP server error." },
     });
+  }
+}
+
+function applyDeletionCors(req: HttpReqLike, res: HttpResLike): void {
+  applyTokenCors(req, res);
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Firebase Spark-compatible account deletion endpoint (replaces Blaze Cloud
+ * Functions + Cloud Tasks). Verifies recent auth, records an atomic job with
+ * receipt hash + lease, and performs Firestore recursive delete, MCP token
+ * revocation, and Auth user removal directly inside the request lifecycle.
+ */
+export async function handleRequestAccountDeletionHttp(
+  req: HttpReqLike,
+  res: HttpResLike,
+): Promise<void> {
+  applySecurityHeaders(res);
+  applyDeletionCors(req, res);
+  const method = (req.method ?? "GET").toUpperCase();
+  if (method === "OPTIONS") {
+    sendEmpty(res, 204);
+    return;
+  }
+  if (method !== "POST") {
+    res.setHeader("Allow", "POST, OPTIONS");
+    sendEmpty(res, 405);
+    return;
+  }
+
+  let leaseRef: DocumentReference | null = null;
+  let leaseId: string | null = null;
+  let stageFn: ((value: "queued" | "firestore" | "auth" | "complete" | "failed") => Promise<void>) | null = null;
+
+  try {
+    deletionRateLimiter.consume(`del-req:${extractClientIp(req)}`, 1);
+    const bodyRaw = await readJsonBody(req, 4096);
+    const body = isObjectRecord(bodyRaw) ? bodyRaw : {};
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) {
+      sendJson(res, 401, { error: "authentication-required" });
+      return;
+    }
+
+    const { auth: adminAuth, db } = getFirebaseAdmin();
+    const decoded = await adminAuth.verifyIdToken(token, true);
+    if (!allowedUid(decoded.uid) || !isRecentAuthentication(decoded.auth_time, Date.now())) {
+      sendJson(res, 401, { error: "recent-authentication-required" });
+      return;
+    }
+
+    const hash = receiptHash(body.receipt);
+    const jobs = db.collection("accountDeletionJobs");
+    const ref = jobs.doc(decoded.uid);
+    const lease = randomUUID();
+    const claimResult = await db.runTransaction(async (transaction) => {
+      const existing = await transaction.get(ref);
+      if (existing.exists) {
+        if (!sameReceipt(String(existing.get("receiptHash")), hash)) {
+          throw new Error("deletion-already-requested");
+        }
+        const status = existing.get("status");
+        if (status === "complete") {
+          return "complete" as const;
+        }
+        const until: unknown = existing.get("leaseUntil");
+        canClaimDeletion(
+          status,
+          until instanceof Timestamp ? until.toMillis() : 0,
+          Date.now(),
+        );
+        transaction.update(ref, {
+          status: status === "failed" ? "queued" : status,
+          lease,
+          leaseUntil: Timestamp.fromMillis(Date.now() + 600_000),
+          attempts: Number(existing.get("attempts") ?? 0) + 1,
+          updatedAt: Timestamp.now(),
+        });
+        return "claimed" as const;
+      }
+      transaction.create(ref, {
+        uid: decoded.uid,
+        receiptHash: hash,
+        status: "queued",
+        lease,
+        leaseUntil: Timestamp.fromMillis(Date.now() + 600_000),
+        attempts: 1,
+        requestedAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+      return "claimed" as const;
+    });
+
+    if (claimResult === "complete") {
+      sendJson(res, 202, { status: "complete" });
+      return;
+    }
+
+    leaseRef = ref;
+    leaseId = lease;
+    const tokenStore = new FirestoreTokenStore(db);
+    stageFn = async (value) => {
+      await db.runTransaction(async (transaction) => {
+        const snap = await transaction.get(ref);
+        if (snap.get("lease") !== lease) {
+          throw new Error("job-lease-lost");
+        }
+        transaction.update(ref, {
+          status: value,
+          updatedAt: Timestamp.now(),
+          ...(value === "complete"
+            ? { expireAt: Timestamp.fromMillis(completedJobExpiryMillis(Date.now())) }
+            : {}),
+        });
+      });
+    };
+
+    await executeDeletion({
+      stage: stageFn,
+      removeWallet: async () => {
+        await db.recursiveDelete(db.collection("users").doc(decoded.uid));
+        await tokenStore.deleteAllForUser(decoded.uid);
+      },
+      removeAuth: async () => {
+        try {
+          await adminAuth.deleteUser(decoded.uid);
+        } catch (error) {
+          if (
+            !(
+              error &&
+              typeof error === "object" &&
+              "code" in error &&
+              error.code === "auth/user-not-found"
+            )
+          ) {
+            throw error;
+          }
+        }
+      },
+    });
+    await releaseOwnedLease((fn) => db.runTransaction(fn), ref, lease, {
+      leaseUntil: Timestamp.fromMillis(0),
+      lastErrorCode: null,
+    });
+    sendJson(res, 202, { status: "complete" });
+  } catch (error) {
+    if (error instanceof McpHttpError) {
+      if (error.statusCode === 429) {
+        res.setHeader("Retry-After", "60");
+        sendJson(res, 429, { error: "rate_limit_exceeded" });
+        return;
+      }
+      sendJson(res, error.statusCode, { error: error.code });
+      return;
+    }
+    if (error instanceof SyntaxError) {
+      sendJson(res, 400, { error: "invalid_json" });
+      return;
+    }
+    if (leaseRef && leaseId && stageFn) {
+      try {
+        await stageFn("failed");
+      } catch (stageError) {
+        console.error("Account deletion failed-stage update skipped:", safeErrorCode(stageError));
+      }
+      try {
+        const { db } = getFirebaseAdmin();
+        await releaseOwnedLease((fn) => db.runTransaction(fn), leaseRef, leaseId, {
+          leaseUntil: Timestamp.fromMillis(0),
+          lastErrorCode: "worker-failed",
+        });
+      } catch (releaseError) {
+        console.error("Account deletion lease release skipped:", safeErrorCode(releaseError));
+      }
+    }
+    const code = safeErrorCode(error);
+    if (error instanceof Error) {
+      if (error.message === "deletion-already-requested") {
+        sendJson(res, 409, { error: "deletion-already-requested" });
+        return;
+      }
+      if (error.message === "job-already-running") {
+        sendJson(res, 202, { status: "queued" });
+        return;
+      }
+      if (error.message === "invalid-receipt") {
+        sendJson(res, 400, { error: "invalid-receipt" });
+        return;
+      }
+    }
+    console.error("Account deletion request failed:", code);
+    sendJson(res, code.startsWith("auth/") ? 401 : 503, {
+      error: "deletion-request-failed",
+    });
+  }
+}
+
+export async function handleAccountDeletionStatusHttp(
+  req: HttpReqLike,
+  res: HttpResLike,
+): Promise<void> {
+  applySecurityHeaders(res);
+  applyDeletionCors(req, res);
+  const method = (req.method ?? "GET").toUpperCase();
+  if (method === "OPTIONS") {
+    sendEmpty(res, 204);
+    return;
+  }
+  if (method !== "POST") {
+    res.setHeader("Allow", "POST, OPTIONS");
+    sendEmpty(res, 405);
+    return;
+  }
+
+  try {
+    deletionRateLimiter.consume(`del-status:${extractClientIp(req)}`, 1);
+    const bodyRaw = await readJsonBody(req, 4096);
+    const body = isObjectRecord(bodyRaw) ? bodyRaw : {};
+    const hash = receiptHash(body.receipt);
+    const { db } = getFirebaseAdmin();
+    const matches = await db
+      .collection("accountDeletionJobs")
+      .where("receiptHash", "==", hash)
+      .limit(1)
+      .get();
+    const job = matches.docs[0];
+    if (!job || !sameReceipt(String(job.get("receiptHash")), hash)) {
+      sendJson(res, 404, { error: "operation-not-found" });
+      return;
+    }
+    const status = job.get("status");
+    sendJson(res, 200, { status, remoteComplete: status === "complete" });
+  } catch (error) {
+    if (error instanceof McpHttpError) {
+      if (error.statusCode === 429) {
+        res.setHeader("Retry-After", "60");
+        sendJson(res, 429, { error: "rate_limit_exceeded" });
+        return;
+      }
+      sendJson(res, error.statusCode, { error: error.code });
+      return;
+    }
+    console.warn("Deletion status unavailable:", safeErrorCode(error));
+    sendJson(res, 400, { error: "status-unavailable" });
+  }
+}
+
+/** Vercel Cron sends `Authorization: Bearer $CRON_SECRET`; fail closed when unset. */
+export function isAuthorizedCronRequest(authorization: unknown, secret: string | undefined): boolean {
+  if (!secret || secret.length < 16 || typeof authorization !== "string") return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(authorization), digest(`Bearer ${secret}`));
+}
+
+export async function handlePurgeExpiredDeletionJobsHttp(
+  req: HttpReqLike,
+  res: HttpResLike,
+): Promise<void> {
+  applySecurityHeaders(res);
+  if ((req.method ?? "GET").toUpperCase() !== "GET") {
+    res.setHeader("Allow", "GET");
+    sendEmpty(res, 405);
+    return;
+  }
+  if (!isAuthorizedCronRequest(req.headers.authorization, process.env.CRON_SECRET)) {
+    sendJson(res, 401, { error: "unauthorized" });
+    return;
+  }
+  try {
+    const { auth: adminAuth, db } = getFirebaseAdmin();
+    const jobs = db.collection("accountDeletionJobs");
+    const result = await purgeExpiredDeletionJobs<DocumentReference>(
+      {
+        listExpired: async (nowMs, limit) =>
+          (await jobs.where("expireAt", "<=", Timestamp.fromMillis(nowMs)).limit(limit).get()).docs,
+        existingAuthUids: async (uids) =>
+          new Set((await adminAuth.getUsers(uids.map((uid) => ({ uid })))).users.map((u) => u.uid)),
+        deleteIfPurgeable: (ref, nowMs) =>
+          db.runTransaction(async (transaction) => {
+            const snap = await transaction.get(ref);
+            if (!snap.exists || !isPurgeableDeletionJob(snap.get("status"), snap.get("expireAt"), nowMs)) {
+              return false;
+            }
+            transaction.delete(ref);
+            return true;
+          }),
+      },
+      Date.now(),
+    );
+    sendJson(res, 200, result);
+  } catch (error) {
+    console.error("Deletion job purge failed:", safeErrorCode(error));
+    sendJson(res, 503, { error: "purge-failed" });
   }
 }

@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,90 +53,28 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
       _intensity = value;
       _sliderActive = false;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setColorIntensity(value, persist: true);
+    runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setColorIntensity(value, persist: true),
+    );
   }
 
   Future<void> _showCustomColorDialog() async {
-    final controller = TextEditingController();
-    final hex6 = RegExp(r'^[0-9a-fA-F]{6}$');
-    String? errorText;
-    Color? color;
-    try {
-      color = await showDialog<Color>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (dialogCtx, setDialogState) {
-            return AlertDialog(
-              title: const Text('Custom accent color'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    maxLength: 7,
-                    decoration: InputDecoration(
-                      prefixText: '#',
-                      hintText: 'FA233B',
-                      errorText: errorText,
-                    ),
-                    onChanged: (val) {
-                      final clean = val.replaceAll('#', '').trim();
-                      if (clean.length == 6) {
-                        setDialogState(
-                          () => errorText = hex6.hasMatch(clean)
-                              ? null
-                              : 'Invalid hex color',
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-              actions: appDialogActions([
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final clean = controller.text.replaceAll('#', '').trim();
-                    if (hex6.hasMatch(clean)) {
-                      final parsed = int.parse(clean, radix: 16);
-                      final r = (parsed >> 16) & 0xFF;
-                      final g = (parsed >> 8) & 0xFF;
-                      final b = parsed & 0xFF;
-                      Navigator.of(ctx).pop(Color.fromARGB(255, r, g, b));
-                    } else {
-                      setDialogState(
-                        () => errorText = 'Enter 6 hex characters',
-                      );
-                    }
-                  },
-                  child: const Text('Apply'),
-                ),
-              ]),
-            );
-          },
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+    final color = await showDialog<Color>(
+      context: context,
+      builder: (_) => const _CustomColorDialog(),
+    );
 
     if (color == null || !mounted) return;
     HapticFeedback.selectionClick();
-    await ref
-        .read(themeControllerProvider.notifier)
-        .setCustomAccentColor(color);
+    await runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setCustomAccentColor(color),
+    );
   }
 
   @override
@@ -154,33 +93,59 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ThemeLivePreview(
-            modeLabel: _themeModeLabel(themeState.preference),
-            contrastPercent: (themeState.surfaceContrast * 100).round(),
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
+          DynamicColorBuilder(
+            builder: (lightDynamic, darkDynamic) {
+              final brightness = Theme.of(context).brightness;
+              return ThemeLivePreview(
+                modeLabel: _themeModeLabel(themeState.preference),
+                contrastPercent: (themeState.surfaceContrast * 100).round(),
+                outlineThickness: themeState.outlineThickness,
+                outlineOpacity: themeState.outlineOpacity,
+                islandOutlineThickness: themeState.islandOutlineThickness,
+                islandOutlineOpacity: themeState.islandOutlineOpacity,
+                fabOutlineThickness: themeState.fabOutlineThickness,
+                fabOutlineOpacity: themeState.fabOutlineOpacity,
+                previewAccentColor: AppTheme.primaryFor(
+                  brightness,
+                  systemColorScheme: brightness == Brightness.dark
+                      ? darkDynamic
+                      : lightDynamic,
+                  customAccentColor: themeState.customAccentColor,
+                  useSystemColor: themeState.useSystemColor,
+                  colorIntensity: _intensity,
+                ),
+              );
+            },
           ),
           const SizedBox(height: AppSpacing.md),
 
           AppGroupedSection(
             header: 'Accent color',
             children: [
-              AppGroupedTile.toggle(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('Match system wallpaper'),
-                subtitle: const Text(
-                  'Extract dynamic colors from your device (Material You)',
-                ),
-                value: themeState.useSystemColor,
-                onChanged: (value) {
-                  HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .setUseSystemColor(value);
+              DynamicColorBuilder(
+                builder: (lightDynamic, darkDynamic) {
+                  final available = lightDynamic != null || darkDynamic != null;
+                  return AppGroupedTile.toggle(
+                    leading: const Icon(Icons.auto_awesome_outlined),
+                    title: const Text('Match system wallpaper'),
+                    subtitle: Text(
+                      available
+                          ? 'Extract dynamic colors from your device (Material You)'
+                          : 'Not available on this device. Pick an accent below.',
+                    ),
+                    value: available && themeState.useSystemColor,
+                    onChanged: available
+                        ? (value) {
+                            HapticFeedback.selectionClick();
+                            runThemeWrite(
+                              context,
+                              () => ref
+                                  .read(themeControllerProvider.notifier)
+                                  .setUseSystemColor(value),
+                            );
+                          }
+                        : null,
+                  );
                 },
               ),
               const GlassDivider(),
@@ -214,9 +179,12 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                                             AppThemeAccents.crimson)),
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              ref
-                                  .read(themeControllerProvider.notifier)
-                                  .setCustomAccentColor(option.color);
+                              runThemeWrite(
+                                context,
+                                () => ref
+                                    .read(themeControllerProvider.notifier)
+                                    .setCustomAccentColor(option.color),
+                              );
                             },
                           ),
                         _CustomColorButton(onTap: _showCustomColorDialog),
@@ -291,17 +259,23 @@ class _ThemeColorsScreenState extends ConsumerState<ThemeColorsScreen> {
                 trailing: TextButton(
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(themeControllerProvider.notifier)
-                        .resetColorsToDefaults();
+                    runThemeWrite(
+                      context,
+                      () => ref
+                          .read(themeControllerProvider.notifier)
+                          .resetColorsToDefaults(),
+                    );
                   },
                   child: const Text('Reset'),
                 ),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .resetColorsToDefaults();
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .resetColorsToDefaults(),
+                  );
                 },
               ),
             ],
@@ -345,9 +319,12 @@ class _ThemeSurfaceContrastScreenState
       _surfaceContrast = value;
       _sliderActive = false;
     });
-    ref
-        .read(themeControllerProvider.notifier)
-        .setSurfaceContrast(value, persist: true);
+    runThemeWrite(
+      context,
+      () => ref
+          .read(themeControllerProvider.notifier)
+          .setSurfaceContrast(value, persist: true),
+    );
   }
 
   @override
@@ -372,6 +349,10 @@ class _ThemeSurfaceContrastScreenState
             islandOutlineOpacity: themeState.islandOutlineOpacity,
             fabOutlineThickness: themeState.fabOutlineThickness,
             fabOutlineOpacity: themeState.fabOutlineOpacity,
+            previewCardColor: AppTheme.surfaceFor(
+              Theme.of(context).brightness,
+              _surfaceContrast,
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -383,7 +364,7 @@ class _ThemeSurfaceContrastScreenState
                 title: 'Card & Surface Elevation',
                 subtitle: _surfaceContrast == 0.0
                     ? 'Pure black (0%) · Cards match background seamlessly'
-                    : 'Adjusts grey elevation of cards and widgets in dark mode.',
+                    : 'Adjusts surface elevation and card contrast in Light and Dark modes.',
                 valueDisplay: '$contrastPercent%',
                 value: _surfaceContrast,
                 min: 0.0,
@@ -504,9 +485,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _thicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -516,9 +500,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _opacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -528,9 +515,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandThicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setIslandOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setIslandOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -540,9 +530,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _islandOpacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setIslandOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setIslandOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -552,9 +545,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabThicknessActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setFabOutlineThickness(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setFabOutlineThickness(value, persist: true),
+      );
     }
   }
 
@@ -564,9 +560,12 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
       _fabOpacityActive = !persist;
     });
     if (persist) {
-      ref
-          .read(themeControllerProvider.notifier)
-          .setFabOutlineOpacity(value, persist: true);
+      runThemeWrite(
+        context,
+        () => ref
+            .read(themeControllerProvider.notifier)
+            .setFabOutlineOpacity(value, persist: true),
+      );
     }
   }
 
@@ -626,7 +625,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_outlineThickness.toStringAsFixed(1)} px',
                 value: _outlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setCardThickness(v, persist: false),
                 onChangeEnd: (v) => _setCardThickness(v, persist: true),
@@ -661,7 +660,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_islandOutlineThickness.toStringAsFixed(1)} px',
                 value: _islandOutlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setIslandThickness(v, persist: false),
                 onChangeEnd: (v) => _setIslandThickness(v, persist: true),
@@ -696,7 +695,7 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                     : '${_fabOutlineThickness.toStringAsFixed(1)} px',
                 value: _fabOutlineThickness,
                 min: 0.0,
-                max: 2.0,
+                max: 2.5,
                 divisions: 20,
                 onChanged: (v) => _setFabThickness(v, persist: false),
                 onChangeEnd: (v) => _setFabThickness(v, persist: true),
@@ -730,17 +729,23 @@ class _ThemeOutlinesScreenState extends ConsumerState<ThemeOutlinesScreen> {
                 trailing: TextButton(
                   onPressed: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(themeControllerProvider.notifier)
-                        .resetOutlinesToDefaults();
+                    runThemeWrite(
+                      context,
+                      () => ref
+                          .read(themeControllerProvider.notifier)
+                          .resetOutlinesToDefaults(),
+                    );
                   },
                   child: const Text('Reset'),
                 ),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(themeControllerProvider.notifier)
-                      .resetOutlinesToDefaults();
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .resetOutlinesToDefaults(),
+                  );
                 },
               ),
             ],
@@ -848,6 +853,22 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
         );
   }
 
+  Future<void> _confirmResetAllLens() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Reset all lens settings?',
+      message:
+          'Refraction and rim sheen return to their defaults for every glass '
+          'surface.',
+      confirmLabel: 'Reset all',
+      destructive: true,
+      icon: Icons.refresh_rounded,
+      confirmKey: const Key('lens-reset-all-confirm'),
+    );
+    if (!confirmed || !mounted) return;
+    _resetAllLens();
+  }
+
   void _resetAllLens() {
     HapticFeedback.heavyImpact();
     ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
@@ -930,8 +951,8 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                     subtitle: 'Lens distortion curvature across glass surfaces',
                     valueDisplay: '${_refractionLevel.toStringAsFixed(2)}x',
                     value: _refractionLevel,
-                    min: 0.0,
-                    max: 2.0,
+                    min: GlassOpticRanges.refractionLevel.min,
+                    max: GlassOpticRanges.refractionLevel.max,
                     divisions: 40,
                     onChanged: (val) => _updateLens(refractionLevel: val),
                     onChangeEnd: (_) => _commitImmediately(),
@@ -943,8 +964,8 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                     subtitle: 'Luminous highlights along outer glass edges',
                     valueDisplay: '${(_specularOpacity * 100).toInt()}%',
                     value: _specularOpacity,
-                    min: 0.0,
-                    max: 1.0,
+                    min: GlassOpticRanges.specularOpacity.min,
+                    max: GlassOpticRanges.specularOpacity.max,
                     divisions: 50,
                     onChanged: (val) => _updateLens(specularOpacity: val),
                     onChangeEnd: (_) => _commitImmediately(),
@@ -989,10 +1010,11 @@ class _ThemeLensScreenState extends ConsumerState<ThemeLensScreen> {
                       'Restore factory lens defaults for all glass surfaces',
                     ),
                     trailing: TextButton(
-                      onPressed: _resetAllLens,
+                      style: AppButtonStyles.destructiveText(context),
+                      onPressed: _confirmResetAllLens,
                       child: const Text('Reset all'),
                     ),
-                    onTap: _resetAllLens,
+                    onTap: _confirmResetAllLens,
                   ),
                 ],
               ),
@@ -1098,13 +1120,17 @@ class _ThemeSliderBlock extends StatelessWidget {
               overlayColor: scheme.primary.withAlphaFactor(0.15),
               trackHeight: 4,
             ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
+            child: Semantics(
+              label: title,
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                semanticFormatterCallback: (_) => valueDisplay,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
             ),
           ),
           if (footer != null) ...[
@@ -1193,18 +1219,24 @@ class _CustomColorButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: scheme.surfaceContainerHighest,
-            border: Border.all(color: scheme.outlineVariant, width: 1.5),
-          ),
-          child: Icon(
-            Icons.colorize_rounded,
-            size: 20,
-            color: scheme.onSurface,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: scheme.surfaceContainerHighest,
+                border: Border.all(color: scheme.outlineVariant, width: 1.5),
+              ),
+              child: Icon(
+                Icons.colorize_rounded,
+                size: 20,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
         ),
       ),
@@ -1230,31 +1262,117 @@ class _PresetChip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadii.pill),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withAlphaFactor(0.18)
-              : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(
-            color: selected
-                ? scheme.primary
-                : scheme.outlineVariant.withAlphaFactor(0.5),
-            width: selected ? 1.4 : 1.0,
-          ),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Center(
+          widthFactor: 1.0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.primary.withAlphaFactor(0.18)
+                  : scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              border: Border.all(
+                color: selected
+                    ? scheme.primary
+                    : scheme.outlineVariant.withAlphaFactor(0.5),
+                width: selected ? 1.4 : 1.0,
+              ),
+            ),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CustomColorDialog extends StatefulWidget {
+  const _CustomColorDialog();
+
+  @override
+  State<_CustomColorDialog> createState() => _CustomColorDialogState();
+}
+
+class _CustomColorDialogState extends State<_CustomColorDialog> {
+  static final _hex6 = RegExp(r'^[0-9a-fA-F]{6}$');
+  final _controller = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Custom accent color'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Enter a 6-digit hexadecimal color code (e.g. 007AFF or FA233B):',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLength: 7,
+            decoration: InputDecoration(
+              prefixText: '#',
+              hintText: 'FA233B',
+              errorText: _errorText,
+            ),
+            onChanged: (val) {
+              final clean = val.replaceAll('#', '').trim();
+              if (clean.length == 6) {
+                setState(
+                  () => _errorText = _hex6.hasMatch(clean)
+                      ? null
+                      : 'Invalid hex color',
+                );
+              } else if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+          ),
+        ],
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final clean = _controller.text.replaceAll('#', '').trim();
+            if (_hex6.hasMatch(clean)) {
+              final parsed = int.parse(clean, radix: 16);
+              final r = (parsed >> 16) & 0xFF;
+              final g = (parsed >> 8) & 0xFF;
+              final b = parsed & 0xFF;
+              Navigator.of(context).pop(Color.fromARGB(255, r, g, b));
+            } else {
+              setState(() => _errorText = 'Enter 6 hex characters');
+            }
+          },
+          child: const Text('Apply'),
+        ),
+      ]),
     );
   }
 }

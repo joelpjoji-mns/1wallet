@@ -40,7 +40,7 @@ export interface Account extends Extra {
   currency: string;
   openingBalance: Money;
   openingBalances?: Money[];
-  color?: number | null;
+  color?: number | string | null;
   institution?: string | null;
   groupName?: string | null;
   cardLast4?: string | null;
@@ -65,7 +65,7 @@ export interface Category extends Extra {
   id: string;
   name: string;
   kind: string;
-  color?: number | null;
+  color?: number | string | null;
   parentId?: string | null;
   isArchived: boolean;
   sortOrder: number;
@@ -579,7 +579,10 @@ export function accountFromJson(json: unknown): Account {
     openingBalances: Array.isArray(value.openingBalances)
       ? value.openingBalances.map((m) => moneyFromJson(m, currency))
       : undefined,
-    color: nullableNum(value.color),
+    color:
+      typeof value.color === "number" || typeof value.color === "string"
+        ? value.color
+        : null,
     institution: nullableStr(value.institution),
     groupName: nullableStr(value.groupName),
     cardLast4: nullableStr(value.cardLast4),
@@ -611,7 +614,10 @@ export function categoryFromJson(json: unknown): Category {
     id: str(value.id),
     name: str(value.name),
     kind: str(value.kind, "expense"),
-    color: nullableNum(value.color),
+    color:
+      typeof value.color === "number" || typeof value.color === "string"
+        ? value.color
+        : null,
     parentId: nullableStr(value.parentId),
     isArchived: bool(value.isArchived, false),
     sortOrder: int(value.sortOrder, 0),
@@ -758,7 +764,18 @@ export function preferencesFromJson(json: unknown): LedgerPreferences {
 
 export function decodeSnapshot(json: unknown): LedgerSnapshot {
   const value = isPlainObject(json) ? json : {};
+  const known = [
+    "syncSettings",
+    "preferences",
+    "accounts",
+    "categories",
+    "transactions",
+    "captureCandidates",
+    "importBatches",
+    "exchangeRates",
+  ];
   return {
+    ...extraKeys(value, known),
     syncSettings: isPlainObject(value.syncSettings) ? (value.syncSettings as Extra) : null,
     preferences: preferencesFromJson(value.preferences),
     accounts: Array.isArray(value.accounts) ? value.accounts.map(accountFromJson) : [],
@@ -781,7 +798,18 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
 }
 
 export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown> {
+  const known = [
+    "syncSettings",
+    "preferences",
+    "accounts",
+    "categories",
+    "transactions",
+    "captureCandidates",
+    "importBatches",
+    "exchangeRates",
+  ];
   return {
+    ...extraKeys(snapshot as unknown as Record<string, unknown>, known),
     syncSettings: snapshot.syncSettings,
     preferences: snapshot.preferences,
     accounts: snapshot.accounts,
@@ -814,6 +842,12 @@ export const EXPENSE_TYPES = new Set([
   "loan_repayment",
 ]);
 export const TRANSFER_TYPES = new Set(["transfer"]);
+/**
+ * Loan directions accepted by create_account. Flutter stores its own loans as
+ * "loan"/"overdraft", which every reader treats like "borrowed"; only "lent"
+ * flips the direction, so MCP accepts just the two canonical directions.
+ */
+export const MCP_LOAN_KINDS = ["borrowed", "lent"] as const;
 export const CARD_PAYMENT_TYPE = "card_payment";
 const INACTIVE_TX_STATUSES = new Set(["scheduled", "paused", "void", "finished"]);
 
@@ -1035,9 +1069,14 @@ export function tryConvertMoneyMinor(
     return null;
   }
   const sourceValue = money.amountMinor / 10 ** minorUnitsForCurrency(source);
-  const convertedMinor = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
+  const rawConverted = sourceValue * rate * 10 ** minorUnitsForCurrency(target);
+  const convertedMinor =
+    (rawConverted < 0 ? -1 : 1) * Math.round(Math.abs(rawConverted));
+  if (!Number.isSafeInteger(convertedMinor)) {
+    return null;
+  }
   return {
-    amountMinor: convertedMinor,
+    amountMinor: Object.is(convertedMinor, -0) ? 0 : convertedMinor,
     currency: target,
   };
 }
@@ -1089,7 +1128,12 @@ function cashHeldCurrenciesForAccount(
   }
   for (const tx of snapshot.transactions) {
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
-    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+    if (
+      (TRANSFER_TYPES.has(tx.type) ||
+        tx.type === CARD_PAYMENT_TYPE ||
+        tx.type === "loan_repayment") &&
+      tx.counterAccountId === account.id
+    ) {
       const dst = tx.counterAmount ?? tx.amount;
       held.add(dst.currency.toUpperCase());
     }
@@ -1104,10 +1148,17 @@ export function cashCurrencyBalancesForAccount(
   if (account.type !== "cash") return [];
   const heldCurrencies = cashHeldCurrenciesForAccount(snapshot, account);
   const totals = new Map<string, number>();
-    const addMoney = (money: Money | null | undefined, direction: number) => {
+  const addMoney = (
+    money: Money | null | undefined,
+    direction: number,
+    preserveSign = false,
+  ) => {
     if (!money || money.amountMinor === 0) return;
     const code = money.currency.toUpperCase();
-    totals.set(code, (totals.get(code) ?? 0) + Math.abs(money.amountMinor) * direction);
+    const delta = preserveSign
+      ? money.amountMinor * direction
+      : Math.abs(money.amountMinor) * direction;
+    totals.set(code, (totals.get(code) ?? 0) + delta);
   };
 
   const baseCurrency = account.currency.toUpperCase();
@@ -1120,24 +1171,25 @@ export function cashCurrencyBalancesForAccount(
   for (const seed of seeds) {
     const code = (seed.currency || baseCurrency).toUpperCase();
     if (!totals.has(code)) totals.set(code, 0);
-    addMoney(seed, 1);
+    addMoney(seed, 1, true);
   }
   if (!totals.has(baseCurrency)) totals.set(baseCurrency, 0);
 
   for (const tx of snapshot.transactions) {
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.accountId === account.id) {
-      let direction = 0;
       if (INCOME_TYPES.has(tx.type) || tx.type === "adjustment") {
-        direction = tx.type === "adjustment" && tx.amount.amountMinor < 0 ? -1 : 1;
+        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), 1, true);
       } else if (debitsSourceAccount(tx.type)) {
-        direction = -1;
-      }
-      if (direction !== 0) {
-        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), direction);
+        addMoney(cashSourceTransactionMoney(tx, heldCurrencies), -1);
       }
     }
-    if (TRANSFER_TYPES.has(tx.type) && tx.counterAccountId === account.id) {
+    if (
+      (TRANSFER_TYPES.has(tx.type) ||
+        tx.type === CARD_PAYMENT_TYPE ||
+        tx.type === "loan_repayment") &&
+      tx.counterAccountId === account.id
+    ) {
       addMoney(tx.counterAmount ?? tx.amount, 1);
     }
   }
@@ -1161,18 +1213,38 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     const src = balances.get(tx.accountId);
     if (src) {
-      balances.set(tx.accountId, {
-        amountMinor: src.amountMinor + sourceDelta(tx),
-        currency: src.currency,
-      });
+      const deltaMoney: Money = {
+        amountMinor: sourceDelta(tx),
+        currency: tx.amount.currency.toUpperCase(),
+      };
+      const converted =
+        deltaMoney.currency === src.currency
+          ? deltaMoney
+          : tryConvertMoneyMinor(snapshot, deltaMoney, src.currency);
+      if (converted != null) {
+        balances.set(tx.accountId, {
+          amountMinor: src.amountMinor + converted.amountMinor,
+          currency: src.currency,
+        });
+      }
     }
     if (tx.counterAccountId) {
       const dst = balances.get(tx.counterAccountId);
       if (dst) {
-        balances.set(tx.counterAccountId, {
-          amountMinor: dst.amountMinor + counterDelta(tx),
-          currency: dst.currency,
-        });
+        const counterMoney: Money = {
+          amountMinor: counterDelta(tx),
+          currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
+        };
+        const converted =
+          counterMoney.currency === dst.currency
+            ? counterMoney
+            : tryConvertMoneyMinor(snapshot, counterMoney, dst.currency);
+        if (converted != null) {
+          balances.set(tx.counterAccountId, {
+            amountMinor: dst.amountMinor + converted.amountMinor,
+            currency: dst.currency,
+          });
+        }
       }
     }
   }
@@ -1197,12 +1269,50 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
   return balances;
 }
 
+export function isLentLoan(account: Account | null | undefined): boolean {
+  return account?.loanDetails?.loanKind === "lent";
+}
+
+/** What is still owed on a loan, in the loan currency, never negative. */
+export function loanOutstandingMinor(
+  loan: Account,
+  balances: Map<string, Money>,
+): number {
+  const bal = balances.get(loan.id)?.amountMinor ?? loan.openingBalance.amountMinor;
+  return isLentLoan(loan) ? Math.max(bal, 0) : Math.max(-bal, 0);
+}
+
+/**
+ * The loan a repayment plan belongs to: the counter account of a
+ * loan_repayment, or the source of a transfer out of a lent loan.
+ */
+export function loanForPlan(
+  accountsById: Map<string, Account>,
+  tx: TransactionRecord,
+): Account | undefined {
+  if (tx.type === "loan_repayment") {
+    return tx.counterAccountId ? accountsById.get(tx.counterAccountId) : undefined;
+  }
+  if (TRANSFER_TYPES.has(tx.type)) {
+    const source = accountsById.get(tx.accountId);
+    if (isLentLoan(source)) return source;
+  }
+  return undefined;
+}
+
 export function isPastLoan(
   snapshot: LedgerSnapshot,
   loan: Account,
   balances?: Map<string, Money>,
 ): boolean {
   if (loan.isArchived) return true;
+  if (loan.loanDetails?.loanKind === "lent") {
+    const bal = (balances ?? accountBalanceMap(snapshot)).get(loan.id)?.amountMinor ?? 0;
+    const principalMinor = Math.abs(
+      loan.loanDetails?.principal?.amountMinor ?? loan.openingBalance.amountMinor,
+    );
+    return principalMinor > 0 && bal <= 0;
+  }
   const bal = (balances ?? accountBalanceMap(snapshot)).get(loan.id)?.amountMinor ?? 0;
   if (bal >= 0) {
     const principalMinor = Math.abs(
@@ -1214,12 +1324,32 @@ export function isPastLoan(
 }
 
 export function loanRepaidMinor(snapshot: LedgerSnapshot, loan: Account): number {
+  const lent = isLentLoan(loan);
   let total = 0;
   for (const tx of snapshot.transactions) {
-    if (tx.counterAccountId !== loan.id) continue;
     if (INACTIVE_TX_STATUSES.has(tx.status)) continue;
     if (tx.type !== "loan_repayment" && !TRANSFER_TYPES.has(tx.type)) continue;
-    total += counterDelta(tx);
+    let money: Money;
+    if (tx.counterAccountId === loan.id) {
+      money = {
+        amountMinor: counterDelta(tx),
+        currency: (tx.counterAmount ?? tx.amount).currency.toUpperCase(),
+      };
+    } else if (lent && tx.accountId === loan.id) {
+      money = {
+        amountMinor: -sourceDelta(tx),
+        currency: tx.amount.currency.toUpperCase(),
+      };
+    } else {
+      continue;
+    }
+    const converted =
+      money.currency === loan.currency.toUpperCase()
+        ? money
+        : tryConvertMoneyMinor(snapshot, money, loan.currency);
+    if (converted != null) {
+      total += converted.amountMinor;
+    }
   }
   return total;
 }
@@ -1229,16 +1359,17 @@ export function existingLoanEmi(
   loanId: string,
   includeHidden = false,
 ): TransactionRecord | null {
+  const lent = isLentLoan(snapshot.accounts.find((a) => a.id === loanId));
+  const isEmiFor = (tx: TransactionRecord) =>
+    (tx.type === "loan_repayment" && tx.counterAccountId === loanId) ||
+    (lent && TRANSFER_TYPES.has(tx.type) && tx.accountId === loanId);
   const candidates = includeHidden
     ? snapshot.transactions.filter(
         (tx) =>
-          tx.type === "loan_repayment" &&
-          tx.counterAccountId === loanId &&
+          isEmiFor(tx) &&
           (tx.status === "scheduled" || tx.status === "paused"),
       )
-    : scheduledTransactions(snapshot).filter(
-        (tx) => tx.type === "loan_repayment" && tx.counterAccountId === loanId,
-      );
+    : scheduledTransactions(snapshot).filter(isEmiFor);
   let earliest: TransactionRecord | null = null;
   for (const tx of candidates) {
     if (earliest === null) {
@@ -1265,7 +1396,8 @@ export function scheduledTransactions(snapshot: LedgerSnapshot): TransactionReco
     if (byId.get(tx.accountId)?.isDeleted) continue;
     const counter = tx.counterAccountId ? byId.get(tx.counterAccountId) : undefined;
     if (counter?.isDeleted) continue;
-    if (tx.type === "loan_repayment" && counter && isPastLoan(snapshot, counter, balances)) {
+    const loan = loanForPlan(byId, tx);
+    if (loan && isPastLoan(snapshot, loan, balances)) {
       continue;
     }
     items.push(tx);
@@ -1918,10 +2050,10 @@ export function applyCreateTransaction(
         "Source and destination accounts must be different.",
       );
     }
-    if (type === "card_payment" && counter.type !== "credit_card") {
+    if (type === "card_payment" && counter.type !== "credit_card" && counter.type !== "card") {
       throw new WalletValidationError(
         "invalid_counter_account_type",
-        `card_payment destination account "${counter.name}" must be a "credit_card" account (got "${counter.type}").`,
+        `card_payment destination account "${counter.name}" must be a "credit_card" or "card" account (got "${counter.type}").`,
       );
     }
     counterAccountId = counter.id;
@@ -2079,10 +2211,14 @@ export function applyUpdateTransaction(
           "Source and destination accounts must be different.",
         );
       }
-      if (existing.type === CARD_PAYMENT_TYPE && counter.type !== "credit_card") {
+      if (
+        existing.type === CARD_PAYMENT_TYPE &&
+        counter.type !== "credit_card" &&
+        counter.type !== "card"
+      ) {
         throw new WalletValidationError(
           "invalid_counter_account_type",
-          `card_payment destination account "${counter.name}" must be a "credit_card" account.`,
+          `card_payment destination account "${counter.name}" must be a "credit_card" or "card" account.`,
         );
       }
       counterAccountChanged = counter.id !== existing.counterAccountId;
@@ -2158,11 +2294,14 @@ export function applyUpdateTransaction(
     nextStatus = input.status;
   }
 
-  const baseAmount = convertMoneyMinor(
-    snapshot,
-    amount,
-    snapshot.preferences.baseCurrency,
-  );
+  const amountUnchanged =
+    amount.amountMinor === existing.amount.amountMinor &&
+    amount.currency.toUpperCase() === existing.amount.currency.toUpperCase() &&
+    existing.baseAmount.currency.toUpperCase() ===
+      snapshot.preferences.baseCurrency.toUpperCase();
+  const baseAmount = amountUnchanged
+    ? existing.baseAmount
+    : convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency);
   const updated: TransactionRecord = {
     ...existing,
     accountId,
@@ -2402,6 +2541,15 @@ export function applyMergeTransactions(
   targets.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   const latestTx = targets[0];
 
+  const targetBaseCurrency = targets[0].baseAmount.currency.toUpperCase();
+  for (const t of targets) {
+    if (t.baseAmount.currency.toUpperCase() !== targetBaseCurrency) {
+      throw new WalletValidationError(
+        "mixed_base_currency",
+        "Cannot merge transactions with different base currencies.",
+      );
+    }
+  }
   const firstType = targets[0].type;
   const allSameType = targets.every((t) => t.type === firstType);
 
@@ -2417,6 +2565,12 @@ export function applyMergeTransactions(
   const totalAmountMinor = allSameType
     ? targets.reduce((sum, t) => sum + t.amount.amountMinor, 0)
     : Math.abs(netDeltaMinor);
+  if (!Number.isSafeInteger(totalAmountMinor)) {
+    throw new WalletValidationError(
+      "amount_overflow",
+      "Merged transaction amount exceeds safe integer range.",
+    );
+  }
   if (totalAmountMinor === 0) {
     throw new WalletValidationError(
       "merge_zero_amount",
@@ -2430,18 +2584,34 @@ export function applyMergeTransactions(
       ? "income"
       : "expense";
 
-  const totalBaseAmountMinor = allSameType
-    ? firstType === "adjustment"
-      ? targets.reduce(
-          (sum, t) =>
-            sum +
-            (t.amount.amountMinor >= 0
-              ? Math.abs(t.baseAmount.amountMinor)
-              : -Math.abs(t.baseAmount.amountMinor)),
-          0,
-        )
-      : targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
-    : Math.abs(netBaseDeltaMinor);
+  const baseSignDrifted =
+    !allSameType &&
+    ((netDeltaMinor > 0 && netBaseDeltaMinor < 0) ||
+      (netDeltaMinor < 0 && netBaseDeltaMinor > 0));
+  const totalBaseAmountMinor = baseSignDrifted
+    ? convertMoneyMinor(
+        snapshot,
+        { amountMinor: totalAmountMinor, currency: targets[0].amount.currency },
+        targetBaseCurrency,
+      ).amountMinor
+    : allSameType
+      ? firstType === "adjustment"
+        ? targets.reduce(
+            (sum, t) =>
+              sum +
+              (t.amount.amountMinor >= 0
+                ? Math.abs(t.baseAmount.amountMinor)
+                : -Math.abs(t.baseAmount.amountMinor)),
+            0,
+          )
+        : targets.reduce((sum, t) => sum + t.baseAmount.amountMinor, 0)
+      : Math.abs(netBaseDeltaMinor);
+  if (!Number.isSafeInteger(totalBaseAmountMinor)) {
+    throw new WalletValidationError(
+      "amount_overflow",
+      "Merged base amount exceeds safe integer range.",
+    );
+  }
 
   let effectiveCategoryId: string | null = null;
   if (input.categoryId !== undefined) {
@@ -2674,18 +2844,27 @@ export function applyRecordLoanRepayment(
     amountMinor: counterMinor,
     currency: loan.currency.toUpperCase(),
   };
+  // A lent loan is a receivable: the borrower's repayment moves money out of
+  // the loan into the receiving account, so it is a transfer from the loan.
+  const lent = isLentLoan(loan);
+  const recordAmount = lent ? counterAmount : amount;
+  const recordCounterAmount = lent ? amount : counterAmount;
   const repayment: TransactionRecord = {
     id: `tx_loan_${randomUUID()}`,
-    type: "loan_repayment",
+    type: lent ? "transfer" : "loan_repayment",
     status: "cleared",
     source: "mcp",
-    accountId: source.id,
-    counterAccountId: loan.id,
-    amount,
-    baseAmount: convertMoneyMinor(snapshot, amount, snapshot.preferences.baseCurrency),
-    counterAmount,
+    accountId: lent ? loan.id : source.id,
+    counterAccountId: lent ? source.id : loan.id,
+    amount: recordAmount,
+    baseAmount: convertMoneyMinor(
+      snapshot,
+      recordAmount,
+      snapshot.preferences.baseCurrency,
+    ),
+    counterAmount: recordCounterAmount,
     originalAmount: null,
-    fxRate: computeFxRate(amount, counterAmount),
+    fxRate: computeFxRate(recordAmount, recordCounterAmount),
     originalFxRate: null,
     categoryId: null,
     occurredAt: assertIsoDate(input.occurredAt, now.toISOString(), "occurredAt"),
@@ -2801,7 +2980,7 @@ export function applyCreateAccount(
     input.loanKind === undefined || input.loanKind === null
       ? "borrowed"
       : (assertOptionalString(input.loanKind, "loanKind", 20) ?? "borrowed").toLowerCase();
-  if (isLoan && rawLoanKind !== "borrowed" && rawLoanKind !== "lent") {
+  if (isLoan && !(MCP_LOAN_KINDS as readonly string[]).includes(rawLoanKind)) {
     throw new WalletValidationError(
       "invalid_loan_kind",
       'loanKind must be "borrowed" or "lent".',
@@ -2941,6 +3120,30 @@ export function applyUpdateAccount(
         )
       : snapshot.transactions;
   return { updated, nextSnapshot: { ...snapshot, accounts, transactions } };
+}
+
+/** Mirrors Flutter `_recurrenceAnchorDay`: the plan's explicit day of month, else its own day. */
+function recurrenceAnchorDay(plan: TransactionRecord): number {
+  const day = plan.recurrenceDaysOfMonth?.[0];
+  if (typeof day === "number") {
+    if (day === -1 || day >= 32) return 31;
+    if (day >= 1) return Math.trunc(day);
+  }
+  return new Date(plan.occurredAt).getUTCDate();
+}
+
+/**
+ * Mirrors Flutter `anchoredRecurrenceDaysOfMonth`: once a monthly/yearly
+ * plan's cursor moves, persist a 29th-31st anchor so a short month's clamp
+ * does not stick (31 -> Feb 28 -> Mar 31, not Mar 28).
+ */
+function anchoredRecurrenceDaysOfMonth(plan: TransactionRecord): number[] | null | undefined {
+  const days = plan.recurrenceDaysOfMonth;
+  if (days && days.length > 0) return days;
+  const frequency = (plan.recurrenceFrequency ?? "monthly").toLowerCase();
+  const day = new Date(plan.occurredAt).getUTCDate();
+  if ((frequency === "monthly" || frequency === "yearly") && day >= 29) return [day];
+  return days;
 }
 
 function advanceRecurrenceIsoDate(
@@ -3180,6 +3383,7 @@ export function applyRecordPlannedPaymentOccurrence(
       plan.occurredAt,
       plan.recurrenceFrequency,
       plan.recurrenceInterval,
+      recurrenceAnchorDay(plan),
     );
     const pastEndDate =
       plan.recurrenceEndDate != null &&
@@ -3197,6 +3401,10 @@ export function applyRecordPlannedPaymentOccurrence(
       ...plan,
       occurredAt: pastEndDate || hitLimit ? plan.occurredAt : nextDue,
       status: pastEndDate || hitLimit ? "finished" : plan.status,
+      ...(pastEndDate || hitLimit ||
+      anchoredRecurrenceDaysOfMonth(plan) === plan.recurrenceDaysOfMonth
+        ? {}
+        : { recurrenceDaysOfMonth: anchoredRecurrenceDaysOfMonth(plan) }),
     };
   }
 

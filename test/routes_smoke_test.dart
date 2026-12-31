@@ -121,19 +121,11 @@ void main() {
 
     for (final route in routes) {
       router.go(route);
-      try {
-        await _pumpRouteTransition(tester);
-        expect(tester.takeException(), isNull, reason: route);
-        if (route == '/settings') {
-          expect(find.text('Liquid glass appearance'), findsNothing);
-          expect(find.text('Blur level'), findsNothing);
-        }
-      } catch (e) {
-        if (e.toString().contains('semantics.parentDataDirty')) {
-          // Ignore known Flutter framework bug during test navigation teardown
-          continue;
-        }
-        rethrow;
+      await _pumpRouteTransition(tester);
+      _expectNoRouteException(tester, route);
+      if (route == '/settings') {
+        expect(find.text('Liquid glass appearance'), findsNothing);
+        expect(find.text('Blur level'), findsNothing);
       }
     }
   });
@@ -184,16 +176,8 @@ void main() {
 
     for (final route in routes) {
       router.go(route);
-      try {
-        await _pumpRouteTransition(tester);
-        expect(tester.takeException(), isNull, reason: route);
-      } catch (e) {
-        if (e.toString().contains('semantics.parentDataDirty')) {
-          // Ignore known Flutter framework bug during test navigation teardown
-          continue;
-        }
-        rethrow;
-      }
+      await _pumpRouteTransition(tester);
+      _expectNoRouteException(tester, route);
     }
   });
 
@@ -306,4 +290,15 @@ LedgerState _emptyLedgerState() {
 
     captureCandidates: [],
   );
+}
+
+/// Flutter can assert `!semantics.parentDataDirty` while a route transition
+/// tears down. Only that exact framework assertion is tolerated.
+void _expectNoRouteException(WidgetTester tester, String route) {
+  final error = tester.takeException();
+  if (error is AssertionError &&
+      error.toString().contains("'!semantics.parentDataDirty': is not true")) {
+    return;
+  }
+  expect(error, isNull, reason: route);
 }

@@ -250,91 +250,109 @@ class _DiscoveryCoachMarkState extends State<DiscoveryCoachMark>
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                // The close button is overlaid so its 48dp tap target does
+                // not add height to cards squeezed into small areas.
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: scheme.primary.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadii.pill,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.pill,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      widget.counter ?? '1Wallet guide',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: scheme.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
                                   ),
                                 ),
-                                child: Text(
-                                  widget.counter ?? '1Wallet guide',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: scheme.primary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                              ),
+                              const SizedBox(width: 40),
+                            ],
+                          ),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget.title,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.2,
+                                          ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xxs),
+                                    Text(
+                                      widget.message,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                            height: 1.35,
+                                          ),
+                                    ),
+                                    if (widget.sample != null) ...[
+                                      const SizedBox(height: AppSpacing.xs),
+                                      widget.sample!,
+                                    ],
+                                  ],
                                 ),
                               ),
                             ),
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            padding: EdgeInsets.zero,
-                            tooltip: 'Close guide',
-                            onPressed: widget.onClose,
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          widget.actions,
                         ],
                       ),
-                      Flexible(
-                        child: SingleChildScrollView(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.title,
-                                  style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.2,
-                                      ),
-                                ),
-                                const SizedBox(height: AppSpacing.xxs),
-                                Text(
-                                  widget.message,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                        height: 1.35,
-                                      ),
-                                ),
-                                if (widget.sample != null) ...[
-                                  const SizedBox(height: AppSpacing.xs),
-                                  widget.sample!,
-                                ],
-                              ],
-                            ),
-                          ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Close guide',
+                        onPressed: widget.onClose,
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      widget.actions,
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -16,7 +16,6 @@ import {
   claimAndWriteSnapshot,
   cloudMetaFromUserDoc,
   downloadSnapshot,
-  readCloudMeta,
   WalletSyncConflictError,
   WalletSyncRevisionOverflowError,
   WalletSyncTooLargeError,
@@ -31,6 +30,8 @@ import {
   shouldRetryPendingSaveOnReconnect,
 } from '../lib/walletSyncGuards';
 import { PendingSaveGuard } from '../lib/pendingSaveGuard';
+import { applyAccountPatch } from '../lib/accountPatch';
+import { resolveOverwriteBaseline } from '../lib/conflictBaseline';
 import {
   emptyLedgerSnapshot,
   type Account,
@@ -341,7 +342,8 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         if (activeUidRef.current !== uid) return;
         if (e instanceof WalletSyncConflictError) {
-          saveGuardRef.current.schedule(uid, { snapshot: next, profile });
+          // Never overwrite a newer edit queued while this persist() was in flight.
+          saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
           conflictGenerationRef.current += 1;
           const myConflictGen = conflictGenerationRef.current;
           setHasUnsyncedChanges(true);
@@ -365,7 +367,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
             });
           return;
         }
-        saveGuardRef.current.schedule(uid, { snapshot: next, profile });
+        saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
         setHasUnsyncedChanges(true);
         if (e instanceof WalletSyncTooLargeError || e instanceof WalletSyncRevisionOverflowError) {
           phaseRef.current = 'error';
@@ -493,32 +495,19 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const addAccount = useCallback(
     async (account: Account) => {
-      scheduleSave({ ...snapshotRef.current, accounts: [...snapshotRef.current.accounts, account] });
+      if (!scheduleSave({ ...snapshotRef.current, accounts: [...snapshotRef.current.accounts, account] })) {
+        throw new Error('Could not save account right now.');
+      }
     },
     [scheduleSave],
   );
 
   const updateAccount = useCallback(
     async (id: string, patch: Partial<Omit<Account, 'id' | 'encryptedDetails'>>) => {
-      const current = snapshotRef.current;
       // Strip encryptedDetails at runtime too so device-encrypted secrets are always preserved verbatim.
-      const safePatch = { ...(patch as Partial<Account>) };
-      delete safePatch.encryptedDetails;
-      delete safePatch.id;
-      scheduleSave({
-        ...current,
-        accounts: current.accounts.map((a) =>
-          a.id === id
-            ? {
-                ...a,
-                ...safePatch,
-                ...(a.encryptedDetails !== undefined
-                  ? { encryptedDetails: a.encryptedDetails }
-                  : {}),
-              }
-            : a,
-        ),
-      });
+      if (!scheduleSave(applyAccountPatch(snapshotRef.current, id, patch as Partial<Account>))) {
+        throw new Error('Could not update account right now.');
+      }
     },
     [scheduleSave],
   );
@@ -532,7 +521,9 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const addCategory = useCallback(
     async (category: Category) => {
-      scheduleSave({ ...snapshotRef.current, categories: [...snapshotRef.current.categories, category] });
+      if (!scheduleSave({ ...snapshotRef.current, categories: [...snapshotRef.current.categories, category] })) {
+        throw new Error('Could not save category right now.');
+      }
     },
     [scheduleSave],
   );
@@ -540,20 +531,24 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const updateCategory = useCallback(
     async (id: string, patch: Partial<Omit<Category, 'id'>>) => {
       const current = snapshotRef.current;
-      scheduleSave({
+      if (!scheduleSave({
         ...current,
         categories: current.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-      });
+      })) {
+        throw new Error('Could not update category right now.');
+      }
     },
     [scheduleSave],
   );
 
   const addTransaction = useCallback(
     async (transaction: TransactionRecord) => {
-      scheduleSave({
+      if (!scheduleSave({
         ...snapshotRef.current,
         transactions: [...snapshotRef.current.transactions, transaction],
-      });
+      })) {
+        throw new Error('Could not save transaction right now.');
+      }
     },
     [scheduleSave],
   );
@@ -561,10 +556,12 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const updateTransaction = useCallback(
     async (id: string, patch: Partial<Omit<TransactionRecord, 'id'>>) => {
       const current = snapshotRef.current;
-      scheduleSave({
+      if (!scheduleSave({
         ...current,
         transactions: current.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-      });
+      })) {
+        throw new Error('Could not update transaction right now.');
+      }
     },
     [scheduleSave],
   );
@@ -572,10 +569,12 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
   const deleteTransaction = useCallback(
     async (id: string) => {
       const current = snapshotRef.current;
-      scheduleSave({
+      if (!scheduleSave({
         ...current,
         transactions: current.transactions.filter((t) => t.id !== id),
-      });
+      })) {
+        throw new Error('Could not delete transaction right now.');
+      }
     },
     [scheduleSave],
   );
@@ -614,7 +613,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       // Do NOT overwrite lastKnownMetaRef before persist() actually succeeds.
-      const latestMeta = conflictCloud?.meta ?? (await readCloudMeta(uid));
+      const latestMeta = await resolveOverwriteBaseline(conflictCloud?.meta, () => downloadSnapshot(uid));
       if (activeUidRef.current !== uid) {
         savingSelfRef.current = false;
         return;

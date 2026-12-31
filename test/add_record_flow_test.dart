@@ -242,6 +242,46 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('calculator operator keys are announced by name, not glyph', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    String? pressed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AddRecordCalculatorPad(
+            type: 'expense',
+            onKey: (key) => pressed = key,
+          ),
+        ),
+      ),
+    );
+    const spoken = {
+      'AC': 'Clear',
+      '+/-': 'Toggle sign',
+      '%': 'Percent',
+      '/': 'Divide',
+      'x': 'Multiply',
+      '-': 'Minus',
+      '+': 'Plus',
+      '=': 'Equals',
+      '.': 'Decimal point',
+    };
+    for (final MapEntry(key: glyph, value: label) in spoken.entries) {
+      final key = find.bySemanticsLabel(label);
+      expect(key, findsOneWidget, reason: '"$glyph" should read "$label"');
+      expect(
+        tester.getSemantics(key),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      await tester.tap(key);
+      expect(pressed, glyph);
+    }
+    expect(find.bySemanticsLabel('7'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('compact large-text entry scrolls to the keypad and notes', (
     tester,
   ) async {

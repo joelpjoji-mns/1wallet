@@ -19,7 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class WalletWidgetConfigActivity : Activity() {
-    private var selectedTheme = "system"
+    private var selectedTheme = "app"
     private var hiddenChoice: CheckBox? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -28,23 +28,39 @@ class WalletWidgetConfigActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        WindowCompat.enableEdgeToEdge(window)
-        super.onCreate(savedInstanceState)
+    private fun syncSecureWindowFlag() {
         try {
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             if (prefs.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false) ||
                 prefs.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
             ) {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         } catch (error: Exception) {
             android.util.Log.w("1WalletWidgets", "FLAG_SECURE sync failed: ${error.javaClass.simpleName}")
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncSecureWindowFlag()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.enableEdgeToEdge(window)
+        super.onCreate(savedInstanceState)
+        syncSecureWindowFlag()
         setResult(RESULT_CANCELED)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val manager = AppWidgetManager.getInstance(this)
-        val provider = manager.getAppWidgetInfo(id)?.provider?.shortClassName?.substringAfterLast('.')
+        val info = manager.getAppWidgetInfo(id)
+        val provider = if (info?.provider?.packageName == packageName) {
+            info.provider.shortClassName.substringAfterLast('.')
+        } else {
+            null
+        }
         val spec = WalletWidgets.specs[provider]
         if (spec == null) {
             android.util.Log.w("1WalletWidgets", "Configuration requested for an invalid widget")
@@ -55,9 +71,24 @@ class WalletWidgetConfigActivity : Activity() {
         val dp = resources.displayMetrics.density
         val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val foreground = android.graphics.Color.parseColor(if (dark) "#F1F5F9" else "#0F172A")
-        val secondary = android.graphics.Color.parseColor(if (dark) "#94A3B8" else "#475569")
-        val accent = android.graphics.Color.parseColor(if (dark) "#FFB2B9" else "#BA1A36")
+        val savedSnapshot = try {
+            es.antonborri.home_widget.HomeWidgetPlugin.getData(this)
+                .getString("native_widgets_v2", null)
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletWidgets", "Appearance load failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val palette = try {
+            savedSnapshot
+                ?.let { org.json.JSONObject(it).optJSONObject("appearance") }
+                ?.optJSONObject(if (dark) "dark" else "light")
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletWidgets", "Appearance parse failed: ${error.javaClass.simpleName}")
+            null
+        }
+        val foreground = WalletWidgetAppearance.color(palette, "foreground", if (dark) "#F1F5F9" else "#0F172A")
+        val secondary = WalletWidgetAppearance.color(palette, "secondary", if (dark) "#94A3B8" else "#475569")
+        val accent = WalletWidgetAppearance.color(palette, "primary", if (dark) "#FFB2B9" else "#BA1A36")
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((24 * dp).toInt(), (32 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
@@ -75,13 +106,15 @@ class WalletWidgetConfigActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, (240 * dp).toInt()))
         body.addView(text(R.string.widget_config_appearance, 20f))
         val choices = listOf(
+            "app" to R.string.widget_config_app,
             "system" to R.string.widget_config_system,
             "light" to R.string.widget_config_light,
             "dark" to R.string.widget_config_dark,
             "amoled" to R.string.widget_config_amoled,
         )
         val radios = RadioGroup(this)
-        var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "system")!!
+        var theme = savedInstanceState?.getString("theme") ?: config.getString("theme_$id", "app")!!
+        if (choices.none { it.first == theme }) theme = "app"
         selectedTheme = theme
         for ((value, label) in choices) {
             radios.addView(RadioButton(this).apply {
@@ -114,7 +147,9 @@ class WalletWidgetConfigActivity : Activity() {
             previewHost.addView(preview)
         }
         radios.setOnCheckedChangeListener { group, checked ->
-            theme = group.findViewById<RadioButton>(checked).tag as String
+            val selectedButton = group.findViewById<RadioButton>(checked) ?: return@setOnCheckedChangeListener
+            val tagValue = selectedButton.tag as? String ?: return@setOnCheckedChangeListener
+            theme = tagValue
             selectedTheme = theme
             updatePreview()
         }

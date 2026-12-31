@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
+import '../../widgets/sensitive_copy_notice.dart';
 import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/credit_card_view.dart';
@@ -39,9 +39,8 @@ class _SecureAccountDetailsScreenState
   final List<MapEntry<String, TextEditingController>> _customFields = [];
   bool _decryptionFailed = false;
   bool _saving = false;
-  bool _unlocked = kIsWeb;
+  bool _unlocked = false;
   bool _authenticating = false;
-  Timer? _clipboardClearTimer;
 
   @override
   void initState() {
@@ -100,6 +99,7 @@ class _SecureAccountDetailsScreenState
               context: versioned
                   ? SecureKeyStore.fieldContext(account.id, entry.key)
                   : null,
+              allowLegacyMigration: !versioned,
             );
             if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
               return;
@@ -159,7 +159,6 @@ class _SecureAccountDetailsScreenState
     _expiryController.dispose();
     _ccvController.dispose();
     _accountNumberController.dispose();
-    _clipboardClearTimer?.cancel();
     for (final field in _customFields) {
       field.value.dispose();
     }
@@ -169,77 +168,37 @@ class _SecureAccountDetailsScreenState
   void _copyToClipboard(String text) {
     if (text.isEmpty) return;
     final sanitized = text.replaceAll(RegExp(r'\s+'), '');
-    Clipboard.setData(ClipboardData(text: sanitized));
-    _clipboardClearTimer?.cancel();
-    _clipboardClearTimer = Timer(const Duration(seconds: 30), () {
-      Clipboard.setData(const ClipboardData(text: ''));
-    });
+    unawaited(copySensitiveWithNotice(context, sanitized));
   }
 
   Future<void> _addCustomField() async {
-    final nameCtrl = TextEditingController();
-    final valueCtrl = TextEditingController();
-
-    final result = await showDialog<bool>(
+    final added = await showDialog<({String name, String value})>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add Custom Field'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppGlassTextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Field Name (e.g. PIN)',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            AppGlassTextField(
-              controller: valueCtrl,
-              decoration: const InputDecoration(labelText: 'Value'),
-            ),
-          ],
-        ),
-        actions: appDialogActions([
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Add'),
-          ),
-        ]),
-      ),
+      builder: (_) => const _AddCustomFieldDialog(),
     );
-
-    if (result == true &&
-        mounted &&
-        (statementMetadataKeys.contains(nameCtrl.text) ||
-            const {
-              'number',
-              'account_number',
-              'expiry',
-              'ccv',
-              'routing_number',
-              'name',
-              'bank_name',
-            }.contains(nameCtrl.text) ||
-            _customFields.any((field) => field.key == nameCtrl.text))) {
-      valueCtrl.dispose();
-      nameCtrl.dispose();
+    if (added == null || !mounted) return;
+    final trimmedName = added.name.trim();
+    if (trimmedName.isEmpty ||
+        statementMetadataKeys.contains(trimmedName) ||
+        const {
+          'number',
+          'account_number',
+          'expiry',
+          'ccv',
+          'routing_number',
+          'name',
+          'bank_name',
+        }.contains(trimmedName.toLowerCase()) ||
+        _customFields.any(
+          (field) => field.key.toLowerCase() == trimmedName.toLowerCase(),
+        )) {
       return;
     }
-    if (result == true && nameCtrl.text.isNotEmpty && mounted) {
-      setState(() {
-        _customFields.add(MapEntry(nameCtrl.text, valueCtrl));
-      });
-    } else {
-      // Not kept in _customFields (cancelled or left blank), so dispose here
-      // to avoid leaking the controller.
-      valueCtrl.dispose();
-    }
-    nameCtrl.dispose();
+    setState(() {
+      _customFields.add(
+        MapEntry(trimmedName, TextEditingController(text: added.value)),
+      );
+    });
   }
 
   Future<void> _saveSecureDetails(
@@ -580,7 +539,8 @@ class _SecureAccountDetailsScreenState
                     color: Theme.of(context).colorScheme.error,
                     onPressed: () {
                       setState(() {
-                        _customFields.removeAt(i);
+                        final removed = _customFields.removeAt(i);
+                        removed.value.dispose();
                       });
                     },
                   ),
@@ -664,5 +624,60 @@ extension _FirstWhereOrNull<T> on Iterable<T> {
       if (test(value)) return value;
     }
     return null;
+  }
+}
+
+class _AddCustomFieldDialog extends StatefulWidget {
+  const _AddCustomFieldDialog();
+
+  @override
+  State<_AddCustomFieldDialog> createState() => _AddCustomFieldDialogState();
+}
+
+class _AddCustomFieldDialogState extends State<_AddCustomFieldDialog> {
+  final _nameCtrl = TextEditingController();
+  final _valueCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _valueCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Custom Field'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppGlassTextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Field Name (e.g. PIN)',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppGlassTextField(
+            controller: _valueCtrl,
+            decoration: const InputDecoration(labelText: 'Value'),
+          ),
+        ],
+      ),
+      actions: appDialogActions([
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            name: _nameCtrl.text,
+            value: _valueCtrl.text,
+          )),
+          child: const Text('Add'),
+        ),
+      ]),
+    );
   }
 }

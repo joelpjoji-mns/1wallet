@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../auth/app_mode.dart';
+import '../data/ledger_providers.dart';
 import '../design/tokens.dart';
 
 import '../features/launch/launch_screen.dart';
@@ -20,6 +23,8 @@ import '../features/workflows/workflow_editor_screen.dart';
 import '../features/workflows/workflow_templates.dart';
 import '../features/workflows/workflows_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
+import '../features/settings/app_icon_catalog.dart'
+    show showAppIconPreviewProvider;
 import '../features/settings/app_icon_screen.dart';
 import '../features/settings/feedback_screen.dart';
 import '../features/settings/glass_effect_screen.dart';
@@ -47,6 +52,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshNotifier.notify();
   });
   final initialStartup = ref.read(startupStateProvider);
+  // Read once: Screen Studio copies these routes into a router that outlives
+  // this provider's container.
+  final showAppIconPreview = ref.read(showAppIconPreviewProvider);
   final initialLocation =
       (initialStartup.isPending || initialStartup.isRecoverableError)
       ? '/launch'
@@ -71,10 +79,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       if (startup.isPending || startup.isRecoverableError) {
         final auth = ref.read(authControllerProvider);
-        if (startup.isRecoverableError &&
-            location == '/data-backup' &&
-            (auth.isAuthenticated || auth.isLocalOnly)) {
-          return null;
+        if (startup.isRecoverableError && location == '/data-backup') {
+          if (auth.isAuthenticated) return null;
+          if (auth.isLocalOnly) {
+            final ledgerOwner = ref.read(ledgerProvider).userId;
+            final foreignOwned =
+                ledgerOwner.isNotEmpty && ledgerOwner != localOwnerId;
+            if (!foreignOwned) return null;
+          }
         }
         return isLaunch ? null : '/launch';
       }
@@ -100,10 +112,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.search_off_rounded,
                   size: 64,
-                  color: Colors.grey,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -241,6 +253,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: 'secure',
+            redirect: (context, state) {
+              if (kIsWeb) {
+                return '/account/${state.pathParameters['id']}';
+              }
+              return null;
+            },
             builder: (context, state) => AppGlassPage(
               child: SecureAccountDetailsScreen(
                 accountId: state.pathParameters['id']!,
@@ -283,6 +301,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/settings/app-icon',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ||
+                showAppIconPreview
+            ? null
+            : '/settings',
         builder: (context, state) => const AppGlassPage(child: AppIconScreen()),
       ),
       GoRoute(
@@ -489,16 +512,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/import-sms',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: SmsCaptureScreen()),
       ),
       GoRoute(
         path: '/notification-capture',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: NotificationCaptureScreen()),
       ),
       GoRoute(
         path: '/notification-capture/apps',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: NotificationAppsScreen()),
       ),
@@ -510,12 +545,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/auto-capture',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) => const AppGlassPage(
           child: DrawerConfig(hasDrawer: true, child: AutoCaptureHubScreen()),
         ),
       ),
       GoRoute(
         path: '/auto-capture/debug',
+        redirect: (context, state) =>
+            (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? null
+            : '/settings',
         builder: (context, state) =>
             const AppGlassPage(child: CaptureDiagnosticsScreen()),
       ),

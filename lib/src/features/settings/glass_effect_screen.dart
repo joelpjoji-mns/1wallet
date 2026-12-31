@@ -118,12 +118,17 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
 
   void _selectFinish(AppGlassFinish finish) {
     HapticFeedback.selectionClick();
+    final targetDefault = GlassComponentOptics.defaultFor(_selectedTarget);
     final targetBlur =
         (finish == AppGlassFinish.clear &&
             _selectedTarget == GlassComponentTarget.fab)
         ? 1.0
+        : finish == AppGlassFinish.regular
+        ? targetDefault.blur
         : finish.defaultBlur;
-    final targetOpacity = finish.defaultBackgroundOpacity;
+    final targetOpacity = finish == AppGlassFinish.regular
+        ? targetDefault.backgroundOpacity
+        : finish.defaultBackgroundOpacity;
     setState(() {
       _currentFinish = finish;
       _blur = targetBlur;
@@ -156,6 +161,22 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
         .updatePreferencesWith(
           (live) => live.resetComponentOptics(_selectedTarget),
         );
+  }
+
+  Future<void> _confirmResetAllToDefaults() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Reset all components?',
+      message:
+          'Finish, blur, opacity, refraction, and rim sheen return to their '
+          'defaults for every glass surface.',
+      confirmLabel: 'Reset all',
+      destructive: true,
+      icon: Icons.refresh_rounded,
+      confirmKey: const Key('glass-reset-all-confirm'),
+    );
+    if (!confirmed || !mounted) return;
+    _resetAllToDefaults();
   }
 
   void _resetAllToDefaults() {
@@ -277,8 +298,8 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                         ? '0 px (Sharp)'
                         : '${_blur.toStringAsFixed(1)} px',
                     value: _blur,
-                    min: 0.0,
-                    max: 35.0,
+                    min: GlassOpticRanges.blur.min,
+                    max: GlassOpticRanges.blur.max,
                     divisions: 70,
                     onChanged: (val) => _updateOptics(blur: val),
                     onChangeEnd: (_) => _commitOpticsImmediately(),
@@ -292,9 +313,12 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                     subtitle:
                         'Internal liquid tint density and light transmission',
                     valueDisplay: '${(_backgroundOpacity * 100).toInt()}%',
-                    value: _backgroundOpacity.clamp(0.0, 0.85),
-                    min: 0.0,
-                    max: 0.85,
+                    value: _backgroundOpacity.clamp(
+                      GlassOpticRanges.backgroundOpacity.min,
+                      GlassOpticRanges.backgroundOpacity.max,
+                    ),
+                    min: GlassOpticRanges.backgroundOpacity.min,
+                    max: GlassOpticRanges.backgroundOpacity.max,
                     divisions: 85,
                     onChanged: (val) => _updateOptics(opacity: val),
                     onChangeEnd: (_) => _commitOpticsImmediately(),
@@ -324,10 +348,11 @@ class _GlassEffectScreenState extends ConsumerState<GlassEffectScreen> {
                       'Restore factory defaults for island bar, FAB, dropdowns, toolbars & cards',
                     ),
                     trailing: TextButton(
-                      onPressed: _resetAllToDefaults,
+                      style: AppButtonStyles.destructiveText(context),
+                      onPressed: _confirmResetAllToDefaults,
                       child: const Text('Reset all'),
                     ),
-                    onTap: _resetAllToDefaults,
+                    onTap: _confirmResetAllToDefaults,
                   ),
                 ],
               ),
@@ -367,7 +392,7 @@ class GlassComponentSelector extends StatelessWidget {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadii.md),
                 onTap: () => onSelected(target),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
@@ -379,16 +404,14 @@ class GlassComponentSelector extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? scheme.primary.withAlphaFactor(isDark ? 0.28 : 0.18)
-                        : (isDark
-                              ? Colors.white.withAlphaFactor(0.06)
-                              : Colors.black.withAlphaFactor(0.04)),
-                    borderRadius: BorderRadius.circular(16),
+                        : scheme.onSurface.withAlphaFactor(
+                            isDark ? 0.06 : 0.04,
+                          ),
+                    borderRadius: BorderRadius.circular(AppRadii.md),
                     border: Border.all(
                       color: isSelected
                           ? scheme.primary
-                          : (isDark
-                                ? Colors.white.withAlphaFactor(0.12)
-                                : Colors.black.withAlphaFactor(0.08)),
+                          : scheme.outlineVariant,
                       width: isSelected ? 1.5 : 1.0,
                     ),
                     boxShadow: isSelected
@@ -409,19 +432,16 @@ class GlassComponentSelector extends StatelessWidget {
                         size: 18,
                         color: isSelected
                             ? scheme.primary
-                            : (isDark ? Colors.white70 : Colors.black54),
+                            : scheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         target.shortLabel,
-                        style: TextStyle(
-                          fontSize: 13,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           fontWeight: isSelected
                               ? FontWeight.w800
                               : FontWeight.w600,
-                          color: isSelected
-                              ? scheme.primary
-                              : (isDark ? Colors.white : Colors.black87),
+                          color: isSelected ? scheme.primary : scheme.onSurface,
                         ),
                       ),
                     ],
@@ -465,7 +485,6 @@ class GlassOpticsSliderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -479,25 +498,22 @@ class GlassOpticsSliderTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: scheme.primary.withAlphaFactor(0.16),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
                   border: Border.all(
                     color: scheme.primary.withAlphaFactor(0.35),
                   ),
                 ),
                 child: Text(
                   valueDisplay,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: scheme.primary,
                   ),
@@ -510,10 +526,8 @@ class GlassOpticsSliderTile extends StatelessWidget {
             padding: const EdgeInsets.only(left: 30),
             child: Text(
               subtitle,
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white60 : Colors.black54,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
           const SizedBox(height: 4),
@@ -525,13 +539,17 @@ class GlassOpticsSliderTile extends StatelessWidget {
               overlayColor: scheme.primary.withAlphaFactor(0.15),
               trackHeight: 4,
             ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
+            child: Semantics(
+              label: title,
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                semanticFormatterCallback: (_) => valueDisplay,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
             ),
           ),
         ],
@@ -953,13 +971,9 @@ class LiveGlassPreview extends StatelessWidget {
         const AppThemeCustomization();
     final borderWidth = custom.islandOutlineThickness;
     final hasIslandBorder = borderWidth > 0 && custom.islandOutlineOpacity > 0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withValues(
-          alpha: (custom.islandOutlineOpacity * (isDark ? 0.45 : 1.0)).clamp(
-            0.0,
-            1.0,
-          ),
-        );
+    final borderColor = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: (custom.islandOutlineOpacity * 0.45).clamp(0.0, 1.0),
+    );
     final pillRadius = BorderRadius.circular(30);
 
     return g1455.GlassSurface(
@@ -1054,7 +1068,7 @@ class LiveGlassPreview extends StatelessWidget {
           height: 64,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: fabBorderWidth > 0
+            border: fabBorderWidth > 0 && custom.fabOutlineOpacity > 0
                 ? Border.all(color: fabBorderColor, width: fabBorderWidth)
                 : null,
             gradient: LinearGradient(
@@ -1077,7 +1091,15 @@ class LiveGlassPreview extends StatelessWidget {
               ),
             ],
           ),
-          child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+          child: Icon(
+            Icons.add_rounded,
+            color:
+                ThemeData.estimateBrightnessForColor(scheme.primary) ==
+                    Brightness.dark
+                ? Colors.white
+                : Colors.black87,
+            size: 32,
+          ),
         ),
       ),
     );
@@ -1095,8 +1117,9 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final menuRadius = BorderRadius.circular(16);
 
     return g1455.GlassSurface(
@@ -1163,10 +1186,11 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final toolbarRadius = BorderRadius.circular(18);
-    final stacked = MediaQuery.textScalerOf(context).scale(12) > 12 * 1.2;
+    final stacked = MediaQuery.textScalerOf(context).scale(12) >= 12 * 1.2;
     final segments = [
       _toolbarSegment('All', true, centered: !stacked),
       _toolbarSegment('Income', false, centered: !stacked),
@@ -1236,7 +1260,7 @@ class LiveGlassPreview extends StatelessWidget {
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
           color: isSelected
-              ? Colors.white
+              ? scheme.onPrimary
               : (isDark ? Colors.white70 : Colors.black87),
         ),
       ),
@@ -1255,8 +1279,9 @@ class LiveGlassPreview extends StatelessWidget {
     final borderWidth = custom.outlineThickness > 0
         ? (custom.outlineThickness * 0.75).clamp(0.2, 1.2)
         : 0.0;
-    final borderColor = (isDark ? Colors.white : scheme.outlineVariant)
-        .withAlphaFactor((custom.outlineOpacity * 0.7).clamp(0.04, 0.40));
+    final borderColor = (isDark ? Colors.white : Colors.black).withAlphaFactor(
+      (custom.outlineOpacity * (isDark ? 0.7 : 0.45)).clamp(0.0, 0.45),
+    );
     final cardRadius = BorderRadius.circular(20);
 
     return g1455.GlassSurface(
@@ -1294,7 +1319,11 @@ class LiveGlassPreview extends StatelessWidget {
                     AppGlassFinish.clear => Icons.water_drop_rounded,
                     AppGlassFinish.regular => Icons.blur_linear_rounded,
                   },
-                  color: Colors.white,
+                  color:
+                      ThemeData.estimateBrightnessForColor(scheme.primary) ==
+                          Brightness.dark
+                      ? Colors.white
+                      : Colors.black87,
                   size: 24,
                 ),
               ),
@@ -1405,7 +1434,7 @@ class _GlassFinishOptionTile extends StatelessWidget {
                 color: isSelected
                     ? scheme.primaryContainer
                     : scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(AppRadii.xs),
                 border: Border.all(
                   color: isSelected
                       ? scheme.primary.withAlphaFactor(0.40)
@@ -1414,8 +1443,7 @@ class _GlassFinishOptionTile extends StatelessWidget {
               ),
               child: Text(
                 badge!,
-                style: TextStyle(
-                  fontSize: 10,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: isSelected
                       ? scheme.onPrimaryContainer

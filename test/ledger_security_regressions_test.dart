@@ -353,6 +353,8 @@ void main() {
       userId: 'owner-a',
       context: 'account/number',
     );
+    // SEC-10: encrypt() only ever produces the v2 (AES-GCM) format.
+    expect(encrypted, startsWith('v2:'));
     final data = jsonDecode(
       utf8.decode(base64Decode(encrypted.substring(3))),
     ) as Map<String, dynamic>;
@@ -482,4 +484,17 @@ void main() {
       expect(find.text('Private balance'), findsOneWidget);
     },
   );
+
+  test('SEC-12: encryptedDetails keeps only string entries like the PWA', () {
+    final account = accountFromJson({
+      'id': 'acc-mixed',
+      'name': 'Mixed',
+      'type': 'bank',
+      'currency': 'USD',
+      'openingBalance': {'amountMinor': 0, 'currency': 'USD'},
+      'encryptedDetails': {'a': 'x', 'b': null, 'c': 1},
+    });
+    expect(account.id, 'acc-mixed');
+    expect(account.encryptedDetails, {'a': 'x'});
+  });
 }

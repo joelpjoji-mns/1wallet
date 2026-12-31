@@ -182,7 +182,11 @@ Future<void> showAttachmentPreviewDialog(
                             uri,
                             mode: LaunchMode.externalApplication,
                           );
-                        } catch (_) {}
+                        } catch (error) {
+                          debugPrint(
+                            'Failed to open attachment externally: ${error.runtimeType}',
+                          );
+                        }
                       },
                     ),
                   IconButton(

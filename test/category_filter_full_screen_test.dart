@@ -84,6 +84,13 @@ void main() {
       expect(find.byIcon(Icons.check_box_rounded), findsNWidgets(3));
 
       // Tap Apply button
+      // The button is the last lazy ListView child, so scroll it into the
+      // build range before ensureVisible.
+      await tester.dragUntilVisible(
+        find.text('Apply (3)'),
+        find.byType(ListView),
+        const Offset(0, -200),
+      );
       await tester.ensureVisible(find.text('Apply (3)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apply (3)'));

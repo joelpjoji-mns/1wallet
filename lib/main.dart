@@ -62,8 +62,14 @@ Future<void> main() async {
   if (firebaseOptions != null) {
     try {
       await Firebase.initializeApp(options: firebaseOptions);
-    } catch (_) {
-      // Default Firebase app already initialized natively or in previous session.
+    } on FirebaseException catch (error) {
+      // The default app may already be initialized natively or by a previous
+      // engine; any other Firebase failure must be visible.
+      if (error.code != 'duplicate-app') {
+        debugPrint('Firebase initialization failed: ${error.code}');
+      }
+    } catch (error) {
+      debugPrint('Firebase initialization failed: $error');
     }
     if (FirebaseEnv.useFirebaseEmulator) {
       await FirebaseAuth.instance.useAuthEmulator(

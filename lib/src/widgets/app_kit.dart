@@ -12,6 +12,7 @@ import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
 import '../design/tokens.dart';
 import '../theme/app_theme.dart';
+import 'privacy_text.dart';
 
 /// A horizontal drag gesture recognizer that only claims gestures moving to the right
 /// (dx > 0) beyond touch slop. Rejects gestures moving to the left so that
@@ -196,6 +197,13 @@ class GlassDropdownPill<T> extends ConsumerWidget {
     final settings = LiquidGlassSettings(
       blur: optics.blur,
       glassColor: glassColor,
+      thickness:
+          8 +
+          GlassOpticRanges.refractionLevel.clamp(optics.refractionLevel) * 6,
+      refractiveIndex:
+          1.0 +
+          GlassOpticRanges.refractionLevel.clamp(optics.refractionLevel) * 0.25,
+      lightIntensity: optics.specularOpacity.clamp(0.0, 1.0),
     );
 
     return GlassMenu(
@@ -552,38 +560,7 @@ class AppTopFadeMask extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) {
-    final surfaceColor = Theme.of(context).colorScheme.surface;
-
-    return Stack(
-      fit: StackFit.passthrough,
-      alignment: Alignment.center,
-      children: [
-        child,
-        if (enabled)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: fadeHeight,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      surfaceColor.withValues(alpha: 0),
-                      surfaceColor.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 class AppScreen extends StatelessWidget {
@@ -781,7 +758,15 @@ class IslandFloatingActionButton extends StatelessWidget {
               ],
             ),
             child: GlassButton(
-              icon: Icon(icon, color: Colors.white, size: 34),
+              icon: Icon(
+                icon,
+                color:
+                    ThemeData.estimateBrightnessForColor(brightPrimary) ==
+                        Brightness.dark
+                    ? Colors.white
+                    : Colors.black87,
+                size: 34,
+              ),
               label: tooltip ?? 'Action',
               onTap: onPressed,
               width: 64,
@@ -831,6 +816,9 @@ class AppHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
     final header = GlassAppBar(
+      // The package default (44) clamps 48dp header actions below the
+      // minimum tap target.
+      toolbarHeight: kMinInteractiveDimension,
       centerTitle: false,
       backgroundColor: Colors.transparent,
       surfaceStyle: GlassAppBarSurfaceStyle.transparent,
@@ -940,16 +928,29 @@ class AppMenuAction extends StatelessWidget {
           width: 0.5,
         ),
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: buttonRadius,
-          onTap: onPressed,
-          child: Center(
-            child: Icon(Icons.menu_rounded, size: 22, color: scheme.onSurface),
+      child: Semantics(
+        button: true,
+        label: 'Menu',
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: buttonRadius,
+            onTap: onPressed,
+            child: Center(
+              child: Icon(
+                Icons.menu_rounded,
+                size: 22,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
         ),
       ),
+    );
+    menuButton = SizedBox(
+      width: 48,
+      height: 48,
+      child: Center(child: menuButton),
     );
 
     // If caller explicitly passed a non-zero badge, show it; otherwise do not show
@@ -1505,6 +1506,7 @@ class MetricTile extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
                     value,
+                    semanticsLabel: maskedAmountSemanticsLabel(value),
                     maxLines: 1,
                     style: Theme.of(context).textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.w900),
@@ -1513,6 +1515,7 @@ class MetricTile extends StatelessWidget {
               else
                 Text(
                   value,
+                  semanticsLabel: maskedAmountSemanticsLabel(value),
                   maxLines: valueMaxLines,
                   overflow: valueMaxLines == null
                       ? null
@@ -1613,18 +1616,24 @@ class IconBubble extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final iconColor = color ?? scheme.primary;
     final size = compact ? 26.0 : 34.0;
+    final tintAlpha = Theme.of(context).brightness == Brightness.dark
+        ? 0.22
+        : 0.12;
+    final background = AppContrast.tint(iconColor, scheme.surface, tintAlpha);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: iconColor.withAlphaFactor(
-          Theme.of(context).brightness == Brightness.dark ? 0.22 : 0.12,
-        ),
+        color: iconColor.withAlphaFactor(tintAlpha),
         borderRadius: BorderRadius.circular(
           compact ? AppRadii.sm : AppRadii.md,
         ),
       ),
-      child: Icon(icon, color: iconColor, size: compact ? 16 : 20),
+      child: Icon(
+        icon,
+        color: AppContrast.glyphOn(iconColor, background),
+        size: compact ? 16 : 20,
+      ),
     );
   }
 }
@@ -2016,20 +2025,29 @@ class GlassTabSegmentedControl extends StatelessWidget {
                     children: [
                       for (int i = 0; i < total; i++)
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (segments[i].enabled) {
-                                tabController.animateTo(i);
-                              }
-                            },
-                            child: Center(
-                              child: _buildSegmentItem(
-                                context,
-                                segments[i],
-                                i,
-                                animValue,
-                                scheme,
+                          child: Semantics(
+                            button: true,
+                            selected: (animValue - i).abs() < 0.5,
+                            enabled: segments[i].enabled,
+                            label: segments[i].label,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: GlassDefaults.safeBorderRadius(
+                                  GlassDefaults.capsuleRadius,
+                                ),
+                                onTap: segments[i].enabled
+                                    ? () => tabController.animateTo(i)
+                                    : null,
+                                child: Center(
+                                  child: _buildSegmentItem(
+                                    context,
+                                    segments[i],
+                                    i,
+                                    animValue,
+                                    scheme,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -2184,7 +2202,13 @@ class PremiumRow extends StatelessWidget {
       alignment: Alignment.center,
       child:
           iconWidget ??
-          Icon(icon, color: scheme.onSurface, size: compact ? 18 : 20),
+          Icon(
+            icon,
+            color: iconColor == null
+                ? scheme.onSurface
+                : AppContrast.onSolid(iconColor!),
+            size: compact ? 18 : 20,
+          ),
     );
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2205,6 +2229,7 @@ class PremiumRow extends StatelessWidget {
           const SizedBox(height: AppSpacing.xxxs),
           Text(
             subtitle!,
+            semanticsLabel: maskedAmountSemanticsLabel(subtitle),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
               height: compact ? 1.25 : null,
@@ -2220,6 +2245,7 @@ class PremiumRow extends StatelessWidget {
               if (meta != null)
                 Text(
                   meta!,
+                  semanticsLabel: maskedAmountSemanticsLabel(meta),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: selected ? scheme.primary : scheme.onSurfaceVariant,
                     fontWeight: FontWeight.w700,
@@ -2229,6 +2255,7 @@ class PremiumRow extends StatelessWidget {
               if (metaSubtitle != null)
                 Text(
                   metaSubtitle!,
+                  semanticsLabel: maskedAmountSemanticsLabel(metaSubtitle),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant.withAlphaFactor(0.8),
                     height: compact ? 1.15 : null,
@@ -2376,7 +2403,11 @@ class InfoRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   labelText,
-                  Text(value, style: valueStyle),
+                  Text(
+                    value,
+                    semanticsLabel: maskedAmountSemanticsLabel(value),
+                    style: valueStyle,
+                  ),
                 ],
               ),
             )
@@ -2394,6 +2425,7 @@ class InfoRow extends StatelessWidget {
                       ),
                       child: Text(
                         value,
+                        semanticsLabel: maskedAmountSemanticsLabel(value),
                         textAlign: TextAlign.end,
                         style: valueStyle,
                       ),
@@ -2950,12 +2982,27 @@ abstract final class AppButtonStyles {
   );
 
   /// Dense inline action, e.g. inside a profile card or a list row.
+  ///
+  /// Looks like [VisualDensity.compact] (M3 buttons default to 64x40, so
+  /// 56x32) but keeps standard density, because compact density also shrinks
+  /// the padded tap target to 40dp. The hit area stays 48dp.
   static ButtonStyle compact(BuildContext context) => ButtonStyle(
-    visualDensity: VisualDensity.compact,
+    visualDensity: VisualDensity.standard,
+    minimumSize: const WidgetStatePropertyAll(Size(56, 32)),
     padding: const WidgetStatePropertyAll(
       EdgeInsets.symmetric(horizontal: AppSpacing.sm),
     ),
     textStyle: WidgetStatePropertyAll(Theme.of(context).textTheme.labelMedium),
+  );
+
+  /// Dense icon button that looks like [VisualDensity.compact] (32dp minimum,
+  /// no vertical padding) but keeps the standard 48dp tap target.
+  static const ButtonStyle compactIcon = ButtonStyle(
+    visualDensity: VisualDensity.standard,
+    minimumSize: WidgetStatePropertyAll(Size.square(32)),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+    ),
   );
 
   static ButtonStyle destructiveFilled(BuildContext context) =>

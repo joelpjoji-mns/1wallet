@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/auth_controller.dart';
 import '../config/firebase_env.dart';
+import '../data/backup_codec.dart';
 import '../data/ledger_codec.dart';
 import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
@@ -251,6 +252,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   int _bootstrapFailureCount = 0;
   int _autoMergeAttemptCount = 0;
   bool _localClearInProgress = false;
+
+  /// The user whose session [handleSignOut] is tearing down while auth still
+  /// reports them. Clearing their wallet must not re-bootstrap, re-download
+  /// or re-upload it before auth signs out. Released when the auth user
+  /// changes.
+  String? _endingSessionUserId;
   bool _pendingRemotePull = false;
   int _syncEpoch = 0;
   Future<CloudWriteResult>? _uploadTask;
@@ -345,6 +352,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   bool _isCurrent(String uid, int epoch) =>
       mounted &&
       epoch == _syncEpoch &&
+      uid != _endingSessionUserId &&
       _ref.read(authControllerProvider).user?.id == uid;
 
   void _ensureCurrent(String uid, int epoch) {
@@ -365,7 +373,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!next.isReady) return;
       final auth = _ref.read(authControllerProvider);
       final user = auth.user;
-      if (user == null) return;
+      if (user == null || user.id == _endingSessionUserId) return;
       if (state.bootstrappedUserId == user.id && state.bootstrapComplete) {
         return;
       }
@@ -374,6 +382,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
     _ref.listen(authControllerProvider, (previous, next) {
       if (previous?.user?.id != next.user?.id) {
+        _endingSessionUserId = null;
         _syncEpoch++;
         _uploadTask = null;
         _cancelTimers();
@@ -405,7 +414,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     _ref.listen(ledgerProvider, (previous, next) {
       if (isReadOnlyClient) return;
       final user = _ref.read(authControllerProvider).user;
-      if (user == null) return;
+      if (user == null || user.id == _endingSessionUserId) return;
       if (_localClearInProgress) return;
       if (state.phase == CloudSyncPhase.restoring ||
           state.phase == CloudSyncPhase.checking) {
@@ -442,7 +451,44 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
   }
 
-  Future<void> handleSignOut() async {
+  /// Whether this device holds edits that have not reached the cloud yet.
+  /// Read-only and offline clients never upload, so they never report any.
+  Future<bool> hasPendingLocalChanges() async {
+    if (isReadOnlyClient || _isOfflineMode) return false;
+    if (state.pendingUpload) return true;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('has_unsynced_changes') ?? false;
+  }
+
+  /// Uploads pending edits before sign-out so the session teardown does not
+  /// discard them. Returns `true` only when nothing is left to upload.
+  Future<bool> uploadPendingChangesBeforeSignOut({
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!await hasPendingLocalChanges()) return true;
+      if (state.phase == CloudSyncPhase.checking ||
+          state.phase == CloudSyncPhase.restoring) {
+        return false;
+      }
+      try {
+        await _ledger.flushPendingWrites();
+        final result = await uploadSnapshot(reason: 'sign-out')
+            .timeout(timeout);
+        if (result.outcome != CloudWriteOutcome.uploaded) return false;
+      } catch (error) {
+        debugPrint('Pre-sign-out upload failed: ${error.runtimeType}');
+        return false;
+      }
+    }
+    return !await hasPendingLocalChanges();
+  }
+
+  /// Detaches sync and clears sync bookkeeping. Pass [endingUserId] when that
+  /// user's session is being torn down while auth still reports them, so the
+  /// wallet clear that follows cannot re-attach sync to the departing account.
+  Future<void> handleSignOut({String? endingUserId}) async {
+    if (endingUserId != null) _endingSessionUserId = endingUserId;
     final epoch = ++_syncEpoch;
     _localClearInProgress = true;
     _cancelTimers();
@@ -461,9 +507,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (!mounted || epoch != _syncEpoch) return;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || epoch != _syncEpoch) return;
-      await prefs.remove('has_unsynced_changes');
+      if (!await prefs.remove('has_unsynced_changes')) {
+        throw StateError('Could not clear unsynced flag.');
+      }
       if (!mounted || epoch != _syncEpoch) return;
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear local modified timestamp.');
+      }
       if (!mounted || epoch != _syncEpoch) return;
       _disableSync();
     } finally {
@@ -570,8 +620,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
     if (isReadOnlyClient) {
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes') ||
+          !await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear stale read-only sync flags.');
+      }
       if (!_isCurrent(user.id, epoch)) return;
       if (state.pendingUpload || !state.isReadOnly) {
         state = state.copyWith(pendingUpload: false, isReadOnly: true);
@@ -653,8 +705,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(user.id, epoch);
       if (isReadOnlyClient) {
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(user.id, epoch);
         state = state.copyWith(
           isReadOnly: true,
@@ -716,7 +770,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final bool shouldPull;
       if (!userDoc.exists) {
-        shouldPull = false;
+        final legacyPrefs = await _firestore
+            .doc('users/${user.id}/metadata/preferences')
+            .get(_serverGetOptions)
+            .timeout(cloudSyncReadTimeout);
+        _ensureCurrent(user.id, epoch);
+        shouldPull = hasCloudWalletData(
+          userDocExists: false,
+          legacyPreferencesDocExists: legacyPrefs.exists,
+        );
       } else {
         shouldPull = shouldPullCloudSnapshot(
           hasLocalUserData: _walletHasUserData(localLedger),
@@ -817,7 +879,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       // discovers that another device wrote after the fresh server read.
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(user.id, epoch);
-      await prefs.setBool('has_unsynced_changes', true);
+      if (!await prefs.setBool('has_unsynced_changes', true)) {
+        throw StateError('Could not mark local changes unsynced.');
+      }
       _ensureCurrent(user.id, epoch);
       state = state.copyWith(metadata: adopted, phase: CloudSyncPhase.idle);
       final result = await uploadSnapshot(reason: 'user-overwrite');
@@ -933,9 +997,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final localRevision = attempt == 0 && expectedLocalRevision != null
           ? expectedLocalRevision
           : localLedger.localRevision;
+      final localOwner = localLedger.userId.trim();
       final alignedLocal = localLedger.userId == userId
           ? localLedger
+          : (localOwner.isEmpty || localOwner == 'local-user')
+          ? await rekeyLedgerForOwner(localLedger, userId)
           : localLedger.copyWith(userId: userId);
+      _ensureCurrent(userId, epoch);
       final alignedCloud = cloudLedger.userId == userId
           ? cloudLedger
           : cloudLedger.copyWith(userId: userId);
@@ -984,11 +1052,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
     final prefs = await SharedPreferences.getInstance();
     _ensureCurrent(userId, epoch);
-    await prefs.setBool('has_unsynced_changes', true);
-    await prefs.setString(
+    if (!await prefs.setBool('has_unsynced_changes', true)) {
+      throw StateError('Could not mark merged changes unsynced.');
+    }
+    if (!await prefs.setString(
       'last_local_modified_at',
       DateTime.now().toUtc().toIso8601String(),
-    );
+    )) {
+      throw StateError('Could not record merge modification timestamp.');
+    }
     _ensureCurrent(userId, epoch);
 
     final syncSettings = restoreData['syncSettings'] as Map<String, dynamic>?;
@@ -1054,7 +1126,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         // A failed cloud read must never turn a local-only wallet into an
         // apparent clean state; otherwise a later background upload might
         // replace the cloud wallet without another explicit choice.
-        await prefs.setBool('has_unsynced_changes', true);
+        if (!await prefs.setBool('has_unsynced_changes', true)) {
+          debugPrint(
+            'Could not restore has_unsynced_changes after failed read',
+          );
+        }
         state = state.copyWith(pendingUpload: true);
       }
     } catch (error, stack) {
@@ -1106,6 +1182,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
 
       final userData = userDoc.data() ?? {};
+      final preCloudState = _cloudWriteStateFromDocData(userDoc.data());
       final cloudRevision = userData['cloudRevision'] as int?;
       DateTime? cloudUpdatedAt;
       final rawUpdated = userData['updatedAt'];
@@ -1163,22 +1240,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         compressedBytes.addAll(blob.bytes);
       }
 
-      final decompressedBytes = const GZipDecoder().decodeBytes(
-        compressedBytes,
-      );
-      if (decompressedBytes.length > 64 * 1024 * 1024) {
-        throw const FormatException(
-          'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
-        );
-      }
+      final decompressedBytes = _decodeGzipBytes(compressedBytes);
       _ensureCurrent(user.id, epoch);
       final postUserDoc = await _firestore
           .doc('users/${user.id}')
           .get(const GetOptions(source: Source.server))
           .timeout(cloudSyncReadTimeout);
       _ensureCurrent(user.id, epoch);
-      final postRevision = (postUserDoc.data() ?? {})['cloudRevision'] as int?;
-      if (postRevision != cloudRevision) {
+      final postCloudState = _cloudWriteStateFromDocData(postUserDoc.data());
+      if (!isCloudSyncVersionStable(
+        before: preCloudState,
+        after: postCloudState,
+      )) {
         state = state.copyWith(
           isVerifyingCloud: false,
           cloudVerificationStatus:
@@ -1198,7 +1271,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final isMatched = (cloudTxCount == localTxCount);
       final status = isMatched
-          ? '100% In Sync: $cloudTxCount transactions verified on Firebase.'
+          ? 'Verified on Firebase: $cloudTxCount transactions and $cloudAccCount accounts matched.'
           : 'Verified on Firebase: $cloudTxCount transactions (Device has $localTxCount).';
 
       state = state.copyWith(
@@ -1227,6 +1300,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   Future<void> _bootstrap(String userId) {
     if (!mounted) return Future<void>.value();
     if (state.accountDeletionPending) return Future<void>.value();
+    if (userId == _endingSessionUserId) return Future<void>.value();
     final key = (userId, _syncEpoch);
     if (_bootstrapKey == key && _bootstrapTask != null) return _bootstrapTask!;
     final task = _bootstrapForUser(userId, key.$2);
@@ -1283,8 +1357,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           _ensureCurrent(userId, epoch);
           final prefs = await SharedPreferences.getInstance();
           _ensureCurrent(userId, epoch);
-          await prefs.remove('has_unsynced_changes');
-          await prefs.remove('last_local_modified_at');
+          if (!await prefs.remove('has_unsynced_changes') ||
+              !await prefs.remove('last_local_modified_at')) {
+            throw StateError('Could not clear unsynced sync flags.');
+          }
         } finally {
           _localClearInProgress = false;
         }
@@ -1372,8 +1448,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       if (isReadOnlyClient) {
         final prefs = await SharedPreferences.getInstance();
         _ensureCurrent(userId, epoch);
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(userId, epoch);
         state = state.copyWith(isReadOnly: true, pendingUpload: false);
       }
@@ -1576,6 +1654,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
     }
     final auth = _ref.read(authControllerProvider);
+    if (auth.user != null && auth.user!.id == _endingSessionUserId) {
+      return Future.value(
+        const CloudWriteResult(
+          CloudWriteOutcome.unavailable,
+          message: 'Signing out.',
+        ),
+      );
+    }
     if (!cloudWritesAllowed(
       localOnlyMode: auth.isLocalOnly,
       signedInUserId: auth.user?.id,
@@ -2064,7 +2150,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             if (enclosing != null) {
               try {
                 await enclosing;
-              } catch (_) {}
+              } catch (error) {
+                debugPrint(
+                  'Enclosing upload failed before auto-merge: ${error.runtimeType}',
+                );
+              }
             } else {
               await Future<void>.microtask(() {});
             }
@@ -2132,8 +2222,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final prefs = await SharedPreferences.getInstance();
       _ensureCurrent(userId, epoch);
       if (isReadOnlyClient) {
-        await prefs.remove('has_unsynced_changes');
-        await prefs.remove('last_local_modified_at');
+        if (!await prefs.remove('has_unsynced_changes') ||
+            !await prefs.remove('last_local_modified_at')) {
+          throw StateError('Could not clear stale read-only sync flags.');
+        }
         _ensureCurrent(userId, epoch);
       }
       final hasUnsyncedChanges = isReadOnlyClient
@@ -2351,8 +2443,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     final prefs = await SharedPreferences.getInstance();
     if (!_isCurrent(user.id, epoch)) return;
     if (isReadOnlyClient) {
-      await prefs.remove('has_unsynced_changes');
-      await prefs.remove('last_local_modified_at');
+      if (!await prefs.remove('has_unsynced_changes') ||
+          !await prefs.remove('last_local_modified_at')) {
+        throw StateError('Could not clear stale read-only sync flags.');
+      }
       if (!_isCurrent(user.id, epoch)) return;
     }
     final hasUnsyncedChanges = isReadOnlyClient
@@ -2517,8 +2611,27 @@ Map<String, dynamic> _encodeCloudSnapshotData(
   };
 }
 
+const int _kMaxCloudBackupBytes = 64 * 1024 * 1024;
+
 List<int> _decodeGzipBytes(List<int> bytes) {
-  return const GZipDecoder().decodeBytes(bytes);
+  final output = OutputMemoryStream();
+  final ok = const GZipDecoder().decodeStream(
+    InputMemoryStream(bytes),
+    output,
+    maxOutputSize: _kMaxCloudBackupBytes,
+  );
+  if (!ok) {
+    throw const FormatException(
+      'Cloud backup is corrupt or exceeds maximum safe uncompressed size (64 MiB).',
+    );
+  }
+  final decoded = output.getBytes();
+  if (decoded.length > _kMaxCloudBackupBytes) {
+    throw const FormatException(
+      'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
+    );
+  }
+  return decoded;
 }
 
 Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(

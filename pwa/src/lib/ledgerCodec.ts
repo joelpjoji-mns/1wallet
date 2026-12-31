@@ -105,10 +105,13 @@ function numList(value: unknown): number[] | null {
     .map((v) => Math.round(v));
 }
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function stringMap(value: unknown, fallback: Record<string, string> = {}): Record<string, string> {
   if (!isPlainObject(value)) return fallback;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(value)) {
+    if (DANGEROUS_KEYS.has(k)) continue;
     if (typeof v === 'string') out[k] = v;
   }
   return out;
@@ -606,6 +609,172 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
   };
 }
 
+const DEFAULT_CATEGORY_IDS = new Set([
+  'cat-allowance',
+  'cat-bank-fees',
+  'cat-bills',
+  'cat-bonus',
+  'cat-books',
+  'cat-borrowing',
+  'cat-breakfast',
+  'cat-bus-coach',
+  'cat-business-income',
+  'cat-capital-gains',
+  'cat-car-wash',
+  'cat-cashback',
+  'cat-charges',
+  'cat-charity',
+  'cat-children',
+  'cat-cleaning',
+  'cat-clothing',
+  'cat-cloud-software',
+  'cat-coffee-cafes',
+  'cat-community',
+  'cat-concerts',
+  'cat-credit-card-payment',
+  'cat-crypto',
+  'cat-debt',
+  'cat-dental-vision',
+  'cat-dining',
+  'cat-dinner',
+  'cat-doctor',
+  'cat-education',
+  'cat-electricity',
+  'cat-electronics',
+  'cat-emergency-fund',
+  'cat-emi',
+  'cat-entertainment',
+  'cat-family',
+  'cat-family-support',
+  'cat-fastag-tolls',
+  'cat-ferry',
+  'cat-fines',
+  'cat-fitness',
+  'cat-flights',
+  'cat-food',
+  'cat-food-delivery',
+  'cat-footwear',
+  'cat-freelance',
+  'cat-fuel',
+  'cat-furniture',
+  'cat-gaming',
+  'cat-gardening',
+  'cat-gas',
+  'cat-gifts',
+  'cat-gifts-received',
+  'cat-government-fees',
+  'cat-grants',
+  'cat-grocery',
+  'cat-haircut-barber',
+  'cat-hardware',
+  'cat-health',
+  'cat-hoa-dues',
+  'cat-hobbies',
+  'cat-holiday-celebrations',
+  'cat-home-decor',
+  'cat-home-insurance',
+  'cat-home-maintenance',
+  'cat-home-supplies',
+  'cat-hotels',
+  'cat-housekeeping',
+  'cat-income',
+  'cat-insurance',
+  'cat-interest-dividends',
+  'cat-internet',
+  'cat-investments',
+  'cat-jewelry',
+  'cat-lab-tests',
+  'cat-laundry',
+  'cat-lending',
+  'cat-luggage',
+  'cat-lunch',
+  'cat-metro-subway',
+  'cat-misc',
+  'cat-mobile',
+  'cat-mobile-recharge',
+  'cat-movies',
+  'cat-museums',
+  'cat-nightlife',
+  'cat-office-supplies',
+  'cat-parking-tolls',
+  'cat-pension',
+  'cat-personal-care',
+  'cat-pet-health',
+  'cat-pets',
+  'cat-pharmacy',
+  'cat-professional-services',
+  'cat-property-tax',
+  'cat-public-transit',
+  'cat-recreation',
+  'cat-refunds',
+  'cat-rental-income',
+  'cat-rental-leasing',
+  'cat-rent-mortgage',
+  'cat-retirement-fund',
+  'cat-salary',
+  'cat-sales',
+  'cat-scooter',
+  'cat-security',
+  'cat-shipping-post',
+  'cat-shopping',
+  'cat-sip-mutual-funds',
+  'cat-snacks-beverages',
+  'cat-souvenirs',
+  'cat-spa',
+  'cat-sports',
+  'cat-stocks-equities',
+  'cat-streaming',
+  'cat-subscriptions',
+  'cat-supplements',
+  'cat-taxes',
+  'cat-taxi-rides',
+  'cat-tax-prep',
+  'cat-tech',
+  'cat-therapy',
+  'cat-trains-rail',
+  'cat-transit',
+  'cat-travel-activities',
+  'cat-travel-car-rental',
+  'cat-travel-insurance',
+  'cat-tutoring-courses',
+  'cat-uncategorized',
+  'cat-vacations',
+  'cat-vehicle',
+  'cat-vehicle-insurance',
+  'cat-vehicle-registration',
+  'cat-vehicle-service',
+  'cat-visas',
+  'cat-waste',
+  'cat-water',
+]);
+
+/**
+ * Mirrors Flutter `hasWalletUserData` across all user-data collections.
+ */
+export function hasWalletUserData(snapshot: LedgerSnapshot): boolean {
+  if (
+    snapshot.accounts.length > 0 ||
+    snapshot.transactions.length > 0 ||
+    snapshot.captureCandidates.length > 0 ||
+    snapshot.importBatches.length > 0 ||
+    snapshot.exchangeRates.length > 0
+  ) {
+    return true;
+  }
+  const prefs = snapshot.preferences as Record<string, unknown>;
+  for (const key of [
+    'savedTags',
+    'automationRules',
+    'loanPriorityIds',
+    'merchantCategoryRules',
+    'futureGenerationRules',
+  ]) {
+    const val = prefs[key];
+    if (Array.isArray(val) && val.length > 0) return true;
+  }
+  return snapshot.categories.some((c) => !DEFAULT_CATEGORY_IDS.has(c.id));
+}
+
 /**
  * Mirrors `LedgerState.isIncomingLedgerSafer` in ledger_models.dart: guards
  * against an empty/outdated remote snapshot silently destroying data that is
@@ -615,6 +784,8 @@ export function isIncomingSnapshotSafer(
   local: LedgerSnapshot,
   incoming: LedgerSnapshot,
 ): boolean {
+  if (!hasWalletUserData(incoming) && hasWalletUserData(local)) return false;
+  if (incoming.accounts.length === 0 && local.accounts.length > 0) return false;
   if (incoming.transactions.length === 0 && local.transactions.length > 0) return false;
   if (incoming.transactions.length < local.transactions.length) return false;
 

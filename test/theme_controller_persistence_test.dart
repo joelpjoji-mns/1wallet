@@ -209,4 +209,23 @@ void main() {
       expect(newController.state.colorIntensity, 1.0);
     },
   );
+
+  test('one malformed theme key keeps the other loaded values intact and '
+      'stored accents load opaque', () async {
+    SharedPreferences.setMockInitialValues({
+      'one_wallet_flutter.theme.preference.v1': 'light',
+      'one_wallet_flutter.theme.color_intensity.v1': 'oops',
+      'one_wallet_flutter.theme.surface_contrast.v1': 1.4,
+      'one_wallet_flutter.theme.outline_opacity.v1': double.nan,
+      'one_wallet_flutter.theme.accent_color.v1': 0x00FF0000,
+    });
+    final controller = ThemeController(await SharedPreferences.getInstance());
+
+    expect(controller.state.isLoaded, isTrue);
+    expect(controller.state.preference, AppThemePreference.light);
+    expect(controller.state.surfaceContrast, 1.4);
+    expect(controller.state.colorIntensity, 1.0);
+    expect(controller.state.outlineOpacity, 0.15);
+    expect(controller.state.customAccentColor, const Color(0xFFFF0000));
+  });
 }

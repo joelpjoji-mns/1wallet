@@ -6,18 +6,29 @@ import 'package:go_router/go_router.dart';
 
 import '../../auth/app_mode.dart';
 import '../../auth/auth_controller.dart';
-import '../../auth/auth_session_teardown.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
 import '../../data/ledger_providers.dart';
 import '../../startup/startup_state.dart';
 import '../../widgets/app_kit.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../settings/offline_mode_section.dart';
+import '../settings/sign_out_flow.dart';
 import 'brand_widgets.dart';
 
 final latestAutoBackupFileProvider = FutureProvider.autoDispose<File?>((
   ref,
 ) async {
+  final startup = ref.watch(startupStateProvider);
+  final auth = ref.watch(authControllerProvider);
+  if (startup.isPending || auth.isLocalOnly && !auth.localOwnershipVerified) {
+    return null;
+  }
+  final ledgerOwner = ref.read(ledgerProvider).userId.trim();
+  if (auth.isLocalOnly &&
+      ledgerOwner.isNotEmpty &&
+      ledgerOwner != localOwnerId) {
+    return null;
+  }
   return ref.read(ledgerProvider.notifier).getLatestAutoBackupFile();
 });
 
@@ -43,8 +54,7 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
     setState(() => _signingOut = true);
     final router = GoRouter.of(context);
     try {
-      await signOutAppSession(ref);
-      router.go('/login');
+      if (await confirmGoogleSignOut(context, ref)) router.go('/login');
     } finally {
       if (mounted) setState(() => _signingOut = false);
     }
@@ -76,8 +86,10 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
                 .retryLocalOwnershipCheck();
             ref.invalidate(ledgerProvider);
           },
-          secondaryLabel: 'Import a backup file',
-          onSecondaryAction: () => context.push('/data-backup'),
+          secondaryLabel: foreignOwned ? null : 'Import a backup file',
+          onSecondaryAction: foreignOwned
+              ? null
+              : () => context.push('/data-backup'),
           tertiaryLabel: foreignOwned ? null : 'Reset local wallet',
           onTertiaryAction: foreignOwned
               ? null

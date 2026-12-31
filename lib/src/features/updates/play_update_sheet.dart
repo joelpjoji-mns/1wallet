@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../security/app_lock.dart';
 import 'play_store_update_service.dart';
 
 /// Hands update prompts straight to Google Play. When [PlayStoreUpdateService]
@@ -29,6 +30,7 @@ class _PlayUpdatePromptHostState extends ConsumerState<PlayUpdatePromptHost> {
 
   void _maybeStart() {
     if (!mounted) return;
+    if (ref.read(appLockProvider).locked) return;
     final update = ref.read(playStoreUpdateProvider);
     if (!update.promptPending) return;
     final notifier = ref.read(playStoreUpdateProvider.notifier);
@@ -41,6 +43,11 @@ class _PlayUpdatePromptHostState extends ConsumerState<PlayUpdatePromptHost> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AppLockState>(appLockProvider, (prev, next) {
+      if ((prev?.locked ?? false) && !next.locked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _maybeStart());
+      }
+    });
     ref.listen<PlayStoreUpdateState>(playStoreUpdateProvider, (prev, next) {
       if (next.promptPending && !(prev?.promptPending ?? false)) {
         _maybeStart();

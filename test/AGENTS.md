@@ -14,7 +14,7 @@ The testing strategy follows a 5-tier pyramid designed for rapid feedback and ri
 | **Tier 1: Unit & Domain** | Integer money arithmetic, ledger serialization, codecs, SMS parsers | `test/ledger_*_test.dart`, `test/sms_parser_test.dart` | `flutter test test/ledger_serialization_test.dart` |
 | **Tier 2: Widget & UI Matrix** | Route rendering, responsive design, dark/light themes, design system guard | `test/ui_route_matrix_test.dart`, `test/ui_design_system_guard_test.dart` | `flutter test test/ui_route_matrix_test.dart` |
 | **Tier 3: BDD / Executable Specs** | Business-readable `.feature` files for offline & money invariants | `test/bdd/features/*.feature`, `test/bdd_suite_test.dart` | `flutter test test/bdd_suite_test.dart` |
-| **Tier 4: Accessibility (a11y)** | WCAG 2.1 AA tap target and contrast automated guidelines | `test/accessibility/*_test.dart` | `flutter test test/accessibility/` |
+| **Tier 4: Accessibility (a11y)** | WCAG 2.1 AA tap-target and labeled-target guidelines, text scale, RTL | `test/accessibility/*_test.dart` | `flutter test test/accessibility/` |
 | **Tier 5: Integration / E2E & Perf** | End-to-end user flows, timeline tracing, jank detection, startup budgets | `integration_test/` | `flutter drive --no-dds --keep-app-running -d <disposable-device> --driver test_driver/integration_test.dart --target integration_test/perf_timeline_test.dart` |
 
 Use only a disposable device for integration tests: Flutter may install or
@@ -57,7 +57,10 @@ reproduces it before fixing it. The full checklist and automation tips are in
 | :--- | :--- |
 | `offline_mode_startup_test.dart` | Offline startup routing with no Firebase. Default online flow unchanged. Foreign/interrupted ownership. Cloud sync stays disabled and never reaches Firestore. |
 | `offline_backup_roundtrip_test.dart` | Encrypted export → wipe → import, and local-owner re-ownership of imported backups. |
+| `data_backup_save_status_test.dart` | The Data backup screen never reports an archive or auto-backup as saved unless the file was actually written. |
 | `offline_upgrade_migration_test.dart` | Offline → Google migration: no cloud wallet, and keep local / keep cloud / merge / cancel / failure branches. Also `mergeLedgerStates`. |
+| `owner_claim_rekey_test.dart` | Every path that gives a device wallet a new owner re-keys its secure account fields (interrupted upgrade, signed-in preload, commit, legacy unowned wallets). A source guard requires `rekeyLedgerForOwner` for owner changes. |
+| `scheduled_reminder_privacy_test.dart` | Scheduled payment reminders leave out the label and amount when app lock or privacy mode is on. The native capture-alert counterpart is `CaptureQueueTest.captureAlertsHideAmountAndCardDigitsWhenAppLockOrPrivacyIsOn`. |
 | `login_offline_option_test.dart` | Offline entry button and acknowledgement gate. |
 | `offline_mode_screens_test.dart` | Settings and Sync render the offline state through the real router. |
 | `bdd_suite_test.dart` | Executable business specs verifying offline balance deductions and cloud sync write guard isolation. |
@@ -70,7 +73,7 @@ reproduces it before fixing it. The full checklist and automation tips are in
 | `ui_design_system_guard_test.dart` | Lint-style guard: feature screens may not use raw radii, font sizes or families, hex/named colours, inline `SnackBar`s or `MaterialBanner`s, raw bottom sheets, Material `Card`/`ListTile`/`Switch`/`AppBar`, or extra `Scaffold`s. |
 | `app_kit_helpers_test.dart` | Canonical helpers: `showAppConfirmDialog`, `showAppSheet`, `AppLoadingState`, `EmptyState`, `AppGroupedSection`/`AppGroupedTile`. |
 | `prototype_runtime_test.dart` | Screen Studio safety and coverage: prototype keys stay in memory, sample references resolve, the demo inbox covers every alert type, and gated UI opens without changing production startup. |
-| `accessibility/a11y_guidelines_test.dart` | Automated WCAG contrast (`textContrastGuideline`) and tap target (`androidTapTargetGuideline`) audits. |
+| `accessibility/a11y_guidelines_test.dart` | Sweeps main routes with `androidTapTargetGuideline` and `labeledTapTargetGuideline` (known violations are an explicit, commented allowlist; remove entries as they are fixed), plus 2.0x text-scale and RTL header checks. `textContrastGuideline` is deliberately not used: it samples rendered pixels, which is unreliable over translucent glass surfaces. |
 
 ---
 

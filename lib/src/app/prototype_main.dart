@@ -91,6 +91,7 @@ GoRouter createPrototypeRouter({String? initialLocation}) {
       startupStateProvider.overrideWithValue(
         const StartupState.ready(destination: StartupDestination.home),
       ),
+      showAppIconPreviewProvider.overrideWithValue(true),
     ],
   );
   final routes = source.read(appRouterProvider).configuration.routes;

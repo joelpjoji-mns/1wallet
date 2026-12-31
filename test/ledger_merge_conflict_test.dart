@@ -95,6 +95,10 @@ void main() {
       ),
       contains('futureRule:rule-1'),
     );
+    expect(
+      detectLedgerMergeConflicts(cloud: _baseState(), local: stateFor(rule)),
+      isEmpty,
+    );
   });
 
   test('detectLedgerMergeConflicts returns empty for additive-only merges', () {

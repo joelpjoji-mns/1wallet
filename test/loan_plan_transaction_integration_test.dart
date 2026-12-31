@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
@@ -489,6 +490,134 @@ void main() {
     );
 
     testWidgets(
+      'a lent loan is active and Pay off moves the receivable into an account',
+      (tester) async {
+        final base = makeLoan(balance: 80000);
+        final lent = base.copyWith(
+          loanDetails: base.loanDetails!.copyWith(loanKind: 'lent'),
+        );
+        final state = emptyLedgerState().copyWith(
+          accounts: [makeBank(), lent],
+          categories: [makeCategory()],
+        );
+        Uri? opened;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, _) => Scaffold(
+                body: SingleChildScrollView(child: LoanDetailView(loan: lent)),
+              ),
+            ),
+            GoRoute(
+              path: '/add',
+              builder: (context, routeState) {
+                opened = routeState.uri;
+                return const SizedBox();
+              },
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              ledgerProvider.overrideWith(
+                (ref) => LedgerController(
+                  StaticLedgerRepository(state),
+                  initialState: state,
+                ),
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('ACTIVE ·'), findsOneWidget);
+        await tester.ensureVisible(find.text('Pay off'));
+        await tester.tap(find.text('Pay off'));
+        await tester.pumpAndSettle();
+
+        expect(opened, isNotNull);
+        expect(opened!.queryParameters['type'], 'transfer');
+        expect(opened!.queryParameters['accountId'], lent.id);
+        expect(opened!.queryParameters['amountMinor'], '80000');
+      },
+    );
+
+    testWidgets(
+      'saving a lent loan with a repayment schedules a transfer out of it',
+      (tester) async {
+        LedgerProvidersConfig.disableAutoBackup = true;
+        SharedPreferences.setMockInitialValues({});
+        await initializeDateFormatting('en_IN');
+        await tester.binding.setSurfaceSize(const Size(1080, 2400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final base = makeLoan(balance: 100000);
+        final lent = base.copyWith(
+          loanDetails: base.loanDetails!.copyWith(loanKind: 'lent'),
+        );
+        final initial = emptyLedgerState().copyWith(
+          accounts: [makeBank(), lent],
+          categories: [makeCategory()],
+        );
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(
+            ledger: initial,
+            prefs: prefs,
+          ),
+        );
+        addTearDown(container.dispose);
+        await container
+            .read(ledgerProvider.notifier)
+            .restoreLedgerState(initial);
+        final router = GoRouter(
+          initialLocation: '/loans/acc-loan/edit',
+          routes: [
+            GoRoute(
+              path: '/loans',
+              builder: (context, _) => const LoansScreen(),
+            ),
+            GoRoute(
+              path: '/loans/:id/edit',
+              builder: (context, routeState) => LoansScreen(
+                mode: 'edit',
+                accountId: routeState.pathParameters['id'],
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(HeaderSaveAction));
+        await tester.pumpAndSettle();
+
+        final after = container.read(ledgerProvider);
+        final plans = after.transactions
+            .where((t) => t.status == 'scheduled')
+            .toList();
+        expect(plans, hasLength(1));
+        expect(plans.single.type, 'transfer');
+        expect(plans.single.accountId, lent.id);
+        expect(plans.single.counterAccountId, 'acc-bank');
+        expect(plans.single.amount.amountMinor, 50000);
+        expect(existingLoanEmi(after, lent.id)?.id, plans.single.id);
+        expect(
+          accountBalance(after, accountById(after, lent.id)!).amountMinor,
+          100000,
+        );
+      },
+    );
+
+    testWidgets(
       'LoanDetailView renders Record repayment when no EMI is scheduled',
       (tester) async {
         final bank = makeBank();
@@ -865,6 +994,258 @@ void main() {
         expect(find.text('No loans yet'), findsOneWidget);
       },
     );
+
+    for (final scenario in <({String label, int balance, String kind})>[
+      (label: 'a lent loan (receivable)', balance: 50000, kind: 'lent'),
+      (label: 'an overpaid borrowed loan', balance: 2000, kind: 'loan'),
+      (label: 'a borrowed loan', balance: -60000, kind: 'loan'),
+    ]) {
+      testWidgets(
+        'saving ${scenario.label} unchanged keeps its balance sign and loan kind',
+        (tester) async {
+          LedgerProvidersConfig.disableAutoBackup = true;
+          SharedPreferences.setMockInitialValues({});
+          await initializeDateFormatting('en_IN');
+          await tester.binding.setSurfaceSize(const Size(1080, 2400));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+
+          final base = makeLoan(balance: scenario.balance);
+          final loan = base.copyWith(
+            loanDetails: base.loanDetails!.copyWith(loanKind: scenario.kind),
+          );
+          final initial = emptyLedgerState().copyWith(
+            accounts: [makeBank(), loan],
+            transactions: [makeEmiPlan()],
+            categories: [makeCategory()],
+          );
+          final prefs = await SharedPreferences.getInstance();
+          final container = ProviderContainer(
+            overrides: authenticatedSampleOverrides(
+              ledger: initial,
+              prefs: prefs,
+            ),
+          );
+          addTearDown(container.dispose);
+          await container
+              .read(ledgerProvider.notifier)
+              .restoreLedgerState(initial);
+
+          final router = GoRouter(
+            initialLocation: '/loans/acc-loan/edit',
+            routes: [
+              GoRoute(
+                path: '/loans',
+                builder: (context, _) => const LoansScreen(),
+              ),
+              GoRoute(
+                path: '/loans/:id',
+                builder: (context, routeState) => LoansScreen(
+                  mode: 'detail',
+                  accountId: routeState.pathParameters['id'],
+                ),
+              ),
+              GoRoute(
+                path: '/loans/:id/edit',
+                builder: (context, routeState) => LoansScreen(
+                  mode: 'edit',
+                  accountId: routeState.pathParameters['id'],
+                ),
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp.router(routerConfig: router),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byType(HeaderSaveAction));
+          await tester.pumpAndSettle();
+
+          final after = container.read(ledgerProvider);
+          final saved = accountById(after, loan.id)!;
+          expect(accountBalance(after, saved).amountMinor, scenario.balance);
+          expect(saved.loanDetails?.loanKind, scenario.kind);
+        },
+      );
+    }
+
+    testWidgets(
+      'clearing the EMI days of the month in the loan form clears them on the plan and loan',
+      (tester) async {
+        LedgerProvidersConfig.disableAutoBackup = true;
+        SharedPreferences.setMockInitialValues({});
+        await initializeDateFormatting('en_IN');
+        await tester.binding.setSurfaceSize(const Size(1080, 2400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final base = makeLoan();
+        final loan = base.copyWith(
+          loanDetails: base.loanDetails!.copyWith(
+            recurrenceDaysOfMonth: const [15],
+          ),
+        );
+        final plan = makeEmiPlan().copyWith(recurrenceDaysOfMonth: const [15]);
+        final initial = emptyLedgerState().copyWith(
+          accounts: [makeBank(), loan],
+          transactions: [plan],
+          categories: [makeCategory()],
+        );
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: authenticatedSampleOverrides(
+            ledger: initial,
+            prefs: prefs,
+          ),
+        );
+        addTearDown(container.dispose);
+        await container
+            .read(ledgerProvider.notifier)
+            .restoreLedgerState(initial);
+
+        final router = GoRouter(
+          initialLocation: '/loans/acc-loan/edit',
+          routes: [
+            GoRoute(
+              path: '/loans',
+              builder: (context, _) => const LoansScreen(),
+            ),
+            GoRoute(
+              path: '/loans/:id/edit',
+              builder: (context, routeState) => LoansScreen(
+                mode: 'edit',
+                accountId: routeState.pathParameters['id'],
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final day15 = find.widgetWithText(GlassToggle, '15');
+        await tester.ensureVisible(day15);
+        await tester.pumpAndSettle();
+        expect(tester.widget<GlassToggle>(day15).value, isTrue);
+        await tester.tap(day15);
+        await tester.pumpAndSettle();
+        expect(tester.widget<GlassToggle>(day15).value, isFalse);
+
+        await tester.tap(find.byType(HeaderSaveAction));
+        await tester.pumpAndSettle();
+
+        final after = container.read(ledgerProvider);
+        final savedPlan = after.transactions.singleWhere(
+          (t) => t.id == plan.id,
+        );
+        expect(savedPlan.recurrenceDaysOfMonth, isNull);
+        expect(
+          accountById(after, loan.id)!.loanDetails!.recurrenceDaysOfMonth,
+          isNull,
+        );
+      },
+    );
+
+    for (final scenario in const [
+      (name: 'changing', input: '4', planLimit: 2, expected: 4),
+      (name: 'clearing', input: '', planLimit: 2, expected: null),
+      (name: 'keeping', input: '2', planLimit: 5, expected: 5),
+    ]) {
+      testWidgets(
+        '${scenario.name} the tenure in the loan form sets the EMI occurrence '
+        'limit to ${scenario.expected}',
+        (tester) async {
+          LedgerProvidersConfig.disableAutoBackup = true;
+          SharedPreferences.setMockInitialValues({});
+          await initializeDateFormatting('en_IN');
+          await tester.binding.setSurfaceSize(const Size(1080, 2400));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+
+          final base = makeLoan();
+          final loan = base.copyWith(
+            loanDetails: base.loanDetails!.copyWith(
+              recurrenceLimit: scenario.planLimit,
+            ),
+          );
+          final plan = makeEmiPlan().copyWith(
+            recurrenceLimit: scenario.planLimit,
+          );
+          final initial = emptyLedgerState().copyWith(
+            accounts: [makeBank(), loan],
+            transactions: [plan],
+            categories: [makeCategory()],
+          );
+          final prefs = await SharedPreferences.getInstance();
+          final container = ProviderContainer(
+            overrides: authenticatedSampleOverrides(
+              ledger: initial,
+              prefs: prefs,
+            ),
+          );
+          addTearDown(container.dispose);
+          await container
+              .read(ledgerProvider.notifier)
+              .restoreLedgerState(initial);
+
+          final router = GoRouter(
+            initialLocation: '/loans/acc-loan/edit',
+            routes: [
+              GoRoute(
+                path: '/loans',
+                builder: (context, _) => const LoansScreen(),
+              ),
+              GoRoute(
+                path: '/loans/:id/edit',
+                builder: (context, routeState) => LoansScreen(
+                  mode: 'edit',
+                  accountId: routeState.pathParameters['id'],
+                ),
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp.router(routerConfig: router),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final tenureField = find.descendant(
+            of: find.byWidgetPredicate(
+              (w) => w is GlassTextField && w.placeholder == 'Tenure count',
+            ),
+            matching: find.byType(EditableText),
+          );
+          await tester.ensureVisible(tenureField);
+          expect(tester.widget<EditableText>(tenureField).controller.text, '2');
+          await tester.enterText(tenureField, scenario.input);
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byType(HeaderSaveAction));
+          await tester.pumpAndSettle();
+
+          final after = container.read(ledgerProvider);
+          final savedPlan = after.transactions.singleWhere(
+            (t) => t.id == plan.id,
+          );
+          expect(savedPlan.recurrenceLimit, scenario.expected);
+          expect(
+            accountById(after, loan.id)!.loanDetails!.recurrenceLimit,
+            scenario.expected,
+          );
+        },
+      );
+    }
 
     test(
       'deleting paying bank account clears loan repaymentSourceAccountId',

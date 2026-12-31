@@ -143,8 +143,12 @@ function extractChangelogFromDart(versionName) {
     cursor = idx + Math.max(needle.length, block.length);
   }
 
-  const releaseChunk = matchedBlock || firstBlock;
-  if (!releaseChunk) return null;
+  if (!matchedBlock) {
+    throw new Error(
+      `Missing release notes in kBuiltInReleaseHistory for version ${versionName}.`,
+    );
+  }
+  const releaseChunk = matchedBlock;
 
   const features = extractBracketedList(releaseChunk, 'newFeatures');
   const fixes = extractBracketedList(releaseChunk, 'bugFixes');

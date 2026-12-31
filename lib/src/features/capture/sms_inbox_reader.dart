@@ -137,7 +137,7 @@ Object? _routeListenerToken;
 
 void Function() listenForSmsRoute(
   void Function(String route) onRoute, {
-  void Function(String candidateId)? onCaptureDismissed,
+  void Function(String candidateId, String? owner)? onCaptureDismissed,
 }) {
   final token = Object();
   _routeListenerToken = token;
@@ -153,9 +153,18 @@ void Function() listenForSmsRoute(
       }
       onRoute(route);
     } else if (call.method == 'onCaptureDismissed') {
-      final candidateId = call.arguments;
-      if (candidateId is String && candidateId.trim().isNotEmpty) {
-        onCaptureDismissed?.call(candidateId.trim());
+      final args = call.arguments;
+      if (args is Map) {
+        final candidateId = args['candidateId'];
+        final owner = args['owner'];
+        if (candidateId is String && candidateId.trim().isNotEmpty) {
+          onCaptureDismissed?.call(
+            candidateId.trim(),
+            owner is String && owner.trim().isNotEmpty ? owner.trim() : null,
+          );
+        }
+      } else if (args is String && args.trim().isNotEmpty) {
+        onCaptureDismissed?.call(args.trim(), null);
       }
     }
   });

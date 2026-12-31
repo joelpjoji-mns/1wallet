@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
@@ -138,7 +139,7 @@ void main() {
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
 
-    expect(calls, isEmpty);
+    expect(calls.where((call) => call.method == 'requestPermissions'), isEmpty);
     expect(container.read(permissionSetupControllerProvider).completed, isTrue);
     expect(
       container
@@ -157,6 +158,38 @@ void main() {
     expect(calls.map((call) => call.method), contains('requestPermissions'));
     expect(container.read(permissionSetupControllerProvider).completed, isTrue);
   });
+
+  testWidgets(
+    'SMS is requested only from its own opt-in, never by Allow access (AND-12)',
+    (tester) async {
+      final (container, calls) = await _pumpSetupFlow(tester);
+      List<Object?> requested() => [
+        for (final call in calls)
+          if (call.method == 'requestPermissions') call.arguments,
+      ];
+
+      await tester.ensureVisible(find.text('Allow SMS'));
+      await tester.tap(find.text('Allow SMS'));
+      await tester.pumpAndSettle();
+      expect(requested(), [
+        [Permission.sms.value],
+      ]);
+      expect(
+        container.read(permissionSetupControllerProvider).completed,
+        isFalse,
+      );
+      // Denied stays actionable rather than claiming access.
+      expect(find.text('Allow SMS'), findsOneWidget);
+
+      calls.clear();
+      await tester.tap(find.text('Allow access'));
+      await tester.pumpAndSettle();
+      final bundled = requested().single! as List;
+      expect(bundled, isNotEmpty);
+      expect(bundled, isNot(contains(Permission.sms.value)));
+      expect(find.text('Onboarding continues'), findsOneWidget);
+    },
+  );
 
   testWidgets('a failed permission request can be skipped', (tester) async {
     final (container, calls) = await _pumpSetupFlow(tester, failRequest: true);
@@ -338,6 +371,7 @@ Future<(ProviderContainer, List<MethodCall>)> _pumpSetupFlow(
     calls.add(call);
     if (failRequest) throw PlatformException(code: 'permission-unavailable');
     final arguments = call.arguments;
+    if (call.method == 'checkPermissionStatus') return 0;
     if (call.method != 'requestPermissions' || arguments is! List) {
       throw StateError('Unexpected permission call: ${call.method}');
     }

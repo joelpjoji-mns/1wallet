@@ -1,4 +1,5 @@
 import '../data/ledger_models.dart';
+import '../utils/currency_utils.dart';
 import '../utils/number_formatter.dart';
 
 class ParsedWalletCsvRow {
@@ -74,27 +75,38 @@ ParsedWalletCsvResult parseWalletCsv(
   for (var index = startIndex; index < lines.length; index++) {
     final values = _splitCsvLine(lines[index]);
     final rowNumber = index + 1;
-    final currency = _value(values, indexes['currency']).isEmpty
-        ? fallbackCurrency
-        : _value(values, indexes['currency']).toUpperCase();
+    final rawCurrency = _value(values, indexes['currency']).toUpperCase();
+    final currency = RegExp(r'^[A-Z]{3}$').hasMatch(rawCurrency)
+        ? rawCurrency
+        : (rawCurrency.isEmpty ? fallbackCurrency.trim().toUpperCase() : '');
+    if (currency.isEmpty || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+      continue;
+    }
     final rawAmount = _value(values, indexes['amount']);
     final amountMinor = _parseAmountMinor(rawAmount, currency);
     if (amountMinor == null) {
       continue;
     }
 
-    final typeValue = _value(values, indexes['type']).toLowerCase();
+    final typeValue = _value(
+      values,
+      indexes['type'],
+    ).toLowerCase().replaceAll(' ', '_');
     // Prefer an explicit type column; only fall back to the amount sign when
     // the type column doesn't say income/expense.
-    final String inferredType;
-    if (typeValue.contains('income')) {
-      inferredType = 'income';
+    final String type;
+    if (typeValue == 'transfer' ||
+        typeValue == 'card_payment' ||
+        typeValue == 'loan_repayment' ||
+        typeValue == 'adjustment') {
+      type = typeValue;
+    } else if (typeValue.contains('income')) {
+      type = 'income';
     } else if (typeValue.contains('expense')) {
-      inferredType = 'expense';
+      type = 'expense';
     } else {
-      inferredType = amountMinor > 0 ? 'income' : 'expense';
+      type = amountMinor > 0 ? 'income' : 'expense';
     }
-    final type = typeValue == 'transfer' ? 'transfer' : inferredType;
     final accountName = _value(values, indexes['account']);
     final date = _parseDate(_value(values, indexes['date']));
 
@@ -102,7 +114,10 @@ ParsedWalletCsvResult parseWalletCsv(
       ParsedWalletCsvRow(
         rowNumber: rowNumber,
         accountName: accountName,
-        amount: Money(amountMinor: amountMinor.abs(), currency: currency),
+        amount: Money(
+          amountMinor: type == 'adjustment' ? amountMinor : amountMinor.abs(),
+          currency: currency,
+        ),
         type: type,
         categoryName: _blankToNull(_value(values, indexes['category'])),
         notes: _blankToNull(_value(values, indexes['notes'])),
@@ -205,34 +220,19 @@ String _value(List<String> values, int? index) {
 }
 
 int? _parseAmountMinor(String value, String currency) {
-  final cleaned = value
-      .replaceAll(RegExp(r'[^0-9.\-]'), '')
+  final trimmed = value.trim();
+  // Support accounting/trailing negative signs (e.g. "50.00-" or "(50.00)").
+  final isNegative =
+      RegExp(r'-\s*$').hasMatch(trimmed) ||
+      (trimmed.startsWith('(') && trimmed.endsWith(')'));
+  final cleaned = trimmed
+      .replaceAll(RegExp(r'[^0-9.,\-]'), '')
       .replaceAll(RegExp(r'(?<!^)-'), '');
   if (cleaned.isEmpty || cleaned == '-') return null;
-  return parseDecimalMinorUnits(cleaned, _minorDigits(currency));
+  final signed = isNegative && !cleaned.startsWith('-') ? '-$cleaned' : cleaned;
+  final digits = minorUnitsForCurrency(currency);
+  return parseDecimalMinorUnits(normalizeDotThousands(signed, digits), digits);
 }
-
-// Mirrors minorUnits() in ledger_selectors.dart; kept local so the parser
-int _minorDigits(String currency) => switch (currency.toUpperCase()) {
-  'JPY' ||
-  'KRW' ||
-  'VND' ||
-  'CLP' ||
-  'ISK' ||
-  'PYG' ||
-  'UGX' ||
-  'RWF' ||
-  'XAF' ||
-  'XOF' ||
-  'XPF' ||
-  'DJF' ||
-  'GNF' ||
-  'KMF' ||
-  'BIF' ||
-  'VUV' => 0,
-  'BHD' || 'KWD' || 'OMR' || 'TND' || 'IQD' || 'JOD' || 'LYD' => 3,
-  _ => 2,
-};
 
 DateTime? _parseDate(String value) {
   if (value.trim().isEmpty) return null;
@@ -269,7 +269,13 @@ DateTime? _parseDate(String value) {
   if (month > 12 || month < 1) return null;
   if (day > 31 || day < 1) return null;
 
-  return DateTime(year, month, day);
+  final candidate = DateTime(year, month, day);
+  if (candidate.year != year ||
+      candidate.month != month ||
+      candidate.day != day) {
+    return null;
+  }
+  return candidate;
 }
 
 String? _blankToNull(String value) {

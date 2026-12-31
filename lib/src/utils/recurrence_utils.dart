@@ -196,6 +196,30 @@ DateTime advanceTransactionRecurrence(
     interval: record.recurrenceInterval,
     daysOfWeek: record.recurrenceDaysOfWeek,
     daysOfMonth: record.recurrenceDaysOfMonth,
-    anchorDay: record.occurredAt.day,
+    anchorDay: _recurrenceAnchorDay(record),
   );
+}
+
+/// Days of month to persist when a monthly/yearly plan's cursor moves, so a
+/// month-end or Feb-29 plan returns to its anchor after a short month clamps
+/// the cursor (e.g. 31 → Feb 28 → Mar 31, not Mar 28).
+List<int>? anchoredRecurrenceDaysOfMonth(TransactionRecord record) {
+  final days = record.recurrenceDaysOfMonth;
+  if (days != null && days.isNotEmpty) return days;
+  final frequency = (record.recurrenceFrequency ?? 'monthly').toLowerCase();
+  if ((frequency == 'monthly' || frequency == 'yearly') &&
+      record.occurredAt.day >= 29) {
+    return <int>[record.occurredAt.day];
+  }
+  return days;
+}
+
+int _recurrenceAnchorDay(TransactionRecord record) {
+  final days = record.recurrenceDaysOfMonth;
+  if (days != null && days.isNotEmpty) {
+    final day = days.first;
+    if (day == -1 || day >= 32) return 31;
+    if (day >= 1) return day;
+  }
+  return record.occurredAt.day;
 }

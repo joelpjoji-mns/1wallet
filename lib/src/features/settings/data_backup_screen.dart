@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
+import '../../data/backup_codec.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
@@ -25,6 +26,8 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
   String? _status;
   File? _latestAutoBackup;
   DateTime? _latestAutoBackupTime;
+  File? _preUpgradeBackup;
+  DateTime? _preUpgradeBackupTime;
   // Guards against rapid double-taps opening two overlapping save/restore
   // flows (e.g. two save-file dialogs, or a restore racing another restore).
   bool _busy = false;
@@ -38,15 +41,18 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
   Future<void> _checkLatestAutoBackup() async {
     final notifier = ref.read(ledgerProvider.notifier);
     final file = await notifier.getLatestAutoBackupFile();
-    if (file != null) {
-      final stat = await file.stat();
-      if (mounted) {
-        setState(() {
-          _latestAutoBackup = file;
-          _latestAutoBackupTime = stat.modified;
-        });
+    final preUpgrade = await notifier.getPreUpgradeBackupFile();
+    final modified = await file?.stat();
+    final preUpgradeModified = await preUpgrade?.stat();
+    if (!mounted) return;
+    setState(() {
+      if (file != null) {
+        _latestAutoBackup = file;
+        _latestAutoBackupTime = modified!.modified;
       }
-    }
+      _preUpgradeBackup = preUpgrade;
+      _preUpgradeBackupTime = preUpgradeModified?.modified;
+    });
   }
 
   String _formatDateTime(DateTime dt) {
@@ -54,8 +60,9 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
         '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _restoreFromAutoBackup() async {
-    if (_latestAutoBackup == null || _busy) return;
+  Future<void> _restoreFromAutoBackup([File? source]) async {
+    final file = source ?? _latestAutoBackup;
+    if (file == null || _busy) return;
     setState(() => _busy = true);
     final confirm = await showAppConfirmDialog(
       context,
@@ -71,9 +78,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
       return;
     }
     try {
-      await ref
-          .read(ledgerProvider.notifier)
-          .restoreFromAutoBackup(_latestAutoBackup!);
+      await ref.read(ledgerProvider.notifier).restoreFromAutoBackup(file);
       if (!mounted) return;
       await _reportRestore();
     } catch (e) {
@@ -96,7 +101,7 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           try {
             await ref
                 .read(ledgerProvider.notifier)
-                .restoreFromAutoBackup(_latestAutoBackup!, force: true);
+                .restoreFromAutoBackup(file, force: true);
             if (!mounted) return;
             await _reportRestore();
             return;
@@ -117,10 +122,22 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await ref.read(ledgerProvider.notifier).flushAutoBackupBeforeSignOut();
+      final written = await ref
+          .read(ledgerProvider.notifier)
+          .flushAutoBackupBeforeSignOut();
       await _checkLatestAutoBackup();
+      if (!mounted) return;
+      setState(
+        () => _status = written
+            ? 'Auto-backup saved on this device.'
+            : kIsWeb
+            ? 'Auto-backups are only saved by the installed app.'
+            : 'Nothing to back up yet. Add an account or record first.',
+      );
     } catch (e) {
-      debugPrint('Failed to create auto-backup: $e');
+      debugPrint('Failed to create auto-backup: ${e.runtimeType}');
+      if (!mounted) return;
+      setState(() => _status = 'Auto-backup failed: ${e.runtimeType}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -212,6 +229,23 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
               ),
             ),
           const Gap(AppSpacing.lg),
+          if (_preUpgradeBackup != null) ...[
+            SectionCard(
+              title: 'Offline wallet before sign-in',
+              subtitle:
+                  'Kept when you switched to your Google wallet on '
+                  '${_formatDateTime(_preUpgradeBackupTime!)}. Restoring it '
+                  'replaces this wallet and your Google wallet.',
+              child: FilledButton.tonalIcon(
+                onPressed: _busy
+                    ? null
+                    : () => _restoreFromAutoBackup(_preUpgradeBackup),
+                icon: const Icon(Icons.restore_page_outlined),
+                label: const Text('Restore offline wallet'),
+              ),
+            ),
+            const Gap(AppSpacing.lg),
+          ],
           SectionCard(
             title: 'Export',
             subtitle: 'Save a portable 1Wallet archive to Documents/1Wallet. Secure exports require a password.',
@@ -248,7 +282,10 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           ),
           if (_status != null) ...[
             const Gap(AppSpacing.lg),
-            SectionCard(title: 'Status', child: Text(_status!)),
+            SectionCard(
+              title: 'Status',
+              child: Semantics(liveRegion: true, child: Text(_status!)),
+            ),
           ],
           const Gap(AppSpacing.lg),
           SectionCard(
@@ -307,11 +344,12 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
       }
 
       // Always save directly to the 1Wallet folder in Documents
-      File? localSavedFile;
+      String? localSavedPath;
       try {
         final docDir = await notifier.getAutoBackupDirectory();
-        localSavedFile = File('${docDir.path}/$defaultFileName');
-        await localSavedFile.writeAsString(archive, flush: true);
+        final localFile = File('${docDir.path}/$defaultFileName');
+        await localFile.writeAsString(archive, flush: true);
+        localSavedPath = localFile.path;
       } catch (err) {
         debugPrint('Could not save directly to documents: $err');
       }
@@ -330,15 +368,17 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
                   ? uri.toFilePath()
                   : uri.toString())
             : null;
-      } catch (_) {
-        // Platform might not support saveFile dialog
+      } catch (error) {
+        // Platform might not support the saveFile dialog.
+        debugPrint('Save dialog unavailable, using the default folder: $error');
       }
 
       if (!mounted) return;
-      final saveLocation = outputFile ?? localSavedFile?.path;
-      if (saveLocation != null) {
-        setState(() => _status = 'Archive saved to $saveLocation');
-      }
+      final saveLocation = outputFile ?? localSavedPath;
+      setState(
+        () =>
+            _status = saveLocation != null ? 'Archive saved to $saveLocation' : 'Backup was not saved. Choose a location in the save dialog and try again.',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = 'Failed to save archive: $e');
@@ -363,7 +403,9 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
       fileText = file.text;
       if (!mounted) return;
       if (!fileText.startsWith('v2:')) {
-        final envelope = jsonDecode(fileText);
+        ensureSupportedBackupSize(fileText.length);
+        final envelope = await compute(jsonDecode, fileText);
+        if (!mounted) return;
         if (envelope is Map &&
             envelope['format'] == 'onewallet.encrypted.backup') {
           passphrase = await showDialog<String>(
@@ -372,12 +414,14 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
           );
           if (passphrase == null || !mounted) return;
         } else {
+          final isLocalOnly = ref.read(authControllerProvider).isLocalOnly;
           final confirmed = await showAppConfirmDialog(
             context,
             title: 'Restore backup from file?',
-            message:
-                'After validation, this backup will replace this device\'s wallet '
-                'and, when signed in, the cloud wallet used on other devices. Continue?',
+            message: isLocalOnly
+                ? 'After validation, this backup will replace this device\'s offline wallet. Continue?'
+                : 'After validation, this backup will replace this device\'s wallet '
+                      'and, when signed in, the cloud wallet used on other devices. Continue?',
             confirmLabel: 'Restore',
           );
           if (!confirmed || !mounted) return;
@@ -430,15 +474,22 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     }
   }
 
-  Future<bool> _confirmWalletReplacement() => showAppConfirmDialog(
-    context,
-    title: 'Replace local and cloud wallet?',
-    message:
-        'Once validation succeeds, this backup replaces the wallet on this device '
-        'and, when signed in, the cloud wallet used on your other devices. '
-        'Cancel if you only want to inspect the file.',
-    confirmLabel: 'Replace wallet',
-  );
+  Future<bool> _confirmWalletReplacement() {
+    final isLocalOnly = ref.read(authControllerProvider).isLocalOnly;
+    return showAppConfirmDialog(
+      context,
+      title: isLocalOnly
+          ? 'Replace offline wallet?'
+          : 'Replace local and cloud wallet?',
+      message: isLocalOnly
+          ? 'Once validation succeeds, this backup replaces the offline wallet on this device. '
+                'Cancel if you only want to inspect the file.'
+          : 'Once validation succeeds, this backup replaces the wallet on this device '
+                'and, when signed in, the cloud wallet used on your other devices. '
+                'Cancel if you only want to inspect the file.',
+      confirmLabel: 'Replace wallet',
+    );
+  }
 
   Future<void> _reportRestore() async {
     if (ref.read(authControllerProvider).isLocalOnly) {

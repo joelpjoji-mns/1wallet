@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readOrCreateDeviceId } from './deviceId.ts';
-import { decodeSnapshot, encodeSnapshot, preferencesFromJson, transactionFromJson } from './ledgerCodec.ts';
+import { decodeSnapshot, encodeSnapshot, isIncomingSnapshotSafer, preferencesFromJson, transactionFromJson } from './ledgerCodec.ts';
 import {
   accountBalanceMap,
   cashCurrencyBalancesForAccount,
   convertForDisplayWithFallback,
   dailyCashflow,
   formatTransactionAmount,
+  isPastLoan,
   parseLocalDateKey,
   shouldIncludeAccountInTotals,
   toLocalDateKey,
@@ -29,6 +30,9 @@ import {
   sumMoney,
 } from './money.ts';
 import { buildTransactionPatch } from './transactionEdit.ts';
+import { applyAccountPatch } from './accountPatch.ts';
+import { PendingSaveGuard } from './pendingSaveGuard.ts';
+import { resolveOverwriteBaseline } from './conflictBaseline.ts';
 
 function readSource(relativePath: string): string {
   return readFileSync(new URL(relativePath, import.meta.url), 'utf8');
@@ -589,6 +593,54 @@ test('transactionEdit: preserves baseAmount, counterAccountId for transfer/card_
   });
   assert.ok('error' in crossMissing);
 
+  // LED-5: a counter-type record without a destination is one-legged money.
+  const oneLeggedInput = {
+    type: 'transfer',
+    status: 'cleared',
+    accountId: 'usd',
+    counterAccountId: '',
+    categoryId: '',
+    amountMajor: '50.00',
+    counterAmountMajor: '',
+    currency: 'USD',
+    occurredAt: '2026-12-10T12:00',
+    name: 'No destination',
+    notes: '',
+    recurrenceFrequency: '',
+  } as const;
+  for (const type of ['transfer', 'card_payment', 'loan_repayment'] as const) {
+    const created = buildTransactionPatch({
+      input: { ...oneLeggedInput, type },
+      accounts,
+      exchangeRates: rates,
+      baseCurrency: 'USD',
+    });
+    assert.deepEqual(created, { error: 'Please select a destination account.' }, type);
+    const unknownDestination = buildTransactionPatch({
+      input: { ...oneLeggedInput, type, counterAccountId: 'gone' },
+      accounts,
+      exchangeRates: rates,
+      baseCurrency: 'USD',
+    });
+    assert.ok('error' in unknownDestination, `${type} with unknown destination`);
+  }
+  const droppedDestination = buildTransactionPatch({
+    input: { ...oneLeggedInput, id: 'tx-two-legged' },
+    existing: makeTx({ id: 'tx-two-legged', type: 'transfer', accountId: 'usd', counterAccountId: 'card' }),
+    accounts,
+    exchangeRates: rates,
+    baseCurrency: 'USD',
+  });
+  assert.ok('error' in droppedDestination);
+  const legacyOneLegged = buildTransactionPatch({
+    input: { ...oneLeggedInput, id: 'tx-legacy' },
+    existing: makeTx({ id: 'tx-legacy', type: 'transfer', accountId: 'usd', counterAccountId: null }),
+    accounts,
+    exchangeRates: rates,
+    baseCurrency: 'USD',
+  });
+  assert.ok('patch' in legacyOneLegged, 'legacy one-legged records stay editable');
+
   // Negative adjustment is allowed; invalid date and NaN amount are rejected.
   const adj = buildTransactionPatch({
     input: {
@@ -636,7 +688,8 @@ test('transactionEdit: preserves baseAmount, counterAccountId for transfer/card_
 
 test('PWA source guards: HomePage, HistoryPage, PlannerPage, TransactionModal, AccountModal, Workspace, WalletDataContext, App, and sw.js', () => {
   const home = readSource('../pages/HomePage.tsx');
-  assert.match(home, /shouldIncludeAccountInTotals/);
+  // Behaviour of shouldIncludeAccountInTotals is covered in the ledgerSelectors test; Home must filter with it.
+  assert.match(home, /accounts\.filter\(\(a\) => shouldIncludeAccountInTotals\(a\)\)/);
   assert.doesNotMatch(home, /a\.isDeleted \|\| a\.includeInTotals/);
   assert.match(home, /key=\{category\?\.id \?\? categoryId\}/);
   assert.match(home, /setMonthStart/);
@@ -678,7 +731,6 @@ test('PWA source guards: HomePage, HistoryPage, PlannerPage, TransactionModal, A
   assert.match(context, /beforeunload/);
   assert.match(context, /canMutateInPhase/);
   assert.match(context, /conflictGenerationRef/);
-  assert.match(context, /delete safePatch\.encryptedDetails/);
 
   const app = readSource('../App.tsx');
   assert.match(app, /class ErrorBoundary/);
@@ -689,4 +741,146 @@ test('PWA source guards: HomePage, HistoryPage, PlannerPage, TransactionModal, A
   assert.match(sw, /text\/html/);
   assert.match(sw, /config\.env/);
   assert.match(sw, /\.catch\(\(\) => \{\}\)/);
+});
+
+test('F-08/F-11/F-18/F-19: PWA user-data check, currency boundaries, cash counter legs, and conflict guard', async () => {
+  const withTags = decodeSnapshot({
+    preferences: { savedTags: ['trip'] },
+    accounts: [],
+    categories: [],
+    transactions: [],
+  });
+  const empty = decodeSnapshot({});
+  assert.equal(isIncomingSnapshotSafer(withTags, empty), false);
+
+  const usdBank = makeAccount({ id: 'usd', name: 'USD', openingBalance: { amountMinor: 1000, currency: 'USD' } });
+  const cash = makeAccount({
+    id: 'cash',
+    name: 'Cash',
+    type: 'cash',
+    openingBalance: { amountMinor: 1000, currency: 'USD' },
+    openingBalances: [{ amountMinor: 1000, currency: 'USD' }],
+  });
+  const txs = [
+    makeTx({ id: 'fx-mismatch', accountId: 'usd', amount: { amountMinor: 500, currency: 'EUR' } }),
+    makeTx({ id: 'neg-income', accountId: 'cash', type: 'income', amount: { amountMinor: -200, currency: 'USD' } }),
+    makeTx({
+      id: 'repay-cash',
+      accountId: 'usd',
+      counterAccountId: 'cash',
+      type: 'loan_repayment',
+      amount: { amountMinor: 300, currency: 'USD' },
+      counterAmount: { amountMinor: 300, currency: 'USD' },
+    }),
+  ];
+  const balances = accountBalanceMap([usdBank, cash], txs);
+  assert.equal(balances.get('usd')?.amountMinor, 700);
+  const cashPockets = cashCurrencyBalancesForAccount(cash, txs);
+  assert.equal(cashPockets.find((m) => m.currency === 'USD')?.amountMinor, 1100);
+
+  // A failed save is re-queued, but never over a newer pending edit.
+  const guard = new PendingSaveGuard<string>();
+  guard.setActiveUid('u1');
+  assert.equal(guard.requeueIfIdle('u1', 'failed-save'), true);
+  assert.equal(guard.take()?.payload, 'failed-save');
+  guard.schedule('u1', 'newer-edit');
+  assert.equal(guard.requeueIfIdle('u1', 'failed-save'), false);
+  assert.equal(guard.take()?.payload, 'newer-edit');
+
+  // Archiving an account pauses its scheduled plans and keeps encryptedDetails.
+  const secured = makeAccount({ id: 'sec', name: 'Sec', encryptedDetails: { pin: 'cipher' } });
+  const snapshot = {
+    ...decodeSnapshot({}),
+    accounts: [secured, usdBank],
+    transactions: [
+      makeTx({ id: 'plan-src', accountId: 'sec', status: 'scheduled' }),
+      makeTx({ id: 'plan-dst', accountId: 'usd', counterAccountId: 'sec', type: 'transfer', status: 'scheduled' }),
+      makeTx({ id: 'other-plan', accountId: 'usd', status: 'scheduled' }),
+      makeTx({ id: 'cleared', accountId: 'sec' }),
+    ],
+  };
+  const archived = applyAccountPatch(snapshot, 'sec', { isArchived: true, encryptedDetails: { pin: 'leak' } });
+  assert.deepEqual(
+    archived.transactions.map((tx) => [tx.id, tx.status]),
+    [['plan-src', 'paused'], ['plan-dst', 'paused'], ['other-plan', 'scheduled'], ['cleared', 'cleared']],
+  );
+  assert.deepEqual(archived.accounts[0].encryptedDetails, { pin: 'cipher' });
+  assert.equal(archived.accounts[0].isArchived, true);
+  const renamed = applyAccountPatch(snapshot, 'sec', { name: 'Renamed' });
+  assert.equal(renamed.transactions, snapshot.transactions);
+
+  // The conflict overwrite baseline comes from a full download (with existingChunkIds) unless a preview exists.
+  const downloads: string[] = [];
+  const download = async () => {
+    downloads.push('full');
+    return { meta: { revision: 7, existingChunkIds: ['c0', 'c3'] } };
+  };
+  assert.deepEqual(await resolveOverwriteBaseline(undefined, download), { revision: 7, existingChunkIds: ['c0', 'c3'] });
+  assert.deepEqual(downloads, ['full']);
+  const preview = { revision: 9, existingChunkIds: ['c0'] };
+  assert.equal(await resolveOverwriteBaseline(preview, download), preview);
+  assert.deepEqual(downloads, ['full']);
+});
+
+test('F-26/F-34: transactionDisplayMeta uses CSS tokens and isPastLoan requires positive principal for lent loans', () => {
+  const incomeMeta = transactionDisplayMeta(makeTx({ id: 'inc', type: 'income' }));
+  const expenseMeta = transactionDisplayMeta(makeTx({ id: 'exp', type: 'expense' }));
+  assert.equal(incomeMeta.color, 'var(--positive, #8ED99F)');
+  assert.equal(expenseMeta.color, 'var(--negative, #FFB4AB)');
+
+  const zeroLentLoan = makeAccount({
+    id: 'lent-zero',
+    name: 'Lent Zero',
+    type: 'loan',
+    openingBalance: { amountMinor: 0, currency: 'USD' },
+    loanDetails: { loanKind: 'lent', principal: { amountMinor: 0, currency: 'USD' } },
+  });
+  const activeLentLoan = makeAccount({
+    id: 'lent-active',
+    name: 'Lent Active',
+    type: 'loan',
+    openingBalance: { amountMinor: 5000, currency: 'USD' },
+    loanDetails: { loanKind: 'lent', principal: { amountMinor: 5000, currency: 'USD' } },
+  });
+  const repaidBalances = new Map([
+    [zeroLentLoan.id, { amountMinor: 0, currency: 'USD' }],
+    [activeLentLoan.id, { amountMinor: 0, currency: 'USD' }],
+  ]);
+  assert.equal(isPastLoan(zeroLentLoan, repaidBalances), false);
+  assert.equal(isPastLoan(activeLentLoan, repaidBalances), true);
+});
+
+test('LED-3: upcomingTransactions hides repayment plans of a settled lent loan', () => {
+  const bank = makeAccount({ id: 'bank', name: 'Bank' });
+  const lent = makeAccount({
+    id: 'lent',
+    name: 'Loan to Sam',
+    type: 'loan',
+    openingBalance: { amountMinor: 5000, currency: 'USD' },
+    loanDetails: { loanKind: 'lent', principal: { amountMinor: 5000, currency: 'USD' } },
+  });
+  const plan = makeTx({
+    id: 'plan',
+    type: 'transfer',
+    status: 'scheduled',
+    accountId: 'lent',
+    counterAccountId: 'bank',
+    amount: { amountMinor: 2500, currency: 'USD' },
+    counterAmount: { amountMinor: 2500, currency: 'USD' },
+    occurredAt: '2026-12-12T12:00:00.000Z',
+  });
+  const received = makeTx({
+    id: 'received',
+    type: 'transfer',
+    accountId: 'lent',
+    counterAccountId: 'bank',
+    amount: { amountMinor: 5000, currency: 'USD' },
+    counterAmount: { amountMinor: 5000, currency: 'USD' },
+  });
+  const from = '2026-12-11T00:00:00.000Z';
+  assert.deepEqual(
+    upcomingTransactions([plan], from, 30, [bank, lent]).map((t) => t.id),
+    ['plan'],
+  );
+  assert.deepEqual(upcomingTransactions([plan, received], from, 30, [bank, lent]), []);
 });

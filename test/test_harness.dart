@@ -9,18 +9,29 @@ import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 
 import 'fixtures/sample_ledger.dart';
 
+/// Device preferences for tests that don't pass their own. The app always
+/// provides SharedPreferences (main.dart, prototype_main.dart), and screens
+/// such as MainShell read device settings like app lock through it.
+/// flutter_test_config.dart refreshes it before every test.
+late SharedPreferences harnessPrefs;
+
 List<Override> authenticatedSampleOverrides({
   LedgerState? ledger,
+  LedgerRepository? repository,
   SharedPreferences? prefs,
 }) {
+  assert(
+    ledger == null || repository == null,
+    'Pass either a seed ledger or a repository, not both.',
+  );
   return [
     startupStateProvider.overrideWithValue(
       const StartupState.ready(destination: StartupDestination.home),
     ),
     ledgerRepositoryProvider.overrideWithValue(
-      StaticLedgerRepository(ledger ?? sampleLedgerState()),
+      repository ?? StaticLedgerRepository(ledger ?? sampleLedgerState()),
     ),
-    if (prefs != null) sharedPreferencesProvider.overrideWithValue(prefs),
+    sharedPreferencesProvider.overrideWithValue(prefs ?? harnessPrefs),
   ];
 }
 

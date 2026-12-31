@@ -11,6 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object CaptureQueue {
+    internal const val MAX_ENTRIES = 2000
+    internal const val HANDLED_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    internal const val NOTIFICATION_ID_BASE = 1_000_000
     private const val CREATE_NOTIFICATION_IDS =
         "CREATE TABLE IF NOT EXISTS capture_notifications (notification_id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"
     val executor = Executors.newSingleThreadExecutor()
@@ -75,13 +78,21 @@ object CaptureQueue {
         lowercase: Boolean = true,
     ): List<String> {
         if (!settings.has(key)) return fallback
-        val values = settings.getJSONArray(key)
-        return (0 until values.length()).map {
-            val value = values.get(it)
-            require(value is String) { "Invalid capture word list" }
-            val trimmed = value.trim()
-            if (lowercase) trimmed.lowercase() else trimmed
-        }.filter { it.isNotEmpty() }
+        return try {
+            val values = settings.getJSONArray(key)
+            val result = mutableListOf<String>()
+            for (i in 0 until values.length()) {
+                val value = values.get(i)
+                if (value !is String) continue
+                val trimmed = value.trim()
+                if (trimmed.isEmpty()) continue
+                result.add(if (lowercase) trimmed.lowercase(java.util.Locale.ROOT) else trimmed)
+            }
+            result
+        } catch (error: Exception) {
+            android.util.Log.w("1WalletCapture", "Invalid word list for $key: ${error.javaClass.simpleName}")
+            fallback
+        }
     }
     fun configure(context: Context, owner: String?, settings: String? = null) {
         val db = database(context)
@@ -146,9 +157,77 @@ object CaptureQueue {
                 put("owner", expectedOwner); put("payload", storedPayload.toString())
                 put("state", "pending"); put("created", System.currentTimeMillis())
             })
+            pruneEntriesLocked(db)
             db.setTransactionSuccessful()
             return id
         } finally { db.endTransaction() }
+    }
+
+    /**
+     * Collision-free alert id for a capture entry: a never-reused AUTOINCREMENT
+     * row, so two live captures can never share (and overwrite) one alert.
+     * The mapping outlives the entry so later cancels hit the same id.
+     */
+    fun notificationIdForEntry(context: Context, entryId: String): Int {
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            db.delete("capture_notifications", "created < ?", arrayOf((now - HANDLED_RETENTION_MS).toString()))
+            db.insertWithOnConflict("capture_notifications", null, ContentValues().apply {
+                put("entry_id", entryId); put("created", now)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
+            val id = checkNotNull(existingNotificationIdForEntry(context, entryId))
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    fun existingNotificationIdForEntry(context: Context, entryId: String): Int? =
+        database(context).rawQuery(
+            "SELECT notification_id FROM capture_notifications WHERE entry_id=?",
+            arrayOf(entryId),
+        ).use { if (it.moveToFirst()) NOTIFICATION_ID_BASE + it.getInt(0) else null }
+
+    /** Drops dismissed/quarantined rows past retention; pending and unassigned rows are kept. */
+    private fun pruneHandledLocked(db: SQLiteDatabase) {
+        val cutoff = System.currentTimeMillis() - HANDLED_RETENTION_MS
+        db.delete(
+            "entries",
+            "state NOT IN ('pending','unassigned') AND created < ?",
+            arrayOf(cutoff.toString()),
+        )
+    }
+
+    private fun pruneEntriesLocked(db: SQLiteDatabase) {
+        pruneHandledLocked(db)
+        val total = db.rawQuery("SELECT COUNT(*) FROM entries", null).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
+        var excess = total - MAX_ENTRIES
+        if (excess <= 0) return
+        val nonPendingIds = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT id FROM entries WHERE state NOT IN ('pending','unassigned') ORDER BY created ASC, id ASC LIMIT ?",
+            arrayOf(excess.toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) nonPendingIds.add(cursor.getString(0))
+        }
+        for (oldId in nonPendingIds) {
+            db.delete("entries", "id=?", arrayOf(oldId))
+        }
+        excess -= nonPendingIds.size
+        if (excess <= 0) return
+        val oldestIds = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT id FROM entries ORDER BY created ASC, id ASC LIMIT ?",
+            arrayOf(excess.toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) oldestIds.add(cursor.getString(0))
+        }
+        for (oldId in oldestIds) {
+            db.delete("entries", "id=?", arrayOf(oldId))
+        }
     }
 
     fun dismiss(context: Context, owner: String, entryId: String, candidateId: String): Boolean {
@@ -160,6 +239,7 @@ object CaptureQueue {
             db.update("entries", ContentValues().apply {
                 put("state", "dismissed")
             }, "owner=? AND id=? AND state='pending'", arrayOf(owner, entryId))
+            pruneHandledLocked(db)
             val cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
             db.delete("dismissed_candidates", "created < ?", arrayOf(cutoff.toString()))
             db.insertWithOnConflict("dismissed_candidates", null, ContentValues().apply {
