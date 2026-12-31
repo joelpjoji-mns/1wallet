@@ -12,7 +12,7 @@ The system is designed around:
 1. **Deterministic double-entry / ledger integrity**: Transactions, multi-currency conversions, and account balances are mathematically consistent, immutable, and strictly validated.
 2. **Offline-First Resilience**: Full operational capability without network connection. Local state persists using encrypted/safe local stores, with optimistic background synchronization to Firebase Firestore when connectivity resumes.
 3. **End-to-End Privacy & Local Security**: Biometric app locks, PIN protections, AES-256 encrypted local backups, and minimal server-side reliance.
-4. **Intelligent Ingestion Pipeline**: On-device Google ML Kit OCR for receipts, Android SMS spooling for transaction alerts, and a CSV import parser.
+4. **Intelligent Ingestion Pipeline**: On-device Google ML Kit OCR for receipts, Android SMS spooling for transaction alerts, and robust statement parsers (PDF, CSV).
 
 ---
 
@@ -25,7 +25,7 @@ The system is designed around:
 | **Routing & Deep Linking** | `go_router` (v17.3.0+) |
 | **Local Persistence & Security** | `shared_preferences`, `flutter_secure_storage`, `encrypt` (AES-256-GCM / PBKDF2), `crypto` |
 | **Cloud Synchronization** | Firebase Auth (`firebase_auth`), Cloud Firestore (`cloud_firestore`) |
-| **Ingestion & ML** | `google_mlkit_text_recognition`, `file_picker` |
+| **Ingestion & ML** | `google_mlkit_text_recognition`, `file_picker`, `syncfusion_flutter_pdf` |
 | **Charts & Visuals** | `fl_chart`, `dynamic_color`, custom glassmorphism design tokens |
 | **Companion Web PWA** | React 19, TypeScript, Vite, Tailwind CSS, Firebase SDK |
 | **Testing Harness** | `flutter_test`, custom test fixtures, golden tests |
@@ -47,7 +47,7 @@ Every functional directory in this codebase maintains its own dedicated `AGENTS.
 | `lib/src/data/` | Ledger models, codecs, providers, JSON serialization | [data/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/data/AGENTS.md) |
 | `lib/src/design/` | Design tokens, typography, glass styling | [design/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/design/AGENTS.md) |
 | `lib/src/features/` | Feature screen modules & UI domains | [features/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/features/AGENTS.md) |
-| `lib/src/imports/` | CSV parser, picked text files | [imports/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/imports/AGENTS.md) |
+| `lib/src/imports/` | PDF statement extraction, CSV parser | [imports/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/imports/AGENTS.md) |
 | `lib/src/ledger/` | Derived selectors, balance aggregation, net worth | [ledger/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/ledger/AGENTS.md) |
 | `lib/src/offline_mode/` | Offline-only mode entry & offline → Google upgrade coordination | [offline_mode/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/offline_mode/AGENTS.md) |
 | `lib/src/routing/` | GoRouter declarative routes, redirect guards | [routing/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/lib/src/routing/AGENTS.md) |

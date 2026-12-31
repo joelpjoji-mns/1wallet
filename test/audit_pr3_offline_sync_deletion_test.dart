@@ -49,11 +49,6 @@ class _FailingDeleteFile implements File {
   Future<bool> exists() async => true;
 
   @override
-  Future<File> rename(String newPath) async {
-    throw FileSystemException('Simulated rename failure', _delegate.path);
-  }
-
-  @override
   Future<FileSystemEntity> delete({bool recursive = false}) async {
     throw FileSystemException('Simulated delete failure', _delegate.path);
   }

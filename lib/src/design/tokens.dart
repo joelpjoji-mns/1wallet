@@ -62,32 +62,11 @@ abstract final class AppColors {
   static const Color clearGlassWhite = Color(0x06FFFFFF);
   static const Color amoledBackground = Color(0xFF000000);
 
-  /// AMOLED surface-container ramp (low → highest) at full surface contrast.
-  /// AppTheme lerps from [amoledBackground] towards these.
-  static const Color amoledSurfaceLow = Color(0xFF1E2026);
-  static const Color amoledSurface = Color(0xFF262832);
-  static const Color amoledSurfaceHigh = Color(0xFF30333E);
-  static const Color amoledSurfaceHighest = Color(0xFF3C3F4D);
-
-  /// AMOLED glass tint at full surface contrast (root GlassTheme).
-  static const Color amoledGlassTint = Color(0xFF383A44);
-
-  /// Light surface-container ramp at full surface contrast; AppTheme lerps
-  /// from white towards these.
-  static const Color lightSurfaceLow = Color(0xFFE8EDF3);
-  static const Color lightSurface = Color(0xFFD1D9E4);
-  static const Color lightSurfaceHigh = Color(0xFF9EB0C6);
-  static const Color lightSurfaceHighest = Color(0xFF94A3B8);
-
-  /// Light-theme text and outline roles.
-  static const Color lightOnSurface = Color(0xFF0F172A);
-  static const Color lightOnSurfaceVariant = Color(0xFF475569);
-  static const Color lightOutline = Color(0xFF94A3B8);
-  static const Color lightOutlineVariant = Color(0xFFE2E8F0);
-
-  /// Input hint text.
-  static const Color hintDark = Color(0xFF94A3B8);
-  static const Color hintLight = Color(0xFF64748B);
+  /// AMOLED surface-container ramp (low → highest) layered on pure black.
+  static const Color amoledSurfaceLow = Color(0xFF141518);
+  static const Color amoledSurface = Color(0xFF1C1D22);
+  static const Color amoledSurfaceHigh = Color(0xFF25272F);
+  static const Color amoledSurfaceHighest = Color(0xFF2F313B);
   static const Color launchBackground = Color(0xFF0F1820);
   static const Color launchBackgroundDeep = Color(0xFF0B1218);
   static const Color launchPrimary = Color(0xFFA9C7FF);
@@ -146,48 +125,6 @@ extension ColorAlpha on Color {
       withAlpha((opacity.clamp(0, 1) * 255).round());
 }
 
-/// Contrast helpers that keep palette glyphs legible (WCAG ≥ 3:1).
-abstract final class AppContrast {
-  static const double minGlyphRatio = 3.0;
-
-  static double ratio(Color a, Color b) {
-    final la = a.computeLuminance();
-    final lb = b.computeLuminance();
-    final hi = la > lb ? la : lb;
-    final lo = la > lb ? lb : la;
-    return (hi + 0.05) / (lo + 0.05);
-  }
-
-  /// White or black, whichever reads better on a solid [fill].
-  static Color onSolid(Color fill) =>
-      ratio(fill, Colors.white) >= ratio(fill, Colors.black)
-      ? Colors.white
-      : Colors.black;
-
-  /// The tinted badge background: [hue] at [tintAlpha] over [backdrop].
-  static Color tint(Color hue, Color backdrop, double tintAlpha) =>
-      Color.alphaBlend(hue.withAlphaFactor(tintAlpha), backdrop);
-
-  /// [hue] shifted in lightness (same hue) until it reaches
-  /// [minGlyphRatio] against [background].
-  static Color glyphOn(Color hue, Color background) {
-    final opaque = hue.withAlpha(255);
-    if (ratio(opaque, background) >= minGlyphRatio) return opaque;
-    final lighten =
-        ratio(Colors.white, background) >= ratio(Colors.black, background);
-    final hsl = HSLColor.fromColor(opaque);
-    for (var step = 1; step <= 50; step++) {
-      final lightness = (hsl.lightness + (lighten ? 0.02 : -0.02) * step).clamp(
-        0.0,
-        1.0,
-      );
-      final candidate = hsl.withLightness(lightness).toColor();
-      if (ratio(candidate, background) >= minGlyphRatio) return candidate;
-    }
-    return lighten ? Colors.white : Colors.black;
-  }
-}
-
 /// Semantic money/status colours that Material's [ColorScheme] has no role
 /// for. Danger/negative uses `scheme.error`.
 extension AppSemanticColors on ColorScheme {
@@ -199,40 +136,4 @@ extension AppSemanticColors on ColorScheme {
   /// Attention / pending / partially-granted states. Mirrors the app's
   /// long-standing `MetricTone.warning` mapping.
   Color get warning => secondary;
-}
-
-/// Selectable accent seeds shown in Theme → Accent & colors.
-class ThemeAccentOption {
-  const ThemeAccentOption({required this.name, required this.color});
-
-  final String name;
-  final Color color;
-}
-
-abstract final class AppThemeAccents {
-  static const crimson = Color(0xFFFA233B); // Apple Music Red (Default)
-  static const sapphire = Color(0xFF007AFF); // iOS Blue
-  static const violet = Color(0xFF7C3AED); // Electric Violet
-  static const emerald = Color(0xFF10B981); // Emerald Green
-  static const orange = Color(0xFFFF6B00); // Sunset Orange
-  static const rose = Color(0xFFF43F5E); // Rose Pink
-  static const cyan = Color(0xFF06B6D4); // Ocean Cyan
-  static const indigo = Color(0xFF4F46E5); // Royal Indigo
-  static const amber = Color(0xFFF59E0B); // Amber Gold
-  static const magenta = Color(0xFFEC4899); // Bubblegum Magenta
-  static const slate = Color(0xFF64748B); // Nordic Slate
-
-  static const List<ThemeAccentOption> options = [
-    ThemeAccentOption(name: 'Crimson', color: crimson),
-    ThemeAccentOption(name: 'Sapphire', color: sapphire),
-    ThemeAccentOption(name: 'Violet', color: violet),
-    ThemeAccentOption(name: 'Emerald', color: emerald),
-    ThemeAccentOption(name: 'Orange', color: orange),
-    ThemeAccentOption(name: 'Rose', color: rose),
-    ThemeAccentOption(name: 'Cyan', color: cyan),
-    ThemeAccentOption(name: 'Indigo', color: indigo),
-    ThemeAccentOption(name: 'Amber', color: amber),
-    ThemeAccentOption(name: 'Magenta', color: magenta),
-    ThemeAccentOption(name: 'Slate', color: slate),
-  ];
 }

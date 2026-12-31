@@ -420,7 +420,7 @@ class _AccountRow extends StatelessWidget {
       subtitle: [
         accountTypeLabel(account.type),
         if (account.displayLast4 != null)
-          '${account.displayLast4Label} ending in ${account.displayLast4}',
+          '${account.displayLast4Label} •••• ${account.displayLast4}',
         if (!isCash) account.currency else 'Multi-currency',
         account.institution,
         account.groupName,
@@ -435,17 +435,12 @@ class _AccountRow extends StatelessWidget {
               index: dragIndex!,
               child: Tooltip(
                 message: 'Drag to reorder',
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      size: 20,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),

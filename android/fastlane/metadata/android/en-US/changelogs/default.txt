@@ -1,2 +1,4 @@
-- Added 48dp tap targets and screen-reader labels across headers, calculator keys, charts and hidden amounts
-- Fixed monthly recurring plans losing their month-end anchor, recurring edits re-converting unchanged amounts, and compact money rounding
+- Restored the 1.0.88 app baseline while retaining capture database compatibility and cloud conflict safeguards.
+- Fixed future-rule serialization during sync conflict detection.
+- This release rolls back changes introduced after version 1.0.88.
+- Spark-plan account deletion is unavailable without an alternative endpoint.

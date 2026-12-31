@@ -7,7 +7,6 @@ import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.RadioButton
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import es.antonborri.home_widget.HomeWidgetPlugin
@@ -17,7 +16,6 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.RuntimeEnvironment
@@ -56,10 +54,10 @@ class WalletWidgetTest {
                 .put("updatedAt", updated).put("widgets", widgets).toString()).commit()
     }
 
-    private fun render(spec: WalletWidgetSpec, width: Int, height: Int, scale: Float = 1f, id: Int = 42): View {
+    private fun render(spec: WalletWidgetSpec, width: Int, height: Int, scale: Float = 1f): View {
         RuntimeEnvironment.setFontScale(scale)
         val host = FrameLayout(context)
-        val view = WalletWidgetProvider.render(context, spec, id, width.toFloat(),
+        val view = WalletWidgetProvider.render(context, spec, 42, width.toFloat(),
             height.toFloat(), scale).apply(context, host)
         val density = context.resources.displayMetrics.density
         view.measure(View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY),
@@ -236,58 +234,6 @@ class WalletWidgetTest {
         assertEquals("dark", config.getString("theme_$restored", null))
         assertTrue(config.getBoolean("hidden_$missing", false))
         assertTrue(manager.getAppWidgetOptions(restored).getBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED))
-    }
-
-    @Test fun configLabelsPreviewAndSavedWidgetAgreeOnTheChosenTheme() {
-        publish()
-        val snapshot = JSONObject(HomeWidgetPlugin.getData(context).getString("native_widgets_v2", null)!!)
-        snapshot.put("appearance", JSONObject().put("themeMode", "amoled"))
-        HomeWidgetPlugin.getData(context).edit().putString("native_widgets_v2", snapshot.toString()).commit()
-        val lightTitle = android.graphics.Color.parseColor("#0F172A")
-        val nightTitle = android.graphics.Color.parseColor("#F1F5F9")
-        fun titleColor(root: View) = root.findViewById<TextView>(R.id.wallet_title).currentTextColor
-
-        val manager = AppWidgetManager.getInstance(context)
-        val id = Shadows.shadowOf(manager).createWidget(TopCategoriesWidgetProvider::class.java, R.layout.widget_balance)
-        Shadows.shadowOf(manager).putWidgetInfo(id, android.appwidget.AppWidgetProviderInfo().apply {
-            provider = android.content.ComponentName(context, TopCategoriesWidgetProvider::class.java)
-        })
-        val config = context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
-        config.edit().putString("theme_$id", "system").commit()
-        val activity = Robolectric.buildActivity(
-            WalletWidgetConfigActivity::class.java,
-            android.content.Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
-        ).setup().get()
-        fun radios(view: View): List<RadioButton> = when (view) {
-            is RadioButton -> listOf(view)
-            is ViewGroup -> (0 until view.childCount).flatMap { radios(view.getChildAt(it)) }
-            else -> emptyList()
-        }
-        val choices = radios(activity.window.decorView)
-        assertFalse("config finished early; provider=${manager.getAppWidgetInfo(id)?.provider}", activity.isFinishing)
-        val labels = choices.associate { it.tag as String to it.text.toString() }
-        assertEquals("Match app", labels["app"])
-        assertEquals("Follow device", labels["system"])
-        // A stored device-following theme stays selected as what it actually does.
-        assertEquals("system", choices.single { it.isChecked }.tag)
-        assertEquals(lightTitle, titleColor(activity.window.decorView))
-
-        // The device is light and the app is AMOLED: "Match app" must preview dark.
-        choices.single { it.tag == "app" }.performClick()
-        assertEquals(nightTitle, titleColor(activity.window.decorView))
-        val save = ArrayList<View>()
-        activity.window.decorView.findViewsWithText(save, context.getString(R.string.widget_config_save),
-            View.FIND_VIEWS_WITH_TEXT)
-        save.single().performClick()
-        assertEquals("app", config.getString("theme_$id", null))
-        val spec = WalletWidgets.specs["TopCategoriesWidgetProvider"]!!
-        assertEquals(nightTitle, titleColor(render(spec, 360, 320, id = id)))
-
-        // Restored widgets without a saved theme match the app, like fresh ones.
-        val restored = Shadows.shadowOf(manager).createWidget(TopCategoriesWidgetProvider::class.java, R.layout.widget_balance)
-        TopCategoriesWidgetProvider().onRestored(context, intArrayOf(-1), intArrayOf(restored))
-        assertEquals("app", config.getString("theme_$restored", null))
-        assertEquals(nightTitle, titleColor(render(spec, 360, 320, id = restored)))
     }
 
     @Test fun hostReapplicationClearsOldFinancialSemanticsAndRestoresResizeVisibility() {
@@ -543,9 +489,10 @@ class WalletWidgetTest {
         assertEquals(17, xmlFiles.size)
         for (file in xmlFiles) {
             val content = file.readText()
-            // Below Android 12 a declared configure activity always opens on drop.
-            assertFalse("${file.name} must not launch a configuration prompt on drop before Android 12",
+            assertFalse("${file.name} must not launch a configuration prompt on drop",
                 content.contains("android:configure="))
+            assertFalse("${file.name} must not advertise reconfigurable prompt",
+                content.contains("android:widgetFeatures="))
             assertFalse("${file.name} must not override previewImage with placeholder previewLayout",
                 content.contains("android:previewLayout="))
             val match = Regex("""android:previewImage="@drawable/(widget_preview_[^"]+)"""").find(content)
@@ -556,35 +503,5 @@ class WalletWidgetTest {
             assertTrue("Missing light preview: $lightFile", lightFile.isFile && lightFile.length() > 10_000)
             assertTrue("Missing night preview: $nightFile", nightFile.isFile && nightFile.length() > 10_000)
         }
-    }
-
-    @Test fun everyWidgetIsReconfigurableOnAndroid12WithoutAPromptOnDrop() {
-        val resRoot = java.io.File("src/main/res")
-        val baseFiles = java.io.File(resRoot, "xml").listFiles { f ->
-            f.name.startsWith("widget_") && f.name.endsWith("_info.xml")
-        } ?: emptyArray()
-        val v31Names = java.io.File(resRoot, "xml-v31").listFiles { f ->
-            f.name.startsWith("widget_") && f.name.endsWith("_info.xml")
-        }?.map { it.name }?.toSet() ?: emptySet()
-        assertEquals(baseFiles.map { it.name }.toSet(), v31Names)
-        val configureAttrs = Regex(
-            """\s*android:configure="com\.joelpjoji\.one\.wallet\.WalletWidgetConfigActivity"""" +
-                """\s*android:widgetFeatures="reconfigurable\|configuration_optional"""",
-        )
-        fun normalized(text: String) = text.replace("\r\n", "\n")
-        for (base in baseFiles) {
-            val v31 = normalized(java.io.File(resRoot, "xml-v31/${base.name}").readText())
-            assertEquals("${base.name} must declare the configure activity exactly once on Android 12+",
-                1, configureAttrs.findAll(v31).count())
-            assertEquals("xml-v31/${base.name} must only add the configure attributes to xml/${base.name}",
-                normalized(base.readText()), v31.replace(configureAttrs, ""))
-        }
-        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
-        val activity = Regex(
-            """<activity\s+android:name="\.WalletWidgetConfigActivity"[\s\S]*?</activity>""",
-        ).find(manifest)?.value
-        assertNotNull("WalletWidgetConfigActivity must be declared", activity)
-        assertTrue(activity!!.contains("""android:exported="true""""))
-        assertTrue(activity.contains("android.appwidget.action.APPWIDGET_CONFIGURE"))
     }
 }

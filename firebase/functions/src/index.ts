@@ -6,15 +6,7 @@ import { getFunctions } from "firebase-admin/functions";
 import { onRequest } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { logger } from "firebase-functions";
-import {
-  canClaimDeletion,
-  completedJobExpiryMillis,
-  executeDeletion,
-  isRecentAuthentication,
-  receiptHash,
-  releaseOwnedLease,
-  sameReceipt,
-} from "./deletion-job.js";
+import { canClaimDeletion, executeDeletion, receiptHash, sameReceipt } from "./deletion-job.js";
 import { FirestoreTokenStore, FirestoreWalletGateway } from "./mcp-firestore.js";
 import { handleJsonRpcMessage, handleRestApiRequest } from "./mcp-server.js";
 import {
@@ -139,7 +131,7 @@ export const requestAccountDeletion = onRequest(
       const token = extractBearerToken(request.headers.authorization);
       if (!token) { response.status(401).json({ error: "authentication-required" }); return; }
       const auth = await getAuth().verifyIdToken(token, true);
-      if (!allowedUid(auth.uid) || !isRecentAuthentication(auth.auth_time, Date.now())) {
+      if (!allowedUid(auth.uid) || Date.now() / 1000 - auth.auth_time > 300) {
         response.status(401).json({ error: "recent-authentication-required" }); return;
       }
       const hash = receiptHash(request.body?.receipt);
@@ -246,17 +238,9 @@ export const deleteAccountWorker = onTaskDispatched(
       await db.runTransaction(async (transaction) => {
         const snap = await transaction.get(ref);
         if (snap.get("lease") !== lease) throw new Error("job-lease-lost");
-        transaction.update(ref, {
-          status: value,
-          updatedAt: Timestamp.now(),
-          ...(value === "complete"
-            ? { expireAt: Timestamp.fromMillis(completedJobExpiryMillis(Date.now())) }
-            : {}),
-        });
+        transaction.update(ref, { status: value, updatedAt: Timestamp.now() });
       });
     };
-    const release = (fields: Record<string, unknown>) =>
-      releaseOwnedLease((fn) => db.runTransaction(fn), ref, lease, fields);
     try {
       await executeDeletion({
         stage,
@@ -272,7 +256,7 @@ export const deleteAccountWorker = onTaskDispatched(
           }
         },
       });
-      await release({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: null });
+      await ref.update({ leaseUntil: Timestamp.fromMillis(0), lastErrorCode: null });
     } catch (error) {
       logger.error("Account deletion task failed", {
         code: safeErrorCode(error),
@@ -285,7 +269,7 @@ export const deleteAccountWorker = onTaskDispatched(
         });
       }
       try {
-        await release({
+        await ref.update({
           leaseUntil: Timestamp.fromMillis(0),
           lastErrorCode: "worker-failed",
         });
@@ -352,22 +336,6 @@ export const mcpTokens = onRequest(
           !Array.isArray(request.body)
             ? request.body
             : {};
-        const requestedScope = body.scope === "write" ? "write" : "read";
-        const hasExplicitExpiry =
-          (typeof body.expiresAt === "string" && body.expiresAt.length > 0) ||
-          typeof body.expiresInDays === "number" ||
-          typeof body.expiresInMinutes === "number";
-        if (requestedScope === "write" || !hasExplicitExpiry) {
-          const authTimeSec = typeof auth.auth_time === "number" ? auth.auth_time : 0;
-          const ageSec = Math.floor(Date.now() / 1000) - authTimeSec;
-          if (!authTimeSec || ageSec > 900) {
-            response.status(401).json({
-              error: "recent_auth_required",
-              message: "Sign in again within the last 15 minutes to create write or non-expiring tokens.",
-            });
-            return;
-          }
-        }
         const created = await tokenStore.createForUser(auth.uid, {
           name: body.name,
           scope: body.scope,
@@ -532,10 +500,6 @@ export const mcp = onRequest(
           return;
         }
         if (payload.length > 1) {
-          ipRateLimiter.consume(
-            `mcp-ip:${extractClientIp(request)}`,
-            payload.length - 1,
-          );
           tokenRateLimiter.consume(tokenRecord.id, payload.length - 1);
         }
         // Execute sequentially to avoid parallel write conflicts/retry storms.

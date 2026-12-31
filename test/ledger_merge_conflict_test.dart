@@ -65,6 +65,38 @@ LedgerState _baseState({
 );
 
 void main() {
+  test('future rule conflicts are detected without losing local edits', () {
+    final rule = FutureGenerationRule(
+      id: 'rule-1',
+      name: 'Rent',
+      enabled: true,
+      type: 'expense',
+      accountId: 'acc-1',
+      amountMinor: 10000,
+      currency: 'USD',
+      frequency: 'monthly',
+      interval: 1,
+      startsOn: DateTime.utc(2026, 1, 1),
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 1),
+    );
+    LedgerState stateFor(FutureGenerationRule value) => _baseState(
+      preferences: LedgerPreferences(futureGenerationRules: [value]),
+    );
+
+    expect(
+      detectLedgerMergeConflicts(cloud: stateFor(rule), local: stateFor(rule)),
+      isEmpty,
+    );
+    expect(
+      detectLedgerMergeConflicts(
+        cloud: stateFor(rule),
+        local: stateFor(rule.copyWith(amountMinor: 12000)),
+      ),
+      contains('futureRule:rule-1'),
+    );
+  });
+
   test('detectLedgerMergeConflicts returns empty for additive-only merges', () {
     const acc1 = Account(
       id: 'acc-1',

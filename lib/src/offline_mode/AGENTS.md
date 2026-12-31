@@ -28,7 +28,7 @@ The persisted `AppMode` itself lives in `lib/src/auth/app_mode.dart` (auth is th
    2. Server probe of the account's cloud wallet. When both sides hold data the user must choose keep-local / keep-cloud / merge, and nothing changes before that choice.
    3. All remaining network reads (the version-consistent cloud wallet for a merge).
    4. `primeOwner`: record the uid as sync owner, plus the cloud baseline the migrated wallet supersedes (keep-local: probed version, merge: fetched version, keep-cloud: none).
-   5. One serialized ledger mutation: `adoptLocalWalletForOwner` (re-keys secure fields, stamps the uid, commits as unsynced) or `resetLocalWalletForCloudOwner` (re-keys the offline wallet for the uid and writes it to `1wallet_auto_backup_pre_upgrade_<owner>.onewallet`, then resets like a fresh sign-in). The pre-upgrade copy is outside the rolling auto-backup rotation; `getPreUpgradeBackupFile` finds it and Data backup offers "Restore offline wallet". Account deletion removes it. The web build writes no copy, and its keep-cloud confirmation says so (`keepCloudConfirmBody`).
+   5. One serialized ledger mutation: `adoptLocalWalletForOwner` (re-keys secure fields, stamps the uid, commits as unsynced) or `resetLocalWalletForCloudOwner` (writes the on-device safety backup, then resets like a fresh sign-in).
    6. `completeOfflineUpgrade`: persist `AppMode.online`, **then** publish the account, so the standard `CloudSyncController._bootstrap` uploads or restores.
 
    A failure before step 5 signs out of Google and leaves offline mode and the wallet exactly as before.
@@ -42,4 +42,4 @@ The persisted `AppMode` itself lives in `lib/src/auth/app_mode.dart` (auth is th
 - [ ] Run `test/offline_upgrade_migration_test.dart`, `test/offline_mode_startup_test.dart` and `test/login_offline_option_test.dart`.
 - [ ] Never publish a Google user to `AuthState` before the ledger migration step completes.
 - [ ] Keep all Firestore access for the upgrade behind `OfflineUpgradeCloudGateway`.
-- [ ] Any new destructive branch must leave a recoverable copy that the next owner can read and find (see `resetLocalWalletForCloudOwner` and `test/offline_upgrade_pre_upgrade_backup_screen_test.dart`).
+- [ ] Any new destructive branch must leave a recoverable copy (see `resetLocalWalletForCloudOwner`).

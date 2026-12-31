@@ -19,7 +19,6 @@ Implements application locking mechanisms, biometric verification (Face ID / Fin
 
 1. **Zero Data Leakage**:
    - `AppLockGate` must obscure the screen immediately when the app moves to background or locks, preventing screenshots in the OS task switcher from showing financial balances.
-   - With app lock (or privacy mode) on, system notifications must not show amounts, card digits or payment labels. Native capture alerts check `flutter.one_wallet.device.app_lock.enabled.v1` and `flutter.one_wallet.device.privacy_mode.v1` in `CaptureNotificationHelper.shouldHideCaptureDetails`. Scheduled reminders receive `appLockEnabled` in `NotificationService.syncScheduledNotifications`. Guarded by `CaptureQueueTest.captureAlertsHideAmountAndCardDigitsWhenAppLockOrPrivacyIsOn` and `test/scheduled_reminder_privacy_test.dart`.
 2. **Deterministic Fallback**:
    - If biometrics fail or hardware is unavailable, the user can authenticate with the configured backup PIN.
 3. **Lifecycle Management**:

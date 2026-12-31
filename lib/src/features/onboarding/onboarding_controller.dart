@@ -10,15 +10,11 @@ final onboardingControllerProvider =
       SharedPreferences? prefs;
       try {
         prefs = ref.watch(sharedPreferencesProvider);
-      } catch (_) {
-        // SharedPreferences override may be absent in isolated unit tests.
-      }
+      } catch (_) {}
       String? initialUserId;
       try {
         initialUserId = ref.read(authControllerProvider).ownerId;
-      } catch (_) {
-        // Auth provider override may be absent in isolated unit tests.
-      }
+      } catch (_) {}
       final controller = OnboardingController(
         prefs: prefs,
         initialUserId: initialUserId,

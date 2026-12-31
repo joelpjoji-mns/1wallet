@@ -238,7 +238,7 @@ class _CardAccountTile extends ConsumerWidget {
                           ),
                           if (subtitleParts.isNotEmpty) ...[
                             const SizedBox(height: AppSpacing.xxxs),
-                            MaskedAmountText(
+                            Text(
                               subtitleParts,
                               style: textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,

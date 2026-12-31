@@ -102,19 +102,13 @@ void main() {
       expect(darkNoRim.rim, Colors.transparent);
       expect(lightWithRim.rim, isNotNull);
       expect(lightWithRim.rim.a, greaterThan(0));
-      expect(lightWithRim.rim.r, greaterThan(0.5));
-      expect(lightWithRim.rim.g, greaterThan(0.5));
-      expect(lightWithRim.rim.b, greaterThan(0.5));
       expect(lightNoRim.rim, Colors.transparent);
-      expect(darkWithRim.tint.computeLuminance(), lessThan(0.1));
-      expect(lightWithRim.tint.computeLuminance(), greaterThan(0.9));
     },
   );
 
   test('GlassHost and BottomIslandNavBar keys exclude numeric slider fields to prevent drag lag', () {
     final appSource = File('lib/src/app/one_wallet_app.dart')
         .readAsStringSync();
-    expect(appSource, contains('g1455.GlassHost('));
     final glassHostKey = RegExp(r"GlassHost\(\s*key:\s*ValueKey\(([^)]+)\)")
         .firstMatch(appSource)
         ?.group(1);
@@ -142,7 +136,6 @@ void main() {
 
     final shellSource = File('lib/src/features/main/main_shell.dart')
         .readAsStringSync();
-    expect(shellSource, contains('BottomIslandNavBar('));
     final islandKey = RegExp(
       r"BottomIslandNavBar\(\s*key:\s*ValueKey\(([\s\S]*?)\),",
     ).firstMatch(shellSource)?.group(1);

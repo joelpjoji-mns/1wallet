@@ -86,7 +86,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   DateTime _occurredAt = DateTime.now();
   bool _isScanning = false;
   bool _isSaving = false;
-  String? _saveError;
   bool _localAmountEdited = false;
   bool _counterAmountEdited = false;
   bool _localAmountManuallyEdited = false;
@@ -333,74 +332,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: AppSpacing.xs),
-                    if (widget.captureCandidateId != null &&
-                        (captureCandidate == null ||
-                            captureCandidate.status != 'pending')) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          0,
-                          AppSpacing.md,
-                          AppSpacing.sm,
-                        ),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(AppSpacing.sm),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .errorContainer,
-                              borderRadius: BorderRadius.circular(AppRadii.md),
-                            ),
-                            child: Text(
-                              captureCandidate == null
-                                  ? 'This alert was already removed or handled. Saving will create a new record.'
-                                  : 'This alert is already ${captureCandidate.status}. Saving will create a separate record without changing its status.',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onErrorContainer,
-                                  ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (_saveError != null) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          0,
-                          AppSpacing.md,
-                          AppSpacing.sm,
-                        ),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(AppSpacing.sm),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .errorContainer,
-                              borderRadius: BorderRadius.circular(AppRadii.md),
-                            ),
-                            child: Text(
-                              _saveError!,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onErrorContainer,
-                                  ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.md,
@@ -1974,8 +1905,12 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                 ? null
                 : _notesController.text.trim(),
             tags: _tags,
-            locationLabel: _locationController.text.trim(),
-            paymentMethod: _paymentMethodController.text.trim(),
+            locationLabel: _locationController.text.trim().isEmpty
+                ? null
+                : _locationController.text.trim(),
+            paymentMethod: _paymentMethodController.text.trim().isEmpty
+                ? null
+                : _paymentMethodController.text.trim(),
             name:
                 resolveCleanMerchant(
                   captureCandidate?.merchant,
@@ -1994,7 +1929,8 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
             .where(
               (t) =>
                   t.originalTransactionId == plannedTransaction.id &&
-                  isPostedRecord(t),
+                  t.status != 'scheduled' &&
+                  t.status != 'void',
             )
             .length;
 
@@ -2005,13 +1941,19 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         }
 
         bool isLoanPaidOff = false;
-        final loanAccount = loanForPlan(latestLedger, plannedTransaction);
-        if (loanAccount != null) {
-          if (isPastLoan(latestLedger, loanAccount)) {
-            isLoanPaidOff = true;
-          } else if (loanAccount.loanDetails?.repaymentCount != null &&
-              historyCount >= loanAccount.loanDetails!.repaymentCount!) {
-            isLimitReached = true;
+        if (plannedTransaction.type == 'loan_repayment' &&
+            plannedTransaction.counterAccountId != null) {
+          final loanAccount = accountById(
+            latestLedger,
+            plannedTransaction.counterAccountId,
+          );
+          if (loanAccount != null) {
+            if (isPastLoan(latestLedger, loanAccount)) {
+              isLoanPaidOff = true;
+            } else if (loanAccount.loanDetails?.repaymentCount != null &&
+                historyCount >= loanAccount.loanDetails!.repaymentCount!) {
+              isLimitReached = true;
+            }
           }
         }
 
@@ -2044,14 +1986,12 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
         }
       }
 
-      if (widget.captureCandidateId != null &&
-          captureCandidate != null &&
-          captureCandidate.status == 'pending') {
+      if (widget.captureCandidateId != null) {
         await ref
             .read(ledgerProvider.notifier)
             .rememberMerchantCategory(
               merchant:
-                  captureCandidate.merchant ??
+                  captureCandidate?.merchant ??
                   (_notesController.text.trim().isEmpty
                       ? null
                       : _notesController.text.trim()),
@@ -2063,16 +2003,13 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
               widget.captureCandidateId!,
               'approved',
             );
-        final pairedId = captureCandidate.pairedCandidateId;
-        if (pairedId != null) {
-          final paired = state.captureCandidates.firstWhereOrNull(
-            (c) => c.id == pairedId,
-          );
-          if (paired == null || paired.status == 'pending') {
-            await ref
-                .read(ledgerProvider.notifier)
-                .updateCaptureCandidateStatus(pairedId, 'approved');
-          }
+        if (captureCandidate?.pairedCandidateId != null) {
+          await ref
+              .read(ledgerProvider.notifier)
+              .updateCaptureCandidateStatus(
+                captureCandidate!.pairedCandidateId!,
+                'approved',
+              );
         }
       }
 
@@ -2084,12 +2021,6 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       }
     } catch (e) {
       debugPrint('Could not save the record: $e');
-      if (mounted) {
-        final message = e is StateError
-            ? e.message
-            : 'Could not save this record. Check your entries and try again.';
-        setState(() => _saveError = message);
-      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

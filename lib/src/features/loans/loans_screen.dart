@@ -21,7 +21,6 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
 import '../../utils/currency_utils.dart';
-import '../../utils/date_range_utils.dart';
 import '../accounts/account_delete_dialog.dart';
 import '../common/full_screen_picker.dart';
 import '../transactions/transaction_row.dart';
@@ -70,12 +69,12 @@ class LoansScreen extends ConsumerWidget {
               record.type == 'loan_repayment' && record.status == 'scheduled',
         )
         .fold<int>(0, (sum, record) {
-          final converted = tryConvertMoney(
+          final converted = convertMoneyForDisplay(
             state,
             record.amount,
             displayCurrency,
           );
-          return converted == null ? sum : sum + converted.amountMinor;
+          return sum + converted.amountMinor;
         });
     return RouteScaffold(
       discoveryFeature: mode == 'forecast' ? 'loan-forecast' : 'loans',
@@ -168,11 +167,7 @@ class LoansScreen extends ConsumerWidget {
                   )
                 : LoanDetailView(loan: selectedLoan)
           else if (mode == 'forecast')
-            LoanForecastView(
-              state: state,
-              // Receivables are not debts to pay down.
-              loans: activeLoans.where((loan) => !isLentLoan(loan)).toList(),
-            )
+            LoanForecastView(state: state, loans: activeLoans)
           else if (listedLoans.isEmpty && (mode == 'past' || pastLoans.isEmpty))
             EmptyState(
               icon: mode == 'past'
@@ -306,17 +301,10 @@ class _LoanFormState extends ConsumerState<LoanForm> {
         _frequency == 'monthly' &&
         _interval == 1) {
       final monthlyRate = rate / 100 / 12;
-      final factor = math.pow(1 + monthlyRate, tenure).toDouble();
-      final double emiDouble;
-      if (!factor.isFinite) {
-        emiDouble = principalMinor * monthlyRate;
-      } else {
-        final denominator = factor - 1;
-        if (denominator <= 0) return;
-        emiDouble = (principalMinor * monthlyRate * factor) / denominator;
-      }
-      if (!emiDouble.isFinite || emiDouble <= 0 || emiDouble > 9e15) return;
-      final emiMinor = emiDouble.round();
+      final numerator =
+          principalMinor * monthlyRate * math.pow(1 + monthlyRate, tenure);
+      final denominator = math.pow(1 + monthlyRate, tenure) - 1;
+      final emiMinor = (numerator / denominator).round();
 
       final newText = _formatAmountInput(emiMinor, _currency);
       // Only auto-fill when the field is empty or still shows the last
@@ -554,7 +542,6 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         for (var i = 1; i <= 7; i++)
                           GlassToggle.button(
                             label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
-                            labelStyle: Theme.of(context).textTheme.labelMedium,
                             value: _daysOfWeek.contains(i),
                             activeColor: Theme.of(context)
                                 .colorScheme
@@ -591,7 +578,6 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                         for (var i = 1; i <= 31; i++)
                           GlassToggle.button(
                             label: '$i',
-                            labelStyle: Theme.of(context).textTheme.labelMedium,
                             value: _daysOfMonth.contains(i),
                             activeColor: Theme.of(context)
                                 .colorScheme
@@ -613,7 +599,6 @@ class _LoanFormState extends ConsumerState<LoanForm> {
                           ),
                         GlassToggle.button(
                           label: 'Last day',
-                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfMonth.contains(32),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -815,10 +800,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
     _tenureController.text = (details?.repaymentCount ?? '').toString();
     _sourceAccountId = _usableSourceAccountId(
       state,
-      details?.repaymentSourceAccountId ??
-          (existingEmi != null && existingEmi.accountId == loan?.id
-              ? existingEmi.counterAccountId
-              : existingEmi?.accountId),
+      details?.repaymentSourceAccountId ?? existingEmi?.accountId,
       excludeLoanId: loan?.id,
     );
     _nextEmiDate =
@@ -1031,19 +1013,8 @@ class _LoanFormState extends ConsumerState<LoanForm> {
       _isSaving = true;
     });
     try {
-      // MCP/PWA record the loan direction as 'borrowed'/'lent'; keep it rather
-      // than overwriting it with the account type chosen in this form.
-      final existingKind = existingLoan?.loanDetails?.loanKind;
-      final isLent = existingKind == 'lent';
-      // The plan's occurrence limit follows the tenure: a changed tenure
-      // replaces it, an unchanged one keeps a limit set in the plan editor.
-      final tenureChanged = tenure != existingLoan?.loanDetails?.repaymentCount;
-      int? limitFor(int? currentLimit) =>
-          tenureChanged ? tenure : (currentLimit ?? tenure);
       final loanDetails = AccountLoanDetails(
-        loanKind: existingKind == 'lent' || existingKind == 'borrowed'
-            ? existingKind
-            : _loanKind,
+        loanKind: _loanKind,
         principal: Money(amountMinor: principalMinor, currency: _currency),
         repaymentAmount: emiMinor <= 0
             ? null
@@ -1061,29 +1032,16 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             ? null
             : (List<int>.from(_daysOfMonth)..sort()),
         recurrenceEndDate: existingLoan?.loanDetails?.recurrenceEndDate,
-        recurrenceLimit: limitFor(existingLoan?.loanDetails?.recurrenceLimit),
+        recurrenceLimit: existingLoan?.loanDetails?.recurrenceLimit ?? tenure,
         hideInterestInLedger: _hideInterestInLedger,
       );
       int transactionsSum = 0;
-      int? existingBalanceMinor;
       if (existingLoan != null) {
-        existingBalanceMinor = accountBalance(state, existingLoan).amountMinor;
-        transactionsSum =
-            existingBalanceMinor - existingLoan.openingBalance.amountMinor;
+        final balance = accountBalance(state, existingLoan).amountMinor;
+        transactionsSum = balance - existingLoan.openingBalance.amountMinor;
       }
-      // The form shows the balance without its sign. An unchanged value keeps
-      // the stored sign (overpaid loans are positive); a new value is owed by
-      // the user, or owed to the user for a lent loan.
-      final int targetBalanceMinor;
-      if (existingBalanceMinor != null &&
-          effectiveCurrentBalanceMinor == existingBalanceMinor.abs()) {
-        targetBalanceMinor = existingBalanceMinor;
-      } else {
-        targetBalanceMinor = isLent
-            ? effectiveCurrentBalanceMinor
-            : -effectiveCurrentBalanceMinor;
-      }
-      final newOpeningBalanceMinor = targetBalanceMinor - transactionsSum;
+      final newOpeningBalanceMinor =
+          -effectiveCurrentBalanceMinor - transactionsSum;
 
       final loan = await ref
           .read(ledgerProvider.notifier)
@@ -1108,55 +1066,7 @@ class _LoanFormState extends ConsumerState<LoanForm> {
         loan.id,
         includeHidden: true,
       );
-      if (emiMinor > 0 && sourceAccount != null && isLent) {
-        // The borrower repays a lent loan: money moves out of the receivable
-        // into the chosen account, so the plan is a transfer from the loan.
-        final sameCurrency =
-            sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
-        int? receivedMinor;
-        if (!sameCurrency) {
-          final converted = tryConvertMoney(
-            latestState,
-            Money(amountMinor: emiMinor, currency: _currency),
-            sourceAccount.currency,
-          );
-          receivedMinor =
-              converted?.amountMinor ??
-              (existingEmi != null &&
-                      existingEmi.counterAccountId == sourceAccount.id &&
-                      existingEmi.counterAmount?.currency.toUpperCase() ==
-                          sourceAccount.currency.toUpperCase()
-                  ? existingEmi.counterAmount!.amountMinor
-                  : null);
-          if (receivedMinor == null) {
-            throw StateError(
-              'No exchange rate found between $_currency and ${sourceAccount.currency.toUpperCase()}. Add an exchange rate first.',
-            );
-          }
-        }
-        await ref
-            .read(ledgerProvider.notifier)
-            .upsertTransaction(
-              id: existingEmi?.id,
-              type: 'transfer',
-              accountId: loan.id,
-              counterAccountId: sourceAccount.id,
-              amountMinor: emiMinor,
-              counterAmountMinor: receivedMinor,
-              clearOriginalAmount: true,
-              status: loan.isArchived ? 'paused' : 'scheduled',
-              source: 'recurring',
-              notes: 'Scheduled repayment from ${loan.name}',
-              occurredAt: _nextEmiDate,
-              recurrenceFrequency: _frequency,
-              recurrenceInterval: _interval,
-              recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
-              clearRecurrenceLimit:
-                  limitFor(existingEmi?.recurrenceLimit) == null,
-              recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
-              recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
-            );
-      } else if (emiMinor > 0 && sourceAccount != null) {
+      if (emiMinor > 0 && sourceAccount != null) {
         final sameCurrency =
             sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
         var sourceAmountMinor = emiMinor;
@@ -1202,11 +1112,13 @@ class _LoanFormState extends ConsumerState<LoanForm> {
               occurredAt: _nextEmiDate,
               recurrenceFrequency: _frequency,
               recurrenceInterval: _interval,
-              recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
-              clearRecurrenceLimit:
-                  limitFor(existingEmi?.recurrenceLimit) == null,
-              recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
-              recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
+              recurrenceLimit: existingEmi?.recurrenceLimit ?? tenure,
+              recurrenceDaysOfWeek: _daysOfWeek.isEmpty
+                  ? null
+                  : (List<int>.from(_daysOfWeek)..sort()),
+              recurrenceDaysOfMonth: _daysOfMonth.isEmpty
+                  ? null
+                  : (List<int>.from(_daysOfMonth)..sort()),
             );
       } else if (existingEmi != null) {
         await ref
@@ -1236,12 +1148,6 @@ class LoanDetailView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(ledgerProvider);
     final balance = accountBalance(state, loan);
-    final outstandingMinor = loanOutstandingMinor(state, loan);
-    // Repaying a borrowed loan pays into it; a lent loan is repaid by moving
-    // money out of the receivable into one of the user's accounts.
-    final repaymentRoute = isLentLoan(loan)
-        ? '/add?type=transfer&accountId=${loan.id}'
-        : '/add?type=loan_repayment&counterAccountId=${loan.id}';
     final nextEmi = existingLoanEmi(state, loan.id);
     final details = effectiveLoanDetails(state, loan);
     final projection = loanProjection(state, loan);
@@ -1266,7 +1172,7 @@ class LoanDetailView extends ConsumerWidget {
                   ? loan.institution!.trim()
                   : 'Outstanding',
               meta:
-                  '${loan.isArchived && outstandingMinor > 0
+                  '${loan.isArchived && balance.amountMinor < 0
                       ? 'CLOSED'
                       : isPastLoan(state, loan)
                       ? 'PAID OFF'
@@ -1285,7 +1191,9 @@ class LoanDetailView extends ConsumerWidget {
               const SizedBox(height: AppSpacing.md),
               Builder(
                 builder: (context) {
-                  final remaining = outstandingMinor;
+                  final remaining = balance.amountMinor < 0
+                      ? -balance.amountMinor
+                      : 0;
                   final paid = loanRepaidMinor(state, loan);
                   final progress = loanRepaidProgress(paid, remaining);
                   final paidText = PrivacyText(
@@ -1427,7 +1335,9 @@ class LoanDetailView extends ConsumerWidget {
             ),
           ] else ...[
             FilledButton.icon(
-              onPressed: () => context.push(repaymentRoute),
+              onPressed: () => context.push(
+                '/add?type=loan_repayment&counterAccountId=${loan.id}',
+              ),
               icon: const Icon(Icons.add_rounded),
               label: const Text('Record repayment'),
               style: AppButtonStyles.cta,
@@ -1441,7 +1351,7 @@ class LoanDetailView extends ConsumerWidget {
               if (nextEmi != null)
                 FilledButton.tonalIcon(
                   onPressed: () => context.push(
-                    '$repaymentRoute'
+                    '/add?type=loan_repayment&counterAccountId=${loan.id}'
                     '&notes=${Uri.encodeQueryComponent('Part payment')}',
                   ),
                   icon: const Icon(Icons.add_rounded),
@@ -1450,12 +1360,12 @@ class LoanDetailView extends ConsumerWidget {
                     semanticsLabel: 'Loan part payment',
                   ),
                 ),
-              if (outstandingMinor > 0)
+              if (balance.amountMinor < 0)
                 FilledButton.tonalIcon(
                   key: const ValueKey('loan-pay-off'),
                   onPressed: () => context.push(
-                    '$repaymentRoute'
-                    '&amountMinor=$outstandingMinor'
+                    '/add?type=loan_repayment&counterAccountId=${loan.id}'
+                    '&amountMinor=${-balance.amountMinor}'
                     '&notes=${Uri.encodeQueryComponent('Loan foreclosure')}',
                   ),
                   icon: const Icon(Icons.task_alt_rounded),
@@ -1592,10 +1502,9 @@ class LoanDetailView extends ConsumerWidget {
   ) async {
     final reopen = loan.isArchived;
     final state = ref.read(ledgerProvider);
-    final outstandingMinor = loanOutstandingMinor(state, loan);
-    final outstanding = outstandingMinor > 0
+    final outstanding = balance.amountMinor < 0
         ? formatMoney(
-            balance.copyWith(amountMinor: outstandingMinor),
+            balance.copyWith(amountMinor: -balance.amountMinor),
             state.preferences.locale,
           )
         : null;
@@ -1791,7 +1700,9 @@ class _LoanCompactCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             Builder(
               builder: (context) {
-                final remaining = loanOutstandingMinor(state, loan);
+                final remaining = balance.amountMinor < 0
+                    ? -balance.amountMinor
+                    : 0;
                 final paid = loanRepaidMinor(state, loan);
                 final progress = loanRepaidProgress(paid, remaining);
                 return Column(
@@ -2357,9 +2268,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                     now.month,
                                     now.day,
                                   );
-                                  final date = addCalendarDays(
-                                    today,
-                                    spot.x.toInt(),
+                                  final date = today.add(
+                                    Duration(days: spot.x.toInt()),
                                   );
                                   final dateStr = DateFormat('dd MMM yyyy')
                                       .format(date);
@@ -2430,7 +2340,9 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                   now.month,
                                   now.day,
                                 );
-                                final date = addCalendarDays(today, x.toInt());
+                                final date = today.add(
+                                  Duration(days: x.toInt()),
+                                );
                                 final dateStr = DateFormat('dd MMM yy')
                                     .format(date);
 
@@ -2525,9 +2437,8 @@ class _DynamicForecastLineChartState extends State<DynamicForecastLineChart> {
                                     now.month,
                                     now.day,
                                   );
-                                  final date = addCalendarDays(
-                                    today,
-                                    value.toInt(),
+                                  final date = today.add(
+                                    Duration(days: value.toInt()),
                                   );
 
                                   final dateStr = DateFormat(datePattern)
@@ -3014,26 +2925,6 @@ class LoanForecastView extends ConsumerStatefulWidget {
 }
 
 class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
-  /// Screen-reader summary of the projected cash chart.
-  String _forecastChartSummary(List<ForecastDataPoint> curve) {
-    if (curve.isEmpty) return 'Projected liquid cash chart, no data';
-    final preferences = widget.state.preferences;
-    String spoken(int minor) => spokenMoneyIfPrivate(
-      widget.state,
-      formatMoney(
-        Money(amountMinor: minor, currency: preferences.baseCurrency),
-        preferences.locale,
-      ),
-    );
-    final lowest = curve.reduce(
-      (a, b) => b.netBalanceMinor < a.netBalanceMinor ? b : a,
-    );
-    return 'Projected liquid cash chart, from '
-        '${spoken(curve.first.netBalanceMinor)} to '
-        '${spoken(curve.last.netBalanceMinor)}, lowest '
-        '${spoken(lowest.netBalanceMinor)}';
-  }
-
   late final TextEditingController _emergencyController;
   late double _extraAllocationPercent;
   late double _debouncedExtraAllocationPercent;
@@ -3376,7 +3267,7 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
                       ),
                     );
                     final monthsSaved = result.impact.monthsSaved;
-                    return MaskedAmountText(
+                    return Text(
                       'You could save $savedText in interest and finish $monthsSaved month${monthsSaved == 1 ? '' : 's'} early!',
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(
@@ -3539,21 +3430,17 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
         SectionCard(
           title: 'Projected Liquid Cash',
           subtitle: 'Pinch, scroll, or tap +/− to zoom · drag to pan. Numbered dots mark when each loan is paid off.',
-          child: Semantics(
-            container: true,
-            label: _forecastChartSummary(result.balanceCurve),
-            child: SizedBox(
-              height: 380,
-              child: DynamicForecastLineChart(
-                spots: spots,
-                chartWidth: lineChartWidth,
-                lineColor: scheme.primary,
-                balanceCurve: result.balanceCurve,
-                locale: locale,
-                payoffDots: payoffDots,
-                currencySymbol: currencySymbol,
-                isPrivate: widget.state.preferences.privacyModeEnabled,
-              ),
+          child: SizedBox(
+            height: 380,
+            child: DynamicForecastLineChart(
+              spots: spots,
+              chartWidth: lineChartWidth,
+              lineColor: scheme.primary,
+              balanceCurve: result.balanceCurve,
+              locale: locale,
+              payoffDots: payoffDots,
+              currencySymbol: currencySymbol,
+              isPrivate: widget.state.preferences.privacyModeEnabled,
             ),
           ),
         ),
@@ -3630,7 +3517,7 @@ class _LoanForecastViewState extends ConsumerState<LoanForecastView> {
                     Expanded(child: Text(loan.name)),
                   ],
                 ),
-                subtitle: MaskedAmountText('$balStr$payoffStr'),
+                subtitle: Text('$balStr$payoffStr'),
               );
             }).toList(),
           ),
@@ -3715,7 +3602,7 @@ MetricTone _scheduleTone(DateTime date) {
   final today = DateTime.now();
   final startToday = DateTime(today.year, today.month, today.day);
   final startDate = DateTime(date.year, date.month, date.day);
-  final diff = calendarDaysBetween(startToday, startDate);
+  final diff = startDate.difference(startToday).inDays;
   if (diff < 0) return MetricTone.danger;
   if (diff <= 7) return MetricTone.warning;
   return MetricTone.standard;

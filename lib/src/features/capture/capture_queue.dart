@@ -20,11 +20,6 @@ abstract interface class CaptureQueueClient {
   Future<void> purge(String owner);
   Future<List<String>> pendingDismissals(String owner);
   Future<void> acknowledgeDismissals(String owner, List<String> candidateIds);
-
-  /// Removes the system alerts raised for these review candidates, so a
-  /// capture handled in the app (or dropped as a duplicate) leaves no stale
-  /// notification behind.
-  Future<void> cancelNotifications(List<String> candidateIds);
   Future<void> append(
     String owner,
     String source,
@@ -159,13 +154,6 @@ class NativeCaptureQueue implements CaptureQueueClient {
   }
 
   @override
-  Future<void> cancelNotifications(List<String> candidateIds) async {
-    if (_supported && candidateIds.isNotEmpty) {
-      await _call<void>('cancelNotifications', {'ids': candidateIds});
-    }
-  }
-
-  @override
   Future<void> append(
     String owner,
     String source,
@@ -191,7 +179,6 @@ class MemoryCaptureQueue implements CaptureQueueClient {
   final _entries = <String, (String, String, Map<String, dynamic>)>{};
   final quarantined = <String, String>{};
   final dismissedCandidates = <String, String>{};
-  final cancelledNotifications = <String>[];
   @override
   Future<void> configure(
     String? owner, {
@@ -260,10 +247,5 @@ class MemoryCaptureQueue implements CaptureQueueClient {
         dismissedCandidates.remove(id);
       }
     }
-  }
-
-  @override
-  Future<void> cancelNotifications(List<String> candidateIds) async {
-    cancelledNotifications.addAll(candidateIds);
   }
 }

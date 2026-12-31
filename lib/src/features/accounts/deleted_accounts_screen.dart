@@ -72,13 +72,14 @@ class _DeletedAccountTile extends ConsumerWidget {
           IconButton(
             key: ValueKey('purge-account-${account.id}'),
             tooltip: 'Delete permanently',
+            visualDensity: VisualDensity.compact,
             color: scheme.error,
             icon: const Icon(Icons.delete_forever_outlined),
             onPressed: () => _purge(context, ref),
           ),
           FilledButton.tonal(
             style: FilledButton.styleFrom(
-              minimumSize: const Size(56, 32),
+              visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 14),
             ),
             onPressed: () => _restore(context, ref),

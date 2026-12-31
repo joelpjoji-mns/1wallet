@@ -6,11 +6,9 @@ import { McpHttpError } from "./mcp-tokens.js";
 import { getFirebaseAdmin } from "./firebase-app.js";
 import {
   applySecurityHeaders,
-  handleAccountDeletionStatusHttp,
   handleHealthRequest,
   handleMcpHttp,
   handleMcpTokensHttp,
-  handleRequestAccountDeletionHttp,
 } from "./handlers.js";
 
 const mode = (process.argv[2] ?? "http").toLowerCase();
@@ -50,28 +48,9 @@ async function runHttpServer(): Promise<void> {
       await handleMcpHttp(req, res);
       return;
     }
-    if (pathname === "/requestAccountDeletion" || pathname === "/api/requestAccountDeletion") {
-      await handleRequestAccountDeletionHttp(req, res);
-      return;
-    }
-    if (pathname === "/accountDeletionStatus" || pathname === "/api/accountDeletionStatus") {
-      await handleAccountDeletionStatusHttp(req, res);
-      return;
-    }
     res.statusCode = 404;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(
-      JSON.stringify({
-        error: "not_found",
-        routes: [
-          "/health",
-          "/mcpTokens",
-          "/mcp",
-          "/requestAccountDeletion",
-          "/accountDeletionStatus",
-        ],
-      }),
-    );
+    res.end(JSON.stringify({ error: "not_found", routes: ["/health", "/mcpTokens", "/mcp"] }));
   });
 
   server.listen(port, host, () => {

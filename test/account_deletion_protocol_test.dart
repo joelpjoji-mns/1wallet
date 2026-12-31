@@ -55,10 +55,8 @@ class _Auth extends StateNotifier<AuthState> implements AuthController {
 class _Cloud extends StateNotifier<CloudSyncState>
     implements CloudSyncController {
   _Cloud() : super(const CloudSyncState());
-  final endingUserIds = <String?>[];
   @override
-  Future<void> handleSignOut({String? endingUserId}) async =>
-      endingUserIds.add(endingUserId);
+  Future<void> handleSignOut() async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -144,13 +142,6 @@ void main() {
     expect(repository.cleared, isTrue);
     expect(api.requests, 1);
     expect(auth.signOutCalls, 1);
-    final cloud =
-        container.read(cloudSyncControllerProvider.notifier) as _Cloud;
-    expect(
-      cloud.endingUserIds,
-      ['owner-a'],
-      reason: 'Sync must stay detached from the deleted owner until sign-out.',
-    );
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('one_wallet_flutter.discovery.v1.owner-a'), isNull);
     expect(

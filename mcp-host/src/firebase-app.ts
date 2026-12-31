@@ -93,16 +93,7 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
   return null;
 }
 
-type FirebaseAdminServices = { app: App; auth: Auth; db: Firestore };
-let firebaseAdminOverride: FirebaseAdminServices | null = null;
-
-/** Test-only: inject fake Admin services (pass null to restore the real SDK). */
-export function setFirebaseAdminForTest(override: FirebaseAdminServices | null): void {
-  firebaseAdminOverride = override;
-}
-
-export function getFirebaseAdmin(): FirebaseAdminServices {
-  if (firebaseAdminOverride) return firebaseAdminOverride;
+export function getFirebaseAdmin(): { app: App; auth: Auth; db: Firestore } {
   let app = getApps()[0];
   if (!app) {
     const serviceAccount = parseServiceAccountFromEnv();

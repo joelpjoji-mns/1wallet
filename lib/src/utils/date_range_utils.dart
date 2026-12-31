@@ -14,23 +14,6 @@ String formatCustomDateRangeKey(DateTimeRange range) {
 DateTime addCalendarDays(DateTime d, int days) =>
     DateTime(d.year, d.month, d.day + days);
 
-/// Returns exact calendar days from [start] to [end] without DST shifts.
-int calendarDaysBetween(DateTime start, DateTime end) => DateTime.utc(
-  end.year,
-  end.month,
-  end.day,
-).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
-
-/// Adds/subtracts [months] clamping the day to the target month's last day
-/// (e.g. Aug 31 - 6 months -> Feb 28 instead of Mar 3).
-DateTime addCalendarMonthsClamped(DateTime d, int months) {
-  final totalMonths = d.year * 12 + (d.month - 1) + months;
-  final year = totalMonths ~/ 12;
-  final month = (totalMonths % 12) + 1;
-  final maxDay = DateTime(year, month + 1, 0).day;
-  return DateTime(year, month, d.day > maxDay ? maxDay : d.day);
-}
-
 /// Parses a date range key into a [DateTimeRange].
 /// Supports formats:
 /// - `custom:2026-11-01..2026-11-15`
@@ -273,12 +256,12 @@ String shiftDateFilter(String currentFilter, int direction, {DateTime? now}) {
       currentFilter == '6Months' ||
       currentFilter == '6 months') {
     if (dir < 0) {
-      final end = addCalendarMonthsClamped(current, -6);
-      final start = addCalendarMonthsClamped(end, -6);
+      final end = DateTime(current.year, current.month - 6, current.day);
+      final start = DateTime(end.year, end.month - 6, end.day);
       return formatCustomDateRangeKey(DateTimeRange(start: start, end: end));
     } else {
-      final start = addCalendarMonthsClamped(current, 6);
-      final end = addCalendarMonthsClamped(start, 6);
+      final start = DateTime(current.year, current.month + 6, current.day);
+      final end = DateTime(start.year, start.month + 6, start.day);
       return formatCustomDateRangeKey(DateTimeRange(start: start, end: end));
     }
   }
@@ -317,7 +300,7 @@ String shiftDateFilter(String currentFilter, int direction, {DateTime? now}) {
     }
 
     // Check if it's a 7-day week range (calendar days difference = 6)
-    final daySpan = calendarDaysBetween(s, addCalendarDays(e, 1));
+    final daySpan = addCalendarDays(e, 1).difference(s).inDays;
     if (daySpan == 7) {
       final nextStart = addCalendarDays(s, dir * 7);
       final nextEnd = addCalendarDays(nextStart, 6);

@@ -253,7 +253,7 @@ class DiscoveryOverlay extends StatelessWidget {
                 key: const ValueKey('discovery-tour-next-month'),
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
-                  minimumSize: const Size(56, 32),
+                  visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onSwitchMonth,
                 child: Text(

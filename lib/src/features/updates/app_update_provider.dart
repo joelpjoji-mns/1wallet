@@ -181,6 +181,31 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.92',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.92',
+    versionCode: 92,
+    runtimeVersion: '1.0.92',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2026-12-31T09:37:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [],
+      bugFixes: const [
+        'Restored the 1.0.88 app baseline while retaining capture database compatibility and cloud conflict safeguards.',
+        'Fixed future-rule serialization during sync conflict detection.',
+      ],
+      notes: const [
+        'This release rolls back changes introduced after version 1.0.88.',
+        'Spark-plan account deletion is unavailable without an alternative endpoint.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.91',
     platform: 'android',
     channel: 'stable',

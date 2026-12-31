@@ -304,18 +304,7 @@ class _CaptureDetailScreenState extends ConsumerState<CaptureDetailScreen> {
     final router = GoRouter.of(context);
     try {
       await router.push('/add?captureCandidateId=${candidate.id}');
-    } catch (e) {
-      debugPrint('Open candidate failed: ${e.runtimeType}');
-      if (mounted) {
-        await showAppConfirmDialog(
-          context,
-          title: 'Could not open transaction',
-          message: 'Please try again.',
-          confirmLabel: 'OK',
-          showCancel: false,
-        );
-      }
-    }
+    } catch (_) {}
   }
 
   Future<void> _dismissCandidate() async {

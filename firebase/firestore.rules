@@ -51,13 +51,6 @@ rules_version = '2';
 // Subcollections: users/{userId}/{accounts,categories,transactions,budgets,
 //   goals,captureCandidates,importBatches}/{documentId}
 //   - Legacy per-document restore-fallback collections; owner-only access.
-//   - Reads and deletes remain allowed for owner (when no deletion tombstone).
-//   - Creates and updates enforce isValidLegacyDocument(data, documentId):
-//     documentId 1..200 chars, map with 1..60 keys, optional id pinned to
-//     documentId, bounded/typed common fields (name, label, notes, currency,
-//     type, kind, status, source, merchant, rawText, amountMinor, occurredAt,
-//     createdAt, updatedAt, tags, attachments). No closed hasOnly allowlist so
-//     heterogeneous historical schemas remain writable during compatibility flows.
 //
 // Subcollection: users/{userId}/wallet_backups/{chunkId}
 //   - Live compressed backup chunks; owner-only access.
@@ -78,7 +71,6 @@ rules_version = '2';
 //
 // Subcollection: users/{userId}/wallets/{walletId}/snapshots/{snapshotId}/chunks/{chunkId}
 //   - Only walletId == 'default'; owner read/create/delete; immutable (no update).
-//   - chunkId must be 5 zero-padded digits matching data.index (0..99999).
 //
 // ===============================================================
 
@@ -192,46 +184,6 @@ service cloud.firestore {
       return data is map && data.keys().size() <= 50;
     }
 
-    function isOptionalTimestampOrIsoString(data, key) {
-      return !(key in data) ||
-        data[key] == null ||
-        isTimestampOrIsoString(data[key]);
-    }
-
-    function isValidLegacyDocument(data, documentId) {
-      return documentId.size() >= 1 &&
-        documentId.size() <= 200 &&
-        data is map &&
-        data.keys().size() > 0 &&
-        data.keys().size() <= 60 &&
-        (!('id' in data) ||
-          (data.id is string &&
-            data.id.size() >= 1 &&
-            data.id.size() <= 200 &&
-            data.id == documentId)) &&
-        isOptionalBoundedStringOrNull(data, 'name', 200) &&
-        isOptionalBoundedStringOrNull(data, 'label', 200) &&
-        isOptionalBoundedStringOrNull(data, 'notes', 4000) &&
-        isOptionalBoundedStringOrNull(data, 'currency', 16) &&
-        isOptionalBoundedStringOrNull(data, 'type', 64) &&
-        isOptionalBoundedStringOrNull(data, 'kind', 64) &&
-        isOptionalBoundedStringOrNull(data, 'status', 64) &&
-        isOptionalBoundedStringOrNull(data, 'source', 64) &&
-        isOptionalBoundedStringOrNull(data, 'merchant', 200) &&
-        isOptionalBoundedStringOrNull(data, 'rawText', 4000) &&
-        isOptionalBoundedInt(data, 'amountMinor', -9007199254740991, 9007199254740991) &&
-        isOptionalTimestampOrIsoString(data, 'occurredAt') &&
-        isOptionalTimestampOrIsoString(data, 'createdAt') &&
-        isOptionalTimestampOrIsoString(data, 'updatedAt') &&
-        (!('tags' in data) || data.tags == null ||
-          (data.tags is list && data.tags.size() <= 50 &&
-            // Note: Firestore CEL cannot loop over variable-length lists to validate every element beyond index 0.
-            (data.tags.size() == 0 ||
-              (data.tags[0] is string && data.tags[0].size() <= 64)))) &&
-        (!('attachments' in data) || data.attachments == null ||
-          (data.attachments is list && data.attachments.size() <= 20));
-    }
-
     function isValidUserDocument(data) {
       return data is map &&
         data.keys().hasOnly(['email', 'displayName', 'authProvider', 'createdAt', 'updatedAt', 'lastWriterDeviceId', 'cloudRevision', 'ledgerVersion']) &&
@@ -340,11 +292,6 @@ service cloud.firestore {
         data.keys().hasAll(['index', 'content']) &&
         data.keys().hasOnly(['index', 'content']) &&
         data.index is int && data.index >= 0 && data.index <= 99999 &&
-        ((data.index < 10 && chunkId == '0000' + string(data.index)) ||
-          (data.index >= 10 && data.index < 100 && chunkId == '000' + string(data.index)) ||
-          (data.index >= 100 && data.index < 1000 && chunkId == '00' + string(data.index)) ||
-          (data.index >= 1000 && data.index < 10000 && chunkId == '0' + string(data.index)) ||
-          (data.index >= 10000 && chunkId == string(data.index))) &&
         data.content is string && data.content.size() > 0 && data.content.size() <= 524288;
     }
 
@@ -588,45 +535,31 @@ service cloud.firestore {
       }
 
       match /accounts/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /categories/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /transactions/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /budgets/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /goals/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /captureCandidates/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /importBatches/{documentId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidLegacyDocument(request.resource.data, documentId);
+        allow read, create, update, delete: if isOwner(userId);
       }
 
       match /wallet_backups/{chunkId} {

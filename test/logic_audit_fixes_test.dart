@@ -7,6 +7,7 @@ import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/utils/recurrence_utils.dart';
 import 'package:one_wallet_flutter/src/features/loans/loan_forecast_simulator.dart';
 import 'package:one_wallet_flutter/src/capture/message_parser.dart';
+import 'package:one_wallet_flutter/src/imports/statement_parser.dart';
 
 class _FakeLedgerRepo extends LedgerRepository {
   const _FakeLedgerRepo();
@@ -325,6 +326,18 @@ void main() {
       );
       expect(usdMsg.amount?.currency, equals('USD'));
       expect(usdMsg.amount?.amountMinor, equals(5000));
+    });
+
+    test('10. parseStatement parses dates with 4-letter Sept abbreviation', () {
+      const statement = '''
+      DATE       DESCRIPTION          DEBIT     CREDIT    BALANCE
+      15-Sept-2024  Salary                      5000.00   5000.00
+      16-Sept-2024  Grocery Store        50.00            4950.00
+      ''';
+      final res = parseStatement(statement, defaultCurrency: 'USD');
+      expect(res.rows.isNotEmpty, isTrue);
+      expect(res.rows.first.occurredAt?.month, equals(9));
+      expect(res.rows.first.occurredAt?.day, equals(15));
     });
 
     test('11. cashDestinationTransferMoney accurately returns counterAmount for cross-currency transfers', () {

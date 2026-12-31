@@ -16,7 +16,6 @@ import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
-import '../../utils/date_range_utils.dart';
 import '../../utils/number_formatter.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/category_hierarchy_picker.dart';
@@ -56,11 +55,13 @@ class RecurringScreen extends ConsumerWidget {
 
     for (final t in listed) {
       if (t.status == 'paused') continue;
-      if (t.recurrenceFrequency == 'once') continue;
 
       final moneyToConvert = t.originalAmount ?? t.amount;
-      final converted = tryConvertMoney(state, moneyToConvert, targetCurrency);
-      if (converted == null) continue;
+      final converted = convertMoneyForDisplay(
+        state,
+        moneyToConvert,
+        targetCurrency,
+      );
       final amount = converted.amountMinor.abs();
 
       double monthlyMultiplier = 1.0;
@@ -410,7 +411,7 @@ class _RecurringCompactCard extends StatelessWidget {
       transaction.occurredAt.month,
       transaction.occurredAt.day,
     );
-    final daysUntilDue = calendarDaysBetween(today, dueDay);
+    final daysUntilDue = dueDay.difference(today).inDays;
     final isUrgent =
         !historyMode && transaction.status == 'scheduled' && daysUntilDue < 3;
     final isOverdue = isUrgent && daysUntilDue < 0;
@@ -708,7 +709,10 @@ class _RoundRecurringIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = AppContrast.onSolid(color);
+    final foreground =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
     return Container(
       width: size,
       height: size,
@@ -988,7 +992,6 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                       for (var i = 1; i <= 7; i++)
                         GlassToggle.button(
                           label: ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
-                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfWeek.contains(i),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -1024,7 +1027,6 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                       for (var i = 1; i <= 31; i++)
                         GlassToggle.button(
                           label: '$i',
-                          labelStyle: Theme.of(context).textTheme.labelMedium,
                           value: _daysOfMonth.contains(i),
                           activeColor: Theme.of(context)
                               .colorScheme
@@ -1045,7 +1047,6 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                         ),
                       GlassToggle.button(
                         label: 'Last day',
-                        labelStyle: Theme.of(context).textTheme.labelMedium,
                         value: _daysOfMonth.contains(32),
                         activeColor: Theme.of(context)
                             .colorScheme
@@ -1371,12 +1372,6 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
     setState(() => _isSaving = true);
     try {
       final originalCurrency = _currency ?? state.preferences.baseCurrency;
-      final amountUnchanged = recurringPlanAmountUnchanged(
-        existing,
-        accountId: account.id,
-        amountMinor: amountMinor,
-        currency: originalCurrency,
-      );
 
       int finalAmountMinor = amountMinor;
       if (originalCurrency.toUpperCase() != account.currency.toUpperCase()) {
@@ -1388,22 +1383,13 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
         if (converted.currency.toUpperCase() ==
             account.currency.toUpperCase()) {
           finalAmountMinor = converted.amountMinor;
-        } else if (amountUnchanged &&
-            existing!.amount.currency.toUpperCase() ==
+        } else if (existing != null &&
+            existing.accountId == account.id &&
+            existing.amount.currency.toUpperCase() ==
                 account.currency.toUpperCase()) {
           finalAmountMinor = existing.amount.amountMinor;
         } else {
-          if (mounted) {
-            await showAppConfirmDialog(
-              context,
-              title: 'Exchange rate required',
-              message:
-                  'Add an exchange rate from $originalCurrency to ${account.currency} before saving this plan.',
-              confirmLabel: 'OK',
-              showCancel: false,
-            );
-          }
-          return;
+          finalAmountMinor = 0;
         }
       }
 
@@ -1421,23 +1407,12 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
           if (converted.currency.toUpperCase() ==
               counterAccount.currency.toUpperCase()) {
             counterAmountMinor = converted.amountMinor;
-          } else if (amountUnchanged &&
-              existing!.counterAmount != null &&
-              existing.counterAmount!.currency.toUpperCase() ==
+          } else if (existing?.counterAmount != null &&
+              existing!.counterAmount!.currency.toUpperCase() ==
                   counterAccount.currency.toUpperCase()) {
             counterAmountMinor = existing.counterAmount!.amountMinor;
           } else {
-            if (mounted) {
-              await showAppConfirmDialog(
-                context,
-                title: 'Exchange rate required',
-                message:
-                    'Add an exchange rate from ${account.currency} to ${counterAccount.currency} before saving this plan.',
-                confirmLabel: 'OK',
-                showCancel: false,
-              );
-            }
-            return;
+            counterAmountMinor = 0;
           }
         }
       }
@@ -1467,9 +1442,11 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
             occurredAt: _nextDate,
             recurrenceFrequency: _frequency,
             recurrenceInterval: _interval,
-            recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
-            recurrenceDaysOfMonth: _frequency == 'yearly'
-                ? (_nextDate.day >= 29 ? <int>[_nextDate.day] : <int>[])
+            recurrenceDaysOfWeek: _daysOfWeek.isEmpty
+                ? null
+                : (List<int>.from(_daysOfWeek)..sort()),
+            recurrenceDaysOfMonth: _daysOfMonth.isEmpty
+                ? null
                 : (List<int>.from(_daysOfMonth)..sort()),
             recurrenceEndDate: _frequency == 'once'
                 ? null
@@ -1685,10 +1662,10 @@ class RecurringDetailView extends ConsumerWidget {
                           return const SizedBox();
                         }
 
-                        final remainingMinor = loanOutstandingMinor(
-                          state,
-                          loanAccount!,
-                        );
+                        final balance = accountBalance(state, loanAccount!);
+                        final remainingMinor = balance.amountMinor < 0
+                            ? -balance.amountMinor
+                            : 0;
                         final paid = loanRepaidMinor(state, loanAccount);
                         final progress = loanRepaidProgress(
                           paid,
@@ -1880,7 +1857,10 @@ class RecurringDetailView extends ConsumerWidget {
     final latestLedger = ref.read(ledgerProvider);
     final historyCount = latestLedger.transactions
         .where(
-          (t) => t.originalTransactionId == transaction.id && isPostedRecord(t),
+          (t) =>
+              t.originalTransactionId == transaction.id &&
+              t.status != 'scheduled' &&
+              t.status != 'void',
         )
         .length;
     final limitReached =
@@ -2120,20 +2100,6 @@ String? _firstCategoryId(LedgerState state, {String? preferred}) {
   return firstActiveCategory(state, preferred: preferred)?.id;
 }
 
-/// Whether an edited plan still has the stored amount, so its stored
-/// converted amounts may be reused when no exchange rate is available.
-bool recurringPlanAmountUnchanged(
-  TransactionRecord? existing, {
-  required String accountId,
-  required int amountMinor,
-  required String currency,
-}) {
-  if (existing == null || existing.accountId != accountId) return false;
-  final entered = existing.originalAmount ?? existing.amount;
-  return entered.amountMinor == amountMinor &&
-      entered.currency.toUpperCase() == currency.toUpperCase();
-}
-
 String _formatAmountInput(int amountMinor, String currency) {
   if (amountMinor == 0) return '';
   final minors = math.pow(10, minorUnits(currency)).toInt();
@@ -2296,7 +2262,7 @@ String? _recurringCardNotes(TransactionRecord transaction) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(date.year, date.month, date.day);
-  final diff = calendarDaysBetween(today, target);
+  final diff = target.difference(today).inDays;
   if (diff < 0) {
     return (
       label: formatDueDate(date, locale),

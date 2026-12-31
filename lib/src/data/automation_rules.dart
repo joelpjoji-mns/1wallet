@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-import '../ledger/ledger_selectors.dart' show transactionBaseMinor;
 import 'ledger_models.dart';
 
 /// Where an [AutomationRule] looks for its keywords.
@@ -388,14 +387,7 @@ class AutomationRule {
         ? raw.whereType<String>().where((s) => s.trim().isNotEmpty).toList()
         : const [];
     String? text(Object? raw) => raw is String && raw.isNotEmpty ? raw : null;
-    int? amount(Object? raw) {
-      if (raw is int) return raw;
-      if (raw is num && raw.isFinite && raw == raw.truncateToDouble()) {
-        return raw.toInt();
-      }
-      return null;
-    }
-
+    int? amount(Object? raw) => raw is num ? raw.round() : null;
     DateTime? date(Object? raw) {
       final parsed = raw is String ? DateTime.tryParse(raw) : null;
       return parsed == null
@@ -487,7 +479,6 @@ bool automationRuleMatches(
   AutomationRule rule,
   TransactionRecord record, {
   List<Category> categories = const [],
-  LedgerState? ledger,
 }) {
   if (!rule.hasCondition || !isAutomationTarget(record)) return false;
   final typeOk = switch (rule.typeFilter) {
@@ -539,26 +530,15 @@ bool automationRuleMatches(
       day.isAfter(DateTime(until.year, until.month, until.day))) {
     return false;
   }
-  // A record saved without an exchange rate keeps its own currency in
-  // `baseAmount`, so compare with the wallet's base currency when known.
-  final baseCurrency =
-      (ledger?.preferences.baseCurrency ?? record.baseAmount.currency)
-          .toUpperCase();
   if (rule.foreignCurrencyOnly &&
-      record.amount.currency.toUpperCase() == baseCurrency) {
+      record.amount.currency == record.baseAmount.currency) {
     return false;
   }
+  final amount = record.baseAmount.amountMinor.abs();
   final minAmount = rule.minAmountMinor ?? 0;
+  if (minAmount > 0 && amount < minAmount) return false;
   final maxAmount = rule.maxAmountMinor ?? 0;
-  if (minAmount > 0 || maxAmount > 0) {
-    final baseMinor = ledger == null
-        ? record.baseAmount.amountMinor
-        : transactionBaseMinor(ledger, record);
-    if (baseMinor == null) return false;
-    final amount = baseMinor.abs();
-    if (minAmount > 0 && amount < minAmount) return false;
-    if (maxAmount > 0 && amount > maxAmount) return false;
-  }
+  if (maxAmount > 0 && amount > maxAmount) return false;
   if (rule.keywords.isEmpty && rule.excludeKeywords.isEmpty) return true;
   final haystack = [
     if (rule.matchField != AutomationMatchField.notes) record.name,
@@ -719,12 +699,7 @@ TransactionRecord applyAutomationRules(
   var next = record;
   for (final rule in rules) {
     if (!rule.enabled || !rule.hasAction) continue;
-    if (automationRuleMatches(
-      rule,
-      next,
-      categories: state.categories,
-      ledger: state,
-    )) {
+    if (automationRuleMatches(rule, next, categories: state.categories)) {
       final updated = applyAutomationActions(rule, next, state);
       final changed = !identical(updated, next);
       next = updated;
@@ -742,12 +717,7 @@ List<TransactionRecord> automationRulePreview(
   if (!rule.hasAction) return const [];
   return [
     for (final record in state.transactions)
-      if (automationRuleMatches(
-            rule,
-            record,
-            categories: state.categories,
-            ledger: state,
-          ) &&
+      if (automationRuleMatches(rule, record, categories: state.categories) &&
           !identical(applyAutomationActions(rule, record, state), record))
         record,
   ];
@@ -756,12 +726,5 @@ List<TransactionRecord> automationRulePreview(
 /// Records [rule] matches, whether or not they would change.
 int automationRuleMatchCount(AutomationRule rule, LedgerState state) => state
     .transactions
-    .where(
-      (r) => automationRuleMatches(
-        rule,
-        r,
-        categories: state.categories,
-        ledger: state,
-      ),
-    )
+    .where((r) => automationRuleMatches(rule, r, categories: state.categories))
     .length;

@@ -5,7 +5,7 @@
 // (gzip -> UTF-8 JSON, 900KB chunk size, zero-padded-free `chunk_<index>` doc
 // ids ordered by an `index` field) in lockstep with that file.
 
-import { gzip, Inflate } from 'pako';
+import { gzip, ungzip } from 'pako';
 import {
   Bytes,
   collection,
@@ -272,34 +272,9 @@ export async function downloadSnapshot(uid: string): Promise<DownloadedSnapshot>
       }
 
       const maxUncompressedBytes = 64 * 1024 * 1024;
-      const inflater = new Inflate();
-      const inflatedParts: Uint8Array[] = [];
-      let inflatedTotal = 0;
-      inflater.onData = (chunk: Uint8Array) => {
-        inflatedTotal += chunk.byteLength;
-        if (inflatedTotal > maxUncompressedBytes) {
-          throw new Error('Cloud backup exceeds maximum safe uncompressed size (64 MiB).');
-        }
-        inflatedParts.push(chunk);
-      };
-      // Feed in bounded slices so a highly compressible gzip bomb aborts inside
-      // onData before allocating > 64 MiB in memory.
-      const sliceSize = 64 * 1024;
-      for (let i = 0; i < merged.byteLength; i += sliceSize) {
-        const isLast = i + sliceSize >= merged.byteLength;
-        inflater.push(merged.subarray(i, i + sliceSize), isLast);
-        if (inflatedTotal > maxUncompressedBytes) {
-          throw new Error('Cloud backup exceeds maximum safe uncompressed size (64 MiB).');
-        }
-      }
-      if (inflater.err) {
-        throw new Error(inflater.msg || 'Failed to decompress cloud backup.');
-      }
-      const jsonBytes = new Uint8Array(inflatedTotal);
-      let jsonOffset = 0;
-      for (const part of inflatedParts) {
-        jsonBytes.set(part, jsonOffset);
-        jsonOffset += part.byteLength;
+      const jsonBytes = ungzip(merged);
+      if (jsonBytes.byteLength > maxUncompressedBytes) {
+        throw new Error('Cloud backup exceeds maximum safe uncompressed size (64 MiB).');
       }
       const jsonStr = new TextDecoder('utf-8').decode(jsonBytes);
       const parsed: unknown = JSON.parse(jsonStr);

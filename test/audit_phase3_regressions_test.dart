@@ -136,14 +136,8 @@ void main() {
       ).readAsStringSync();
       expect(
         mainActivity,
-        matches(
-          RegExp(
-            r'runOnUiThread \{\s*if \(isDestroyed \|\| isFinishing\) return@runOnUiThread',
-          ),
-        ),
+        contains('Handler(android.os.Looper.getMainLooper()).post'),
       );
-      expect(mainActivity, contains('Intent.makeRestartActivityTask(target)'));
-      expect(mainActivity, isNot(contains('Process.killProcess(')));
 
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
       final packagingStart = gradle.indexOf('packaging {');

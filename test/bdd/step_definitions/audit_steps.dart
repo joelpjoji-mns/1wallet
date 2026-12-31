@@ -156,23 +156,13 @@ void registerAuditSteps(BddContext context) {
       r'^both MCP packages require Node 24\+, override jwks-rsa to 3\.2\.2, keep jose below 6, and share identical core files$',
     ),
     (_) async {
-      // Firebase deploys `nodejs${engines.node}`, so functions need a bare
-      // major; mcp-host deploys to Vercel and accepts a range.
-      const expectedNodeEngine = {
-        'mcp-host': '>=24',
-        'firebase/functions': '24',
-      };
       for (final dir in ['mcp-host', 'firebase/functions']) {
         final pkg = jsonDecode(
           File('$dir/package.json').readAsStringSync(),
         ) as Map<String, dynamic>;
         final engines = pkg['engines'] as Map<String, dynamic>?;
         final overrides = pkg['overrides'] as Map<String, dynamic>?;
-        expect(
-          engines?['node'],
-          expectedNodeEngine[dir],
-          reason: '$dir engines.node',
-        );
+        expect(engines?['node'], '>=24', reason: '$dir engines.node');
         expect(overrides?['jwks-rsa'], '3.2.2', reason: '$dir overrides');
 
         final lock = jsonDecode(

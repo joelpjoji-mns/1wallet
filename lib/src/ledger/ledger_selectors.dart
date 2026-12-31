@@ -33,25 +33,6 @@ const transferTypes = {'transfer'};
 /// already counted as expenses when they were made.
 const cardPaymentType = 'card_payment';
 
-/// Types that move money between two of the user's accounts and so need a
-/// counter account; without one the money leaves and arrives nowhere. Same
-/// set as `COUNTER_ACCOUNT_TYPES` in pwa/src/lib/ledgerSelectors.ts.
-const counterAccountTypes = {'transfer', cardPaymentType, 'loan_repayment'};
-
-/// Plan templates (scheduled, paused, finished) and voided records never move
-/// money. A finished template keeps the date of its last run, so counting it
-/// would show that payment twice.
-const nonPostedTransactionStatuses = {
-  'scheduled',
-  'paused',
-  'void',
-  'finished',
-};
-
-/// Whether [transaction] moved money and belongs in totals and history.
-bool isPostedRecord(TransactionRecord transaction) =>
-    !nonPostedTransactionStatuses.contains(transaction.status);
-
 /// Types that take money out of the source account.
 bool debitsSourceAccount(String type) =>
     expenseTypes.contains(type) ||
@@ -189,40 +170,18 @@ Map<String, Money> accountBalanceMap(LedgerState state) {
 
     final sourceBalance = balances[transaction.accountId];
     if (sourceBalance != null) {
-      final deltaMoney = Money(
-        amountMinor: sourceDelta(transaction),
-        currency: transaction.amount.currency,
+      balances[transaction.accountId] = sourceBalance.copyWith(
+        amountMinor: sourceBalance.amountMinor + sourceDelta(transaction),
       );
-      final converted =
-          deltaMoney.currency.toUpperCase() ==
-              sourceBalance.currency.toUpperCase()
-          ? deltaMoney
-          : tryConvertMoney(state, deltaMoney, sourceBalance.currency);
-      if (converted != null) {
-        balances[transaction.accountId] = sourceBalance.copyWith(
-          amountMinor: sourceBalance.amountMinor + converted.amountMinor,
-        );
-      }
     }
 
     final counterAccountId = transaction.counterAccountId;
     if (counterAccountId != null) {
       final counterBalance = balances[counterAccountId];
       if (counterBalance != null) {
-        final counterMoney = Money(
-          amountMinor: counterDelta(transaction),
-          currency: (transaction.counterAmount ?? transaction.amount).currency,
+        balances[counterAccountId] = counterBalance.copyWith(
+          amountMinor: counterBalance.amountMinor + counterDelta(transaction),
         );
-        final converted =
-            counterMoney.currency.toUpperCase() ==
-                counterBalance.currency.toUpperCase()
-            ? counterMoney
-            : tryConvertMoney(state, counterMoney, counterBalance.currency);
-        if (converted != null) {
-          balances[counterAccountId] = counterBalance.copyWith(
-            amountMinor: counterBalance.amountMinor + converted.amountMinor,
-          );
-        }
       }
     }
   }
@@ -278,26 +237,10 @@ Money accountBalance(LedgerState state, Account account) {
       continue;
     }
     if (transaction.accountId == account.id) {
-      final deltaMoney = Money(
-        amountMinor: sourceDelta(transaction),
-        currency: transaction.amount.currency,
-      );
-      final converted =
-          deltaMoney.currency.toUpperCase() == account.currency.toUpperCase()
-          ? deltaMoney
-          : tryConvertMoney(state, deltaMoney, account.currency);
-      if (converted != null) amountMinor += converted.amountMinor;
+      amountMinor += sourceDelta(transaction);
     }
     if (transaction.counterAccountId == account.id) {
-      final counterMoney = Money(
-        amountMinor: counterDelta(transaction),
-        currency: (transaction.counterAmount ?? transaction.amount).currency,
-      );
-      final converted =
-          counterMoney.currency.toUpperCase() == account.currency.toUpperCase()
-          ? counterMoney
-          : tryConvertMoney(state, counterMoney, account.currency);
-      if (converted != null) amountMinor += converted.amountMinor;
+      amountMinor += counterDelta(transaction);
     }
   }
   return Money(amountMinor: amountMinor, currency: account.currency);
@@ -347,9 +290,7 @@ Set<String> cashHeldCurrenciesForAccount(LedgerState state, Account account) {
         transaction.status == 'finished') {
       continue;
     }
-    if ((transferTypes.contains(transaction.type) ||
-            transaction.type == cardPaymentType ||
-            transaction.type == 'loan_repayment') &&
+    if (transferTypes.contains(transaction.type) &&
         transaction.counterAccountId == account.id) {
       held.add(
         cashDestinationTransferMoney(
@@ -367,17 +308,14 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
 
   final heldCurrencies = cashHeldCurrenciesForAccount(state, account);
   final balancesByCurrency = <String, Money>{};
-  void addMoney(Money? money, int direction, {bool preserveSign = false}) {
+  void addMoney(Money? money, int direction) {
     if (money == null || money.amountMinor == 0) return;
     final currency = money.currency.toUpperCase();
     final current =
         balancesByCurrency[currency] ??
         Money(amountMinor: 0, currency: currency);
-    final delta = preserveSign
-        ? money.amountMinor * direction
-        : money.amountMinor.abs() * direction;
     balancesByCurrency[currency] = current.copyWith(
-      amountMinor: current.amountMinor + delta,
+      amountMinor: current.amountMinor + (money.amountMinor.abs() * direction),
     );
   }
 
@@ -387,7 +325,7 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
       currency,
       () => Money(amountMinor: 0, currency: currency),
     );
-    addMoney(opening, 1, preserveSign: true);
+    addMoney(opening, 1);
   }
 
   for (final transaction in state.transactions) {
@@ -399,30 +337,29 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
     }
 
     if (transaction.accountId == account.id) {
+      int direction = 0;
       if (incomeTypes.contains(transaction.type) ||
           transaction.type == 'adjustment') {
-        addMoney(
-          cashSourceTransactionMoney(
-            transaction,
-            heldCurrencies: heldCurrencies,
-          ),
-          1,
-          preserveSign: true,
-        );
+        direction =
+            transaction.type == 'adjustment' &&
+                transaction.amount.amountMinor < 0
+            ? -1
+            : 1;
       } else if (debitsSourceAccount(transaction.type)) {
+        direction = -1;
+      }
+      if (direction != 0) {
         addMoney(
           cashSourceTransactionMoney(
             transaction,
             heldCurrencies: heldCurrencies,
           ),
-          -1,
+          direction,
         );
       }
     }
 
-    if ((transferTypes.contains(transaction.type) ||
-            transaction.type == cardPaymentType ||
-            transaction.type == 'loan_repayment') &&
+    if (transferTypes.contains(transaction.type) &&
         transaction.counterAccountId == account.id) {
       addMoney(cashDestinationTransferMoney(transaction, account), 1);
     }
@@ -469,27 +406,6 @@ Money? tryConvertMoney(
   final convertedMinor = (sourceValue * rate * math.pow(10, minorUnits(target)))
       .round();
   return Money(amountMinor: convertedMinor, currency: target);
-}
-
-/// [money] in [targetCurrency] minor units, or `0` when no exchange rate is
-/// available. Use this for totals: [convertMoneyForDisplay] falls back to the
-/// original currency, whose minor units must never be added to a total.
-int convertedMinorOrZero(
-  LedgerState state,
-  Money money, [
-  String? targetCurrency,
-]) => tryConvertMoney(state, money, targetCurrency)?.amountMinor ?? 0;
-
-/// [transaction]'s amount in the current base currency. Prefers the stored
-/// `baseAmount`, which keeps the rate from when it was recorded, and converts
-/// when that was saved in another currency (no rate at the time, or the base
-/// currency changed since). `null` when no rate is available.
-int? transactionBaseMinor(LedgerState state, TransactionRecord transaction) {
-  final base = state.preferences.baseCurrency.toUpperCase();
-  final stored = transaction.baseAmount;
-  if (stored.currency.toUpperCase() == base) return stored.amountMinor;
-  return tryConvertMoney(state, transaction.amount, base)?.amountMinor ??
-      tryConvertMoney(state, stored, base)?.amountMinor;
 }
 
 Money convertMoneyForDisplay(
@@ -668,7 +584,11 @@ Money totalBalance(
     final range = parseCustomDateRange(period);
     if (range != null) {
       start = range.start;
-      end = addCalendarDays(range.end, 1);
+      end = DateTime(
+        range.end.year,
+        range.end.month,
+        range.end.day,
+      ).add(const Duration(days: 1));
     } else {
       start = DateTime(now.year, now.month);
       end = DateTime(now.year, now.month + 1);
@@ -678,18 +598,16 @@ Money totalBalance(
       case 'Today':
       case 'today':
         start = today;
-        end = addCalendarDays(today, 1);
+        end = today.add(const Duration(days: 1));
         break;
       case 'This week':
       case 'thisWeek':
-      case 'this_week':
         final diff = now.weekday - 1; // 0 for Monday
-        start = DateTime(today.year, today.month, today.day - diff);
-        end = DateTime(start.year, start.month, start.day + 7);
+        start = today.subtract(Duration(days: diff));
+        end = start.add(const Duration(days: 7));
         break;
       case 'This month':
       case 'thisMonth':
-      case 'this_month':
         start = DateTime(now.year, now.month);
         end = DateTime(now.year, now.month + 1);
         break;
@@ -702,31 +620,23 @@ Money totalBalance(
       case '30 days':
       case '30_days':
       case '30Days':
-        start = DateTime(today.year, today.month, today.day - 30);
-        end = DateTime(today.year, today.month, today.day + 1);
+        start = today.subtract(const Duration(days: 30));
+        end = today.add(const Duration(days: 1));
         break;
       case '6 months':
       case '6_months':
       case '6Months':
-        final targetMonth = now.month - 6;
-        final targetYear = now.year;
-        final lastDay = DateTime(targetYear, targetMonth + 1, 0).day;
-        start = DateTime(
-          targetYear,
-          targetMonth,
-          now.day > lastDay ? lastDay : now.day,
-        );
-        end = DateTime(today.year, today.month, today.day + 1);
+        start = DateTime(now.year, now.month - 6, now.day);
+        end = today.add(const Duration(days: 1));
         break;
       case '1 year':
       case '1_year':
       case '1Year':
-        start = DateTime(today.year, today.month, today.day - 365);
-        end = DateTime(today.year, today.month, today.day + 1);
+        start = today.subtract(const Duration(days: 365));
+        end = today.add(const Duration(days: 1));
         break;
       case 'This year':
       case 'thisYear':
-      case 'this_year':
         start = DateTime(now.year, 1, 1);
         end = DateTime(now.year + 1, 1, 1);
         break;
@@ -746,10 +656,7 @@ Money totalBalance(
   var income = 0;
   var expense = 0;
   final cashAccountIds = accountId == 'cash_group'
-      ? state.accounts
-            .where((a) => a.type == 'cash' && !a.isDeleted)
-            .map((a) => a.id)
-            .toSet()
+      ? state.accounts.where((a) => a.type == 'cash').map((a) => a.id).toSet()
       : const <String>{};
 
   for (final transaction in state.transactions) {
@@ -896,9 +803,11 @@ List<TransactionRecord> scheduledTransactions(LedgerState state) {
         accountById(state, transaction.counterAccountId)?.isDeleted == true) {
       continue;
     }
-    final loan = loanForPlan(state, transaction);
-    if (loan != null && isPastLoan(state, loan)) {
-      continue;
+    if (transaction.type == 'loan_repayment') {
+      final counterAccount = accountById(state, transaction.counterAccountId);
+      if (counterAccount != null && isPastLoan(state, counterAccount)) {
+        continue;
+      }
     }
     items.add(transaction);
   }
@@ -934,69 +843,10 @@ String planDisplayName(LedgerState state, TransactionRecord plan) {
       transactionTypeLabel(plan.type);
 }
 
-/// A loan the user gave to someone else (MCP/PWA `loanKind: 'lent'`). Its
-/// balance is positive while the borrower still owes money, and repayments
-/// move money out of it into one of the user's accounts.
-bool isLentLoan(Account? account) => account?.loanDetails?.loanKind == 'lent';
-
-/// Amount still owed on [loan] in its own currency, never negative.
-int loanOutstandingMinor(LedgerState state, Account loan) {
-  final balance = accountBalance(state, loan).amountMinor;
-  if (isLentLoan(loan)) return balance > 0 ? balance : 0;
-  return balance < 0 ? -balance : 0;
-}
-
-/// The loan a recurring plan repays: a `loan_repayment` into a borrowed loan,
-/// or a `transfer` out of a lent loan (the borrower paying the user back).
-Account? loanForPlan(LedgerState state, TransactionRecord plan) {
-  if (plan.type == 'loan_repayment') {
-    return accountById(state, plan.counterAccountId);
-  }
-  if (plan.type == 'transfer') {
-    final source = accountById(state, plan.accountId);
-    if (isLentLoan(source)) return source;
-  }
-  return null;
-}
-
-/// Tracks how much is still owed on each loan while a run of plan occurrences
-/// is posted or projected, so the run stops once the loan is settled instead
-/// of overpaying it. Loans with nothing outstanding up front (no principal)
-/// are never capped, matching [isPastLoan].
-class LoanPayoffTracker {
-  LoanPayoffTracker(this._state);
-
-  final LedgerState _state;
-  final _remaining = <String, int?>{};
-
-  int? _remainingFor(Account loan) => _remaining.putIfAbsent(loan.id, () {
-    final outstanding = loanOutstandingMinor(_state, loan);
-    return outstanding > 0 ? outstanding : null;
-  });
-
-  /// Whether earlier recorded occurrences already settled [loan].
-  bool isSettled(Account? loan) {
-    if (loan == null) return false;
-    final remaining = _remainingFor(loan);
-    return remaining != null && remaining <= 0;
-  }
-
-  /// Records one occurrence of [plan] repaying [loan].
-  void record(Account? loan, TransactionRecord plan) {
-    if (loan == null) return;
-    final remaining = _remainingFor(loan);
-    if (remaining == null) return;
-    _remaining[loan.id] =
-        remaining -
-        (plan.accountId == loan.id ? -sourceDelta(plan) : counterDelta(plan));
-  }
-}
-
 bool isPastLoan(LedgerState state, Account loan) {
   if (loan.isArchived) return true;
   final remaining = accountBalance(state, loan).amountMinor;
-  final settled = isLentLoan(loan) ? remaining <= 0 : remaining >= 0;
-  if (settled) {
+  if (remaining >= 0) {
     final principalMinor =
         loan.loanDetails?.principal?.amountMinor.abs() ??
         loan.openingBalance.amountMinor.abs();
@@ -1302,32 +1152,25 @@ String formatCompactMoney(Money money, String locale) {
     symbol = money.currency;
   }
   // Indian (lakh/crore) grouping only for INR; Western (M/B) for everything else.
-  final units = money.currency.toUpperCase() == 'INR'
-      ? const <(int, String)>[(1000, 'k'), (100000, 'L'), (10000000, 'Cr')]
-      : const <(int, String)>[(1000, 'k'), (1000000, 'M'), (1000000000, 'B')];
-  final minorPerMajor = math.pow(10, minorUnits(money.currency)).toInt();
-  final absMinor = money.amountMinor.abs();
-  int tenthsOf(int size) => (absMinor * 10 / (size * minorPerMajor)).round();
-  var unit = -1;
-  for (var i = 0; i < units.length; i++) {
-    if (amount >= units[i].$1) unit = i;
+  if (money.currency.toUpperCase() == 'INR') {
+    if (amount >= 10000000) {
+      return '$sign$symbol${(amount / 10000000).toStringAsFixed(1)}Cr';
+    }
+    if (amount >= 100000) {
+      return '$sign$symbol${(amount / 100000).toStringAsFixed(1)}L';
+    }
+  } else {
+    if (amount >= 1000000000) {
+      return '$sign$symbol${(amount / 1000000000).toStringAsFixed(1)}B';
+    }
+    if (amount >= 1000000) {
+      return '$sign$symbol${(amount / 1000000).toStringAsFixed(1)}M';
+    }
   }
-  if (unit < 0 && amount.round() >= 1000) unit = 0;
-  // Promote when rounding reaches the next unit (999,950 → 1.0M, not 1000.0k).
-  while (unit >= 0 &&
-      unit + 1 < units.length &&
-      tenthsOf(units[unit].$1) * units[unit].$1 >= units[unit + 1].$1 * 10) {
-    unit++;
+  if (amount >= 1000) {
+    return '$sign$symbol${(amount / 1000).toStringAsFixed(1)}k';
   }
-  if (unit >= 0) {
-    final (size, suffix) = units[unit];
-    return '$sign$symbol${(tenthsOf(size) / 10).toStringAsFixed(1)}$suffix';
-  }
-  final rounded = amount.round();
-  if (rounded == 0) {
-    return '${symbol}0';
-  }
-  return '$sign$symbol$rounded';
+  return '$sign$symbol${amount.round()}';
 }
 
 String formatLedgerDate(
@@ -1339,7 +1182,7 @@ String formatLedgerDate(
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(localDate.year, localDate.month, localDate.day);
-  final diff = calendarDaysBetween(today, target);
+  final diff = target.difference(today).inDays;
 
   if (diff == 0) return 'Today';
   if (diff == -1) return 'Yesterday';
@@ -1361,7 +1204,7 @@ String formatDueDate(DateTime date, String locale) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final target = DateTime(localDate.year, localDate.month, localDate.day);
-  final diff = calendarDaysBetween(today, target);
+  final diff = target.difference(today).inDays;
 
   if (diff == 0) return 'Due today';
   if (diff == 1) return 'Due tomorrow';
@@ -1708,7 +1551,7 @@ Color categoryColor(Category? category, BuildContext context) {
   if (category?.color != null) return category!.color!;
   final colorScheme = Theme.of(context).colorScheme;
   if (category == null) return colorScheme.secondary;
-  if (category.kind == 'income') return colorScheme.positive;
+  if (category.kind == 'income') return colorScheme.tertiary;
   if (category.kind == 'transfer') return colorScheme.primary;
   final source = '${category.id}|${category.name}|${category.parentId ?? ''}';
   var hash = 0;
@@ -1765,19 +1608,11 @@ TransactionRecord? existingLoanEmi(
   bool includeHidden = false,
 }) {
   if (loanId == null) return null;
-  final lent = isLentLoan(accountById(state, loanId));
-  // A lent loan's plan is a transfer out of it. Older lent plans recorded as a
-  // repayment into the loan are still matched so saving the loan fixes them.
-  bool repaysLoan(TransactionRecord transaction) =>
-      (transaction.type == 'loan_repayment' &&
-          transaction.counterAccountId == loanId) ||
-      (lent &&
-          transaction.type == 'transfer' &&
-          transaction.accountId == loanId);
   if (includeHidden) {
     TransactionRecord? earliest;
     for (final transaction in state.transactions) {
-      if (repaysLoan(transaction) &&
+      if (transaction.type == 'loan_repayment' &&
+          transaction.counterAccountId == loanId &&
           (transaction.status == 'scheduled' ||
               transaction.status == 'paused')) {
         if (earliest == null ||
@@ -1790,7 +1625,8 @@ TransactionRecord? existingLoanEmi(
   }
   TransactionRecord? earliest;
   for (final transaction in scheduledTransactions(state)) {
-    if (repaysLoan(transaction)) {
+    if (transaction.type == 'loan_repayment' &&
+        transaction.counterAccountId == loanId) {
       if (earliest == null ||
           transaction.occurredAt.isBefore(earliest.occurredAt)) {
         earliest = transaction;
@@ -1800,19 +1636,13 @@ TransactionRecord? existingLoanEmi(
   return earliest;
 }
 
-/// Total posted repayments on [loan] in the loan's currency: EMIs, custom
-/// repayments and transfers into a borrowed loan, or transfers out of a lent
-/// loan. Skipped, scheduled and paused entries are excluded, so this matches
-/// the count of posted payments.
+/// Total posted repayments credited to [loan] (EMIs, custom repayments and
+/// transfers into it) in the loan's currency. Skipped, scheduled and paused
+/// entries are excluded, so this matches the count of posted payments.
 int loanRepaidMinor(LedgerState state, Account loan) {
-  final lent = isLentLoan(loan);
   var total = 0;
   for (final transaction in state.transactions) {
-    if (lent
-        ? transaction.accountId != loan.id
-        : transaction.counterAccountId != loan.id) {
-      continue;
-    }
+    if (transaction.counterAccountId != loan.id) continue;
     if (transaction.status == 'scheduled' ||
         transaction.status == 'paused' ||
         transaction.status == 'void' ||
@@ -1823,21 +1653,7 @@ int loanRepaidMinor(LedgerState state, Account loan) {
         !transferTypes.contains(transaction.type)) {
       continue;
     }
-    final repaid = lent
-        ? Money(
-            amountMinor: -sourceDelta(transaction),
-            currency: transaction.amount.currency,
-          )
-        : Money(
-            amountMinor: counterDelta(transaction),
-            currency:
-                (transaction.counterAmount ?? transaction.amount).currency,
-          );
-    final converted =
-        repaid.currency.toUpperCase() == loan.currency.toUpperCase()
-        ? repaid
-        : tryConvertMoney(state, repaid, loan.currency);
-    if (converted != null) total += converted.amountMinor;
+    total += counterDelta(transaction);
   }
   return total;
 }
@@ -1858,33 +1674,14 @@ LoanProjection loanProjection(LedgerState state, Account loan) {
     );
   }
 
-  final remaining = loanOutstandingMinor(state, loan);
+  final bal = accountBalance(state, loan).amountMinor;
+  final remaining = bal < 0 ? -bal : 0;
   final details = effectiveLoanDetails(state, loan);
   final emiTx = existingLoanEmi(state, loan.id);
-  int rawEmi = 0;
-  if (emiTx != null) {
-    final loanCurrency = loan.currency.toUpperCase();
-    final counter = emiTx.counterAmount;
-    if (counter != null && counter.currency.toUpperCase() == loanCurrency) {
-      rawEmi = counter.amountMinor.abs();
-    } else if (emiTx.amount.currency.toUpperCase() == loanCurrency) {
-      rawEmi = emiTx.amount.amountMinor.abs();
-    } else {
-      rawEmi =
-          tryConvertMoney(
-            state,
-            emiTx.amount,
-            loanCurrency,
-          )?.amountMinor.abs() ??
-          0;
-    }
-  } else if (details.repaymentAmount != null) {
-    final rep = details.repaymentAmount!;
-    final loanCurrency = loan.currency.toUpperCase();
-    rawEmi = rep.currency.toUpperCase() == loanCurrency
-        ? rep.amountMinor.abs()
-        : (tryConvertMoney(state, rep, loanCurrency)?.amountMinor.abs() ?? 0);
-  }
+  final rawEmi =
+      emiTx?.amount.amountMinor.abs() ??
+      details.repaymentAmount?.amountMinor.abs() ??
+      0;
   final frequency = emiTx?.recurrenceFrequency ?? details.recurrenceFrequency;
   final interval = emiTx?.recurrenceInterval ?? details.recurrenceInterval;
 
@@ -2146,13 +1943,13 @@ CreditCardDueStatus? creditCardDueStatus(
     }
 
     // Default 20-day grace period after statement generation
-    targetDueDate = addCalendarDays(statementDate, 20);
+    targetDueDate = statementDate.add(const Duration(days: 20));
     cycleKey =
         '${statementDate.year}-${statementDate.month.toString().padLeft(2, '0')}';
   }
 
   final isPaid = account.lastPaidBillMonth == cycleKey;
-  final daysDiff = calendarDaysBetween(today, targetDueDate);
+  final daysDiff = targetDueDate.difference(today).inDays;
   final notifyDays =
       account.notifyDaysBeforeDue ?? (account.statementDay != null ? 3 : 7);
 

@@ -12,11 +12,7 @@ final exchangeRateServiceProvider = Provider((ref) => ExchangeRateService(ref));
 class ExchangeRateService {
   final Ref _ref;
   final Dio _client = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      sendTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-    ),
+    BaseOptions(connectTimeout: const Duration(seconds: 10)),
   );
 
   ExchangeRateService(this._ref);
@@ -66,8 +62,6 @@ class ExchangeRateService {
 
   Future<void> refreshRates() async {
     final state = _ref.read(ledgerProvider);
-    final initialUserId = state.userId;
-    final initialBaseUpper = state.preferences.baseCurrency.toUpperCase();
     final base = state.preferences.baseCurrency.toLowerCase();
 
     // We only need to fetch the rates against the base currency
@@ -76,12 +70,6 @@ class ExchangeRateService {
 
     try {
       final response = await _client.get<String>(url);
-      final currentAfterFetch = _ref.read(ledgerProvider);
-      if (currentAfterFetch.userId != initialUserId ||
-          currentAfterFetch.preferences.baseCurrency.toUpperCase() !=
-              initialBaseUpper) {
-        return;
-      }
 
       if (response.statusCode != 200) {
         throw Exception('Failed to fetch rates: ${response.statusCode}');
@@ -118,7 +106,6 @@ class ExchangeRateService {
           final apiValue = rawRate.toDouble();
           if (apiValue <= 0 || !apiValue.isFinite) continue;
           final rateValue = 1.0 / apiValue;
-          if (!rateValue.isFinite || rateValue <= 0) continue;
 
           final existingIndex = updatedRecords.indexWhere(
             (r) =>
@@ -197,12 +184,6 @@ class ExchangeRateService {
       }
 
       if (changed) {
-        final currentBeforeWrite = _ref.read(ledgerProvider);
-        if (currentBeforeWrite.userId != initialUserId ||
-            currentBeforeWrite.preferences.baseCurrency.toUpperCase() !=
-                initialBaseUpper) {
-          return;
-        }
         await _ref
             .read(ledgerProvider.notifier)
             .setExchangeRatesDirectly(updatedRecords);

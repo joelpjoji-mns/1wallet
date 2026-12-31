@@ -327,14 +327,12 @@ class AuthController extends StateNotifier<AuthState> {
           await _appModeStore.setMode(AppMode.online);
           if (!mounted) return;
           final available = _googleAvailable;
-          const notice =
-              'Sign in to finish linking your Google account to this device.';
           state = AuthState(
             phase: available ? AuthPhase.signedOut : AuthPhase.unavailable,
             googleSignInAvailable: available,
-            errorMessage: notice,
+            errorMessage:
+                'Sign in to finish linking your Google account to this device.',
           );
-          if (available) _subscribe(signedOutNotice: notice);
           return;
         }
         state = state.copyWith(localOwnershipVerified: true);
@@ -387,11 +385,7 @@ class AuthController extends StateNotifier<AuthState> {
     if (!available) {
       try {
         message = _repository.availability.message;
-      } catch (error) {
-        debugPrint(
-          'Could not read auth availability message: ${error.runtimeType}',
-        );
-      }
+      } catch (_) {}
     }
     state = AuthState(
       phase: available ? AuthPhase.signedOut : AuthPhase.unavailable,
@@ -559,9 +553,6 @@ class AuthController extends StateNotifier<AuthState> {
       await _repository.signOut().timeout(
         const Duration(seconds: 6),
         onTimeout: () {
-          if (rethrowOnError) {
-            throw TimeoutException('Sign out timed out.');
-          }
           debugPrint('Auth repository signOut timed out');
         },
       );
@@ -572,18 +563,14 @@ class AuthController extends StateNotifier<AuthState> {
       if (rethrowOnError) rethrow;
     } finally {
       if (!failed || !rethrowOnError) {
-        try {
-          await _appModeStore.setLocalDisplayName('');
-        } catch (error) {
-          debugPrint('Could not clear local display name on sign-out: $error');
-        }
+        await _appModeStore.setLocalDisplayName('');
         if (mounted) {
           state = state.copyWith(
             phase: AuthPhase.signedOut,
             user: null,
             localDisplayName: null,
             isSigningIn: false,
-            errorMessage: failed ? state.errorMessage : null,
+            errorMessage: null,
           );
         }
       }
@@ -755,9 +742,10 @@ class AuthRepository {
     try {
       await firebase_auth.FirebaseAuth.instance.signOut().timeout(
         const Duration(seconds: 5),
+        onTimeout: () => null,
       );
     } catch (e) {
-      debugPrint('FirebaseAuth.signOut() error: ${e.runtimeType}');
+      debugPrint('FirebaseAuth.signOut() error: $e');
       rethrow;
     }
   }

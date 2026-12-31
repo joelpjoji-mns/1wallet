@@ -83,28 +83,13 @@ class AppLockController extends StateNotifier<AppLockState> {
   int _authenticationGeneration = 0;
   int? _activeAttempt;
   bool _foreground = true;
-  bool _authPromptInFlight = false;
-  Stopwatch? _authPromptClock;
-  static const Duration _authPromptGrace = Duration(seconds: 15);
 
   void lockForBackground() {
     if (!mounted) return;
     _foreground = false;
-    // On Android/Samsung, falling back from BiometricPrompt to the OS PIN/pattern
-    // activity fires onPause/onStop during our own active authenticate() call.
-    // Keep the prompt generation alive within a bounded grace window so valid
-    // PIN entry completes cleanly instead of silently failing/locking out.
-    final inAuthGrace =
-        _authPromptInFlight &&
-        _authPromptClock != null &&
-        _authPromptClock!.elapsed <= _authPromptGrace;
-    if (!inAuthGrace) {
-      _authenticationGeneration++;
-      _launchAttempted = false;
-      if (state.enabled) {
-        state = state.copyWith(locked: true, clearMessage: true);
-      }
-    }
+    _authenticationGeneration++;
+    _launchAttempted = false;
+    if (state.enabled) state = state.copyWith(locked: true, clearMessage: true);
   }
 
   Future<void> resume() async {
@@ -113,30 +98,7 @@ class AppLockController extends StateNotifier<AppLockState> {
     await unlockAtLaunch();
   }
 
-  String _friendlyAuthError(Object error) {
-    final text = error.toString().toLowerCase();
-    if (text.contains('permanentlylockedout') ||
-        text.contains('permanently_locked_out') ||
-        text.contains('biometriclockoutpermanent')) {
-      return 'Biometrics locked. Unlock with your device PIN or password to continue.';
-    }
-    if (text.contains('lockedout') || text.contains('locked_out')) {
-      return 'Too many failed attempts. Wait 30 seconds or use your device PIN.';
-    }
-    if (text.contains('nocredentialsset') ||
-        text.contains('notavailable') ||
-        text.contains('passcodenotset')) {
-      return 'No device screen lock is set up. Add a PIN, pattern, or biometric in system Settings.';
-    }
-    if (text.contains('nobiometricsenrolled') || text.contains('notenrolled')) {
-      return 'No biometrics enrolled. Use your device PIN or enroll biometrics in Settings.';
-    }
-    return 'Authentication failed. Try again to open 1Wallet.';
-  }
-
   void _finishAttempt(int attempt) {
-    _authPromptInFlight = false;
-    _authPromptClock = null;
     if (!mounted || _activeAttempt != attempt) return;
     _activeAttempt = null;
     if (state.busy) state = state.copyWith(busy: false);
@@ -163,11 +125,7 @@ class AppLockController extends StateNotifier<AppLockState> {
         );
         return;
       }
-      _authPromptInFlight = true;
-      _authPromptClock = Stopwatch()..start();
       final ok = await _auth.authenticate();
-      _authPromptInFlight = false;
-      _authPromptClock = null;
       if (!mounted || generation != _authenticationGeneration) return;
       if (!ok) {
         state = state.copyWith(
@@ -210,8 +168,6 @@ class AppLockController extends StateNotifier<AppLockState> {
     state = state.copyWith(busy: true, clearMessage: true);
     try {
       if (state.enabled && await _auth.isDeviceSupported()) {
-        // Do not grant background grace during disable(): backgrounding while
-        // disabling app lock must immediately re-lock the app on resume.
         final ok = await _auth.authenticate();
         if (!mounted || generation != _authenticationGeneration) return;
         if (!ok) {
@@ -254,19 +210,7 @@ class AppLockController extends StateNotifier<AppLockState> {
     _activeAttempt = generation;
     state = state.copyWith(busy: true, clearMessage: true);
     try {
-      if (!await _auth.isDeviceSupported()) {
-        if (!mounted || generation != _authenticationGeneration) return;
-        state = state.copyWith(
-          busy: false,
-          message: 'No device screen lock is configured. Re-enable a screen lock in system Settings to unlock.',
-        );
-        return;
-      }
-      _authPromptInFlight = true;
-      _authPromptClock = Stopwatch()..start();
       final ok = await _auth.authenticate();
-      _authPromptInFlight = false;
-      _authPromptClock = null;
       if (!mounted || generation != _authenticationGeneration) return;
       state = state.copyWith(
         locked: !ok,
@@ -274,9 +218,12 @@ class AppLockController extends StateNotifier<AppLockState> {
         message: ok ? null : 'Unlock was cancelled. Try again to open 1Wallet.',
         clearMessage: ok,
       );
-    } catch (error) {
+    } catch (_) {
       if (!mounted || generation != _authenticationGeneration) return;
-      state = state.copyWith(busy: false, message: _friendlyAuthError(error));
+      state = state.copyWith(
+        busy: false,
+        message: 'Authentication failed. Try again to open 1Wallet.',
+      );
     } finally {
       _finishAttempt(generation);
     }

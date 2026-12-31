@@ -7,12 +7,12 @@ platform :android do
       task: "testDebugUnitTest",
       project_dir: "."
     )
-    sh("node --test ../scripts/validate-android-notification-resources.test.mjs ../scripts/android-apk-tools.test.mjs")
+    sh("node ../scripts/validate-android-notification-resources.test.mjs")
   end
 
   desc "Build signed App Bundle (AAB) for Google Play release"
   lane :build_signed_aab do
-    sh("cd .. && ONEWALLET_REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release")
+    sh("cd .. && flutter build appbundle --release")
   end
 
   desc "Deploy a new build to Google Play Internal track"

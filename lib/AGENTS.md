@@ -19,7 +19,7 @@ lib/
     ├── data/             # Ledger state models, serialization codecs, and providers
     ├── design/           # Design tokens, color schemes, and styling constants
     ├── features/         # Screen-level feature modules (accounts, transactions, home, etc.)
-    ├── imports/          # CSV import parser, picked text files
+    ├── imports/          # Statement parsing engines (PDF, CSV)
     ├── ledger/           # Pure ledger selectors, derived aggregations, and balances
     ├── offline_mode/     # Offline-only mode entry and offline → Google upgrade coordinator
     ├── routing/          # GoRouter definitions and route protection

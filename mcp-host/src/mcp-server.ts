@@ -1,6 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   McpHttpError,
   decodeSafePathId,
@@ -12,7 +9,6 @@ import {
   type LedgerSnapshot,
   EXPENSE_TYPES,
   INCOME_TYPES,
-  MCP_LOAN_KINDS,
   WalletSyncConflictError,
   WalletValidationError,
   accountBalanceMap,
@@ -34,7 +30,6 @@ import {
   isHiddenInterest,
   isPastLoan,
   loanRepaidMinor,
-  loanOutstandingMinor,
   sanitizeAccountView,
   sanitizeTransactionView,
   scheduledTransactions,
@@ -71,35 +66,6 @@ interface McpToolDefinition {
 }
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
-
-let cachedServerVersion: string | null = null;
-
-/**
- * The version of the package this module ships in, read from the nearest
- * package.json above it (mcp-host/lib/src, mcp-host/src on Vercel and
- * firebase/functions/lib all resolve to their own package.json), so
- * serverInfo.version can never drift from the released package version.
- */
-export function mcpServerVersion(): string {
-  if (cachedServerVersion !== null) return cachedServerVersion;
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (;;) {
-    const candidate = join(dir, "package.json");
-    if (existsSync(candidate)) {
-      try {
-        const version: unknown = JSON.parse(readFileSync(candidate, "utf8"))?.version;
-        if (typeof version === "string" && version.length > 0) {
-          return (cachedServerVersion = version);
-        }
-      } catch (error) {
-        console.error("mcpServerVersion: unreadable package.json", (error as Error).name);
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) return (cachedServerVersion = "0.0.0");
-    dir = parent;
-  }
-}
 
 export const MCP_TOOLS: McpToolDefinition[] = [
   {
@@ -520,7 +486,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "record_loan_repayment",
     description:
-      "[Write] Record a cleared repayment on loanAccountId. For a borrowed loan this is a loan_repayment from sourceAccountId into the loan; for a lent loan (loanKind \"lent\") it is a transfer out of the loan into sourceAccountId, reducing what the borrower owes. Requires a Read & Write token.",
+      "[Write] Record a cleared loan_repayment transaction from sourceAccountId to loanAccountId. Requires a Read & Write token.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -553,7 +519,6 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         institution: { type: "string" },
         groupName: { type: "string" },
         creditLimitMinor: { type: "integer" },
-        loanKind: { type: "string", enum: [...MCP_LOAN_KINDS] },
         interestRatePercent: { type: "number" },
         repaymentSourceAccountId: { type: "string" },
         includeInTotals: { type: "boolean" },
@@ -1004,7 +969,8 @@ export function buildLoansList(
     .filter((a) => !a.isDeleted && (a.type === "loan" || a.type === "overdraft"))
     .filter((loan) => includeClosed || !isPastLoan(snapshot, loan, balances))
     .map((loan) => {
-      const remainingMinor = loanOutstandingMinor(loan, balances);
+      const bal = balances.get(loan.id)?.amountMinor ?? loan.openingBalance.amountMinor;
+      const remainingMinor = bal < 0 ? -bal : 0;
       const repaidMinor = loanRepaidMinor(snapshot, loan);
       const total = repaidMinor + remainingMinor;
       const progressPercent = total > 0 ? Math.round((repaidMinor / total) * 1000) / 10 : 0;
@@ -1034,13 +1000,7 @@ export function buildLoansList(
         progressPercent,
         interestRatePercent: loan.loanDetails?.interestRatePercent ?? null,
         repaymentSourceAccountId:
-          loan.loanDetails?.repaymentSourceAccountId ??
-          (emi
-            ? emi.accountId === loan.id
-              ? emi.counterAccountId
-              : emi.accountId
-            : null) ??
-          null,
+          loan.loanDetails?.repaymentSourceAccountId ?? emi?.accountId ?? null,
         emi: emi
           ? {
               planId: emi.id,
@@ -1711,7 +1671,7 @@ export async function handleJsonRpcMessage(
         },
         serverInfo: {
           name: "1wallet-mcp",
-          version: mcpServerVersion(),
+          version: "1.1.0",
         },
         instructions:
           `Connected to 1Wallet MCP server (${auth.token.scope === "write" ? "Read & Write" : "Read-only"} access` +

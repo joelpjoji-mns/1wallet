@@ -331,7 +331,7 @@ class NextCardBillHomeWidget extends ConsumerWidget {
         : next.status.isOverdue
         ? scheme.error
         : urgent
-        ? scheme.warning
+        ? scheme.tertiary
         : scheme.primary;
     final payday = paydayInfo(state);
     final beforePayday =

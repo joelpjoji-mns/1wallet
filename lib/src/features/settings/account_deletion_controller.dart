@@ -6,15 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/auth_controller.dart';
 import '../../cloud_sync/cloud_sync_controller.dart';
-import '../../cloud_sync/cloud_sync_metadata.dart';
 import '../../data/ledger_providers.dart';
-import '../../data/uncategorized_repair.dart';
 import '../capture/capture_queue.dart';
 import '../../services/notification_service.dart';
 import '../../utils/secure_key_store.dart';
 import '../../theme/theme_controller.dart';
 import 'account_deletion_api.dart';
-import 'mcp_api.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../onboarding/discovery_controller.dart';
 import 'permission_setup_controller.dart';
@@ -238,10 +235,9 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
         operationPending: true,
       );
       final ledger = _ref.read(ledgerProvider.notifier);
-      final isDeletingActiveOwner =
-          ledger.activeUser?.userId == operation.owner.userId;
-      if (isDeletingActiveOwner) {
+      if (ledger.activeUser?.userId == operation.owner.userId) {
         await ledger.freezeForDeletion(operation.owner.userId);
+        await _ref.read(cloudSyncControllerProvider.notifier).handleSignOut();
       }
       if (!mounted) return false;
       if (token != null) {
@@ -262,15 +258,7 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
         remoteComplete: true,
       );
       final currentOwner = ledger.activeUser?.userId;
-      final syncMeta = await CloudSyncMetadata.load();
-      if (syncMeta.userId == operation.owner.userId || isDeletingActiveOwner) {
-        await _ref
-            .read(cloudSyncControllerProvider.notifier)
-            .handleSignOut(endingUserId: operation.owner.userId);
-        await CloudSyncMetadata.clear();
-      }
       if (currentOwner == operation.owner.userId || currentOwner == null) {
-        NotificationService.pendingNotificationRoute = null;
         await NotificationService.cancelAll();
       }
       await ledger.purgeAllLocalData(userOverride: operation.owner);
@@ -284,52 +272,23 @@ class AccountDeletionController extends StateNotifier<AccountDeletionState> {
         _ref.read(onboardingControllerProvider.notifier).clear();
         _ref.read(permissionSetupControllerProvider.notifier).clear();
       }
-      _ref.invalidate(mcpTokensControllerProvider);
       final prefs = await SharedPreferences.getInstance();
-      final prefRemovals = <(String, Future<bool>)>[
-        (
-          'one_wallet_flutter.onboarding.completed.${operation.owner.userId}',
-          prefs.remove(
-            'one_wallet_flutter.onboarding.completed.${operation.owner.userId}',
-          ),
-        ),
-        (
-          'one_wallet_flutter.permissions_setup.completed.${operation.owner.userId}',
-          prefs.remove(
-            'one_wallet_flutter.permissions_setup.completed.${operation.owner.userId}',
-          ),
-        ),
-        if (prefs.getString('last_active_user_id') == operation.owner.userId)
-          ('last_active_user_id', prefs.remove('last_active_user_id')),
-        if (currentOwner == operation.owner.userId || currentOwner == null) ...[
-          ('balance_trend_period', prefs.remove('balance_trend_period')),
-          (
-            kUncategorizedRepairDoneKey,
-            prefs.remove(kUncategorizedRepairDoneKey),
-          ),
-          (
-            'one_wallet.device.privacy_mode.v1',
-            prefs.remove('one_wallet.device.privacy_mode.v1'),
-          ),
-        ],
-      ];
-      for (final (key, write) in prefRemovals) {
-        if (!await write) {
-          throw StateError('Could not remove preference "$key".');
-        }
-      }
+      await prefs.remove(
+        'one_wallet_flutter.onboarding.completed.${operation.owner.userId}',
+      );
+      await prefs.remove(
+        'one_wallet_flutter.permissions_setup.completed.${operation.owner.userId}',
+      );
       if (_ref.read(authControllerProvider).user?.id ==
           operation.owner.userId) {
         await _ref
             .read(authControllerProvider.notifier)
             .signOut(rethrowOnError: true);
       }
-      // Persist pending=false BEFORE removing the secure-storage receipt so a
-      // failed prefs write or process kill never strands the user in lockout.
+      await DeletionOperation.clear();
       if (!await prefs.setBool(_pendingKey, false)) {
         throw StateError('Could not acknowledge local deletion.');
       }
-      await DeletionOperation.clear();
       _operation = null;
       if (!mounted) return false;
       state = AccountDeletionState(

@@ -88,16 +88,13 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
         }
       }
       // Save before calling native so an immediate launcher kill leaves prefs consistent.
-      if (!await prefs.setString(kAppIconStorageKey, option.id)) {
-        throw StateError('Could not persist the selected app icon.');
-      }
+      await prefs.setString(kAppIconStorageKey, option.id);
       final applied = await setAndroidAppIconId(option.id, restart: _isAndroid);
       if (!applied) {
-        final restored = previousStoredId == null
-            ? await prefs.remove(kAppIconStorageKey)
-            : await prefs.setString(kAppIconStorageKey, previousStoredId);
-        if (!restored && kDebugMode) {
-          debugPrint('Could not roll back app icon preference.');
+        if (previousStoredId == null) {
+          await prefs.remove(kAppIconStorageKey);
+        } else {
+          await prefs.setString(kAppIconStorageKey, previousStoredId);
         }
         if (!mounted) return;
         setState(() => _selectedId = previousId);
@@ -220,17 +217,6 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
                 final unselectedBorderColor = AppSurfaces.panelBorderColor(
                   context,
                 );
-                final cellWidth =
-                    (width - AppSpacing.xs * (crossAxisCount - 1)) /
-                    crossAxisCount;
-                final labelStyle = theme.textTheme.labelSmall;
-                final labelHeight =
-                    MediaQuery.textScalerOf(context).scale(
-                      (labelStyle?.fontSize ?? 11) *
-                          (labelStyle?.height ?? 1.4),
-                    ) +
-                    4;
-                final tileExtent = (cellWidth - 4) + 6 + labelHeight + 8;
                 return GridView.builder(
                   shrinkWrap: true,
                   primary: false,
@@ -240,7 +226,7 @@ class _AppIconScreenState extends ConsumerState<AppIconScreen> {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: AppSpacing.xs,
                     mainAxisSpacing: AppSpacing.sm,
-                    mainAxisExtent: tileExtent,
+                    childAspectRatio: 0.78,
                   ),
                   itemBuilder: (context, index) {
                     final option = kAppIconOptions[index];

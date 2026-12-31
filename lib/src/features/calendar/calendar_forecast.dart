@@ -2,14 +2,6 @@ import '../../data/ledger_models.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../utils/recurrence_utils.dart';
 
-/// Scheduled templates that [forecastRecurringTransactions] expands, including
-/// plans created via MCP, manual entry or import, not only
-/// `source == 'recurring'`. Callers listing raw records next to the forecast
-/// must skip these so a plan is not shown twice.
-bool isForecastTemplate(TransactionRecord tx) =>
-    tx.status == 'scheduled' &&
-    (tx.source == 'recurring' || tx.recurrenceFrequency != null);
-
 List<TransactionRecord> forecastRecurringTransactions(
   LedgerState state,
   DateTime horizonStart,
@@ -17,12 +9,15 @@ List<TransactionRecord> forecastRecurringTransactions(
 ) {
   final occurrences = <TransactionRecord>[];
 
-  final templates = state.transactions.where(isForecastTemplate);
+  // Find all scheduled recurring templates (including plans created via MCP,
+  // manual entry, or import — not only `source == 'recurring'`).
+  final templates = state.transactions.where(
+    (tx) =>
+        tx.status == 'scheduled' &&
+        (tx.source == 'recurring' || tx.recurrenceFrequency != null),
+  );
 
-  final loanPayoff = LoanPayoffTracker(state);
   for (final template in templates) {
-    final repaidLoan = loanForPlan(state, template);
-    if (repaidLoan != null && isPastLoan(state, repaidLoan)) continue;
     var cursor = template.occurredAt;
 
     int pastOccurrences = 0;
@@ -60,8 +55,6 @@ List<TransactionRecord> forecastRecurringTransactions(
           cursor.isAfter(template.recurrenceEndDate!)) {
         break;
       }
-      if (loanPayoff.isSettled(repaidLoan)) break;
-      loanPayoff.record(repaidLoan, template);
 
       if (cursor.isAfter(horizonStart) ||
           cursor.isAtSameMomentAs(horizonStart)) {
@@ -69,28 +62,22 @@ List<TransactionRecord> forecastRecurringTransactions(
         Money forecastBaseAmount = template.baseAmount;
 
         if (template.originalAmount != null) {
-          forecastAmount =
-              tryConvertMoney(
-                state,
-                template.originalAmount!,
-                template.amount.currency,
-              ) ??
-              template.amount;
-          forecastBaseAmount =
-              tryConvertMoney(
-                state,
-                template.originalAmount!,
-                state.preferences.baseCurrency,
-              ) ??
-              template.baseAmount;
+          forecastAmount = convertMoneyForDisplay(
+            state,
+            template.originalAmount!,
+            template.amount.currency,
+          );
+          forecastBaseAmount = convertMoneyForDisplay(
+            state,
+            template.originalAmount!,
+            state.preferences.baseCurrency,
+          );
         } else {
-          forecastBaseAmount =
-              tryConvertMoney(
-                state,
-                template.amount,
-                state.preferences.baseCurrency,
-              ) ??
-              template.baseAmount;
+          forecastBaseAmount = convertMoneyForDisplay(
+            state,
+            template.amount,
+            state.preferences.baseCurrency,
+          );
         }
 
         occurrences.add(

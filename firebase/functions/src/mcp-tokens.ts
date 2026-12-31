@@ -244,14 +244,14 @@ function resolveExpiryTimestamp(input: CreateTokenInput, nowMs: number): number 
 
   if (input.expiresInDays !== undefined && input.expiresInDays !== null) {
     const days = typeof input.expiresInDays === "number" ? input.expiresInDays : NaN;
-    if (!Number.isInteger(days) || days <= 0 || days > MAX_EXPIRY_DAYS) {
+    if (!Number.isFinite(days) || days <= 0 || days > MAX_EXPIRY_DAYS) {
       throw new McpHttpError(
         400,
         "invalid_expiry",
-        `expiresInDays must be an integer between 1 and ${MAX_EXPIRY_DAYS} days, or null for no expiry.`,
+        `expiresInDays must be between 1 and ${MAX_EXPIRY_DAYS} days, or null for no expiry.`,
       );
     }
-    return nowMs + days * 86_400_000;
+    return nowMs + Math.round(days * 86_400_000);
   }
 
   // Explicit `null` (never expires) or omitted -> null means no expiry.
@@ -355,8 +355,8 @@ export function extractClientIp(req: {
       : undefined;
   return (
     clean(req.ip) ??
-    clean(lastForwarded) ??
     clean(req.socket?.remoteAddress) ??
+    clean(lastForwarded) ??
     "unknown"
   );
 }

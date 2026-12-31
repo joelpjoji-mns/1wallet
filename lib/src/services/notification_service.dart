@@ -73,7 +73,7 @@ class NotificationService {
     if (launchDetails?.didNotificationLaunchApp ?? false) {
       final payload = launchDetails?.notificationResponse?.payload;
       if (payload != null && payload.trim().isNotEmpty) {
-        _handleNotificationTap(payload);
+        pendingNotificationRoute = payload;
       }
     }
 
@@ -82,8 +82,8 @@ class NotificationService {
       final TimezoneInfo timeZoneInfo =
           await FlutterTimezone.getLocalTimezone();
       tz.setLocalLocation(tz.getLocation(timeZoneInfo.identifier));
-    } catch (error) {
-      debugPrint('Local time zone unavailable, using UTC: $error');
+    } catch (_) {
+      // Fallback
     }
 
     _initialized = true;
@@ -162,18 +162,10 @@ class NotificationService {
       await _notificationsPlugin.cancelAll().timeout(
         const Duration(milliseconds: 500),
       );
-    } catch (error) {
-      debugPrint('Failed to cancel notifications: ${error.runtimeType}');
-    }
+    } catch (_) {}
   }
 
-  /// Reschedules payment reminders. Amounts and labels are left out when
-  /// privacy mode or app lock is on, so a locked wallet never shows them in
-  /// a heads-up or shade notification.
-  static Future<void> syncScheduledNotifications(
-    LedgerState state, {
-    required bool appLockEnabled,
-  }) async {
+  static Future<void> syncScheduledNotifications(LedgerState state) async {
     if (kIsWeb || !_initialized) return;
 
     // Clear only previously scheduled payment reminders (ID >= 1000) so active
@@ -203,7 +195,7 @@ class NotificationService {
 
     int idCounter = 1000;
     final now = DateTime.now();
-    final hideDetails = state.preferences.privacyModeEnabled || appLockEnabled;
+    final hideDetails = state.preferences.privacyModeEnabled;
 
     for (final transaction in scheduled) {
       final targetDate = transaction.occurredAt;
@@ -249,7 +241,6 @@ class NotificationService {
             state: state,
             amount: transaction.amount,
             when: 'tomorrow',
-            hideDetails: hideDetails,
           ),
           scheduledDate: dayBefore,
           route: encodedRoute,
@@ -263,7 +254,6 @@ class NotificationService {
             state: state,
             amount: transaction.amount,
             when: 'tomorrow',
-            hideDetails: hideDetails,
           ),
           scheduledDate: now.add(const Duration(seconds: 5)),
           route: encodedRoute,
@@ -279,7 +269,6 @@ class NotificationService {
             state: state,
             amount: transaction.amount,
             when: 'today',
-            hideDetails: hideDetails,
           ),
           scheduledDate: dayOf,
           route: encodedRoute,
@@ -293,7 +282,6 @@ class NotificationService {
             state: state,
             amount: transaction.amount,
             when: 'today',
-            hideDetails: hideDetails,
           ),
           scheduledDate: now.add(const Duration(seconds: 5)),
           route: encodedRoute,
@@ -303,15 +291,14 @@ class NotificationService {
     }
   }
 
-  /// Builds a scheduled-payment reminder body. When details are hidden
+  /// Builds a scheduled-payment reminder body. When privacy mode is enabled
   /// the exact amount is omitted in favor of a generic message.
   static String _dueBody({
     required LedgerState state,
     required Money amount,
     required String when,
-    required bool hideDetails,
   }) {
-    if (hideDetails) {
+    if (state.preferences.privacyModeEnabled) {
       return 'A scheduled payment is due $when.';
     }
     return '${formatMoney(amount, state.preferences.locale)} is due $when.';

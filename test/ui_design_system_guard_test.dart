@@ -208,22 +208,10 @@ void main() {
       final content = file.readAsStringSync();
       final matches = RegExp(r'\bGlassAppBar\s*\(').allMatches(content);
       for (final match in matches) {
-        final openParen = content.indexOf('(', match.start);
-        var depth = 0;
-        var closeParen = content.length;
-        for (var i = openParen; i < content.length; i++) {
-          final ch = content[i];
-          if (ch == '(') {
-            depth++;
-          } else if (ch == ')') {
-            depth--;
-            if (depth == 0) {
-              closeParen = i + 1;
-              break;
-            }
-          }
-        }
-        final snippet = content.substring(match.start, closeParen);
+        final snippet = content.substring(
+          match.start,
+          (match.start + 600).clamp(0, content.length),
+        );
         final hasTransparentBg = snippet.contains(
           'backgroundColor: Colors.transparent',
         );

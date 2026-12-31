@@ -91,7 +91,6 @@ object WalletWidgets {
             action = Intent.ACTION_VIEW
             data = Uri.parse("onewallet://app$route")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            InternalRouteToken.attach(context, this)
         }
     }
 }
@@ -156,8 +155,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 } finally {
                     try {
                         pending.finish()
-                    } catch (e: Exception) {
-                        android.util.Log.w("1WalletWidgets", "pending.finish() failed: ${e.javaClass.simpleName}")
+                    } catch (_: Throwable) {
                     }
                 }
             }
@@ -185,7 +183,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
             )
             editor.putString(
                 "theme_$id",
-                if (old != null) config.getString("theme_$old", "app") else "app",
+                if (old != null) config.getString("theme_$old", "system") else "system",
             )
         }
         for (old in oldIds) {
@@ -215,15 +213,13 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
         val config = context.getSharedPreferences("wallet_widget_config", Context.MODE_PRIVATE)
         val revision = preferences.getString("native_widgets_v2", null)
         val locked = device.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false)
-        val privacy = device.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false)
         val hidden = config.getBoolean("hidden_$id", false)
-        val theme = config.getString("theme_$id", "app")
+        val theme = config.getString("theme_$id", "system")
         fun publish(views: RemoteViews) {
             if (revision != preferences.getString("native_widgets_v2", null) ||
                 locked != device.getBoolean("flutter.one_wallet.device.app_lock.enabled.v1", false) ||
-                privacy != device.getBoolean("flutter.one_wallet.device.privacy_mode.v1", false) ||
                 hidden != config.getBoolean("hidden_$id", false) ||
-                theme != config.getString("theme_$id", "app")
+                theme != config.getString("theme_$id", "system")
             ) return
             try {
                 manager.updateAppWidget(id, views)
@@ -306,10 +302,8 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 null
             }
             val appThemeMode = appearance?.optString("themeMode", "")?.takeIf { it.isNotEmpty() }
-            // "app" (also passed by the config preview) means follow the app's theme.
-            val requestedTheme = themeOverride ?: config.getString("theme_$id", null)
-            val widgetTheme = requestedTheme?.takeIf { it.isNotEmpty() && it != "app" }
-            val theme = widgetTheme ?: appThemeMode ?: "system"
+            val widgetTheme = config.getString("theme_$id", null)?.takeIf { it.isNotEmpty() }
+            val theme = themeOverride ?: widgetTheme ?: appThemeMode ?: "system"
             val isAmoled = theme == "amoled"
             val dark = isAmoled || theme == "dark" || (
                 theme == "system" &&
@@ -320,18 +314,15 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                 WalletWidgetAppearance.color(palette, name, if (dark) night else light)
 
             val surfaceColor = when {
-                isAmoled -> color("surface", "#FFFFFF", "#0A0B0E")
+                isAmoled -> Color.parseColor("#0A0B0E")
                 dark -> color("surface", "#FFFFFF", "#121418")
                 else -> color("surface", "#FFFFFF", "#121418")
             }
             val outlineColor = when {
-                isAmoled -> color("outline", "#1A0F172A", "#24FFFFFF")
+                isAmoled -> Color.parseColor("#24FFFFFF")
                 dark -> color("outline", "#1A0F172A", "#22FFFFFF")
                 else -> color("outline", "#1A0F172A", "#22FFFFFF")
             }
-            val outlineStrokeDp = palette?.optDouble("outlineThickness", 0.5)
-                ?.takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 && it <= 3.0 }
-                ?.toFloat() ?: 0.5f
             val foreground = color("foreground", "#0F172A", "#F1F5F9")
             val secondary = color("secondary", "#64748B", "#94A3B8")
             val accent = color("primary", "#FA233B", "#FFB2B9")
@@ -427,7 +418,7 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
                     14f * panelScale,
                     surfaceColor,
                     outlineColor,
-                    outlineStrokeDp * panelScale,
+                    0.5f * panelScale,
                     dark = dark,
                 ),
             )
@@ -1055,12 +1046,8 @@ abstract class WalletWidgetProvider : AppWidgetProvider() {
 
             // Render smooth sparkline chart (with X/Y axes), daily bar chart, or 7-day no-spend streak strip.
             if (chartVisible) {
-                val rawW = (textWidth * 2f).toInt().coerceAtLeast(320)
-                val rawH = (chartHeightDp * 2f).toInt().coerceAtLeast(116)
-                // Keep chart bitmaps bounded so responsive RemoteViews stay safely inside Binder IPC limits.
-                val scaleDown = minOf(1f, 640f / rawW.toFloat())
-                val bitmapW = (rawW * scaleDown).toInt().coerceAtLeast(240)
-                val bitmapH = (rawH * scaleDown).toInt().coerceAtLeast(96)
+                val bitmapW = (textWidth * 2f).toInt().coerceAtLeast(320)
+                val bitmapH = (chartHeightDp * 2f).toInt().coerceAtLeast(116)
                 if (hasStreakStrip) {
                     views.setImageViewBitmap(
                         R.id.wallet_chart,

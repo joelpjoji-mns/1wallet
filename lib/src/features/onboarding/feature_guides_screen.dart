@@ -166,7 +166,7 @@ class _GuidesHeroCard extends StatelessWidget {
             onPressed: onStartTour,
             child: AppButtonLabel(
               icon: Icons.play_arrow_rounded,
-              label: 'Start guide',
+              label: 'Start from the beginning',
             ),
           ),
         ],
@@ -477,10 +477,9 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen>
     return RouteScaffold(
       title: guide.title,
       scrollView: ListView(
-        // The step bar's 48dp tap targets supply the top spacing.
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
-          0,
+          AppSpacing.xs,
           AppSpacing.md,
           AppSpacing.xxl,
         ),
@@ -493,46 +492,35 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen>
                 children: [
                   for (var i = 0; i < guide.steps.length; i++) ...[
                     Expanded(
-                      child: Semantics(
-                        container: true,
-                        button: true,
-                        selected: i == _stepIndex,
-                        label: 'Step ${i + 1} of ${guide.steps.length}',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _goToStep(i),
-                          // 4dp bar centred in a 48dp tap target.
-                          child: SizedBox(
-                            height: kMinInteractiveDimension,
-                            child: Center(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadii.pill,
-                                ),
-                                child: SizedBox(
-                                  height: 4,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      ColoredBox(
-                                        color: scheme.outlineVariant.withValues(
-                                          alpha: 0.38,
-                                        ),
-                                      ),
-                                      FractionallySizedBox(
-                                        alignment: Alignment.centerLeft,
-                                        widthFactor: i < _stepIndex
-                                            ? 1.0
-                                            : i == _stepIndex
-                                            ? _progressController.value
-                                            : 0.0,
-                                        child: ColoredBox(
-                                          color: scheme.primary,
-                                        ),
-                                      ),
-                                    ],
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _goToStep(i),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: AppSpacing.xs,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            child: SizedBox(
+                              height: 4,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ColoredBox(
+                                    color: scheme.outlineVariant.withValues(
+                                      alpha: 0.38,
+                                    ),
                                   ),
-                                ),
+                                  FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: i < _stepIndex
+                                        ? 1.0
+                                        : i == _stepIndex
+                                        ? _progressController.value
+                                        : 0.0,
+                                    child: ColoredBox(color: scheme.primary),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -545,6 +533,7 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen>
               );
             },
           ),
+          const SizedBox(height: AppSpacing.xs),
 
           // Step meta line
           Row(
@@ -618,7 +607,7 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen>
             child: Row(
               children: [
                 IconButton.outlined(
-                  style: AppButtonStyles.compactIcon,
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'Previous step',
                   onPressed: canGoBack ? () => _goToStep(_stepIndex - 1) : null,
                   icon: const Icon(Icons.chevron_left_rounded),
@@ -644,7 +633,7 @@ class _FeatureGuideDetailScreenState extends State<FeatureGuideDetailScreen>
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 IconButton.outlined(
-                  style: AppButtonStyles.compactIcon,
+                  visualDensity: VisualDensity.compact,
                   tooltip: canGoNext ? 'Next step' : 'Restart guide',
                   onPressed: () => _goToStep(canGoNext ? _stepIndex + 1 : 0),
                   icon: Icon(

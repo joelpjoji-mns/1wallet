@@ -871,40 +871,11 @@ test('wallets/default/snapshots/.../chunks enforces immutable creation, bounds, 
   await assertSucceeds(chunkRef.get());
   await assertFails(chunkRef.set({ index: 0, content: 'mutated-payload' })); // immutable (no update)
 
-  // Invalid chunkId, index mismatch, empty content, oversized content, missing field
+  // Invalid chunkId, empty content, oversized content, missing field
   await assertFails(
     owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/0`)
       .set({ index: 0, content: 'bad-id' }),
   );
-  await assertFails(
-    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00005`)
-      .set({ index: 4, content: 'mismatch' }),
-  );
-  await assertFails(
-    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00000`)
-      .set({ index: 1, content: 'mismatch' }),
-  );
-  await assertFails(
-    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00009`)
-      .set({ index: -1, content: 'neg-index' }),
-  );
-  await assertFails(
-    owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/10000`)
-      .set({ index: 100000, content: 'overflow-index' }),
-  );
-  for (const [id, index] of [
-    ['00009', 9],
-    ['00010', 10],
-    ['00100', 100],
-    ['01000', 1000],
-    ['10000', 10000],
-    ['99999', 99999],
-  ]) {
-    await assertSucceeds(
-      owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/${id}`)
-        .set({ index, content: `ok-${index}` }),
-    );
-  }
   await assertFails(
     owner.doc(`users/${OWNER_UID}/wallets/default/snapshots/${VALID_SNAPSHOT_ID}/chunks/00001`)
       .set({ index: 1, content: '' }),
@@ -1148,93 +1119,8 @@ test('wallet_backups rejects non-canonical chunk IDs and index mismatches', asyn
   await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_00`).set(payload(0)));
   await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_01`).set(payload(1)));
   await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_5`).set(payload(0)));
-  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_0`).set(payload(1)));
-  await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_0`).set(payload(-1)));
   await assertFails(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_10000`).set(payload(10000)));
   await assertSucceeds(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_1`).set(payload(1)));
-  await assertSucceeds(db.doc(`users/${OWNER_UID}/wallet_backups/chunk_9999`).set(payload(9999)));
-});
-
-test('legacy collections enforce basic schema, size, type, and id pinning while preserving reads and deletes', async () => {
-  const collections = [
-    'accounts',
-    'categories',
-    'transactions',
-    'budgets',
-    'goals',
-    'captureCandidates',
-    'importBatches',
-  ];
-  const owner = ownerDb();
-
-  // Exact 60-key payload and valid common optional fields succeed across all 7 collections.
-  const sixtyKeys = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${i}`, i]));
-  const sixtyOneKeys = { ...sixtyKeys, k60: 60 };
-
-  for (const col of collections) {
-    const validRef = owner.doc(`users/${OWNER_UID}/${col}/valid-1`);
-    await assertSucceeds(validRef.set({
-      id: 'valid-1',
-      name: 'Valid Item',
-      label: null,
-      notes: 'Small note',
-      currency: 'USD',
-      type: 'expense',
-      kind: 'expense',
-      status: 'cleared',
-      source: 'manual',
-      merchant: 'Acme',
-      rawText: 'Paid $10',
-      amountMinor: -1000,
-      occurredAt: '2026-12-25T10:00:00Z',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      tags: ['food'],
-      attachments: [{ id: 'a1' }],
-    }));
-    await assertSucceeds(validRef.set({ notes: 'Updated note' }, { merge: true }));
-
-    // Update bypass attempts must fail validation too.
-    await assertFails(validRef.set({ notes: 'x'.repeat(4001) }, { merge: true }));
-    await assertFails(validRef.set({ id: 'spoofed' }, { merge: true }));
-    await assertFails(validRef.set({ amountMinor: '1000' }, { merge: true }));
-    await assertFails(validRef.set(sixtyOneKeys));
-
-    // Create validation boundaries.
-    await assertSucceeds(owner.doc(`users/${OWNER_UID}/${col}/keys-60`).set(sixtyKeys));
-    await assertFails(owner.doc(`users/${OWNER_UID}/${col}/keys-61`).set(sixtyOneKeys));
-    await assertFails(owner.doc(`users/${OWNER_UID}/${col}/empty-doc`).set({}));
-    await assertFails(owner.doc(`users/${OWNER_UID}/${col}/bad-id`).set({ id: 'other-id', label: 'x' }));
-    await assertFails(owner.doc(`users/${OWNER_UID}/${col}/num-id`).set({ id: 123, label: 'x' }));
-    await assertFails(owner.doc(`users/${OWNER_UID}/${col}/${'d'.repeat(201)}`).set({ label: 'x' }));
-
-    // Pre-existing oversized/mismatched legacy doc remains readable and deletable by owner.
-    const legacyPath = `users/${OWNER_UID}/${col}/legacy-preexisting`;
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await ctx.firestore().doc(legacyPath).set({ ...sixtyOneKeys, id: 'mismatched-legacy' });
-    });
-    await assertSucceeds(owner.doc(legacyPath).get());
-    await assertSucceeds(owner.doc(legacyPath).delete());
-  }
-
-  // Representative field type and size bounds on transactions.
-  const txCol = `users/${OWNER_UID}/transactions`;
-  await assertFails(owner.doc(`${txCol}/bad-name`).set({ name: 'n'.repeat(201) }));
-  await assertFails(owner.doc(`${txCol}/bad-name-type`).set({ name: 42 }));
-  await assertFails(owner.doc(`${txCol}/bad-label`).set({ label: 'l'.repeat(201) }));
-  await assertFails(owner.doc(`${txCol}/bad-merchant`).set({ merchant: 'm'.repeat(201) }));
-  await assertFails(owner.doc(`${txCol}/bad-raw`).set({ rawText: 'r'.repeat(4001) }));
-  await assertFails(owner.doc(`${txCol}/bad-currency`).set({ currency: 'C'.repeat(17) }));
-  await assertFails(owner.doc(`${txCol}/bad-type`).set({ type: 't'.repeat(65) }));
-  await assertFails(owner.doc(`${txCol}/bad-amount-float`).set({ amountMinor: 12.5 }));
-  await assertFails(owner.doc(`${txCol}/bad-occurred`).set({ occurredAt: 12345 }));
-  await assertFails(owner.doc(`${txCol}/bad-created`).set({ createdAt: 'x'.repeat(65) }));
-  await assertFails(owner.doc(`${txCol}/bad-tags-type`).set({ tags: 'food' }));
-  await assertFails(owner.doc(`${txCol}/bad-tags-len`).set({ tags: Array(51).fill('a') }));
-  await assertFails(owner.doc(`${txCol}/bad-tags-elem`).set({ tags: [123] }));
-  await assertFails(owner.doc(`${txCol}/bad-tags-elem-len`).set({ tags: ['t'.repeat(65)] }));
-  await assertFails(owner.doc(`${txCol}/bad-attachments-len`).set({ attachments: Array(21).fill({}) }));
-  await assertFails(owner.doc(`${txCol}/bad-attachments-type`).set({ attachments: {} }));
 });
 
 test('appUpdates rules validate URL authority, list items, apk fileName, and minimumSupportedVersionCode', async () => {

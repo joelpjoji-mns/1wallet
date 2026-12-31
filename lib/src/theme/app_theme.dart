@@ -5,7 +5,40 @@ import 'package:flutter/cupertino.dart';
 
 import '../design/tokens.dart';
 
-export '../design/tokens.dart' show AppThemeAccents, ThemeAccentOption;
+class ThemeAccentOption {
+  const ThemeAccentOption({required this.name, required this.color});
+
+  final String name;
+  final Color color;
+}
+
+abstract final class AppThemeAccents {
+  static const crimson = Color(0xFFFA233B); // Apple Music Red (Default)
+  static const sapphire = Color(0xFF007AFF); // iOS Blue
+  static const violet = Color(0xFF7C3AED); // Electric Violet
+  static const emerald = Color(0xFF10B981); // Emerald Green
+  static const orange = Color(0xFFFF6B00); // Sunset Orange
+  static const rose = Color(0xFFF43F5E); // Rose Pink
+  static const cyan = Color(0xFF06B6D4); // Ocean Cyan
+  static const indigo = Color(0xFF4F46E5); // Royal Indigo
+  static const amber = Color(0xFFF59E0B); // Amber Gold
+  static const magenta = Color(0xFFEC4899); // Bubblegum Magenta
+  static const slate = Color(0xFF64748B); // Nordic Slate
+
+  static const List<ThemeAccentOption> options = [
+    ThemeAccentOption(name: 'Crimson', color: crimson),
+    ThemeAccentOption(name: 'Sapphire', color: sapphire),
+    ThemeAccentOption(name: 'Violet', color: violet),
+    ThemeAccentOption(name: 'Emerald', color: emerald),
+    ThemeAccentOption(name: 'Orange', color: orange),
+    ThemeAccentOption(name: 'Rose', color: rose),
+    ThemeAccentOption(name: 'Cyan', color: cyan),
+    ThemeAccentOption(name: 'Indigo', color: indigo),
+    ThemeAccentOption(name: 'Amber', color: amber),
+    ThemeAccentOption(name: 'Magenta', color: magenta),
+    ThemeAccentOption(name: 'Slate', color: slate),
+  ];
+}
 
 abstract final class AppTheme {
   /// Accent-tinted glass pill shared by every secondary button, matching
@@ -65,53 +98,6 @@ abstract final class AppTheme {
             ),
       shape: const WidgetStatePropertyAll(StadiumBorder()),
     );
-  }
-
-  /// Share of [surfaceContrast] applied to the surface ramp; 1.0 contrast
-  /// moves 30% of the way from the background to the ramp token.
-  static const double surfaceContrastScale = 0.30;
-
-  /// Surface colour the real theme renders for [surfaceContrast], lerped from
-  /// the AMOLED/light background towards [amoledTarget]/[lightTarget]. The
-  /// settings previews call this so they never drift from the app.
-  static Color surfaceFor(
-    Brightness brightness,
-    double surfaceContrast, {
-    Color amoledTarget = AppColors.amoledSurfaceLow,
-    Color lightTarget = AppColors.lightSurfaceLow,
-  }) {
-    final t = surfaceContrast * surfaceContrastScale;
-    return brightness == Brightness.dark
-        ? Color.lerp(AppColors.amoledBackground, amoledTarget, t)!
-        : Color.lerp(
-            Colors.white,
-            lightTarget,
-            // The darkest light token would wash out cards; cap it.
-            lightTarget == AppColors.lightSurfaceHighest
-                ? t.clamp(0.0, 0.55)
-                : t,
-          )!;
-  }
-
-  /// Primary colour the real theme derives for these inputs, so previews can
-  /// show intensity above 100% exactly as the app will render it.
-  static Color primaryFor(
-    Brightness brightness, {
-    ColorScheme? systemColorScheme,
-    Color? customAccentColor,
-    bool useSystemColor = true,
-    double colorIntensity = 1.0,
-  }) {
-    final base =
-        useSystemColor &&
-            systemColorScheme != null &&
-            systemColorScheme.brightness == brightness
-        ? systemColorScheme.primary
-        : ColorScheme.fromSeed(
-            seedColor: customAccentColor ?? AppColors.primary,
-            brightness: brightness,
-          ).primary;
-    return adjustColorIntensity(base, colorIntensity, brightness: brightness);
   }
 
   static Color adjustColorIntensity(
@@ -294,43 +280,82 @@ abstract final class AppTheme {
       }
     }
 
-    final scaledContrast = surfaceContrast * surfaceContrastScale;
-    Color ramp(Color amoledTarget, Color darkTarget, Color lightTarget) =>
-        dark && !amoled
-        ? Color.lerp(baseScheme.surface, darkTarget, scaledContrast)!
-        : surfaceFor(
-            brightness,
-            surfaceContrast,
-            amoledTarget: amoledTarget,
-            lightTarget: lightTarget,
-          );
+    final scaledContrast = surfaceContrast * 0.30;
 
-    final effectiveSurfaceLow = ramp(
-      AppColors.amoledSurfaceLow,
-      baseScheme.surfaceContainerLow,
-      AppColors.lightSurfaceLow,
-    );
-    final effectiveSurface = ramp(
-      AppColors.amoledSurface,
-      baseScheme.surfaceContainer,
-      AppColors.lightSurface,
-    );
-    final effectiveSurfaceHigh = ramp(
-      AppColors.amoledSurfaceHigh,
-      baseScheme.surfaceContainerHigh,
-      AppColors.lightSurfaceHigh,
-    );
-    final effectiveSurfaceHighest = ramp(
-      AppColors.amoledSurfaceHighest,
-      baseScheme.surfaceContainerHighest,
-      AppColors.lightSurfaceHighest,
-    );
+    final effectiveSurfaceLow = amoled
+        ? Color.lerp(
+            AppColors.amoledBackground,
+            const Color(0xFF1E2026),
+            scaledContrast,
+          )!
+        : dark
+        ? Color.lerp(
+            baseScheme.surface,
+            baseScheme.surfaceContainerLow,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFFE8EDF3),
+            scaledContrast,
+          )!;
+    final effectiveSurface = amoled
+        ? Color.lerp(
+            AppColors.amoledBackground,
+            const Color(0xFF262832),
+            scaledContrast,
+          )!
+        : dark
+        ? Color.lerp(
+            baseScheme.surface,
+            baseScheme.surfaceContainer,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFFD1D9E4),
+            scaledContrast,
+          )!;
+    final effectiveSurfaceHigh = amoled
+        ? Color.lerp(
+            AppColors.amoledBackground,
+            const Color(0xFF30333E),
+            scaledContrast,
+          )!
+        : dark
+        ? Color.lerp(
+            baseScheme.surface,
+            baseScheme.surfaceContainerHigh,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFF9EB0C6),
+            scaledContrast,
+          )!;
+    final effectiveSurfaceHighest = amoled
+        ? Color.lerp(
+            AppColors.amoledBackground,
+            const Color(0xFF3C3F4D),
+            scaledContrast,
+          )!
+        : dark
+        ? Color.lerp(
+            baseScheme.surface,
+            baseScheme.surfaceContainerHighest,
+            scaledContrast,
+          )!
+        : Color.lerp(
+            const Color(0xFFFFFFFF),
+            const Color(0xFF94A3B8),
+            scaledContrast.clamp(0.0, 0.55),
+          )!;
 
     final scheme = baseScheme.copyWith(
       primaryContainer: dark
           ? Color.lerp(effectiveSurfaceHigh, baseScheme.primaryContainer, 0.65)
           : Color.lerp(
-              AppColors.lightOutlineVariant,
+              const Color(0xFFE2E8F0),
               baseScheme.primaryContainer,
               0.65,
             ),
@@ -339,24 +364,24 @@ abstract final class AppTheme {
           ? AppColors.amoledBackground
           : dark
           ? baseScheme.surface
-          : Colors.white,
+          : const Color(0xFFFFFFFF),
       surfaceContainerLowest: amoled
           ? AppColors.amoledBackground
           : dark
           ? baseScheme.surfaceContainerLowest
-          : Colors.white,
+          : const Color(0xFFFFFFFF),
       surfaceContainerLow: effectiveSurfaceLow,
       surfaceContainer: effectiveSurface,
       surfaceContainerHigh: effectiveSurfaceHigh,
       surfaceContainerHighest: effectiveSurfaceHighest,
-      onSurface: dark ? baseScheme.onSurface : AppColors.lightOnSurface,
+      onSurface: dark ? baseScheme.onSurface : const Color(0xFF0F172A),
       onSurfaceVariant: dark
           ? baseScheme.onSurfaceVariant
-          : AppColors.lightOnSurfaceVariant,
-      outline: dark ? baseScheme.outline : AppColors.lightOutline,
+          : const Color(0xFF475569),
+      outline: dark ? baseScheme.outline : const Color(0xFF94A3B8),
       outlineVariant: dark
           ? baseScheme.outlineVariant
-          : AppColors.lightOutlineVariant,
+          : const Color(0xFFE2E8F0),
     );
 
     // `ThemeData.fontFamily` only applies to the *default* text theme; an
@@ -392,9 +417,8 @@ abstract final class AppTheme {
                   ),
         );
 
-    final customBorderColor = (dark ? Colors.white : Colors.black).withValues(
-      alpha: (outlineOpacity * (dark ? 1.0 : 0.45)).clamp(0.0, 1.0),
-    );
+    final customBorderColor = (dark ? Colors.white : scheme.outlineVariant)
+        .withValues(alpha: outlineOpacity.clamp(0.0, 1.0));
     final customBorderSide = outlineThickness > 0
         ? BorderSide(color: customBorderColor, width: outlineThickness)
         : BorderSide.none;
@@ -587,7 +611,7 @@ abstract final class AppTheme {
         filled: true,
         fillColor: scheme.surfaceContainerLow,
         hintStyle: TextStyle(
-          color: dark ? AppColors.hintDark : AppColors.hintLight,
+          color: dark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
           fontWeight: FontWeight.w400,
         ),
         border: OutlineInputBorder(

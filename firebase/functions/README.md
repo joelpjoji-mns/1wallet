@@ -33,12 +33,6 @@ erased. Minimal job/tombstone metadata remains after financial data deletion.
 Define and disclose its operational retention policy before production rollout;
 do not enable an aggressive TTL that reopens writes or strands pending receipts.
 
-Completed jobs get `expireAt` 30 days after completion. No Firestore TTL policy is
-used (TTL needs Blaze): the Vercel-hosted mcp-host runs a daily Vercel Cron
-(`/api/purgeExpiredDeletionJobs`, authorised by `CRON_SECRET`) that deletes only
-`complete` jobs past `expireAt` whose Firebase Auth user is gone, so pending
-receipts are never stranded and the write tombstone never reopens for a live user.
-
 ## Local verification
 
 From the repository root, after installing locked dependencies:

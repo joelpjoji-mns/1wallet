@@ -27,8 +27,7 @@ class SmsCaptureScreen extends ConsumerStatefulWidget {
   ConsumerState<SmsCaptureScreen> createState() => _SmsCaptureScreenState();
 }
 
-class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
-    with WidgetsBindingObserver {
+class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen> {
   final _testController = TextEditingController();
   CaptureImportResult? _preview;
   String _scanTimeframe = '24h';
@@ -42,20 +41,11 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     if (_isAndroid) _refreshPermission();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _isAndroid && mounted) {
-      _refreshPermission();
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _testController.dispose();
     super.dispose();
   }
@@ -383,6 +373,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
                             ActionChip(
                               label: Text(word),
                               padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
                               onPressed: () {
                                 final nextTriggers = [
                                   ...prefs.smsTriggerWords,
@@ -919,7 +910,7 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
                                         ),
                                         const SizedBox(width: AppSpacing.xs),
                                         Expanded(
-                                          child: MaskedAmountText(
+                                          child: Text(
                                             dupType == 'transaction'
                                                 ? (matchedTx != null
                                                       ? 'View transaction: ${matchedTx.name ?? maskMoneyIfPrivate(state, formatMoney(matchedTx.amount, state.preferences.locale))}'

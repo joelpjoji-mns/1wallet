@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/app/one_wallet_app.dart';
-import 'package:one_wallet_flutter/src/widgets/bottom_island_nav.dart';
 
 import 'test_harness.dart';
 
@@ -44,15 +44,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final navBar = find.byType(BottomIslandNavBar);
-    expect(navBar, findsOneWidget);
-    expect(tester.widget<BottomIslandNavBar>(navBar).selectedIndex, 0);
-    expect(tester.widget<BottomIslandNavBar>(navBar).finish, isNotNull);
+    final tabBar = find.byType(GlassTabBar);
+    expect(tabBar, findsOneWidget);
+    expect(tester.widget<GlassTabBar>(tabBar).selectedIndex, 0);
+    final glass = tester.widget<GlassTabBar>(tabBar);
+    expect(glass.settings, isNotNull);
+    expect(glass.settings?.whitenStrength, 0);
 
     await tester.drag(find.byType(PageView), const Offset(-320, 0));
     await tester.pumpAndSettle();
 
-    expect(tester.widget<BottomIslandNavBar>(navBar).selectedIndex, 1);
+    expect(tester.widget<GlassTabBar>(tabBar).selectedIndex, 1);
   });
 
   testWidgets(
@@ -75,20 +77,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final navBar = find.byType(BottomIslandNavBar);
-      expect(tester.widget<BottomIslandNavBar>(navBar).selectedIndex, 0);
+      final tabBar = find.byType(GlassTabBar);
+      expect(tester.widget<GlassTabBar>(tabBar).selectedIndex, 0);
 
       // Switch to tab 1 (History)
       await tester.drag(find.byType(PageView), const Offset(-320, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<BottomIslandNavBar>(navBar).selectedIndex, 1);
+      expect(tester.widget<GlassTabBar>(tabBar).selectedIndex, 1);
 
       // Simulate system back button
       final handled = await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
       // Must not reset to home tab (tab 0)
-      expect(tester.widget<BottomIslandNavBar>(navBar).selectedIndex, 1);
+      expect(tester.widget<GlassTabBar>(tabBar).selectedIndex, 1);
       expect(handled, isFalse);
     },
   );

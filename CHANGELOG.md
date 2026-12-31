@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.92] - 2026-12-31
+
+### Changed
+- Restored the 1.0.88 application baseline while retaining safeguards for version-4 Android capture databases and cloud merge conflicts.
+- Removed the Vercel account-deletion endpoints and MCP URL fallback; account deletion requires separately configured Firebase Functions and is unavailable on the Spark plan without an alternative endpoint.
+
+### Fixed
+- Prevented future-rule conflict detection from calling an unavailable serialization method.
+
+---
+
 ## [1.0.91] - 2026-12-30
 
 ### Fixed

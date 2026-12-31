@@ -23,7 +23,6 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
   var _notificationAvailable = false;
   var _notificationGranted = false;
   var _batteryExempt = false;
-  var _cameraStatus = PermissionStatus.denied;
   var _requestingSms = false;
   var _requestingNotifications = false;
   var _requestingBattery = false;
@@ -75,9 +74,6 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
       final batteryExempt = _isAndroid
           ? await getAndroidBatteryOptimizationExempt()
           : false;
-      final cameraStatus = kIsWeb
-          ? PermissionStatus.granted
-          : await Permission.camera.status;
       if (!mounted) return;
       setState(() {
         _smsAvailable = available;
@@ -85,7 +81,6 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
         _notificationAvailable = notificationAvailable;
         _notificationGranted = notificationGranted;
         _batteryExempt = batteryExempt;
-        _cameraStatus = cameraStatus;
       });
     } catch (_) {
       if (!mounted) return;
@@ -131,17 +126,7 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
     if (_requestingBattery) return;
     setState(() => _requestingBattery = true);
     try {
-      final opened = await openAndroidBatteryOptimizationSettings();
-      if (!opened && mounted) {
-        await showAppConfirmDialog(
-          context,
-          title: 'Open Settings manually',
-          message: 'Go to Settings > Apps > 1Wallet > Battery and choose Unrestricted.',
-          confirmLabel: 'OK',
-          showCancel: false,
-          icon: Icons.settings_outlined,
-        );
-      }
+      await openAndroidBatteryOptimizationSettings();
       await _refresh();
     } finally {
       if (mounted) setState(() => _requestingBattery = false);
@@ -152,13 +137,11 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
     if (_requestingMedia) return;
     setState(() => _requestingMedia = true);
     try {
-      // Android 13+ removes READ_MEDIA_* in favor of the system Photo Picker;
-      // only request Camera (+ Photos on non-Android native platforms).
       await [
         Permission.camera,
-        if (!kIsWeb && !_isAndroid) Permission.photos,
+        Permission.photos,
+        Permission.storage,
       ].request();
-      await _refresh();
     } finally {
       if (mounted) setState(() => _requestingMedia = false);
     }
@@ -319,23 +302,15 @@ class _DevicePermissionsScreenState extends State<DevicePermissionsScreen>
             subtitle: 'Receipt capture requests camera/photos permission only when you use those flows.',
             child: Column(
               children: [
-                InfoRow(
+                const InfoRow(
                   icon: Icons.camera_alt_outlined,
                   label: 'Camera',
-                  value: switch (_cameraStatus) {
-                    PermissionStatus.granted ||
-                    PermissionStatus.limited => 'Granted',
-                    PermissionStatus.permanentlyDenied => 'Blocked in Settings',
-                    PermissionStatus.restricted => 'Restricted',
-                    _ => 'Not granted',
-                  },
+                  value: 'Requested on first use',
                 ),
-                InfoRow(
+                const InfoRow(
                   icon: Icons.photo_library_outlined,
                   label: 'Photos',
-                  value: _isAndroid
-                      ? 'System Photo Picker (no permission needed)'
-                      : 'Requested on first use',
+                  value: 'Requested on first use',
                 ),
                 const Gap(AppSpacing.xs),
                 AppActionGroup(

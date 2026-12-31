@@ -3,7 +3,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
-import '../../widgets/privacy_text.dart';
 
 /// History filter pill height: 30% shorter than the 48px standard.
 const double kHistoryFilterPillHeight = 34;
@@ -541,7 +540,6 @@ class MiniFlowStat extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Text(
             value,
-            semanticsLabel: maskedAmountSemanticsLabel(value),
             maxLines: 1,
             softWrap: false,
             style: Theme.of(context).textTheme.titleSmall

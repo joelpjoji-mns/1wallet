@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'automation_rules.dart';
-import 'category_taxonomy.dart';
 
 export 'automation_rules.dart';
 
@@ -27,18 +26,6 @@ class Money {
       currency: currency ?? this.currency,
     );
   }
-
-  @override
-  bool operator ==(Object other) =>
-      other is Money &&
-      other.amountMinor == amountMinor &&
-      other.currency == currency;
-
-  @override
-  int get hashCode => Object.hash(amountMinor, currency);
-
-  @override
-  String toString() => 'Money($amountMinor $currency)';
 }
 
 const kRnDefaultHomeWidgetOrder = <String>[
@@ -61,9 +48,6 @@ const kRnDefaultHomeWidgetOrder = <String>[
   'nextCardBill',
   'categorySpikes',
 ];
-
-/// Sentinel meaning "leave this field unchanged" in [FutureGenerationRule.copyWith].
-const Object _keep = Object();
 
 @immutable
 class FutureGenerationRule {
@@ -119,30 +103,29 @@ class FutureGenerationRule {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  /// Nullable fields default to [_keep]; pass `null` explicitly to clear them.
   FutureGenerationRule copyWith({
     String? id,
     String? name,
     bool? enabled,
-    Object? kind = _keep,
-    Object? postMode = _keep,
+    String? kind,
+    String? postMode,
     String? type,
     String? accountId,
-    Object? counterAccountId = _keep,
-    Object? categoryId = _keep,
+    String? counterAccountId,
+    String? categoryId,
     int? amountMinor,
     String? currency,
     String? frequency,
     int? interval,
-    Object? dayOfMonth = _keep,
-    Object? daysOfWeek = _keep,
+    int? dayOfMonth,
+    List<int>? daysOfWeek,
     DateTime? startsOn,
-    Object? endsOn = _keep,
-    Object? occurrences = _keep,
-    Object? skippedOccurrences = _keep,
-    Object? paymentMethod = _keep,
-    Object? notes = _keep,
-    Object? tags = _keep,
+    DateTime? endsOn,
+    int? occurrences,
+    List<String>? skippedOccurrences,
+    String? paymentMethod,
+    String? notes,
+    List<String>? tags,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -150,41 +133,25 @@ class FutureGenerationRule {
       id: id ?? this.id,
       name: name ?? this.name,
       enabled: enabled ?? this.enabled,
-      kind: identical(kind, _keep) ? this.kind : kind as String?,
-      postMode: identical(postMode, _keep)
-          ? this.postMode
-          : postMode as String?,
+      kind: kind ?? this.kind,
+      postMode: postMode ?? this.postMode,
       type: type ?? this.type,
       accountId: accountId ?? this.accountId,
-      counterAccountId: identical(counterAccountId, _keep)
-          ? this.counterAccountId
-          : counterAccountId as String?,
-      categoryId: identical(categoryId, _keep)
-          ? this.categoryId
-          : categoryId as String?,
+      counterAccountId: counterAccountId ?? this.counterAccountId,
+      categoryId: categoryId ?? this.categoryId,
       amountMinor: amountMinor ?? this.amountMinor,
       currency: currency ?? this.currency,
       frequency: frequency ?? this.frequency,
       interval: interval ?? this.interval,
-      dayOfMonth: identical(dayOfMonth, _keep)
-          ? this.dayOfMonth
-          : dayOfMonth as int?,
-      daysOfWeek: identical(daysOfWeek, _keep)
-          ? this.daysOfWeek
-          : daysOfWeek as List<int>?,
+      dayOfMonth: dayOfMonth ?? this.dayOfMonth,
+      daysOfWeek: daysOfWeek ?? this.daysOfWeek,
       startsOn: startsOn ?? this.startsOn,
-      endsOn: identical(endsOn, _keep) ? this.endsOn : endsOn as DateTime?,
-      occurrences: identical(occurrences, _keep)
-          ? this.occurrences
-          : occurrences as int?,
-      skippedOccurrences: identical(skippedOccurrences, _keep)
-          ? this.skippedOccurrences
-          : skippedOccurrences as List<String>?,
-      paymentMethod: identical(paymentMethod, _keep)
-          ? this.paymentMethod
-          : paymentMethod as String?,
-      notes: identical(notes, _keep) ? this.notes : notes as String?,
-      tags: identical(tags, _keep) ? this.tags : tags as List<String>?,
+      endsOn: endsOn ?? this.endsOn,
+      occurrences: occurrences ?? this.occurrences,
+      skippedOccurrences: skippedOccurrences ?? this.skippedOccurrences,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      notes: notes ?? this.notes,
+      tags: tags ?? this.tags,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -481,50 +448,6 @@ enum GlassComponentTarget {
   };
 }
 
-/// Allowed range for one persisted glass optic.
-///
-/// Optics are synced from the cloud, so decoded values are untrusted: they are
-/// clamped into the same bounds the optics sliders use, and non-finite values
-/// fall back, so they never reach `toInt()`, the glass renderer or `jsonEncode`.
-@immutable
-class GlassOpticRange {
-  const GlassOpticRange(this.min, this.max);
-
-  final double min;
-  final double max;
-
-  /// [value] clamped into range, or [fallback] when it is NaN or infinite.
-  double sanitize(double value, double fallback) =>
-      value.isFinite ? value.clamp(min, max).toDouble() : fallback;
-
-  /// [value] clamped into range; NaN or infinite values become [min].
-  double clamp(double value) => sanitize(value, min);
-
-  /// Tolerantly reads an untrusted JSON value (number or numeric string).
-  double parse(Object? raw, double fallback) {
-    final value = switch (raw) {
-      final num n => n.toDouble(),
-      final String s => double.tryParse(s.trim()),
-      _ => null,
-    };
-    return value == null ? fallback : sanitize(value, fallback);
-  }
-}
-
-/// Shared glass optic bounds: the optics sliders and the decoder both use these.
-abstract final class GlassOpticRanges {
-  static const blur = GlassOpticRange(0.0, 35.0);
-  static const backgroundOpacity = GlassOpticRange(0.0, 0.85);
-  // Matches the renderer: refraction above 2.0 has no further visual effect.
-  static const refractionLevel = GlassOpticRange(0.0, 2.0);
-  static const specularOpacity = GlassOpticRange(0.0, 1.0);
-
-  // Legacy flat fields without a slider; bounds match the root glass theme.
-  static const specularSaturation = GlassOpticRange(0.0, 2.0);
-  static const progressiveBlurStrength = GlassOpticRange(0.0, 4.0);
-  static const interactionStrength = GlassOpticRange(0.0, 1.0);
-}
-
 /// Optical properties configured for a specific glass component target.
 @immutable
 class GlassComponentOptics {
@@ -612,48 +535,21 @@ class GlassComponentOptics {
     required GlassComponentOptics fallback,
   }) {
     if (json == null) return fallback;
-    final rawFinish = json['finish'];
     return GlassComponentOptics(
       finish: AppGlassFinish.fromString(
-        rawFinish is String ? rawFinish : null,
+        json['finish'] as String?,
         fallback: fallback.finish,
       ),
-      blur: GlassOpticRanges.blur.parse(json['blur'], fallback.blur),
-      backgroundOpacity: GlassOpticRanges.backgroundOpacity.parse(
-        json['backgroundOpacity'],
-        fallback.backgroundOpacity,
-      ),
-      refractionLevel: GlassOpticRanges.refractionLevel.parse(
-        json['refractionLevel'],
-        fallback.refractionLevel,
-      ),
-      specularOpacity: GlassOpticRanges.specularOpacity.parse(
-        json['specularOpacity'],
-        fallback.specularOpacity,
-      ),
-    );
-  }
-
-  /// Copy with every optic finite and inside its [GlassOpticRanges] bound.
-  GlassComponentOptics clamped() {
-    final defaults = GlassComponentOptics.defaultFor(
-      GlassComponentTarget.general,
-    );
-    return GlassComponentOptics(
-      finish: finish,
-      blur: GlassOpticRanges.blur.sanitize(blur, defaults.blur),
-      backgroundOpacity: GlassOpticRanges.backgroundOpacity.sanitize(
-        backgroundOpacity,
-        defaults.backgroundOpacity,
-      ),
-      refractionLevel: GlassOpticRanges.refractionLevel.sanitize(
-        refractionLevel,
-        defaults.refractionLevel,
-      ),
-      specularOpacity: GlassOpticRanges.specularOpacity.sanitize(
-        specularOpacity,
-        defaults.specularOpacity,
-      ),
+      blur: (json['blur'] as num?)?.toDouble() ?? fallback.blur,
+      backgroundOpacity:
+          (json['backgroundOpacity'] as num?)?.toDouble() ??
+          fallback.backgroundOpacity,
+      refractionLevel:
+          (json['refractionLevel'] as num?)?.toDouble() ??
+          fallback.refractionLevel,
+      specularOpacity:
+          (json['specularOpacity'] as num?)?.toDouble() ??
+          fallback.specularOpacity,
     );
   }
 
@@ -793,21 +689,13 @@ class LedgerPreferences {
   final Map<String, String> homeWidgetFilters;
   final List<FutureGenerationRule>? futureGenerationRules;
   final AppGlassFinish glassFinish;
-
-  /// Internal calibration constant retained for persisted schema compatibility.
   final GlassIntensity glassIntensity;
   final double glassSpecularOpacity;
-
-  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassSpecularSaturation;
   final double glassRefractionLevel;
   final double glassBlurLevel;
-
-  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassProgressiveBlurStrength;
   final double glassBackgroundOpacity;
-
-  /// Internal calibration constant retained for persisted schema compatibility.
   final double glassInteractionStrength;
   final Map<String, GlassComponentOptics> glassComponentOptics;
   final bool notificationInboxEnabled;
@@ -1112,10 +1000,6 @@ class AccountLoanDetails {
     int? recurrenceLimit,
     bool? hideInterestInLedger,
     bool clearRepaymentSourceAccountId = false,
-    bool clearRecurrenceDaysOfWeek = false,
-    bool clearRecurrenceDaysOfMonth = false,
-    bool clearRecurrenceEndDate = false,
-    bool clearRecurrenceLimit = false,
   }) {
     return AccountLoanDetails(
       loanKind: loanKind ?? this.loanKind,
@@ -1129,18 +1013,11 @@ class AccountLoanDetails {
           : (repaymentSourceAccountId ?? this.repaymentSourceAccountId),
       recurrenceFrequency: recurrenceFrequency ?? this.recurrenceFrequency,
       recurrenceInterval: recurrenceInterval ?? this.recurrenceInterval,
-      recurrenceDaysOfWeek: clearRecurrenceDaysOfWeek
-          ? null
-          : (recurrenceDaysOfWeek ?? this.recurrenceDaysOfWeek),
-      recurrenceDaysOfMonth: clearRecurrenceDaysOfMonth
-          ? null
-          : (recurrenceDaysOfMonth ?? this.recurrenceDaysOfMonth),
-      recurrenceEndDate: clearRecurrenceEndDate
-          ? null
-          : (recurrenceEndDate ?? this.recurrenceEndDate),
-      recurrenceLimit: clearRecurrenceLimit
-          ? null
-          : (recurrenceLimit ?? this.recurrenceLimit),
+      recurrenceDaysOfWeek: recurrenceDaysOfWeek ?? this.recurrenceDaysOfWeek,
+      recurrenceDaysOfMonth:
+          recurrenceDaysOfMonth ?? this.recurrenceDaysOfMonth,
+      recurrenceEndDate: recurrenceEndDate ?? this.recurrenceEndDate,
+      recurrenceLimit: recurrenceLimit ?? this.recurrenceLimit,
       hideInterestInLedger: hideInterestInLedger ?? this.hideInterestInLedger,
     );
   }
@@ -1727,31 +1604,8 @@ class LedgerState {
   /// is safe to overwrite the current local ledger.
   /// This prevents empty or severely outdated backups from destroying local data
   /// just because their export timestamp happens to be newer.
-  static final Set<String> _defaultCategoryIds = lifeCategoryTaxonomy()
-      .map((c) => c.id)
-      .toSet();
-
-  static bool _hasAnyUserData(LedgerState ledger) {
-    if (ledger.accounts.isNotEmpty ||
-        ledger.transactions.isNotEmpty ||
-        ledger.captureCandidates.isNotEmpty ||
-        ledger.importBatches.isNotEmpty ||
-        ledger.exchangeRates.isNotEmpty ||
-        ledger.preferences.savedTags.isNotEmpty ||
-        ledger.preferences.automationRules.isNotEmpty ||
-        ledger.preferences.loanPriorityIds.isNotEmpty ||
-        ledger.preferences.merchantCategoryRules.isNotEmpty ||
-        (ledger.preferences.futureGenerationRules?.isNotEmpty ?? false)) {
-      return true;
-    }
-    return ledger.categories.any((c) => !_defaultCategoryIds.contains(c.id));
-  }
-
   static bool isIncomingLedgerSafer(LedgerState local, LedgerState incoming) {
-    // 1. Empty Backup Protection across every user-data collection
-    if (!_hasAnyUserData(incoming) && _hasAnyUserData(local)) {
-      return false;
-    }
+    // 1. Empty Backup Protection (transactions & accounts)
     if (incoming.transactions.isEmpty && local.transactions.isNotEmpty) {
       return false;
     }

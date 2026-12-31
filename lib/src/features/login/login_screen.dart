@@ -240,7 +240,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                                     'assets/images/google_logo.png',
                                                     height: 24,
                                                     width: 24,
-                                                    excludeFromSemantics: true,
                                                   ),
                                                 ),
                                               const SizedBox(

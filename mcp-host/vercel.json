@@ -1,7 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
-  "crons": [{ "path": "/api/purgeExpiredDeletionJobs", "schedule": "0 3 * * *" }],
   "headers": [
     {
       "source": "/(.*)",
@@ -18,8 +17,6 @@
     { "source": "/mcp/:subpath*", "destination": "/api/mcp?__path=:subpath*" },
     { "source": "/mcpTokens", "destination": "/api/mcpTokens" },
     { "source": "/mcpTokens/:subpath*", "destination": "/api/mcpTokens?__path=:subpath*" },
-    { "source": "/requestAccountDeletion", "destination": "/api/requestAccountDeletion" },
-    { "source": "/accountDeletionStatus", "destination": "/api/accountDeletionStatus" },
     { "source": "/health", "destination": "/api/health" }
   ]
 }

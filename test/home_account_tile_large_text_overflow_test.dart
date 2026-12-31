@@ -27,8 +27,6 @@ import 'test_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(ensureInterFontLoadedForTests);
-
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
@@ -126,8 +124,6 @@ void main() {
         ProviderScope(
           overrides: authenticatedSampleOverrides(ledger: _ledger()),
           child: MaterialApp(
-            // Real glyph metrics: the test font makes every word ~1em/char.
-            theme: ThemeData(fontFamily: 'Inter'),
             home: Scaffold(
               body: Center(
                 child: SizedBox(
@@ -158,100 +154,6 @@ void main() {
       expect(pill.right, lessThanOrEqualTo(card.right));
     }
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('metric tile amounts stay on one line at 320px and 2x text', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    const amount = '₹12,34,56,789.00';
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(2)),
-          child: child!,
-        ),
-        home: const Scaffold(
-          body: Row(
-            children: [
-              Expanded(
-                child: HomeMetricTile(
-                  label: 'Spent',
-                  value: amount,
-                  icon: Icons.south_west_rounded,
-                ),
-              ),
-              Expanded(
-                child: HomeMetricTile(
-                  label: 'Earned',
-                  value: amount,
-                  icon: Icons.north_east_rounded,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    for (final element in find.text(amount).evaluate()) {
-      final paragraph = element.renderObject! as RenderParagraph;
-      expect(paragraph.didExceedMaxLines, isFalse);
-      expect(paragraph.maxLines, 1);
-    }
-  });
-
-  testWidgets('card titles never break inside a word at 320px and 2x text', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: authenticatedSampleOverrides(ledger: _ledger()),
-        child: MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
-          ),
-          theme: ThemeData(fontFamily: 'Inter'),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: HomeWidgetCard(
-                title: 'All accounts',
-                icon: Icons.grid_view_rounded,
-                actionLabel: 'Select an account',
-                onAction: () {},
-                child: const SizedBox.shrink(),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    const title = 'All accounts';
-    final paragraph = tester.renderObject<RenderParagraph>(find.text(title));
-    expect(paragraph.didExceedMaxLines, isFalse);
-    var lastTop = paragraph
-        .getOffsetForCaret(const TextPosition(offset: 0), Rect.zero)
-        .dy;
-    for (var i = 1; i < title.length; i++) {
-      final top = paragraph
-          .getOffsetForCaret(TextPosition(offset: i), Rect.zero)
-          .dy;
-      if (top > lastTop) {
-        expect(title[i - 1], ' ', reason: 'title wrapped mid-word at $i');
-      }
-      lastTop = top;
-    }
   });
 
   testWidgets('balance currency breakdown remains visible at large text size', (
@@ -633,39 +535,6 @@ void main() {
       semantics.dispose();
     },
   );
-
-  testWidgets('single-currency cash tile shows its balance once', (
-    tester,
-  ) async {
-    final base = _ledger();
-    final state = base.copyWith(
-      preferences: base.preferences.copyWith(displayCurrency: 'INR'),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: authenticatedSampleOverrides(ledger: state),
-        child: MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: AccountGridHomeWidget(state: state, onTabSelected: (_) {}),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final tile = find
-        .ancestor(
-          of: _nameSemantics('Cash Purse'),
-          matching: find.byType(InkWell),
-        )
-        .first;
-    expect(
-      find.descendant(of: tile, matching: find.textContaining('2,500')),
-      findsOneWidget,
-    );
-  });
 }
 
 class _ExpectedNamePainter extends CustomPainter {

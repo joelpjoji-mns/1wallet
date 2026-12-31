@@ -51,17 +51,6 @@ export class PendingSaveGuard<T> {
     return pending;
   }
 
-  /**
-   * Re-queues a save that failed to persist, unless a newer edit was
-   * scheduled while it was in flight. A pending newer save is never
-   * overwritten by an older one. Returns whether the failed save was queued.
-   */
-  requeueIfIdle(uid: string, payload: T): boolean {
-    if (this.pending !== null) return false;
-    this.schedule(uid, payload);
-    return true;
-  }
-
   /** Drops any pending save without consuming it (e.g. on unmount). */
   clear(): void {
     this.pending = null;

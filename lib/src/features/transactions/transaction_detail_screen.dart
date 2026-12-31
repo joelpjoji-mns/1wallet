@@ -100,8 +100,7 @@ class _TransactionDetailScreenState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Premium Hero Section
-          _EditTapTarget(
-            hint: 'Edit amount',
+          GestureDetector(
             onTap: () =>
                 context.push('/add?transactionId=${transaction.id}&tab=0'),
             child: Container(
@@ -283,11 +282,11 @@ class _TransactionDetailScreenState
             title: 'Details',
             child: Column(
               children: [
-                _EditTapTarget(
-                  hint: 'Edit date',
+                GestureDetector(
                   onTap: () => context.push(
                     '/add?transactionId=${transaction.id}&tab=1',
                   ),
+                  behavior: HitTestBehavior.opaque,
                   child: InfoRow(
                     label: 'Date',
                     value: formatLedgerDate(
@@ -297,11 +296,11 @@ class _TransactionDetailScreenState
                     icon: Icons.calendar_month_outlined,
                   ),
                 ),
-                _EditTapTarget(
-                  hint: 'Edit time',
+                GestureDetector(
                   onTap: () => context.push(
                     '/add?transactionId=${transaction.id}&tab=1',
                   ),
+                  behavior: HitTestBehavior.opaque,
                   child: InfoRow(
                     label: 'Time',
                     value: DateFormat.jm(
@@ -331,11 +330,11 @@ class _TransactionDetailScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _EditTapTarget(
-                  hint: 'Edit notes',
+                GestureDetector(
                   onTap: () => context.push(
                     '/add?transactionId=${transaction.id}&tab=1',
                   ),
+                  behavior: HitTestBehavior.opaque,
                   child: Text(
                     transaction.notes ?? 'No notes added.',
                     style: Theme.of(context).textTheme.bodyLarge,
@@ -577,42 +576,5 @@ extension _FirstWhereOrNull<T> on Iterable<T> {
       if (test(value)) return value;
     }
     return null;
-  }
-}
-
-/// Tap-to-edit area announced as a button with an "Edit …" hint and a
-/// 48dp minimum height.
-class _EditTapTarget extends StatelessWidget {
-  const _EditTapTarget({
-    required this.hint,
-    required this.onTap,
-    required this.child,
-  });
-
-  final String hint;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      button: true,
-      hint: hint,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: kMinInteractiveDimension,
-          ),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            heightFactor: 1,
-            child: child,
-          ),
-        ),
-      ),
-    );
   }
 }

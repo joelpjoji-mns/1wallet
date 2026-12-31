@@ -337,8 +337,6 @@ jobs:
     name: "4 · Deploy · ${{ needs.preflight.outputs.track_label }}"
     needs: [preflight, build]
     runs-on: ubuntu-latest
-    # Required reviewers for this environment are configured in GitHub repo settings.
-    environment: production
     steps:
       - name: Download Signed AAB
         uses: actions/download-artifact@v8

@@ -141,7 +141,7 @@ void main() {
 
       final syncSrc = File('lib/src/cloud_sync/cloud_sync_controller.dart')
           .readAsStringSync();
-      expect(syncSrc, contains('isCloudSyncVersionStable('));
+      expect(syncSrc, contains('postRevision != cloudRevision'));
       expect(syncSrc, contains('64 * 1024 * 1024'));
     });
   });

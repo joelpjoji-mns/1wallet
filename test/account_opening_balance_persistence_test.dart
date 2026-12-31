@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
+import 'package:one_wallet_flutter/src/startup/startup_state.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
 
 import 'fixtures/sample_ledger.dart';
@@ -234,7 +235,12 @@ void main() {
       final seedState = sampleLedgerState();
       final repository = _DelayedSaveLedgerRepository(seedState);
       final container = ProviderContainer(
-        overrides: authenticatedSampleOverrides(repository: repository),
+        overrides: [
+          startupStateProvider.overrideWithValue(
+            const StartupState.ready(destination: StartupDestination.home),
+          ),
+          ledgerRepositoryProvider.overrideWithValue(repository),
+        ],
       );
       addTearDown(container.dispose);
       final router = container.read(appRouterProvider);

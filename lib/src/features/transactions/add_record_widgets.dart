@@ -44,7 +44,7 @@ class AddRecordTypeTabs extends StatelessWidget {
         ];
         final colors = [
           scheme.error,
-          scheme.positive,
+          scheme.tertiary,
           scheme.primary,
           scheme.primary,
         ];
@@ -117,7 +117,7 @@ class AddRecordTypeTabs extends StatelessWidget {
                   Icon(
                     Icons.arrow_downward_rounded,
                     size: 16,
-                    color: scheme.positive,
+                    color: scheme.tertiary,
                   ),
                   const SizedBox(width: AppSpacing.xxs),
                   Text(
@@ -127,7 +127,7 @@ class AddRecordTypeTabs extends StatelessWidget {
                           ? FontWeight.w700
                           : FontWeight.w600,
                       color: selectedIndex == 1
-                          ? scheme.positive
+                          ? scheme.tertiary
                           : scheme.onSurfaceVariant,
                     ),
                   ),
@@ -416,28 +416,17 @@ class AddRecordSelectorBox extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(AppSpacing.xs),
                 decoration: BoxDecoration(
-                  color: iconColor == null
-                      ? Theme.of(context).colorScheme.surfaceContainerHighest
-                      : AppContrast.tint(
-                          iconColor!,
-                          Theme.of(context).colorScheme.surface,
-                          0.18,
-                        ),
+                  color:
+                      iconColor?.withAlphaFactor(0.18) ??
+                      Theme.of(context).colorScheme.surfaceContainerHighest,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   icon,
                   size: 16,
-                  color: iconColor == null
-                      ? Theme.of(context).colorScheme.onSurfaceVariant
-                      : AppContrast.glyphOn(
-                          iconColor!,
-                          AppContrast.tint(
-                            iconColor!,
-                            Theme.of(context).colorScheme.surface,
-                            0.18,
-                          ),
-                        ),
+                  color:
+                      iconColor ??
+                      Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -466,7 +455,6 @@ class AddRecordSelectorBox extends StatelessWidget {
                     if (subtitle.isNotEmpty)
                       Text(
                         subtitle,
-                        semanticsLabel: maskedAmountSemanticsLabel(subtitle),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -585,12 +573,10 @@ addRecordCalculatorPadColors(BuildContext context, String type) {
   final scheme = Theme.of(context).colorScheme;
   return switch (type) {
     'income' => (
-      operatorBackground: scheme.positive.withValues(alpha: 0.16),
-      operatorForeground: scheme.positive,
-      equalsBackground: scheme.positive,
-      equalsForeground: scheme.brightness == Brightness.dark
-          ? AppColors.amoledBackground
-          : Colors.white,
+      operatorBackground: scheme.tertiaryContainer.withValues(alpha: 0.43),
+      operatorForeground: scheme.tertiary,
+      equalsBackground: scheme.tertiary,
+      equalsForeground: scheme.onTertiary,
     ),
     'transfer' => (
       operatorBackground: scheme.primaryContainer.withValues(alpha: 0.43),
@@ -628,23 +614,9 @@ class AddRecordCalcKey extends StatefulWidget {
 class _AddRecordCalcKeyState extends State<AddRecordCalcKey> {
   bool _pressed = false;
 
-  /// Spoken names for keys whose glyphs screen readers read poorly.
-  static const _spokenLabels = {
-    '⌫': 'Backspace',
-    'AC': 'Clear',
-    '+/-': 'Toggle sign',
-    '%': 'Percent',
-    '/': 'Divide',
-    'x': 'Multiply',
-    '-': 'Minus',
-    '+': 'Plus',
-    '=': 'Equals',
-    '.': 'Decimal point',
-  };
-
   @override
   Widget build(BuildContext context) {
-    final semanticLabel = _spokenLabels[widget.label] ?? widget.label;
+    final semanticLabel = widget.label == '⌫' ? 'Backspace' : widget.label;
     return Semantics(
       button: true,
       label: semanticLabel,

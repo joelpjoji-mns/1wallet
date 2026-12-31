@@ -376,7 +376,6 @@ class _MetaChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        semanticsLabel: maskedAmountSemanticsLabel(label),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: scheme.onSurfaceVariant,
           fontWeight: FontWeight.w800,

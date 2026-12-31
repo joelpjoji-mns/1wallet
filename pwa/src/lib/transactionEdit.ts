@@ -65,15 +65,6 @@ export function buildTransactionPatch({
     return { error: 'Source and destination accounts must be different.' };
   }
   const counterAccount = counterAccountId ? accountById.get(counterAccountId) : undefined;
-  // Same rule as Flutter `_upsertTransaction`: a counter-type record must name
-  // a destination, except legacy one-legged records that never had one.
-  if (
-    isCounterType &&
-    !counterAccount &&
-    (!existing || existing.type !== input.type || existing.counterAccountId)
-  ) {
-    return { error: 'Please select a destination account.' };
-  }
   const amountChanged =
     !existing ||
     existing.amount.amountMinor !== amountMinor ||

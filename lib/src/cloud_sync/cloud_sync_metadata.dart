@@ -80,77 +80,19 @@ class CloudSyncMetadata {
     };
   }
 
-  static CloudSyncMetadata fromJson(Map<String, dynamic> json) =>
-      _readJson(json, <String>[]);
-
-  /// Reads each field on its own so one corrupt value only drops that field,
-  /// never the device identity. Field names with the wrong type are added to
-  /// [droppedFields]; a missing or invalid `deviceId` is reported as
-  /// `deviceId` and replaced with a new one.
-  static CloudSyncMetadata _readJson(
-    Map<String, dynamic> json,
-    List<String> droppedFields,
-  ) {
-    T? read<T>(String key) {
-      final value = json[key];
-      if (value == null || value is T) return value as T?;
-      droppedFields.add(key);
-      return null;
-    }
-
-    var deviceId = read<String>('deviceId');
-    if (deviceId == null || deviceId.trim().isEmpty) {
-      if (!droppedFields.contains('deviceId')) droppedFields.add('deviceId');
-      deviceId = const Uuid().v4();
-    }
+  static CloudSyncMetadata fromJson(Map<String, dynamic> json) {
     return CloudSyncMetadata(
-      version: read<int>('version') ?? 1,
-      deviceId: deviceId,
-      userId: read<String>('userId'),
-      lastCloudRevision: read<int>('lastCloudRevision'),
-      lastObservedCloudUpdatedAt: read<String>('lastObservedCloudUpdatedAt'),
-      lastPushedAt: read<String>('lastPushedAt'),
-      lastPulledAt: read<String>('lastPulledAt'),
-      syncIntervalHours: read<int>('syncIntervalHours'),
+      version: json['version'] as int? ?? 1,
+      deviceId: json['deviceId'] as String? ?? const Uuid().v4(),
+      userId: json['userId'] as String?,
+      lastCloudRevision: json['lastCloudRevision'] as int?,
+      lastObservedCloudUpdatedAt: json['lastObservedCloudUpdatedAt'] as String?,
+      lastPushedAt: json['lastPushedAt'] as String?,
+      lastPulledAt: json['lastPulledAt'] as String?,
+      syncIntervalHours: json.containsKey('syncIntervalHours')
+          ? json['syncIntervalHours'] as int?
+          : null,
     );
-  }
-
-  static const _salvageStringKeys = [
-    'deviceId',
-    'userId',
-    'lastObservedCloudUpdatedAt',
-    'lastPushedAt',
-    'lastPulledAt',
-  ];
-  static const _salvageIntKeys = [
-    'version',
-    'lastCloudRevision',
-    'syncIntervalHours',
-  ];
-
-  /// Pulls complete `"key": value` pairs out of text that is no longer valid
-  /// JSON (for example a write cut short). A number must be followed by `,` or
-  /// `}` so a truncated revision is never mistaken for a smaller one.
-  static Map<String, dynamic> _salvageFields(String raw) {
-    final salvaged = <String, dynamic>{};
-    for (final key in _salvageStringKeys) {
-      final match = RegExp('"$key"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"')
-          .firstMatch(raw);
-      if (match == null) continue;
-      try {
-        salvaged[key] = jsonDecode('"${match.group(1)}"') as String;
-      } on FormatException catch (error) {
-        debugPrint(
-          'Could not salvage $key from corrupt cloud sync metadata: '
-          '${error.message}',
-        );
-      }
-    }
-    for (final key in _salvageIntKeys) {
-      final match = RegExp('"$key"\\s*:\\s*(-?\\d+)\\s*[,}]').firstMatch(raw);
-      if (match != null) salvaged[key] = int.parse(match.group(1)!);
-    }
-    return salvaged;
   }
 
   static Future<CloudSyncMetadata> load() async {
@@ -161,30 +103,14 @@ class CloudSyncMetadata {
       await initial.save();
       return initial;
     }
-    Map<String, dynamic>? json;
-    String? parseFailure;
     try {
-      final decoded = jsonDecode(jsonStr);
-      if (decoded is Map<String, dynamic>) {
-        json = decoded;
-      } else {
-        parseFailure = 'not a JSON object';
-      }
-    } on FormatException catch (error) {
-      parseFailure = 'invalid JSON (${error.message})';
+      final json = jsonDecode(jsonStr) as Map<String, dynamic>;
+      return fromJson(json);
+    } catch (e) {
+      final initial = CloudSyncMetadata(deviceId: const Uuid().v4());
+      await initial.save();
+      return initial;
     }
-    final droppedFields = <String>[];
-    final metadata = _readJson(json ?? _salvageFields(jsonStr), droppedFields);
-    if (parseFailure == null && droppedFields.isEmpty) return metadata;
-
-    final keptDeviceId = !droppedFields.contains('deviceId');
-    debugPrint(
-      'Cloud sync metadata was corrupt (${parseFailure ?? 'bad field types'}); '
-      '${keptDeviceId ? 'kept' : 'regenerated'} the device id'
-      '${droppedFields.isEmpty ? '' : ', dropped: ${droppedFields.join(', ')}'}.',
-    );
-    await metadata.save();
-    return metadata;
   }
 
   Future<void> save() async {

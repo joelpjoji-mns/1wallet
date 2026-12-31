@@ -9,21 +9,6 @@ import '../utils/date_range_utils.dart';
 
 enum NativeWidgetAvailability { ready, loading, signedOut, error, private }
 
-/// Formats an FX rate with [significantDigits] significant digits in plain
-/// decimal notation (never exponent) without trailing zeros.
-String formatWidgetRate(double rate, {int significantDigits = 6}) {
-  if (!rate.isFinite || rate == 0) return rate.toString();
-  final magnitude = (math.log(rate.abs()) / math.ln10).floor();
-  final decimals = (significantDigits - 1 - magnitude).clamp(0, 20);
-  var text = rate.toStringAsFixed(decimals);
-  if (text.contains('.')) {
-    text = text
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
-  }
-  return text;
-}
-
 /// Versioned, atomic native payload. Money is formatted by the ledger helpers,
 /// never recomputed by a launcher or inferred from a missing field.
 Map<String, Object?> buildNativeWidgetSnapshot(
@@ -178,27 +163,16 @@ Map<String, Object?> buildNativeWidgetSnapshot(
   String recordRoute(String id) => '/transaction/${Uri.encodeComponent(id)}';
 
   try {
-    int tryConvertedMinor(Money money) {
-      final result = tryConvertMoney(state, money, currency);
-      return result?.amountMinor ?? 0;
-    }
-
-    var missingFxCount = 0;
+    // Validate inputs before using selectors that intentionally retain the
+    // original currency when a rate is missing.
     for (final a in state.accounts) {
-      if (a.isDeleted || a.isArchived) continue;
-      if (tryConvertMoney(
-            state,
-            accountBalanceFromMap(balances, a),
-            currency,
-          ) ==
-          null) {
-        missingFxCount++;
-      }
+      converted(accountBalanceFromMap(balances, a));
+      if (a.creditLimit != null) converted(a.creditLimit!);
     }
-    // Keep non-FX-dependent widgets working even if one account lacks a rate;
-    // balance_trend uses `tryConvertedMinor` safely without throwing across all
-    // 15 widgets.
-    final _ = missingFxCount;
+    for (final t in records) {
+      converted(t.amount);
+      if (t.counterAmount != null) converted(t.counterAmount!);
+    }
     final balance = totalBalance(state);
     final worth = netWorth(state);
     final flow = flowForPeriod(
@@ -542,12 +516,10 @@ Map<String, Object?> buildNativeWidgetSnapshot(
                 (i == 0 && t.occurredAt.isAtSameMomentAs(now))),
       )) {
         if (accountById[t.accountId]?.countsInNetWorth == true) {
-          running -= tryConvertedMinor(
-            t.amount.copyWith(amountMinor: sourceDelta(t)),
-          );
+          running -= converted(t.amount.copyWith(amountMinor: sourceDelta(t)));
         }
         if (accountById[t.counterAccountId]?.countsInNetWorth == true) {
-          running -= tryConvertedMinor(
+          running -= converted(
             (t.counterAmount ?? t.amount).copyWith(
               amountMinor: counterDelta(t),
             ),
@@ -752,7 +724,7 @@ Map<String, Object?> buildNativeWidgetSnapshot(
         row(
           cur,
           rate != null && rate > 0 && rate.isFinite
-              ? formatWidgetRate(rate)
+              ? rate.toStringAsPrecision(6)
               : 'Unavailable',
           detail: '1 $currency',
           route: '/currencies',
@@ -949,9 +921,6 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     final tags = <String, int>{};
     final tagCounts = <String, int>{};
     for (final t in records) {
-      if (t.isExcludedFromReports || isHiddenInterest(state, t)) continue;
-      final acc = accountById[t.accountId];
-      if (acc == null || acc.isDeleted || !acc.includeInReports) continue;
       final isInc = incomeTypes.contains(t.type);
       final isExp = expenseTypes.contains(t.type);
       if (!isInc && !isExp) continue;

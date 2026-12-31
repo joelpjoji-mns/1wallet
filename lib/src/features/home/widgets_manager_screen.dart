@@ -263,6 +263,7 @@ class _LiveWidgetPreview extends ConsumerWidget {
               ),
               if (homeWidgetSupportsDateFilter(widgetId))
                 ActionChip(
+                  visualDensity: VisualDensity.compact,
                   avatar: const Icon(Icons.calendar_month_rounded, size: 16),
                   label: Text(homeWidgetDateLabel(datePreset)),
                   onPressed: () => _chooseDatePreset(context, ref, datePreset),

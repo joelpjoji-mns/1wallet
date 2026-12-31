@@ -17,9 +17,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// is migrated to the secure format automatically.
 abstract final class SecureKeyStore {
   static const _storage = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
   );
 
   static const _keyAlias = 'onewallet_aes_key_v1';
@@ -57,7 +55,6 @@ abstract final class SecureKeyStore {
     String? userId,
     String? purpose,
     String? context,
-    bool allowLegacyMigration = false,
   }) => _cryptoOperation(() async {
     if (stored.startsWith('v2:')) {
       final (alias, storedContext, nonce, data) = await compute(
@@ -81,19 +78,8 @@ abstract final class SecureKeyStore {
         storedContext,
       ));
     }
-    if (!allowLegacyMigration &&
-        (userId != null || purpose != null || context != null)) {
-      throw const FormatException(
-        'Refusing unauthenticated legacy ciphertext for a bound decrypt.',
-      );
-    }
     if (_isNewFormat(stored)) {
       return _decryptNew(stored);
-    }
-    if (!allowLegacyMigration) {
-      throw const FormatException(
-        'Refusing hardcoded legacy key decrypt without explicit migration opt-in.',
-      );
     }
     try {
       return await _decryptLegacy(stored);

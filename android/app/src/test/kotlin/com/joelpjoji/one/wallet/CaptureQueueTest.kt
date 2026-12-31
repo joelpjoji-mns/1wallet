@@ -1,6 +1,5 @@
 package com.joelpjoji.one.wallet
 
-import android.app.Notification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
@@ -24,6 +23,45 @@ class CaptureQueueTest {
         CaptureQueue.configure(context, "owner-a", """{"smsCaptureEnabled":true}""")
     }
     @After fun close() { CaptureQueue.closeForTesting() }
+
+    @Test fun versionFourQueueRemainsReadableAfterRollback() {
+        assertTrue(CaptureQueue.append(context, "sms", JSONObject("""{"body":"preserve"}"""), "owner-a"))
+        CaptureQueue.closeForTesting()
+        context.openOrCreateDatabase("capture_queue.db", Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE IF NOT EXISTS capture_notifications (notification_id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)")
+            db.version = 4
+        }
+        assertEquals("owner-a", CaptureQueue.owner(context))
+        assertEquals(1, CaptureQueue.pending(context, "sms", "owner-a").size)
+    }
+
+    @Test fun newQueueHasVersionFourNotificationTable() {
+        CaptureQueue.closeForTesting()
+        context.openOrCreateDatabase("capture_queue.db", Context.MODE_PRIVATE, null).use { db ->
+            assertEquals(4, db.version)
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='capture_notifications'", null).use {
+                assertTrue(it.moveToFirst())
+            }
+        }
+    }
+
+    @Test fun versionThreeQueueUpgradesWithoutLosingEntries() {
+        assertTrue(CaptureQueue.append(context, "sms", JSONObject("""{"body":"preserve"}"""), "owner-a"))
+        CaptureQueue.closeForTesting()
+        context.openOrCreateDatabase("capture_queue.db", Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("DROP TABLE capture_notifications")
+            db.version = 3
+        }
+        assertEquals("owner-a", CaptureQueue.owner(context))
+        assertEquals(1, CaptureQueue.pending(context, "sms", "owner-a").size)
+        CaptureQueue.closeForTesting()
+        context.openOrCreateDatabase("capture_queue.db", Context.MODE_PRIVATE, null).use { db ->
+            assertEquals(4, db.version)
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='capture_notifications'", null).use {
+                assertTrue(it.moveToFirst())
+            }
+        }
+    }
 
     @Test fun appendingDuringAcknowledgmentRetainsNewEntries() {
         assertTrue(CaptureQueue.append(context, "sms", JSONObject("""{"body":"first"}"""), "owner-a"))
@@ -128,10 +166,10 @@ class CaptureQueueTest {
         val candidateId = "cap_$entryId"
         val shown = CaptureNotificationHelper.showCaptureNotification(
             context = context,
-            kind = CaptureNotificationHelper.CaptureAlertKind.TRANSACTION,
+            title = "Transaction detected: USD 45.00",
+            text = "Account ••1234 · Tap to review and save.",
             amount = "USD 45.00",
             last4 = "1234",
-            privacyMode = false,
             owner = "owner-a",
             entryId = entryId,
             candidateId = candidateId,
@@ -140,10 +178,7 @@ class CaptureQueueTest {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val shadowNm = org.robolectric.Shadows.shadowOf(nm)
         assertEquals(1, shadowNm.allNotifications.size)
-        val posted = shadowNm.allNotifications.single()
-        assertEquals("Transaction detected: USD 45.00", posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
-        assertEquals("Account ••1234 · Tap to review and save.", posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
-        val actions = posted.actions
+        val actions = shadowNm.allNotifications.single().actions
         assertEquals(2, actions.size)
         assertEquals("Confirm", actions[0].title.toString())
         assertEquals("Dismiss", actions[1].title.toString())
@@ -232,28 +267,28 @@ class CaptureQueueTest {
     }
 
     @Test fun notificationIdsAndDismissIntentsAreUniquePerEntry() {
-        val first = CaptureQueue.notificationIdForEntry(context, "entry-alpha")
-        val second = CaptureQueue.notificationIdForEntry(context, "entry-beta")
+        val first = CaptureNotificationTracker.notificationIdForEntry("entry-alpha")
+        val second = CaptureNotificationTracker.notificationIdForEntry("entry-beta")
         assertNotEquals(first, second)
         assertTrue(first >= 4000)
         assertTrue(second >= 4000)
 
         CaptureNotificationHelper.showCaptureNotification(
             context = context,
-            kind = CaptureNotificationHelper.CaptureAlertKind.TRANSACTION,
+            title = "Detected \$10.00",
+            text = "Card ••1234",
             amount = "\$10.00",
             last4 = "1234",
-            privacyMode = false,
             owner = "owner-a",
             entryId = "entry-alpha",
             candidateId = "cap_entry-alpha",
         )
         CaptureNotificationHelper.showCaptureNotification(
             context = context,
-            kind = CaptureNotificationHelper.CaptureAlertKind.TRANSACTION,
+            title = "Detected \$10.00",
+            text = "Card ••1234",
             amount = "\$10.00",
             last4 = "1234",
-            privacyMode = false,
             owner = "owner-a",
             entryId = "entry-beta",
             candidateId = "cap_entry-beta",
@@ -265,119 +300,5 @@ class CaptureQueueTest {
             org.robolectric.Shadows.shadowOf(it.actions[1].actionIntent).savedIntent.data?.toString()
         }.toSet()
         assertEquals(2, dismissUris.size)
-    }
-
-    @Test fun captureAlertsHideAmountAndCardDigitsWhenAppLockOrPrivacyIsOn() {
-        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
-        data class Case(val name: String, val appLock: Boolean, val devicePrivacy: Boolean, val settingsPrivacy: Boolean)
-        val hidden = listOf(
-            Case("app lock", appLock = true, devicePrivacy = false, settingsPrivacy = false),
-            Case("device privacy", appLock = false, devicePrivacy = true, settingsPrivacy = false),
-            Case("capture settings privacy", appLock = false, devicePrivacy = false, settingsPrivacy = true),
-        )
-        var index = 0
-        for (case in hidden) {
-            for (kind in CaptureNotificationHelper.CaptureAlertKind.values()) {
-                prefs.edit()
-                    .putBoolean(CaptureNotificationHelper.DEVICE_APP_LOCK_PREF, case.appLock)
-                    .putBoolean(CaptureNotificationHelper.DEVICE_PRIVACY_PREF, case.devicePrivacy)
-                    .commit()
-                val entryId = "entry-hidden-${index++}"
-                assertTrue(CaptureNotificationHelper.showCaptureNotification(
-                    context, kind, "INR 4,321.00", "9876", case.settingsPrivacy,
-                    owner = "owner-a", entryId = entryId, candidateId = "cap_$entryId",
-                ))
-                val posted = shadowNm.getNotification(CaptureQueue.notificationIdForEntry(context, entryId))
-                val visible = listOf(
-                    Notification.EXTRA_TITLE, Notification.EXTRA_TEXT,
-                    Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT,
-                ).joinToString(" | ") { posted.extras.getCharSequence(it)?.toString() ?: "" } +
-                    " | " + (posted.tickerText ?: "")
-                assertFalse("${case.name} $kind leaked the amount: $visible", visible.contains("4,321"))
-                assertFalse("${case.name} $kind leaked card digits: $visible", visible.contains("9876"))
-                assertNull("${case.name} $kind exposed a public version", posted.publicVersion)
-                assertEquals(Notification.VISIBILITY_PRIVATE, posted.visibility)
-            }
-        }
-
-        prefs.edit()
-            .putBoolean(CaptureNotificationHelper.DEVICE_APP_LOCK_PREF, false)
-            .putBoolean(CaptureNotificationHelper.DEVICE_PRIVACY_PREF, false)
-            .commit()
-        assertTrue(CaptureNotificationHelper.showCaptureNotification(
-            context, CaptureNotificationHelper.CaptureAlertKind.BILL_STATEMENT, "INR 4,321.00", "9876", false,
-            owner = "owner-a", entryId = "entry-open", candidateId = "cap_entry-open",
-        ))
-        val open = shadowNm.getNotification(CaptureQueue.notificationIdForEntry(context, "entry-open"))
-        assertEquals("Statement notice: INR 4,321.00", open.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-        assertEquals("Card ••9876 · Tap to view upcoming statement.", open.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-
-        // Every capture alert must be worded by the helper, so no receiver can
-        // bypass the app lock / privacy check with its own title or text.
-        val kotlinDir = java.io.File("src/main/kotlin/com/joelpjoji/one/wallet")
-        assertTrue(kotlinDir.isDirectory)
-        val offenders = kotlinDir.walkTopDown()
-            .filter { it.extension == "kt" && it.name != "CaptureNotificationHelper.kt" }
-            .flatMap { file ->
-                file.readLines().mapIndexedNotNull { i, line ->
-                    if (line.contains("Transaction detected") || line.contains("Statement notice") ||
-                        line.contains("Bill statement detected") || line.contains("Card ••") || line.contains("Account ••")
-                    ) "${file.name}:${i + 1}: ${line.trim()}" else null
-                }
-            }.toList()
-        assertTrue("Capture alert text built outside CaptureNotificationHelper:\n${offenders.joinToString("\n")}", offenders.isEmpty())
-    }
-
-    // CAP-7: the bank SMS and app push for one payment can arrive minutes
-    // apart; the same amount on the same card stays one alert for 15 minutes,
-    // like the in-app review-queue dedupe.
-    @Test fun sameCardAlertsAreDedupedForFifteenMinutesEvenAcrossRestarts() {
-        CaptureNotificationTracker.resetForTesting(context)
-        var now = 1_700_000_000_000L
-        CaptureNotificationTracker.clock = { now }
-        try {
-            val sms = "Rs 500.00 debited from A/c XX1234 at Cafe"
-            val push = "You paid Rs 500.00 with card ending 1234"
-            assertTrue(CaptureNotificationTracker.shouldShowNotification(context, "Rs 500.00", sms, "1234"))
-
-            now += 4 * 60_000L
-            assertFalse("same card, 4 min", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", push, "1234"))
-            assertTrue("other card", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", push, "9999"))
-            assertTrue("no card after 2 min", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", "Rs 500.00 debited", null))
-            assertTrue("other amount", CaptureNotificationTracker.canShowNotification(context, "Rs 501.00", push, "1234"))
-            assertTrue("refund", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", "Rs 500.00 credited to A/c XX1234", "1234"))
-
-            now += 6 * 60_000L
-            CaptureNotificationTracker.dropMemoryForTesting()
-            assertFalse("same card, 10 min, after restart", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", push, "1234"))
-
-            now += 6 * 60_000L
-            assertTrue("16 min later", CaptureNotificationTracker.canShowNotification(context, "Rs 500.00", push, "1234"))
-        } finally {
-            CaptureNotificationTracker.clock = System::currentTimeMillis
-            CaptureNotificationTracker.resetForTesting(context)
-        }
-    }
-
-    // CAP-8: captures handled in the app clear their alert.
-    @Test fun cancelCaptureAlertsClearsOnlyTheHandledNativeCaptures() {
-        for (entryId in listOf("entry-handled", "entry-open")) {
-            assertTrue(CaptureNotificationHelper.showCaptureNotification(
-                context, CaptureNotificationHelper.CaptureAlertKind.TRANSACTION, "USD 12.00", "1234", false,
-                owner = "owner-a", entryId = entryId, candidateId = "cap_$entryId",
-            ))
-        }
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
-        assertEquals(2, shadowNm.allNotifications.size)
-
-        val cancelled = CaptureNotificationHelper.cancelCaptureAlerts(
-            context, listOf("cap_entry-handled", "cap-dart-only", "cap_"),
-        )
-        assertEquals(1, cancelled)
-        assertNull(shadowNm.getNotification(CaptureQueue.notificationIdForEntry(context, "entry-handled")))
-        assertNotNull(shadowNm.getNotification(CaptureQueue.notificationIdForEntry(context, "entry-open")))
     }
 }

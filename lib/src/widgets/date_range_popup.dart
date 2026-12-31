@@ -186,11 +186,10 @@ class _AppDateRangePopupState extends State<AppDateRangePopup> {
                     : _buildMonthGrid(theme, l10n),
               ),
               const SizedBox(height: AppSpacing.sm),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final textScale = MediaQuery.textScalerOf(context).scale(1);
-                  final buttons = <Widget>[
-                    OutlinedButton(
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
                       key: const ValueKey('date-range-clear'),
                       style: actionStyle,
                       onPressed: _start == null
@@ -199,43 +198,28 @@ class _AppDateRangePopupState extends State<AppDateRangePopup> {
                               _start = null;
                               _end = null;
                             }),
-                      child: const Text('Clear', maxLines: 1, softWrap: false),
+                      child: const Text('Clear'),
                     ),
-                    OutlinedButton(
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: OutlinedButton(
                       key: const ValueKey('date-range-cancel'),
                       style: actionStyle,
                       onPressed: () => Navigator.of(context).pop(),
-                      child: Text(
-                        l10n.cancelButtonLabel,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
+                      child: Text(l10n.cancelButtonLabel),
                     ),
-                    FilledButton(
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: FilledButton(
                       key: const ValueKey('date-range-apply'),
                       style: actionStyle,
                       onPressed: _start == null ? null : _apply,
-                      child: const Text('Apply', maxLines: 1, softWrap: false),
+                      child: const Text('Apply'),
                     ),
-                  ];
-                  if (constraints.maxWidth < 290 || textScale > 1.35) {
-                    return Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: buttons,
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: buttons[0]),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(child: buttons[1]),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(child: buttons[2]),
-                    ],
-                  );
-                },
+                  ),
+                ],
               ),
             ],
           ),

@@ -237,14 +237,18 @@ List<String> detectLedgerMergeConflicts({
   }
 
   final cloudFuture = {
-    for (final r in cloud.preferences.futureGenerationRules ?? const [])
+    for (final r
+        in cloud.preferences.futureGenerationRules ??
+            const <FutureGenerationRule>[])
       r.id: r,
   };
-  for (final localRule in local.preferences.futureGenerationRules ?? const []) {
+  for (final localRule
+      in local.preferences.futureGenerationRules ??
+          const <FutureGenerationRule>[]) {
     final remoteRule = cloudFuture[localRule.id];
     if (remoteRule != null &&
-        _canonicalJson(remoteRule.toJson()) !=
-            _canonicalJson(localRule.toJson())) {
+        _canonicalJson(futureGenerationRuleToJson(remoteRule)) !=
+            _canonicalJson(futureGenerationRuleToJson(localRule))) {
       conflicts.add('futureRule:${localRule.id}');
     }
   }

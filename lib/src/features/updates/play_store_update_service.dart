@@ -503,17 +503,10 @@ class PlayStoreUpdateService extends StateNotifier<PlayStoreUpdateState> {
 
     try {
       if (await canLaunchUrl(marketUri)) {
-        try {
-          final launched = await launchUrl(
-            marketUri,
-            mode: LaunchMode.externalApplication,
-          );
-          if (launched) return;
-        } catch (marketError) {
-          debugPrint('market:// launch failed, falling back: $marketError');
-        }
+        await launchUrl(marketUri, mode: LaunchMode.externalApplication);
+      } else {
+        await launchUrl(webUri, mode: LaunchMode.externalApplication);
       }
-      await launchUrl(webUri, mode: LaunchMode.externalApplication);
     } catch (error) {
       debugPrint('Could not open store listing: $error');
     }

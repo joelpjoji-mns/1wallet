@@ -54,8 +54,6 @@ final appModeStoreProvider = Provider<AppModeStore>((ref) {
   SharedPreferences? prefs;
   try {
     prefs = ref.watch(sharedPreferencesProvider);
-  } catch (_) {
-    // SharedPreferences override may be absent in isolated unit tests.
-  }
+  } catch (_) {}
   return AppModeStore(prefs);
 });

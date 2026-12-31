@@ -5,6 +5,7 @@ import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/calendar/calendar_forecast.dart';
+import 'package:one_wallet_flutter/src/imports/statement_parser.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 import 'package:one_wallet_flutter/src/utils/currency_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -101,13 +102,16 @@ void main() {
       },
     );
 
-    test('P0-04: minorUnitsForCurrency parity', () {
+    test('P0-04: minorUnitsForCurrency parity & statement_parser zero/three-decimal math', () {
       expect(minorUnitsForCurrency('JPY'), 0);
       expect(minorUnitsForCurrency('PYG'), 0);
       expect(minorUnitsForCurrency('VUV'), 0);
       expect(minorUnitsForCurrency('KWD'), 3);
       expect(minorUnitsForCurrency('BHD'), 3);
       expect(minorUnitsForCurrency('USD'), 2);
+      expect(parseAmountMinor('1,000', currency: 'JPY'), 1000);
+      expect(parseAmountMinor('1.250', currency: 'KWD'), 1250);
+      expect(parseAmountMinor('1.005', currency: 'USD'), 101);
 
       // Repo-wide check: mcp-host minorUnitsForCurrency matches Dart zero-decimal currencies.
       final mcpSnapshot = File('mcp-host/src/wallet-snapshot.ts')

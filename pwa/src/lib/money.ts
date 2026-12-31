@@ -63,32 +63,8 @@ export function majorToMinor(
   majorInput: string,
   currency: string,
 ): { amountMinor: number } | { error: string } {
-  let trimmed = majorInput.trim().replace(/\s+/g, '');
+  const trimmed = majorInput.trim().replace(/,/g, '');
   if (!trimmed) return { error: 'Please enter an amount.' };
-  const lastComma = trimmed.lastIndexOf(',');
-  const lastDot = trimmed.lastIndexOf('.');
-  if (lastComma !== -1 && lastDot !== -1) {
-    if (lastComma > lastDot) {
-      // European format: 1.234,56
-      trimmed = trimmed.replace(/\./g, '').replace(',', '.');
-    } else {
-      // US/UK format: 1,234.56
-      trimmed = trimmed.replace(/,/g, '');
-    }
-  } else if (lastComma !== -1) {
-    const parts = trimmed.split(',');
-    if (
-      parts.length === 2 &&
-      parts[1]!.length > 0 &&
-      parts[1]!.length <= 2
-    ) {
-      trimmed = `${parts[0]}.${parts[1]}`;
-    } else if (parts.length === 2 && parts[1]!.length === 3 && minorUnitsForCurrency(currency) === 3) {
-      trimmed = `${parts[0]}.${parts[1]}`;
-    } else {
-      trimmed = trimmed.replace(/,/g, '');
-    }
-  }
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
     return { error: 'Please enter a valid number.' };
   }
@@ -273,9 +249,7 @@ export function convertMinor(
   const rate = getExchangeRateValue(source, target, rates, baseCurrency);
   if (rate === null) return null;
   const sourceValue = amountMinor / 10 ** minorUnitsForCurrency(source);
-  const rawConverted = sourceValue * rate * 10 ** minorUnitsForCurrency(target);
-  const converted =
-    (rawConverted < 0 ? -1 : 1) * Math.round(Math.abs(rawConverted));
+  const converted = Math.round(sourceValue * rate * 10 ** minorUnitsForCurrency(target));
   return Number.isSafeInteger(converted) ? (Object.is(converted, -0) ? 0 : converted) : null;
 }
 
