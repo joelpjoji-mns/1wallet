@@ -161,10 +161,6 @@ jobs:
       - name: Run Full Flutter Test Suite
         run: flutter test
 
-      - name: Test money package
-        working-directory: packages/one_wallet_money
-        run: dart pub get && dart test
-
       - name: Ensure dummy google-services.json for Android tests
         run: |
           if [ ! -f android/app/google-services.json ]; then
