@@ -187,7 +187,13 @@ function latestPairRate(
   let best: ParsedRateRecord | null = null;
   for (const r of parsedRates) {
     if (r.base !== base || r.quote !== quote) continue;
-    if (!best || r.timestampMs > best.timestampMs) {
+    if (!best) {
+      best = r;
+      continue;
+    }
+    const rManual = r.provider == null;
+    const bestManual = best.provider == null;
+    if (rManual !== bestManual ? rManual : r.timestampMs > best.timestampMs) {
       best = r;
     }
   }
@@ -203,9 +209,11 @@ function directOrInverseRate(
   const direct = latestPairRate(parsedRates, source, target);
   const inverse = latestPairRate(parsedRates, target, source);
   if (direct && inverse) {
+    // A rate the user typed (no provider) always beats a fetched one, like Flutter.
+    const directManual = direct.provider == null;
+    const inverseManual = inverse.provider == null;
     const useInverse =
-      inverse.timestampMs > direct.timestampMs ||
-      (inverse.timestampMs === direct.timestampMs && inverse.provider == null && direct.provider != null);
+      directManual !== inverseManual ? inverseManual : inverse.timestampMs > direct.timestampMs;
     const chosen = useInverse ? 1 / inverse.rate : direct.rate;
     return Number.isFinite(chosen) && chosen > 0 ? chosen : null;
   }

@@ -134,3 +134,16 @@ test('money: formatting never throws and never drops the currency of unusual cod
   }
   assert.equal(formatMoney(null), '—');
 });
+test('a rate the user typed beats a newer fetched rate in either direction', () => {
+  const manual = { base: 'USD', quote: 'EUR', rate: 2, updatedAt: '2026-01-01T00:00:00Z' };
+  const fetchedInverse = {
+    base: 'EUR',
+    quote: 'USD',
+    rate: 0.9,
+    provider: 'frankfurter',
+    updatedAt: '2026-06-01T00:00:00Z',
+  };
+  const fetchedDirect = { ...fetchedInverse, base: 'USD', quote: 'EUR', rate: 1.1 };
+  assert.equal(convertMinor(10_000, 'USD', 'EUR', [manual, fetchedInverse]), 20_000);
+  assert.equal(convertMinor(10_000, 'USD', 'EUR', [manual, fetchedDirect]), 20_000);
+});
