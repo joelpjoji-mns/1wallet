@@ -95,7 +95,7 @@ function extractSection(body, heading) {
       inSection = headingPattern.test(line);
       continue;
     }
-    if (inSection && /^\s*[-*]\s+/.test(line) && isRealEntry(line)) {
+    if (inSection && /^\s*[-*]\s+/.test(line) && isRealEntry(cleanEntry(line))) {
       entries.push(cleanEntry(line));
     }
   }
@@ -123,6 +123,11 @@ const versionCode = readArg('--version-code', '0');
 const requireChangelog = readArg('--require-changelog', 'false') === 'true';
 const outputJson = readArg('--output', '.tmp-release-notes.json');
 const outputMarkdown = readArg('--markdown', '.tmp-release-notes.md');
+
+if (!/^\d+$/.test(String(versionCode).trim())) {
+  console.error(`--version-code must be a whole number, got "${versionCode}".`);
+  process.exit(1);
+}
 
 const features = valuesForArg('--feature');
 const fixes = valuesForArg('--fix');

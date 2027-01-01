@@ -13,8 +13,6 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { knownIssue } from '../firebase/functions/test/support/known-issue.mjs';
-
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROVIDER = 'lib/src/features/updates/app_update_provider.dart';
 const PLAY_NOTES = 'distribution/whatsnew/whatsnew-en-US';
@@ -101,34 +99,34 @@ test('a malformed pubspec version stops the Play notes before anything is writte
   }
 });
 
-knownIssue(
-  'shortening a long Play note never cuts an emoji in half',
-  'generate-play-store-release-notes.mjs buildPlayStoreWhatsNew slices UTF-16 units, so the upload contains U+FFFD',
-  (t) => {
-    const { run, read } = playProject(t, `newFeatures: ['One']`);
-    const { status } = run([], { RELEASE_NOTES: `${'a'.repeat(494)}${'😀'.repeat(10)}` });
+test('shortening a long Play note never cuts an emoji in half', (t) => {
+  const { run, read } = playProject(t, `newFeatures: ['One']`);
+  for (const emoji of ['😀', '👨‍👩‍👧', '🇮🇳']) {
+    const { status } = run([], { RELEASE_NOTES: `${'a'.repeat(494)}${emoji.repeat(10)}` });
     assert.equal(status, 0);
-    assert.doesNotMatch(read(PLAY_NOTES), /\uFFFD/);
-  },
-);
+    const text = read(PLAY_NOTES);
+    assert.doesNotMatch(text, /\uFFFD/, emoji);
+    assert.ok(text.length <= 500);
+    assert.equal(text, `- ${'a'.repeat(494)}...`, emoji);
+  }
+});
 
-knownIssue(
-  'an apostrophe in a Dart comment does not change the Play notes',
-  "generate-play-store-release-notes.mjs reads // Don't as an opening quote, drops the list and publishes an older release's notes",
-  (t) => {
+test('an apostrophe in a Dart comment does not change the Play notes', (t) => {
+  for (const comment of ["// Don't mention the beta", "/* Don't (mention) the beta */"]) {
     const { run, read } = playProject(
       t,
       `
+    // It's the release (after the beta)
     newFeatures: [
-      // Don't mention the beta
+      ${comment}
       'One',
     ],
-    bugFixes: ['Two']`,
+    bugFixes: ['Two'] /* isn't final */`,
     );
     assert.equal(run().status, 0);
-    assert.equal(read(PLAY_NOTES), '- One\n- Two');
-  },
-);
+    assert.equal(read(PLAY_NOTES), '- One\n- Two', comment);
+  }
+});
 
 function values(text) {
   return Object.fromEntries(text.trim().split('\n').map((line) => line.split(/=(.*)/s).slice(0, 2)));
@@ -174,15 +172,16 @@ test('mobile release info fails on a malformed pubspec without writing outputs',
   }
 });
 
-knownIssue(
-  'mobile release info refuses a run number that is not a number',
-  'mobile-release-info.mjs exits 0 with versionName=NaN.NaN.NaN and versionCode=NaN',
-  (t) => {
-    const { run } = project(t, 'mobile-release-info.mjs', { 'pubspec.yaml': VERSION });
-    const { status, stdout } = run(['--run-number', 'abc']);
-    assert.ok(status !== 0 || !stdout.includes('NaN'), stdout);
-  },
-);
+test('mobile release info refuses a run number that is not a number', (t) => {
+  const { run, written } = project(t, 'mobile-release-info.mjs', { 'pubspec.yaml': VERSION });
+  for (const args of [['--run-number', 'abc'], ['--run-number', '12x'], ['--start-run', 'abc']]) {
+    const { status, stdout, stderr } = run([...args, '--output', 'out.txt']);
+    assert.equal(status, 1, args.join(' '));
+    assert.match(stderr, /must be a whole number/);
+    assert.doesNotMatch(stdout, /NaN/);
+  }
+  assert.deepEqual(written(), []);
+});
 
 test('mobile release notes sort, clean and deduplicate entries from every source', (t) => {
   const { run, read, written } = project(t, 'mobile-release-notes.mjs', {
@@ -226,26 +225,26 @@ test('mobile release notes fail when a changelog is required and only placeholde
   assert.deepEqual(written(), []);
 });
 
-knownIssue(
-  'mobile release notes ignore placeholder bullets in the pull request body',
-  'mobile-release-notes.mjs extractSection tests the line with its dash, so "- TODO" is published and satisfies --require-changelog',
-  (t) => {
-    const { run } = project(t, 'mobile-release-notes.mjs', {
-      'pr.json': JSON.stringify([{ body: '### New Features\n- TODO\n### Notes\n- n/a' }]),
-    });
-    assert.equal(run(['--pr-json', 'pr.json', '--require-changelog', 'true']).status, 1);
-  },
-);
+test('mobile release notes ignore placeholder bullets in the pull request body', (t) => {
+  const { run, read } = project(t, 'mobile-release-notes.mjs', {
+    'pr.json': JSON.stringify([{ body: '### New Features\n- TODO\n### Notes\n- n/a' }]),
+    'mixed.json': JSON.stringify([{ body: '### New Features\n- TODO\n- Real feature\n### Bug Fixes\n* none' }]),
+  });
+  assert.equal(run(['--pr-json', 'pr.json', '--require-changelog', 'true']).status, 1);
+  assert.equal(run(['--pr-json', 'mixed.json', '--require-changelog', 'true']).status, 0);
+  assert.deepEqual(JSON.parse(read('.tmp-release-notes.json')).newFeatures, ['Real feature']);
+  assert.doesNotMatch(read('.tmp-release-notes.md'), /TODO|none/);
+});
 
-knownIssue(
-  'mobile release notes refuse a version code that is not a number',
-  'mobile-release-notes.mjs exits 0 and writes "versionCode": null',
-  (t) => {
-    const { run, read } = project(t, 'mobile-release-notes.mjs');
-    const { status } = run(['--feature', 'One', '--version-code', 'abc']);
-    assert.ok(status !== 0 || JSON.parse(read('.tmp-release-notes.json')).versionCode !== null);
-  },
-);
+test('mobile release notes refuse a version code that is not a number', (t) => {
+  const { run, written } = project(t, 'mobile-release-notes.mjs');
+  for (const code of ['abc', '12abc', '']) {
+    const { status, stderr } = run(['--feature', 'One', '--version-code', code]);
+    assert.equal(status, 1, code);
+    assert.match(stderr, /--version-code must be a whole number/, code);
+  }
+  assert.deepEqual(written(), []);
+});
 
 const template = readFileSync(join(repo, '.github', 'pull_request_template.md'), 'utf8');
 
