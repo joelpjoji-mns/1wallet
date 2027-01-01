@@ -197,7 +197,6 @@
     {
       "name": "a foreign payment without a stored rate uses the rate recorded on the transaction",
       "why": "10 AED was booked as 2.72 USD, so the dollar account falls by 2.72. Skipping it would overstate the balance.",
-      "knownIssues": { "pwa": "PWA getExchangeRateValue has no recorded-rate fallback, so the payment is ignored and the balance shows 272 minor units too much." },
       "snapshot": {
         "userId": "fixture-owner",
         "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
@@ -215,7 +214,6 @@
     {
       "name": "the recorded-rate fallback uses the latest instant, not the latest date text",
       "why": "23:00Z on 1 January is later than 01:00+05:00 on 2 January (20:00Z). 1 AED = 0.25 USD from the later row, so 20 AED + 4 AED = 6 USD.",
-      "knownIssues": { "pwa": "PWA getExchangeRateValue has no recorded-rate fallback." },
       "snapshot": {
         "userId": "fixture-owner",
         "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },

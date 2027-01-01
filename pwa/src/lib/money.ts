@@ -1,4 +1,4 @@
-import type { ExchangeRateRecord, Money } from './ledgerTypes.ts';
+import type { ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
 
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'JPY',
@@ -217,15 +217,80 @@ function directOrInverseRate(
   return null;
 }
 
+/** The parts of a transaction that record the rate it was booked at. */
+export type RecordedRateSource = Pick<TransactionRecord, 'status' | 'occurredAt' | 'amount' | 'baseAmount'> &
+  Partial<Pick<TransactionRecord, 'originalAmount' | 'counterAmount'>>;
+
+/** Rates recorded on a wallet's transactions; see {@link recordedRates}. */
+export interface RecordedRates {
+  rate(from: string, to: string): number | null;
+}
+
+const UNPOSTED_STATUSES = new Set(['scheduled', 'paused', 'finished']);
+
+function rateFromMoneyPair(left: Money, right: Money, from: string, to: string): number | null {
+  if (left.amountMinor === 0 || right.amountMinor === 0) return null;
+  const leftCurrency = left.currency.trim().toUpperCase();
+  const rightCurrency = right.currency.trim().toUpperCase();
+  const leftValue = Math.abs(left.amountMinor) / 10 ** minorUnitsForCurrency(leftCurrency);
+  const rightValue = Math.abs(right.amountMinor) / 10 ** minorUnitsForCurrency(rightCurrency);
+  if (leftCurrency === from && rightCurrency === to) return rightValue / leftValue;
+  if (leftCurrency === to && rightCurrency === from) return leftValue / rightValue;
+  return null;
+}
+
+/**
+ * Flutter `_inferredRateBetween`: when no exchange rate is stored, a pair
+ * converts at the rate recorded on the latest posted transaction that holds
+ * both currencies. Build once per wallet version and pass it to
+ * {@link convertMinor}; lookups are memoized.
+ */
+export function recordedRates(transactions: readonly RecordedRateSource[]): RecordedRates {
+  let newestFirst: RecordedRateSource[] | null = null;
+  const memo = new Map<string, number | null>();
+  return {
+    rate(from, to) {
+      const source = from.trim().toUpperCase();
+      const target = to.trim().toUpperCase();
+      const key = `${source}|${target}`;
+      if (memo.has(key)) return memo.get(key)!;
+      newestFirst ??= transactions
+        .filter((t) => !UNPOSTED_STATUSES.has(t.status))
+        .map((t) => {
+          const at = Date.parse(t.occurredAt);
+          return { t, at: Number.isNaN(at) ? -Infinity : at };
+        })
+        .sort((a, b) => (b.at === a.at ? 0 : b.at - a.at))
+        .map(({ t }) => t);
+      let found: number | null = null;
+      for (const t of newestFirst) {
+        const rate =
+          rateFromMoneyPair(t.amount, t.baseAmount, source, target) ??
+          (t.originalAmount ? rateFromMoneyPair(t.originalAmount, t.amount, source, target) : null) ??
+          (t.originalAmount ? rateFromMoneyPair(t.originalAmount, t.baseAmount, source, target) : null) ??
+          (t.counterAmount ? rateFromMoneyPair(t.amount, t.counterAmount, source, target) : null);
+        if (rate !== null && Number.isFinite(rate) && rate > 0) {
+          found = rate;
+          break;
+        }
+      }
+      memo.set(key, found);
+      return found;
+    },
+  };
+}
+
 /**
  * Resolves the latest usable exchange rate from `from` to `to`, checking
- * direct, inverse, and optional triangulation through `baseCurrency`.
+ * direct, inverse, and optional triangulation through `baseCurrency`, then
+ * (like Flutter `rateBetween`) the rates recorded on transactions.
  */
 export function getExchangeRateValue(
   from: string,
   to: string,
   rates: ExchangeRateRecord[],
   baseCurrency?: string,
+  recorded?: RecordedRates,
 ): number | null {
   const source = from.trim().toUpperCase();
   const target = to.trim().toUpperCase();
@@ -241,24 +306,26 @@ export function getExchangeRateValue(
   const direct = directOrInverseRate(parsedRates, source, target);
   if (direct !== null) return direct;
 
+  const leg = (a: string, b: string) => directOrInverseRate(parsedRates, a, b) ?? recorded?.rate(a, b) ?? null;
   const pivot = baseCurrency?.trim().toUpperCase();
   if (pivot && pivot !== source && pivot !== target) {
-    const r1 = directOrInverseRate(parsedRates, source, pivot);
-    const r2 = directOrInverseRate(parsedRates, pivot, target);
+    const r1 = leg(source, pivot);
+    const r2 = leg(pivot, target);
     if (r1 !== null && r2 !== null) {
       const combined = r1 * r2;
       if (Number.isFinite(combined) && combined > 0) return combined;
     }
   }
-  return null;
+  return recorded?.rate(source, target) ?? null;
 }
 
 /**
  * Converts `amountMinor` in `from` currency into `to` currency using the
  * latest matching rate in `rates` (real synced exchange-rate records — no
- * invented figures). Scales through major units so 0/2/3-decimal pairs
- * convert accurately. Returns `null` when no usable rate exists so callers
- * can fall back to grouping by currency instead of fabricating a total.
+ * invented figures), then the rates in `recorded`. Scales through major units
+ * so 0/2/3-decimal pairs convert accurately. Returns `null` when no usable
+ * rate exists so callers can fall back to grouping by currency instead of
+ * fabricating a total.
  */
 export function convertMinor(
   amountMinor: number,
@@ -266,11 +333,12 @@ export function convertMinor(
   to: string,
   rates: ExchangeRateRecord[],
   baseCurrency?: string,
+  recorded?: RecordedRates,
 ): number | null {
   const source = from.trim().toUpperCase();
   const target = to.trim().toUpperCase();
   if (source === target) return amountMinor;
-  const rate = getExchangeRateValue(source, target, rates, baseCurrency);
+  const rate = getExchangeRateValue(source, target, rates, baseCurrency, recorded);
   if (rate === null) return null;
   const sourceValue = amountMinor / 10 ** minorUnitsForCurrency(source);
   const rawConverted = sourceValue * rate * 10 ** minorUnitsForCurrency(target);

@@ -3,7 +3,7 @@
 // no fabricated numbers.
 
 import type { Account, Category, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
-import { convertMinor, formatMoney } from './money.ts';
+import { convertMinor, formatMoney, recordedRates, type RecordedRates } from './money.ts';
 
 export { formatMoney };
 
@@ -265,21 +265,27 @@ export function unconvertedCashPockets(
   if (account.type !== 'cash') return [];
   const target = account.currency.toUpperCase();
   const pockets = cashCurrencyBalancesForAccount(account, transactions);
+  const recorded = recordedRates(transactions);
   return pockets.filter(
     (p) =>
       p.currency.toUpperCase() !== target &&
       p.amountMinor !== 0 &&
-      convertMinor(p.amountMinor, p.currency, target, exchangeRates, baseCurrency) === null,
+      convertMinor(p.amountMinor, p.currency, target, exchangeRates, baseCurrency, recorded) === null,
   );
 }
 
-/** Current balance for every account, in the account's own currency. */
+/**
+ * Current balance for every account, in the account's own currency. Like
+ * Flutter, a foreign amount without a stored rate converts at the rate
+ * recorded on the wallet's transactions instead of being left out.
+ */
 export function accountBalanceMap(
   accounts: Account[],
   transactions: TransactionRecord[],
   exchangeRates: ExchangeRateRecord[] = [],
   baseCurrency?: string,
 ): Map<string, Money> {
+  const recorded = recordedRates(transactions);
   const balances = new Map<string, Money>();
   for (const account of accounts) {
     balances.set(account.id, {
@@ -299,7 +305,7 @@ export function accountBalanceMap(
       const converted =
         srcCurr === targetCurr
           ? rawDelta
-          : convertMinor(rawDelta, srcCurr, targetCurr, exchangeRates, baseCurrency);
+          : convertMinor(rawDelta, srcCurr, targetCurr, exchangeRates, baseCurrency, recorded);
       if (converted !== null) {
         balances.set(t.accountId, { ...source, amountMinor: source.amountMinor + converted });
       }
@@ -314,7 +320,7 @@ export function accountBalanceMap(
         const converted =
           dstCurr === targetCurr
             ? rawCounterDelta
-            : convertMinor(rawCounterDelta, dstCurr, targetCurr, exchangeRates, baseCurrency);
+            : convertMinor(rawCounterDelta, dstCurr, targetCurr, exchangeRates, baseCurrency, recorded);
         if (converted !== null) {
           balances.set(t.counterAccountId, {
             ...counter,
@@ -336,6 +342,7 @@ export function accountBalanceMap(
           account.currency,
           exchangeRates,
           baseCurrency,
+          recorded,
         );
         if (converted !== null) {
           totalConvertedMinor += converted;
@@ -362,9 +369,10 @@ export function accountBalance(
 }
 
 /**
- * Converts `money` into `targetCurrency` using synced FX rates (falling back to
- * the transaction's stored `baseAmount` if it matches `targetCurrency`). Never
- * invents a rate or mixes raw minor units across currencies.
+ * Converts `money` into `targetCurrency` using synced FX rates, then the
+ * transaction's stored `baseAmount` if it matches `targetCurrency`, then the
+ * rates recorded on the wallet's transactions. Never invents a rate or mixes
+ * raw minor units across currencies.
  */
 export function convertForDisplayWithFallback(
   money: Money,
@@ -372,6 +380,7 @@ export function convertForDisplayWithFallback(
   exchangeRates: ExchangeRateRecord[],
   baseCurrency?: string,
   txBaseAmount?: Money | null,
+  recorded?: RecordedRates,
 ): number | null {
   const target = targetCurrency.trim().toUpperCase();
   const source = money.currency.trim().toUpperCase();
@@ -381,7 +390,7 @@ export function convertForDisplayWithFallback(
   if (txBaseAmount && txBaseAmount.currency.trim().toUpperCase() === target) {
     return txBaseAmount.amountMinor;
   }
-  return null;
+  return recorded ? convertMinor(money.amountMinor, source, target, exchangeRates, baseCurrency, recorded) : null;
 }
 
 export function transactionsForAccount(
@@ -423,6 +432,7 @@ export function dailyCashflow(
   baseCurrency?: string,
 ): Map<string, DailyCashflowBucket> {
   const normalizedTarget = targetCurrency?.trim().toUpperCase();
+  const recorded = recordedRates(transactions);
   const byDate = new Map<string, DailyCashflowBucket>();
   for (const t of transactions) {
     if (
@@ -456,6 +466,7 @@ export function dailyCashflow(
         exchangeRates,
         baseCurrency,
         rawBase,
+        recorded,
       );
       if (converted === null) {
         const code = t.amount.currency.toUpperCase();

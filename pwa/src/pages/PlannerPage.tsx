@@ -8,7 +8,7 @@ import {
   transactionDisplayMeta,
   upcomingTransactions,
 } from '../lib/ledgerSelectors';
-import { normalizeLocale } from '../lib/money';
+import { normalizeLocale, recordedRates } from '../lib/money';
 
 /**
  * There is no `budgets`/`goals` collection in the current cloud snapshot
@@ -51,6 +51,7 @@ export function PlannerPage() {
   const { recurringUpcomingTotal, unconvertedByCurrency } = useMemo(() => {
     let total = 0;
     const unconverted = new Map<string, number>();
+    const recorded = recordedRates(transactions);
     for (const t of upcoming) {
       if (t.status === 'paused') continue;
       if (!EXPENSE_TYPES.has(t.type)) continue;
@@ -64,6 +65,7 @@ export function PlannerPage() {
         exchangeRates,
         baseCurrency,
         baseAbs,
+        recorded,
       );
       if (converted === null) {
         const code = t.amount.currency.toUpperCase();
@@ -73,7 +75,7 @@ export function PlannerPage() {
       }
     }
     return { recurringUpcomingTotal: total, unconvertedByCurrency: unconverted };
-  }, [upcoming, displayCurrency, exchangeRates, baseCurrency]);
+  }, [upcoming, transactions, displayCurrency, exchangeRates, baseCurrency]);
 
   return (
     <div className="section-panel">
