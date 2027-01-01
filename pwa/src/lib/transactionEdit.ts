@@ -4,7 +4,7 @@ import {
   convertMinor,
   majorToMinor,
   minorToMajorString,
-  minorUnitsForCurrency,
+  rateFromMoneyPair,
   recordedRates,
 } from './money.ts';
 
@@ -280,10 +280,9 @@ function counterLeg({
   const fields: Partial<TransactionRecord> = { counterAccountId: counterAccount.id, counterAmount };
   if (counterCurrency === currency) {
     fields.fxRate = null;
-  } else if (amountMinor !== 0) {
-    fields.fxRate =
-      Math.abs(counterAmount.amountMinor) / 10 ** minorUnitsForCurrency(counterCurrency) /
-      (Math.abs(amountMinor) / 10 ** minorUnitsForCurrency(currency));
+  } else {
+    const rate = rateFromMoneyPair({ amountMinor, currency }, counterAmount, currency, counterCurrency);
+    if (rate !== null) fields.fxRate = rate;
   }
   return { fields };
 }

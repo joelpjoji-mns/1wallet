@@ -228,7 +228,8 @@ export interface RecordedRates {
 
 const UNPOSTED_STATUSES = new Set(['scheduled', 'paused', 'finished']);
 
-function rateFromMoneyPair(left: Money, right: Money, from: string, to: string): number | null {
+/** The `from` → `to` rate implied by two amounts of the same value, or null. */
+export function rateFromMoneyPair(left: Money, right: Money, from: string, to: string): number | null {
   if (left.amountMinor === 0 || right.amountMinor === 0) return null;
   const leftCurrency = left.currency.trim().toUpperCase();
   const rightCurrency = right.currency.trim().toUpperCase();
