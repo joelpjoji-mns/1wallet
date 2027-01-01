@@ -14,6 +14,7 @@ import '../../widgets/app_kit.dart';
 import '../../widgets/credit_card_view.dart';
 import '../common/route_scaffold.dart';
 import '../onboarding/feature_discovery_guide.dart';
+import 'account_action_error.dart';
 import 'secure_details_access.dart';
 
 class SecureAccountDetailsScreen extends ConsumerStatefulWidget {
@@ -38,7 +39,13 @@ class _SecureAccountDetailsScreenState
 
   // Custom fields
   final List<MapEntry<String, TextEditingController>> _customFields = [];
+
+  /// Set when some stored values cannot be decrypted on this device. Save
+  /// then asks before it replaces them.
   bool _decryptionFailed = false;
+
+  /// Stored fields that did decrypt while [_decryptionFailed] is set.
+  Set<String> _readableKeys = const {};
   bool _saving = false;
   bool _unlocked = false;
   bool _authenticating = false;
@@ -101,7 +108,10 @@ class _SecureAccountDetailsScreenState
               SecureKeyStore.isLegacyFormat(account.encryptedDetails![key]!),
         );
         if (details.error case final error?) {
+          // Usually a restore onto another phone or a reinstall: the key
+          // that encrypted these values never left the old device.
           _decryptionFailed = true;
+          _readableKeys = decryptedEntries.keys.toSet();
           debugPrint('Secure details unavailable: ${error.runtimeType}');
         }
 
@@ -132,9 +142,12 @@ class _SecureAccountDetailsScreenState
 
         // Silently migrate legacy-format values to the new secure format.
         if (hasLegacy && mounted && !_decryptionFailed) {
-          unawaited(_saveSecureDetails(account, silent: true));
+          unawaited(_saveSecureDetails(silent: true));
         }
       } catch (e) {
+        // Never let Save overwrite values that could not be checked.
+        _decryptionFailed = true;
+        _readableKeys = const {};
         debugPrint('Decryption error: ${e.runtimeType}');
       }
     }
@@ -191,11 +204,24 @@ class _SecureAccountDetailsScreenState
     });
   }
 
-  Future<void> _saveSecureDetails(
-    Account account, {
-    bool silent = false,
-  }) async {
-    if (_saving || _decryptionFailed || !mounted) return;
+  Future<void> _saveSecureDetails({bool silent = false}) async {
+    if (_saving || !mounted) return;
+    if (_decryptionFailed) {
+      if (silent) return;
+      final replace = await showAppConfirmDialog(
+        context,
+        title: 'Replace unreadable details?',
+        message:
+            'Details this device cannot read will be replaced with what is '
+            'on this screen. They cannot be recovered afterwards.',
+        confirmLabel: 'Replace',
+        destructive: true,
+        confirmKey: const ValueKey('confirm-replace-unreadable-details'),
+      );
+      if (!replace || !mounted) return;
+    }
+    final account = accountById(ref.read(ledgerProvider), widget.accountId);
+    if (account == null || _saving) return;
     _saving = true;
     final owner = ref.read(ledgerProvider).userId;
     final cardNumber = _cardNumberController.text;
@@ -212,8 +238,8 @@ class _SecureAccountDetailsScreenState
     };
     try {
       final isCard = account.type == 'card' || account.type == 'credit_card';
-      String? newCardLast4 = account.cardLast4;
-      String? newAccountLast4 = account.accountLast4;
+      String? newCardLast4;
+      String? newAccountLast4;
 
       if (isCard) {
         if (cardNumber.isNotEmpty) {
@@ -266,30 +292,87 @@ class _SecureAccountDetailsScreenState
       if (!mounted || ref.read(ledgerProvider).userId != owner) {
         throw const StaleLedgerSessionException();
       }
+      // Only the secure payload and the last 4 digits belong to this screen.
+      // An empty payload deletes the stored secrets.
+      final latest = accountById(ref.read(ledgerProvider), account.id);
+      if (latest == null) throw StateError('This account no longer exists.');
+      await ref
+          .read(ledgerProvider.notifier)
+          .upsertAccount(
+            id: latest.id,
+            name: latest.name,
+            type: latest.type,
+            cardLast4: newCardLast4,
+            accountLast4: newAccountLast4,
+            encryptedDetails: newEncrypted,
+          );
+      _decryptionFailed = false;
+      if (!silent && mounted) {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      debugPrint('Secure details save failed: ${e.runtimeType}');
+      // Not awaited so the Save button stops spinning behind the message.
+      if (!silent && mounted) {
+        unawaited(
+          showAccountActionError(
+            context,
+            title: 'Secure details not saved',
+            error: e,
+            fallback:
+                'Nothing was stored. Your entries are still here, so you can '
+                'try again.',
+          ),
+        );
+      }
+    } finally {
+      _saving = false;
+    }
+  }
+
+  /// Drops only the stored values this device cannot decrypt.
+  Future<void> _removeUnreadableDetails() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Remove unreadable details?',
+      message:
+          'Details this device cannot read are deleted. Details shown on '
+          'this screen stay. This cannot be undone.',
+      confirmLabel: 'Remove',
+      destructive: true,
+      confirmKey: const ValueKey('confirm-remove-unreadable-details'),
+    );
+    if (!confirmed || !mounted || _saving) return;
+    final account = accountById(ref.read(ledgerProvider), widget.accountId);
+    if (account == null) return;
+    _saving = true;
+    try {
       await ref
           .read(ledgerProvider.notifier)
           .upsertAccount(
             id: account.id,
             name: account.name,
             type: account.type,
-            currency: account.currency,
-            color: account.color,
-            institution: account.institution,
-            groupName: account.groupName,
-            cardLast4: newCardLast4,
-            accountLast4: newAccountLast4,
-            includeInTotals: account.includeInTotals,
-            includeInReports: account.includeInReports,
-            includeInNetWorth: account.includeInNetWorth,
-            showOnHome: account.showOnHome,
-            isArchived: account.isArchived,
-            encryptedDetails: newEncrypted.isNotEmpty ? newEncrypted : null,
+            encryptedDetails: {
+              for (final entry
+                  in (account.encryptedDetails ?? const <String, String>{})
+                      .entries)
+                if (statementMetadataKeys.contains(entry.key) ||
+                    _readableKeys.contains(entry.key))
+                  entry.key: entry.value,
+            },
           );
-      if (!silent && mounted) {
-        Navigator.of(context).pop();
-      }
+      if (mounted) setState(() => _decryptionFailed = false);
     } catch (e) {
-      debugPrint('Secure details save failed: ${e.runtimeType}');
+      debugPrint('Removing unreadable details failed: ${e.runtimeType}');
+      if (mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Details not removed',
+          error: e,
+          fallback: 'Nothing was changed. Try again.',
+        );
+      }
     } finally {
       _saving = false;
     }
@@ -304,31 +387,23 @@ class _SecureAccountDetailsScreenState
       destructive: true,
     );
 
-    if (confirm && mounted) {
+    if (!confirm || !mounted) return;
+    try {
       await ref
           .read(ledgerProvider.notifier)
-          .upsertAccount(
-            id: account.id,
-            name: account.name,
-            type: account.type,
-            currency: account.currency,
-            openingBalanceMinor: account.openingBalance.amountMinor,
-            color: account.color,
-            institution: account.institution,
-            groupName: account.groupName,
-            cardLast4: account.cardLast4,
-            accountLast4: account.accountLast4,
-            loanDetails: account.loanDetails,
-            encryptedDetails: account.encryptedDetails,
-            creditLimit: account.creditLimit,
-            includeInTotals: account.includeInTotals,
-            includeInReports: account.includeInReports,
-            includeInNetWorth: account.includeInNetWorth,
-            showOnHome: account.showOnHome,
-            isArchived: true,
-          );
+          .setAccountArchived(account.id, true);
       if (mounted) {
         Navigator.of(context).pop();
+      }
+    } catch (e) {
+      debugPrint('Close account failed: ${e.runtimeType}');
+      if (mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Account not closed',
+          error: e,
+          fallback: 'Nothing was changed. Try again.',
+        );
       }
     }
   }
@@ -424,12 +499,16 @@ class _SecureAccountDetailsScreenState
       actions: [
         DiscoveryGuideAnchor(
           id: 'save',
-          child: HeaderSaveAction(onPressed: () => _saveSecureDetails(account)),
+          child: HeaderSaveAction(onPressed: _saveSecureDetails),
         ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_decryptionFailed) ...[
+            _UnreadableDetailsNotice(onRemove: _removeUnreadableDetails),
+            const SizedBox(height: AppSpacing.lg),
+          ],
           if (isCard)
             CreditCardView(
               cardNumber: _cardNumberController.text,
@@ -624,6 +703,70 @@ extension _FirstWhereOrNull<T> on Iterable<T> {
       if (test(value)) return value;
     }
     return null;
+  }
+}
+
+/// Explains stored details that this device cannot decrypt and how to fix it.
+class _UnreadableDetailsNotice extends StatelessWidget {
+  const _UnreadableDetailsNotice({required this.onRemove});
+
+  final Future<void> Function() onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return AppPanel(
+      key: const ValueKey('unreadable-secure-details'),
+      color: scheme.errorContainer,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.key_off_rounded, color: scheme.onErrorContainer),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Some details can’t be read on this device',
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      'They were encrypted on another device or before a '
+                      'reinstall, and the key stays on that device. Re-enter '
+                      'them and save to replace them, or remove them.',
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              style: AppButtonStyles.destructiveText(context),
+              onPressed: onRemove,
+              child: AppButtonLabel(
+                label: 'Remove unreadable details',
+                icon: Icons.delete_outline_rounded,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

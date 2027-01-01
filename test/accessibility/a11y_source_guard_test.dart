@@ -76,6 +76,7 @@ void main() {
     const expected = {
       'accounts/account_editor_screen.dart': 1, // InfoRow
       'accounts/accounts_screen.dart': 4, // PremiumRow meta
+      'accounts/reconcile_balance_dialog.dart': 1, // MaskedAmountText
       'calendar/calendar_screen.dart': 1, // PickerOption
       'capture/capture_detail_screen.dart': 1, // PickerOption
       'capture/capture_diagnostics_screen.dart': 1, // _MetaChip

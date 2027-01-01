@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,7 @@ import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../onboarding/feature_discovery_guide.dart';
+import 'account_action_error.dart';
 
 class AccountsScreen extends ConsumerStatefulWidget {
   const AccountsScreen({this.onMenuPressed, super.key});
@@ -184,9 +187,22 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                               ids.add(moved);
                             }
                             _order = ids;
-                            ref
-                                .read(ledgerProvider.notifier)
-                                .reorderAccounts(ids);
+                            unawaited(
+                              ref
+                                  .read(ledgerProvider.notifier)
+                                  .reorderAccounts(ids)
+                                  .catchError((Object error) {
+                                    if (!context.mounted) return;
+                                    unawaited(
+                                      showAccountActionError(
+                                        context,
+                                        title: 'Order not saved',
+                                        error: error,
+                                        fallback: 'The new order was not saved. Try again.',
+                                      ),
+                                    );
+                                  }),
+                            );
                           });
                         },
                         itemBuilder: (context, index) {

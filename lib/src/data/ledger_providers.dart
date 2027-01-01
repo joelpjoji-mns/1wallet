@@ -3267,11 +3267,19 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _commit(state.copyWith(transactions: transactions));
       });
 
+  /// Creates an account, or patches an existing one.
+  ///
+  /// For an existing account only the fields passed here change: `null`
+  /// keeps the stored value (including fields this screen or app version
+  /// does not know), a blank string clears a text field, an empty
+  /// [encryptedDetails] map deletes the secure details, and the `clear*`
+  /// flags clear the rest. Other clients (the web companion, the loan editor)
+  /// own fields that one editor never shows, so a save must not wipe them.
   Future<Account> upsertAccount({
     String? id,
     required String name,
     required String type,
-    String currency = kDefaultCurrency,
+    String? currency,
     int? openingBalanceMinor,
     List<Money>? openingBalances,
     Color? color,
@@ -3291,13 +3299,15 @@ class LedgerController extends StateNotifier<LedgerState> {
     bool clearDueDay = false,
     bool clearNotifyDaysBeforeDue = false,
     bool clearLastPaidBillMonth = false,
-    bool includeInTotals = true,
-    bool includeInReports = true,
-    bool includeInNetWorth = true,
-    bool showOnHome = true,
-    bool isArchived = false,
+    bool? includeInTotals,
+    bool? includeInReports,
+    bool? includeInNetWorth,
+    bool? showOnHome,
+    bool? isArchived,
   }) => _runMutation(() async {
     final existing = accountById(state, id);
+    final requestedCurrency =
+        currency ?? existing?.currency ?? kDefaultCurrency;
     final isCash = type == 'cash';
     final resolvedOpeningBalances = isCash
         ? (openingBalances ??
@@ -3306,7 +3316,9 @@ class LedgerController extends StateNotifier<LedgerState> {
                       existing.openingBalances.isNotEmpty
                   ? (() {
                       final targetCode =
-                          (currency.isNotEmpty ? currency : existing.currency)
+                          (requestedCurrency.isNotEmpty
+                                  ? requestedCurrency
+                                  : existing.currency)
                               .toUpperCase();
                       var replaced = false;
                       final nextList = [
@@ -3338,11 +3350,11 @@ class LedgerController extends StateNotifier<LedgerState> {
     final effectiveCurrency = isCash
         ? (resolvedOpeningBalances.isNotEmpty
               ? resolvedOpeningBalances.first.currency
-              : (currency.isNotEmpty
-                    ? currency
+              : (requestedCurrency.isNotEmpty
+                    ? requestedCurrency
                     : existing?.currency ?? state.preferences.baseCurrency))
-        : (currency.isNotEmpty
-              ? currency
+        : (requestedCurrency.isNotEmpty
+              ? requestedCurrency
               : existing?.currency ?? state.preferences.baseCurrency);
     if (existing != null &&
         effectiveCurrency.toUpperCase() != existing.currency.toUpperCase() &&
@@ -3373,6 +3385,12 @@ class LedgerController extends StateNotifier<LedgerState> {
                   amountMinor: openingBalanceMinor,
                   currency: effectiveCurrency,
                 ));
+    String? patchText(String? value, String? stored) =>
+        value == null ? stored : _blankToNull(value);
+    // An empty map deletes the stored secure details.
+    final nextEncryptedDetails = encryptedDetails == null
+        ? existing?.encryptedDetails
+        : (encryptedDetails.isEmpty ? null : encryptedDetails);
     final account = Account(
       id: existing?.id ?? id ?? _newId('acc'),
       name: name.trim().isEmpty ? 'New account' : name.trim(),
@@ -3381,12 +3399,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       openingBalance: effectiveOpeningBalance,
       openingBalances: resolvedOpeningBalances,
       color: color ?? existing?.color,
-      institution: _blankToNull(institution),
-      groupName: _blankToNull(groupName),
-      cardLast4: _blankToNull(cardLast4),
-      accountLast4: _blankToNull(accountLast4),
+      institution: patchText(institution, existing?.institution),
+      groupName: patchText(groupName, existing?.groupName),
+      cardLast4: patchText(cardLast4, existing?.cardLast4),
+      accountLast4: patchText(accountLast4, existing?.accountLast4),
       loanDetails: loanDetails ?? existing?.loanDetails,
-      encryptedDetails: encryptedDetails ?? existing?.encryptedDetails,
+      encryptedDetails: nextEncryptedDetails,
       creditLimit: clearCreditLimit
           ? null
           : (creditLimit ?? existing?.creditLimit),
@@ -3400,14 +3418,17 @@ class LedgerController extends StateNotifier<LedgerState> {
       lastPaidBillMonth: clearLastPaidBillMonth
           ? null
           : (lastPaidBillMonth ?? existing?.lastPaidBillMonth),
-      includeInTotals: includeInTotals,
-      includeInReports: includeInReports,
-      includeInNetWorth: includeInNetWorth,
-      showOnHome: showOnHome,
-      isArchived: isArchived,
+      includeInTotals: includeInTotals ?? existing?.includeInTotals ?? true,
+      includeInReports: includeInReports ?? existing?.includeInReports ?? true,
+      includeInNetWorth:
+          includeInNetWorth ?? existing?.includeInNetWorth ?? true,
+      showOnHome: showOnHome ?? existing?.showOnHome ?? true,
+      isArchived: isArchived ?? existing?.isArchived ?? false,
       // Editing must never undo a deletion (e.g. saving a deleted loan).
       isDeleted: existing?.isDeleted ?? false,
       sortOrder: existing?.sortOrder ?? state.accounts.length + 1,
+      reconciledAt: existing?.reconciledAt ?? const {},
+      extraFields: existing?.extraFields ?? const {},
     );
 
     final accounts = [...state.accounts];
@@ -3420,7 +3441,7 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     // If the account is newly archived, pause any active scheduled transactions connected to it
     List<TransactionRecord> transactions = state.transactions;
-    if (isArchived && existing?.isArchived != true) {
+    if (account.isArchived && existing?.isArchived != true) {
       transactions = state.transactions.map((transaction) {
         if ((transaction.accountId == account.id ||
                 transaction.counterAccountId == account.id) &&
@@ -3450,6 +3471,78 @@ class LedgerController extends StateNotifier<LedgerState> {
         ];
         await _commit(state.copyWith(accounts: accounts));
       });
+
+  /// The balance [reconcileAccountBalance] compares against: the account
+  /// balance, or for a cash account the balance of one currency pocket.
+  static Money reconcileBaseline(
+    LedgerState state,
+    Account account,
+    String currency,
+  ) {
+    final code = currency.toUpperCase();
+    if (account.type != 'cash') return accountBalance(state, account);
+    for (final pocket in cashCurrencyBalancesForAccount(state, account)) {
+      if (pocket.currency.toUpperCase() == code) return pocket;
+    }
+    return Money(amountMinor: 0, currency: code);
+  }
+
+  /// Sets an account's balance (one currency pocket for cash) to what the
+  /// user actually has. The difference becomes a dated `adjustment`
+  /// transaction; the opening balance and history are never rewritten. A
+  /// zero difference only marks the account as reconciled. Returns the
+  /// adjustment, or null when none was needed.
+  Future<TransactionRecord?> reconcileAccountBalance({
+    required String accountId,
+    required Money actual,
+    DateTime? at,
+  }) => _runMutation(() async {
+    final account = accountById(state, accountId);
+    if (account == null || account.isDeleted) {
+      throw StateError('This account no longer exists.');
+    }
+    final currency = actual.currency.toUpperCase();
+    if (account.type != 'cash' && currency != account.currency.toUpperCase()) {
+      throw StateError('Enter the balance in ${account.currency}.');
+    }
+    final when = at ?? DateTime.now();
+    final difference =
+        actual.amountMinor -
+        reconcileBaseline(state, account, currency).amountMinor;
+    TransactionRecord? adjustment;
+    if (difference != 0) {
+      final amount = Money(amountMinor: difference, currency: currency);
+      adjustment = TransactionRecord(
+        id: _newId('tx'),
+        type: 'adjustment',
+        status: 'cleared',
+        source: 'manual',
+        accountId: account.id,
+        amount: amount,
+        baseAmount: convertMoneyForDisplay(
+          state,
+          amount,
+          state.preferences.baseCurrency.toUpperCase(),
+        ),
+        name: 'Balance reconciliation',
+        isExcludedFromReports: true,
+        occurredAt: when,
+      );
+    }
+    final updated = account.copyWith(
+      reconciledAt: {...account.reconciledAt, currency: when},
+    );
+    await _commit(
+      state.copyWith(
+        accounts: [
+          for (final item in state.accounts)
+            item.id == account.id ? updated : item,
+        ],
+        transactions: [...state.transactions, ?adjustment],
+      ),
+    );
+    return adjustment;
+  });
 
   ({Account account, List<TransactionRecord> addedTransactions})?
   _buildZeroOutOpeningBalance(LedgerState current, Account account) {

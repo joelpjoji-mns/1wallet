@@ -590,6 +590,7 @@ FutureGenerationRule _ruleFromJson(Map<String, dynamic> json) {
 
 Map<String, Object?> _accountToJson(Account account) {
   return {
+    ...account.extraFields,
     'id': account.id,
     'name': account.name,
     'type': account.type,
@@ -619,7 +620,75 @@ Map<String, Object?> _accountToJson(Account account) {
     'dueDay': account.dueDay,
     'notifyDaysBeforeDue': account.notifyDaysBeforeDue,
     'lastPaidBillMonth': account.lastPaidBillMonth,
+    if (account.reconciledAt.isNotEmpty)
+      'reconciledAt': {
+        for (final entry in account.reconciledAt.entries)
+          entry.key: entry.value.toUtc().toIso8601String(),
+      },
   };
+}
+
+const _knownAccountJsonKeys = {
+  'id',
+  'name',
+  'type',
+  'currency',
+  'openingBalance',
+  'openingBalances',
+  'color',
+  'institution',
+  'groupName',
+  'loanDetails',
+  'encryptedDetails',
+  'cardLast4',
+  'accountLast4',
+  'includeInTotals',
+  'includeInReports',
+  'includeInNetWorth',
+  'showOnHome',
+  'isArchived',
+  'isDeleted',
+  'sortOrder',
+  'creditLimit',
+  'statementDay',
+  'dueDay',
+  'notifyDaysBeforeDue',
+  'lastPaidBillMonth',
+  'reconciledAt',
+};
+
+/// Fields written by another client or a newer app version. Only plain JSON
+/// values are kept, so the wallet can always be encoded again.
+Map<String, Object?> _accountExtraFields(Map<String, dynamic> json) {
+  final extra = <String, Object?>{};
+  for (final entry in json.entries) {
+    if (_knownAccountJsonKeys.contains(entry.key)) continue;
+    if (_isPlainJson(entry.value)) extra[entry.key] = entry.value;
+  }
+  return extra.isEmpty ? const {} : Map.unmodifiable(extra);
+}
+
+bool _isPlainJson(Object? value) {
+  if (value == null || value is String || value is bool || value is int) {
+    return true;
+  }
+  if (value is double) return value.isFinite;
+  if (value is List) return value.every(_isPlainJson);
+  if (value is Map) {
+    return value.entries.every((e) => e.key is String && _isPlainJson(e.value));
+  }
+  return false;
+}
+
+Map<String, DateTime> _reconciledAtFromJson(Object? value) {
+  if (value is! Map) return const {};
+  final result = <String, DateTime>{};
+  value.forEach((key, raw) {
+    if (key is! String || key.trim().isEmpty || raw is! String) return;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) result[key.trim().toUpperCase()] = parsed.toLocal();
+  });
+  return result;
 }
 
 Map<String, Object?> _loanDetailsToJson(AccountLoanDetails details) {
@@ -694,6 +763,8 @@ Account _accountFromJson(Map<String, dynamic> json) {
     dueDay: _nullableInt(json['dueDay']),
     notifyDaysBeforeDue: _nullableInt(json['notifyDaysBeforeDue']),
     lastPaidBillMonth: _nullableString(json['lastPaidBillMonth']),
+    reconciledAt: _reconciledAtFromJson(json['reconciledAt']),
+    extraFields: _accountExtraFields(json),
   );
 }
 
