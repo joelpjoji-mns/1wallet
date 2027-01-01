@@ -143,9 +143,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           };
                           final look = themeState.reduceEffects
                               ? 'Reduced effects'
-                              : AppearancePreset.nearest(
-                                  state.preferences,
-                                ).label;
+                              : AppearancePreset.nearest(state.preferences)
+                                    .label;
                           return '$mode · Colors & glass ($look)';
                         }()),
                         showChevron: true,

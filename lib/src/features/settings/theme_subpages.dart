@@ -296,6 +296,7 @@ class _ThemeSliderBlock extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+
   /// Text for a slider value, shown in the badge and read by screen readers
   /// for the current, next and previous steps.
   final String Function(double value) format;
