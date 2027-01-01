@@ -83,6 +83,15 @@ const _homeRoutes = <String>[
   '/recurring/past',
   '/recurring/tx-rent-planned',
   '/recurring/tx-rent-planned/edit',
+  '/budgets',
+  '/budgets/new',
+  '/budgets/budget-grocery',
+  '/goals',
+  '/goals/new',
+  '/goals/goal-trip',
+  '/goals/goal-emergency',
+  '/transaction/tx-grocery',
+  '/add?transactionId=tx-grocery',
   '/cards',
   '/loans',
   '/loans/new',
@@ -118,6 +127,8 @@ const _emptyLedgerRoutes = <String>[
   '/cards',
   '/loans',
   '/recurring',
+  '/budgets',
+  '/goals',
   '/categories',
   '/sync',
 ];
@@ -149,8 +160,70 @@ LedgerState _populatedLedger() {
     transactions: [
       for (final transaction in ledger.transactions)
         transaction.id == 'tx-grocery'
-            ? transaction.copyWith(importBatchId: 'batch-1')
+            ? transaction.copyWith(
+                importBatchId: 'batch-1',
+                splits: const [
+                  TransactionSplit(
+                    categoryId: 'cat-grocery',
+                    amountMinor: 500000,
+                    note: 'Weekly shop',
+                  ),
+                  TransactionSplit(
+                    categoryId: 'cat-clothing',
+                    amountMinor: 142500,
+                  ),
+                ],
+              )
             : transaction,
+    ],
+    budgets: [
+      Budget(
+        id: 'budget-overall',
+        limitMinor: 6000000,
+        currency: 'INR',
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Budget(
+        id: 'budget-grocery',
+        categoryId: 'cat-grocery',
+        limitMinor: 550000,
+        currency: 'INR',
+        rollover: true,
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Budget(
+        id: 'budget-food',
+        categoryId: 'cat-food',
+        limitMinor: 80000,
+        currency: 'INR',
+        createdAt: DateTime(2026, 1, 1),
+      ),
+    ],
+    goals: [
+      Goal(
+        id: 'goal-trip',
+        name: 'Long weekend in the hills with the whole family',
+        targetMinor: 12000000,
+        currency: 'INR',
+        targetDate: DateTime(2027, 3, 31),
+        contributions: [
+          GoalContribution(
+            id: 'goal-trip-1',
+            amountMinor: 2500000,
+            date: DateTime(2026, 1, 10),
+            note: 'Bonus',
+          ),
+        ],
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Goal(
+        id: 'goal-emergency',
+        name: 'Emergency fund',
+        targetMinor: 50000000,
+        currency: 'INR',
+        linkedAccountId: 'acc-bank',
+        createdAt: DateTime(2026, 1, 1),
+      ),
     ],
   );
 }

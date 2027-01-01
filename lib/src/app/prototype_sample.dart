@@ -917,6 +917,30 @@ LedgerState prototypeSample(DateTime now) {
             '${byId[account]!.currency} ${minor ~/ 100}.${(minor % 100).toString().padLeft(2, '0')} '
             'at $merchant. Fictitious transaction alert.',
   );
+  // A split card payment so the split views have something to show.
+  transactions.add(
+    record(
+      'demo-split-shopping',
+      'expense',
+      485000,
+      today.subtract(const Duration(days: 2)),
+      'Hypermarket run',
+      account: 'demo-card',
+    ).copyWith(
+      splits: const [
+        TransactionSplit(
+          categoryId: 'cat-grocery',
+          amountMinor: 320000,
+          note: 'Weekly groceries',
+        ),
+        TransactionSplit(
+          categoryId: 'cat-clothing',
+          amountMinor: 165000,
+          note: 'School uniforms',
+        ),
+      ],
+    ),
+  );
   final imports = transactions
       .where((t) => t.importBatchId == 'demo-import')
       .length;
@@ -1091,6 +1115,88 @@ LedgerState prototypeSample(DateTime now) {
         rowCount: imports + 3,
         importedCount: imports,
         duplicateCount: 3,
+      ),
+    ],
+    budgets: [
+      Budget(
+        id: 'demo-budget-overall',
+        limitMinor: 15000000,
+        currency: 'INR',
+        createdAt: DateTime(now.year, now.month - 2),
+      ),
+      Budget(
+        id: 'demo-budget-grocery',
+        categoryId: 'cat-grocery',
+        limitMinor: 1200000,
+        currency: 'INR',
+        rollover: true,
+        createdAt: DateTime(now.year, now.month - 2),
+      ),
+      Budget(
+        id: 'demo-budget-dining',
+        categoryId: 'cat-dining',
+        limitMinor: 300000,
+        currency: 'INR',
+        createdAt: DateTime(now.year, now.month - 1),
+      ),
+      Budget(
+        id: 'demo-budget-shopping',
+        categoryId: 'cat-shopping',
+        limitMinor: 500000,
+        currency: 'INR',
+        createdAt: DateTime(now.year, now.month - 1),
+      ),
+    ],
+    goals: [
+      Goal(
+        id: 'demo-goal-emergency',
+        name: 'Emergency fund',
+        targetMinor: 60000000,
+        currency: 'INR',
+        linkedAccountId: 'demo-savings',
+        createdAt: DateTime(now.year - 1, now.month),
+      ),
+      Goal(
+        id: 'demo-goal-trip',
+        name: 'Beach holiday',
+        targetMinor: 9000000,
+        currency: 'INR',
+        targetDate: DateTime(now.year, now.month + 7, 15),
+        contributions: [
+          GoalContribution(
+            id: 'demo-goal-trip-1',
+            amountMinor: 1500000,
+            date: DateTime(now.year, now.month - 2, 5),
+            note: 'Bonus',
+          ),
+          GoalContribution(
+            id: 'demo-goal-trip-2',
+            amountMinor: 1000000,
+            date: DateTime(now.year, now.month - 1, 5),
+          ),
+          GoalContribution(
+            id: 'demo-goal-trip-3',
+            amountMinor: -200000,
+            date: DateTime(now.year, now.month, 1),
+            note: 'Moved to bills',
+          ),
+        ],
+        createdAt: DateTime(now.year, now.month - 2),
+      ),
+      Goal(
+        id: 'demo-goal-laptop',
+        name: 'New laptop',
+        targetMinor: 8500000,
+        currency: 'INR',
+        contributions: [
+          GoalContribution(
+            id: 'demo-goal-laptop-1',
+            amountMinor: 8500000,
+            date: DateTime(now.year, now.month - 3, 20),
+          ),
+        ],
+        achievedAt: today.subtract(const Duration(days: 40)),
+        createdAt: DateTime(now.year - 1, now.month),
       ),
     ],
   );

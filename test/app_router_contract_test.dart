@@ -215,9 +215,6 @@ void main() {
       '/calendar': '/?tab=2',
       '/wallets': '/accounts',
       '/account/all': '/accounts',
-      '/budgets/new': '/widgets',
-      '/goals/new': '/widgets',
-      '/reports': '/widgets',
       '/capture/review-queue': '/review',
       '/notifications': '/review',
       '/transactions/scan': '/add?scan=1',
@@ -233,6 +230,9 @@ void main() {
 
   testWidgets('an unknown page says so and leads home', (tester) async {
     await start(tester);
+    await open(tester, '/reports');
+    expect(find.text('Page not found'), findsOneWidget);
+
     await open(tester, '/no-such-page?next=/settings');
     expect(find.text('Page not found'), findsOneWidget);
     expect(find.textContaining('"/no-such-page"'), findsOneWidget);
@@ -254,6 +254,10 @@ void main() {
       '/workflows/gone',
       '/recurring/gone',
       '/loans/gone',
+      '/budgets/gone',
+      '/goals/gone',
+      '/budgets?month=nonsense',
+      '/budgets/new?category=gone',
       '/add?transactionId=gone&accountId=gone&counterAccountId=gone',
       '/add?amountMinor=abc&tab=99&type=nonsense',
       '/add?amountMinor=-9223372036854775808',

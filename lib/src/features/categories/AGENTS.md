@@ -1,7 +1,7 @@
-# `lib/src/features/categories/` — Categories Taxonomy & Budgets
+# `lib/src/features/categories/` — Categories Taxonomy
 
 ## 🎯 Role & Overview
-Provides UI for managing category hierarchies (parent/subcategories), icons, colors, monthly budget limits, and rollover rules.
+Provides UI for managing category hierarchies (parent/subcategories), icons and colors. Monthly budgets and rollover live in `lib/src/features/budgets/`.
 
 ---
 

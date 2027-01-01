@@ -19,6 +19,10 @@ import '../startup/startup_state.dart';
 import '../auth/auth_controller.dart';
 import '../widgets/app_glass_page.dart';
 import '../features/accounts/deleted_accounts_screen.dart';
+import '../features/budgets/budget_editor_screen.dart';
+import '../features/budgets/budgets_screen.dart';
+import '../features/goals/goal_editor_screen.dart';
+import '../features/goals/goals_screen.dart';
 import '../features/workflows/workflow_editor_screen.dart';
 import '../features/workflows/workflow_templates.dart';
 import '../features/workflows/workflows_screen.dart';
@@ -147,8 +151,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/dashboard', redirect: (context, state) => '/'),
       GoRoute(path: '/transactions', redirect: (context, state) => '/?tab=1'),
       GoRoute(path: '/wallets', redirect: (context, state) => '/accounts'),
-      GoRoute(path: '/budgets/new', redirect: (context, state) => '/widgets'),
-      GoRoute(path: '/goals/new', redirect: (context, state) => '/widgets'),
       GoRoute(
         path: '/account-deletion',
         builder: (context, state) => const AccountDeletionScreen(),
@@ -272,7 +274,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           child: DrawerConfig(hasDrawer: true, child: WidgetsManagerScreen()),
         ),
       ),
-      GoRoute(path: '/reports', redirect: (context, state) => '/widgets'),
       GoRoute(
         path: '/review',
         builder: (context, state) => const AppGlassPage(
@@ -365,6 +366,51 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           child: WorkflowEditorScreen(
             key: ValueKey(state.pathParameters['id']),
             ruleId: state.pathParameters['id'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/budgets',
+        builder: (context, state) => AppGlassPage(
+          child: BudgetsScreen(
+            initialMonth: parseBudgetMonthKey(
+              state.uri.queryParameters['month'],
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/budgets/new',
+        builder: (context, state) => AppGlassPage(
+          child: BudgetEditorScreen(
+            initialCategoryId: state.uri.queryParameters['category'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/budgets/:id',
+        builder: (context, state) => AppGlassPage(
+          child: BudgetEditorScreen(
+            key: ValueKey(state.pathParameters['id']),
+            budgetId: state.pathParameters['id'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/goals',
+        builder: (context, state) => const AppGlassPage(child: GoalsScreen()),
+      ),
+      GoRoute(
+        path: '/goals/new',
+        builder: (context, state) =>
+            const AppGlassPage(child: GoalEditorScreen()),
+      ),
+      GoRoute(
+        path: '/goals/:id',
+        builder: (context, state) => AppGlassPage(
+          child: GoalEditorScreen(
+            key: ValueKey(state.pathParameters['id']),
+            goalId: state.pathParameters['id'],
           ),
         ),
       ),

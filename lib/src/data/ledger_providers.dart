@@ -2667,6 +2667,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     String? originalTransactionId,
     String? postMode,
     List<TransactionAttachment>? attachments,
+    List<TransactionSplit>? splits,
   }) => _runMutation(
     () => _upsertTransaction(
       id: id,
@@ -2699,6 +2700,7 @@ class LedgerController extends StateNotifier<LedgerState> {
       originalTransactionId: originalTransactionId,
       postMode: postMode,
       attachments: attachments,
+      splits: splits,
     ),
   );
 
@@ -2733,6 +2735,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     String? originalTransactionId,
     String? postMode,
     List<TransactionAttachment>? attachments,
+    List<TransactionSplit>? splits,
   }) async {
     final sourceAccount = accountById(state, accountId);
     if (sourceAccount == null) {
@@ -2756,6 +2759,18 @@ class LedgerController extends StateNotifier<LedgerState> {
       amountMinor: effectiveAmountMinor,
       currency: sourceAccount.currency,
     );
+    if (splits != null && splits.isNotEmpty) {
+      if (!splittableTransactionTypes.contains(type)) {
+        throw ArgumentError('Only expenses and income can be split.');
+      }
+      final error = splitLinesError(splits, amount.amountMinor);
+      if (error != null) throw ArgumentError(error);
+      for (final line in splits) {
+        if (categoryById(state, line.categoryId) == null) {
+          throw StateError('Category not found.');
+        }
+      }
+    }
     final baseCurrency = state.preferences.baseCurrency.toUpperCase();
     final baseAmount =
         (existing != null &&
@@ -2874,7 +2889,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       categoryId:
           type == 'transfer' || type == 'adjustment' || type == cardPaymentType
           ? null
-          : categoryId,
+          : (splits != null && splits.isNotEmpty
+                ? splits.first.categoryId
+                : categoryId),
       // `null` keeps the stored text; a blank string from an editor clears it.
       locationLabel: locationLabel == null
           ? existing?.locationLabel
@@ -2915,6 +2932,13 @@ class LedgerController extends StateNotifier<LedgerState> {
           originalTransactionId ?? existing?.originalTransactionId,
       // null keeps the plan's current mode; pass 'manual' to stop auto-post.
       postMode: postMode ?? existing?.postMode,
+      splits: splits == null
+          ? TransactionSplit.carryOver(
+              existing?.splits ?? const [],
+              type: type,
+              amountMinor: amount.amountMinor,
+            )
+          : List.unmodifiable(splits),
     );
     final transactions = [...state.transactions];
     final index = transactions.indexWhere((item) => item.id == transaction.id);
@@ -3079,6 +3103,10 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     if (targetList.length != transactionIds.length) {
       throw StateError('Some transactions to merge were not found.');
+    }
+
+    if (targetList.any((t) => t.splits.isNotEmpty)) {
+      throw ArgumentError('Split transactions cannot be merged.');
     }
 
     if (targetList.any(
@@ -4108,7 +4136,11 @@ class LedgerController extends StateNotifier<LedgerState> {
       });
 
   Future<void> deleteCategory(String id) => _runMutation(() async {
-    final isUsedInTx = state.transactions.any((t) => t.categoryId == id);
+    final isUsedInTx =
+        state.transactions.any(
+          (t) => t.categoryId == id || t.splits.any((s) => s.categoryId == id),
+        ) ||
+        state.budgets.any((b) => b.categoryId == id);
     final isUsedInRules =
         state.preferences.futureGenerationRules?.any(
           (r) => r.categoryId == id,
@@ -6478,6 +6510,251 @@ class LedgerController extends StateNotifier<LedgerState> {
       }
     }
   }
+
+  // ===========================================================================
+  // Budgets, goals and split transactions
+  // (lib/src/features/budgets, lib/src/features/goals, split editor).
+  // Every method runs as one mutation and commits, so changes are persisted,
+  // backed up and marked for sync like any other edit.
+  // ===========================================================================
+
+  /// Creates or updates a monthly budget in the base currency. A `null`
+  /// [categoryId] is the overall budget. One budget per category.
+  Future<Budget> upsertBudget({
+    String? id,
+    String? categoryId,
+    required int limitMinor,
+    bool rollover = false,
+  }) => _runMutation(() async {
+    if (limitMinor <= 0) {
+      throw ArgumentError('Enter a monthly limit above zero.');
+    }
+    if (categoryId != null && categoryById(state, categoryId) == null) {
+      throw StateError('Category not found.');
+    }
+    final index = id == null
+        ? -1
+        : state.budgets.indexWhere((budget) => budget.id == id);
+    final existing = index == -1 ? null : state.budgets[index];
+    if (state.budgets.any(
+      (budget) => budget.id != existing?.id && budget.categoryId == categoryId,
+    )) {
+      throw StateError(
+        categoryId == null
+            ? 'An overall budget already exists.'
+            : 'This category already has a budget.',
+      );
+    }
+    final now = DateTime.now();
+    final currency = state.preferences.baseCurrency.toUpperCase();
+    final budget = existing == null
+        ? Budget(
+            id: id ?? _newId('budget'),
+            categoryId: categoryId,
+            limitMinor: limitMinor,
+            currency: currency,
+            rollover: rollover,
+            createdAt: now,
+            updatedAt: now,
+          )
+        : existing.copyWith(
+            categoryId: categoryId,
+            clearCategory: categoryId == null,
+            limitMinor: limitMinor,
+            currency: currency,
+            rollover: rollover,
+            updatedAt: now,
+          );
+    final budgets = [...state.budgets];
+    if (index == -1) {
+      budgets.add(budget);
+    } else {
+      budgets[index] = budget;
+    }
+    await _commit(state.copyWith(budgets: budgets));
+    return budget;
+  });
+
+  Future<void> deleteBudget(String id) => _runMutation(() async {
+    await _commit(
+      state.copyWith(
+        budgets: [
+          for (final budget in state.budgets)
+            if (budget.id != id) budget,
+        ],
+      ),
+    );
+  });
+
+  /// Creates or updates a savings goal. Contributions and the achieved date
+  /// of an existing goal are kept.
+  Future<Goal> upsertGoal({
+    String? id,
+    required String name,
+    required int targetMinor,
+    required String currency,
+    DateTime? targetDate,
+    String? linkedAccountId,
+    String? notes,
+  }) => _runMutation(() async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) throw ArgumentError('Enter a goal name.');
+    if (targetMinor <= 0) {
+      throw ArgumentError('Enter a target amount above zero.');
+    }
+    final account = accountById(state, linkedAccountId);
+    if (linkedAccountId != null && (account == null || account.isDeleted)) {
+      throw StateError('Linked account not found.');
+    }
+    final index = id == null
+        ? -1
+        : state.goals.indexWhere((goal) => goal.id == id);
+    final existing = index == -1 ? null : state.goals[index];
+    if (existing != null &&
+        existing.contributions.isNotEmpty &&
+        existing.currency.toUpperCase() != currency.toUpperCase()) {
+      throw StateError('Remove contributions before changing the currency.');
+    }
+    final day = targetDate == null
+        ? null
+        : DateTime(targetDate.year, targetDate.month, targetDate.day);
+    final goal = existing == null
+        ? Goal(
+            id: id ?? _newId('goal'),
+            name: cleanName,
+            targetMinor: targetMinor,
+            currency: currency.toUpperCase(),
+            targetDate: day,
+            linkedAccountId: linkedAccountId,
+            notes: _blankToNull(notes),
+            createdAt: DateTime.now(),
+          )
+        : existing.copyWith(
+            name: cleanName,
+            targetMinor: targetMinor,
+            currency: currency.toUpperCase(),
+            targetDate: day,
+            clearTargetDate: day == null,
+            linkedAccountId: linkedAccountId,
+            clearLinkedAccount: linkedAccountId == null,
+            notes: _blankToNull(notes),
+            clearNotes: _blankToNull(notes) == null,
+          );
+    final goals = [...state.goals];
+    if (index == -1) {
+      goals.add(goal);
+    } else {
+      goals[index] = goal;
+    }
+    await _commit(state.copyWith(goals: goals));
+    return goal;
+  });
+
+  Future<void> deleteGoal(String id) => _runMutation(() async {
+    await _commit(
+      state.copyWith(
+        goals: [
+          for (final goal in state.goals)
+            if (goal.id != id) goal,
+        ],
+      ),
+    );
+  });
+
+  Future<Goal> setGoalAchieved(String id, bool achieved) =>
+      _runMutation(() async {
+        return _updateGoal(
+          id,
+          (goal) => achieved
+              ? goal.copyWith(achievedAt: goal.achievedAt ?? DateTime.now())
+              : goal.copyWith(clearAchievedAt: true),
+        );
+      });
+
+  /// Records money added to (positive) or taken from (negative) a goal that
+  /// is not linked to an account.
+  Future<Goal> addGoalContribution(
+    String goalId, {
+    required int amountMinor,
+    DateTime? date,
+    String? note,
+  }) => _runMutation(() async {
+    if (amountMinor == 0) throw ArgumentError('Enter an amount.');
+    final when = date ?? DateTime.now();
+    final contribution = GoalContribution(
+      id: _newId('contribution'),
+      amountMinor: amountMinor,
+      date: DateTime(when.year, when.month, when.day),
+      note: _blankToNull(note),
+    );
+    return _updateGoal(
+      goalId,
+      (goal) =>
+          goal.copyWith(contributions: [...goal.contributions, contribution]),
+    );
+  });
+
+  Future<Goal> removeGoalContribution(String goalId, String contributionId) =>
+      _runMutation(() async {
+        return _updateGoal(
+          goalId,
+          (goal) => goal.copyWith(
+            contributions: [
+              for (final item in goal.contributions)
+                if (item.id != contributionId) item,
+            ],
+          ),
+        );
+      });
+
+  Future<Goal> _updateGoal(String id, Goal Function(Goal) change) async {
+    final index = state.goals.indexWhere((goal) => goal.id == id);
+    if (index == -1) throw StateError('Goal not found.');
+    final goal = change(state.goals[index]);
+    final goals = [...state.goals]..[index] = goal;
+    await _commit(state.copyWith(goals: goals));
+    return goal;
+  }
+
+  /// Splits record [id] across categories. [lines] must be two or more lines
+  /// that add up exactly to the record amount. An empty list clears the
+  /// split; a single line turns it back into a normal record with that
+  /// line's category. The record keeps the first line's category so clients
+  /// that do not read `splits` still see one.
+  Future<TransactionRecord> setTransactionSplits(
+    String id,
+    List<TransactionSplit> lines,
+  ) => _runMutation(() async {
+    final index = state.transactions.indexWhere((t) => t.id == id);
+    if (index == -1) throw StateError('Transaction not found.');
+    final existing = state.transactions[index];
+    final TransactionRecord next;
+    if (lines.length < 2) {
+      if (existing.splits.isEmpty && lines.isEmpty) return existing;
+      next = existing.copyWith(
+        splits: const [],
+        categoryId: lines.isEmpty ? null : lines.single.categoryId,
+      );
+    } else {
+      if (!splittableTransactionTypes.contains(existing.type)) {
+        throw ArgumentError('Only expenses and income can be split.');
+      }
+      final error = splitLinesError(lines, existing.amount.amountMinor);
+      if (error != null) throw ArgumentError(error);
+      for (final line in lines) {
+        if (categoryById(state, line.categoryId) == null) {
+          throw StateError('Category not found.');
+        }
+      }
+      next = existing.copyWith(
+        splits: List.unmodifiable(lines),
+        categoryId: lines.first.categoryId,
+      );
+    }
+    final transactions = [...state.transactions]..[index] = next;
+    await _commit(state.copyWith(transactions: transactions));
+    return next;
+  });
 }
 
 final Set<String> _defaultCategoryIdSet = defaultCategories()
@@ -6492,6 +6769,8 @@ bool hasWalletUserData(LedgerState ledger) {
       ledger.captureCandidates.isNotEmpty ||
       ledger.importBatches.isNotEmpty ||
       ledger.exchangeRates.isNotEmpty ||
+      ledger.budgets.isNotEmpty ||
+      ledger.goals.isNotEmpty ||
       ledger.preferences.savedTags.isNotEmpty ||
       ledger.preferences.automationRules.isNotEmpty ||
       ledger.preferences.loanPriorityIds.isNotEmpty ||

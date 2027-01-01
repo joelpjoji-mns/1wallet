@@ -9,11 +9,13 @@ import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../ledger/split_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
 import '../home/home_history_link.dart';
 import 'attachment_thumbnail.dart';
+import 'split_editor.dart';
 
 class TransactionDetailScreen extends ConsumerStatefulWidget {
   const TransactionDetailScreen({required this.transactionId, super.key});
@@ -126,7 +128,10 @@ class _TransactionDetailScreenState
               child: Column(
                 children: [
                   Text(
-                    category?.name ?? transactionTypeLabel(transaction.type),
+                    hasActiveSplit(transaction)
+                        ? 'Split · ${transaction.splits.length} categories'
+                        : category?.name ??
+                              transactionTypeLabel(transaction.type),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.1,
@@ -264,7 +269,7 @@ class _TransactionDetailScreenState
                     ),
                   ),
                 ],
-                if (category != null) ...[
+                if (category != null && !hasActiveSplit(transaction)) ...[
                   const SizedBox(height: AppSpacing.sm),
                   PremiumRow(
                     icon: categoryIcon(category),
@@ -279,6 +284,10 @@ class _TransactionDetailScreenState
             ),
           ),
           const Gap(AppSpacing.lg),
+          if (splittableTransactionTypes.contains(transaction.type)) ...[
+            TransactionSplitCard(transaction: transaction),
+            const Gap(AppSpacing.lg),
+          ],
           SectionCard(
             title: 'Details',
             child: Column(

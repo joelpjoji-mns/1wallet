@@ -103,6 +103,8 @@ LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
   );
   addAll('importBatch', ledger.importBatches, (b) => b.id, importBatchToJson);
   addAll('exchangeRate', ledger.exchangeRates, _rateKey, exchangeRateToJson);
+  addAll('budget', ledger.budgets, (b) => b.id, budgetToJson);
+  addAll('goal', ledger.goals, (g) => g.id, goalToJson);
   for (final entry in _mergeablePreferences(ledger.preferences).entries) {
     result['pref:${entry.key}'] = _hash(entry.value);
     for (final element in _elements(entry.value)) {
@@ -286,6 +288,8 @@ LedgerState _mergeCollections({
       (item) =>
           '${item.base.toUpperCase()}|${item.quote.toUpperCase()}|${item.asOfDate.toUtc().toIso8601String()}',
     ),
+    budgets: _union(cloud.budgets, local.budgets, (item) => item.id),
+    goals: _union(cloud.goals, local.goals, (item) => item.id),
     preferences: cloud.preferences.copyWith(
       enabledCurrencies: enabledCurrencies,
       savedTags: savedTags,
@@ -362,6 +366,22 @@ LedgerState _threeWayMerge(
       local.exchangeRates,
       _rateKey,
       exchangeRateToJson,
+      base,
+    ),
+    budgets: _mergeRecords(
+      'budget',
+      cloud.budgets,
+      local.budgets,
+      (b) => b.id,
+      budgetToJson,
+      base,
+    ),
+    goals: _mergeRecords(
+      'goal',
+      cloud.goals,
+      local.goals,
+      (g) => g.id,
+      goalToJson,
       base,
     ),
     preferences: preferences.copyWith(
@@ -577,6 +597,26 @@ List<String> detectLedgerMergeConflicts({
         _canonicalJson(importBatchToJson(remoteBatch)) !=
             _canonicalJson(importBatchToJson(localBatch))) {
       conflicts.add('importBatch:${localBatch.id}');
+    }
+  }
+
+  final cloudBudgets = {for (final b in cloud.budgets) b.id: b};
+  for (final localBudget in local.budgets) {
+    final remoteBudget = cloudBudgets[localBudget.id];
+    if (remoteBudget != null &&
+        _canonicalJson(budgetToJson(remoteBudget)) !=
+            _canonicalJson(budgetToJson(localBudget))) {
+      conflicts.add('budget:${localBudget.id}');
+    }
+  }
+
+  final cloudGoals = {for (final g in cloud.goals) g.id: g};
+  for (final localGoal in local.goals) {
+    final remoteGoal = cloudGoals[localGoal.id];
+    if (remoteGoal != null &&
+        _canonicalJson(goalToJson(remoteGoal)) !=
+            _canonicalJson(goalToJson(localGoal))) {
+      conflicts.add('goal:${localGoal.id}');
     }
   }
 
