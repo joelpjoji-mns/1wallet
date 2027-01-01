@@ -52,6 +52,17 @@ void registerAuditSteps(BddContext context) {
       ).readAsStringSync();
       expect(helperSrc, contains('VISIBILITY_PRIVATE'));
       expect(helperSrc, isNot(contains('word.length <= 3 ->')));
+      for (final matcher in [
+        'findMatchingTriggerWord',
+        'findMatchingIgnoreWord',
+      ]) {
+        expect(
+          helperSrc,
+          matches(
+            RegExp('fun $matcher\\([^}]*?findMatchingWord\\(', dotAll: true),
+          ),
+        );
+      }
       for (final path in [
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/SmsReceiver.kt',
         'android/app/src/main/kotlin/com/joelpjoji/one/wallet/NotificationReceiver.kt',
@@ -61,7 +72,14 @@ void registerAuditSteps(BddContext context) {
           src,
           contains('CaptureNotificationHelper.showCaptureNotification('),
         );
-        expect(src, contains('CaptureNotificationHelper.findMatchingWord('));
+        expect(
+          src,
+          contains('CaptureNotificationHelper.findMatchingTriggerWord('),
+        );
+        expect(
+          src,
+          contains('CaptureNotificationHelper.findMatchingIgnoreWord('),
+        );
         expect(src, contains('privacyModeEnabled'));
         expect(src, isNot(contains('word.length <= 3 ->')));
         final ignoredMatch = RegExp(

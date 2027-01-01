@@ -20,6 +20,7 @@ import 'test_harness.dart';
 /// Counts how often the app fetches each capture spool, optionally failing.
 class _CountingCaptureQueue extends MemoryCaptureQueue {
   final fetches = <String, int>{};
+  final pageSizes = <String, List<int>>{};
   Object? failWith;
 
   int fetchesOf(String source) => fetches[source] ?? 0;
@@ -29,7 +30,9 @@ class _CountingCaptureQueue extends MemoryCaptureQueue {
     fetches.update(source, (count) => count + 1, ifAbsent: () => 1);
     final error = failWith;
     if (error != null) throw error;
-    return super.pending(owner, source);
+    final page = await super.pending(owner, source);
+    pageSizes.putIfAbsent(source, () => []).add(page.length);
+    return page;
   }
 }
 
@@ -159,11 +162,16 @@ void main() {
         _notificationCapture('cap_native_tap'),
       );
       queue.fetches.clear();
+      queue.pageSizes.clear();
       NotificationService.onNotificationTapped!(
         '/add?captureCandidateId=cap_native_tap',
       );
       await tester.pumpAndSettle();
-      expect(queue.fetchesOf('notification'), 1);
+      expect(queue.fetchesOf('sms'), 1);
+      // One nonempty page and the terminating empty page are one drain.
+      expect(queue.fetchesOf('notification'), 2);
+      expect(queue.pageSizes['sms'], [0]);
+      expect(queue.pageSizes['notification'], [1, 0]);
       expect(
         container
             .read(ledgerProvider)

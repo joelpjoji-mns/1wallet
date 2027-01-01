@@ -97,12 +97,17 @@ void main() {
           reason:
               '$filePath must delegate notifications to CaptureNotificationHelper (which sets VISIBILITY_PRIVATE)',
         );
-        expect(
-          src,
-          contains('CaptureNotificationHelper.findMatchingWord('),
-          reason:
-              '$filePath must delegate word matching to CaptureNotificationHelper',
-        );
+        for (final matcher in [
+          'findMatchingTriggerWord',
+          'findMatchingIgnoreWord',
+        ]) {
+          expect(
+            src,
+            contains('CaptureNotificationHelper.$matcher('),
+            reason:
+                '$filePath must delegate $matcher to CaptureNotificationHelper',
+          );
+        }
         expect(
           src,
           contains('privacyModeEnabled'),
@@ -124,6 +129,27 @@ void main() {
         );
       }
     });
+
+    test(
+      'native trigger and ignore matchers use shared whole-word matching',
+      () {
+        final helper = File(
+          'android/app/src/main/kotlin/com/joelpjoji/one/wallet/CaptureNotificationHelper.kt',
+        ).readAsStringSync();
+        for (final matcher in [
+          'findMatchingTriggerWord',
+          'findMatchingIgnoreWord',
+        ]) {
+          expect(
+            helper,
+            matches(
+              RegExp('fun $matcher\\([^}]*?findMatchingWord\\(', dotAll: true),
+            ),
+            reason: '$matcher must use the shared whole-word matcher',
+          );
+        }
+      },
+    );
 
     test('ios-release.yml provides GOOGLE_WEB_CLIENT_ID and backend base URLs required by assertProductionReady', () {
       final workflow = File('.github/workflows/ios-release.yml')
