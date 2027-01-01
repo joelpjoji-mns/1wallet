@@ -22,6 +22,48 @@ test('PWA-1: conflict merge keeps both sides, edits and deletions', () => {
   );
 });
 
+test('PWA-06: merge combines tags, merchant rules and newer-app lists changed on both sides', () => {
+  const withPrefs = (prefs: Record<string, unknown>, budgets: unknown[]): LedgerSnapshot => {
+    const snapshot = emptyLedgerSnapshot();
+    return {
+      ...snapshot,
+      preferences: { ...snapshot.preferences, ...prefs },
+      extraRootKeys: { budgets },
+    };
+  };
+  const base = withPrefs(
+    { savedTags: ['trip', 'old'], merchantCategoryRules: { shop: 'food' }, locale: 'en_US' },
+    [{ id: 'b1', limit: 100 }],
+  );
+  const phone = withPrefs(
+    { savedTags: ['trip', 'old', 'phone'], merchantCategoryRules: { shop: 'food', taxi: 'transport' }, locale: 'en_GB' },
+    [{ id: 'b1', limit: 100 }, { id: 'b2', limit: 50 }],
+  );
+  const web = withPrefs(
+    { savedTags: ['trip', 'web'], merchantCategoryRules: { shop: 'groceries', cafe: 'food' }, locale: 'de_DE' },
+    [{ id: 'b1', limit: 500 }],
+  );
+  const merged = mergeSnapshots(base, phone, web);
+  const prefs = merged.preferences as unknown as Record<string, unknown>;
+  assert.deepEqual(prefs.savedTags, ['trip', 'phone', 'web'], 'a tag deleted here stays deleted');
+  assert.deepEqual(prefs.merchantCategoryRules, { shop: 'groceries', taxi: 'transport', cafe: 'food' });
+  assert.equal(prefs.locale, 'de_DE', 'a value changed on both sides keeps this device\'s copy');
+  assert.deepEqual(merged.extraRootKeys?.budgets, [{ id: 'b1', limit: 500 }, { id: 'b2', limit: 50 }]);
+});
+
+test('PWA-07: merge keeps one copy of a record whose id is duplicated', () => {
+  const rows = (...pairs: [string, number][]) =>
+    ({ ...emptyLedgerSnapshot(), transactions: pairs.map(([id, amountMinor]) => ({ id, amountMinor })) as never });
+  const base = rows(['a', 1]);
+  const cloud = rows(['a', 1], ['dup', 1], ['dup', 2]);
+  const local = rows(['a', 1], ['mine', 3], ['mine', 4]);
+  const merged = mergeSnapshots(base, cloud, local);
+  assert.deepEqual(
+    merged.transactions.map((t) => [t.id, (t as unknown as { amountMinor: number }).amountMinor]),
+    [['a', 1], ['dup', 1], ['mine', 3]],
+  );
+});
+
 test('PWA-2: account deletion reuses its receipt until the server confirms', async () => {
   const store = new Map<string, string>();
   const storage = {
