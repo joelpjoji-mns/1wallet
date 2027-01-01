@@ -29,6 +29,32 @@ final homeTotalBalanceProvider = Provider.family
       );
     });
 
+/// Balances the home total leaves out because no exchange rate converts them,
+/// so the balance card can warn instead of showing a silently smaller total.
+final homeUnconvertedBalancesProvider = Provider.family
+    .autoDispose<
+      List<UnconvertedBalance>,
+      ({String? accountId, String? targetCurrency})
+    >((ref, args) {
+      ref.watch(
+        ledgerProvider.select(
+          (s) => (
+            s.accounts,
+            s.transactions,
+            s.exchangeRates,
+            s.preferences.displayCurrency,
+            s.preferences.baseCurrency,
+          ),
+        ),
+      );
+      final state = ref.read(ledgerProvider);
+      return unconvertedBalances(
+        state,
+        accountId: args.accountId,
+        targetCurrency: args.targetCurrency,
+      );
+    });
+
 final homeFlowForPeriodProvider = Provider.family
     .autoDispose<
       ({Money income, Money expense}),

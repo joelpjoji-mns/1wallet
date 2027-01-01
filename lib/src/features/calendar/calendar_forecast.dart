@@ -56,50 +56,26 @@ List<TransactionRecord> forecastRecurringTransactions(
           (pastOccurrences + occurrenceIndex) >= template.recurrenceLimit!) {
         break;
       }
-      if (template.recurrenceEndDate != null &&
-          cursor.isAfter(template.recurrenceEndDate!)) {
+      if (!isWithinRecurrenceEnd(cursor, template.recurrenceEndDate)) {
         break;
       }
       if (loanPayoff.isSettled(repaidLoan)) break;
-      loanPayoff.record(repaidLoan, template);
+      // The same amounts auto-post would record for this occurrence.
+      final amounts = planOccurrence(
+        state,
+        template,
+        repaidLoan: repaidLoan,
+        payoff: loanPayoff,
+      );
+      loanPayoff.record(repaidLoan, amounts);
 
       if (cursor.isAfter(horizonStart) ||
           cursor.isAtSameMomentAs(horizonStart)) {
-        Money forecastAmount = template.amount;
-        Money forecastBaseAmount = template.baseAmount;
-
-        if (template.originalAmount != null) {
-          forecastAmount =
-              tryConvertMoney(
-                state,
-                template.originalAmount!,
-                template.amount.currency,
-              ) ??
-              template.amount;
-          forecastBaseAmount =
-              tryConvertMoney(
-                state,
-                template.originalAmount!,
-                state.preferences.baseCurrency,
-              ) ??
-              template.baseAmount;
-        } else {
-          forecastBaseAmount =
-              tryConvertMoney(
-                state,
-                template.amount,
-                state.preferences.baseCurrency,
-              ) ??
-              template.baseAmount;
-        }
-
         occurrences.add(
-          template.copyWith(
+          amounts.copyWith(
             id: 'forecast-${template.id}-${cursor.toIso8601String()}',
             status: 'forecast',
             occurredAt: cursor,
-            amount: forecastAmount,
-            baseAmount: forecastBaseAmount,
             originalTransactionId: template.id,
           ),
         );

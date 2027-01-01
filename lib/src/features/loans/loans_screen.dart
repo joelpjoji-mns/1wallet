@@ -1085,43 +1085,29 @@ class _LoanFormState extends ConsumerState<LoanForm> {
       }
       final newOpeningBalanceMinor = targetBalanceMinor - transactionsSum;
 
-      final loan = await ref
-          .read(ledgerProvider.notifier)
-          .upsertAccount(
-            id: existingLoan?.id,
-            name: name,
-            type: _loanKind,
-            currency: _currency,
-            openingBalanceMinor: newOpeningBalanceMinor,
-            institution: _lenderController.text,
-            groupName: _nonLoanGroupName(existingLoan?.groupName),
-            loanDetails: loanDetails,
-            includeInTotals: _includeInTotals,
-            includeInReports: _includeInReports,
-            includeInNetWorth: _includeInNetWorth,
-            showOnHome: _showOnHome,
-            isArchived: existingLoan?.isArchived ?? false,
-          );
-      final latestState = ref.read(ledgerProvider);
-      final existingEmi = existingLoanEmi(
-        latestState,
-        loan.id,
-        includeHidden: true,
-      );
-      if (emiMinor > 0 && sourceAccount != null && isLent) {
-        // The borrower repays a lent loan: money moves out of the receivable
-        // into the chosen account, so the plan is a transfer from the loan.
-        final sameCurrency =
-            sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
-        int? receivedMinor;
-        if (!sameCurrency) {
-          final converted = tryConvertMoney(
-            latestState,
-            Money(amountMinor: emiMinor, currency: _currency),
-            sourceAccount.currency,
-          );
+      // Work out everything the plan needs before writing anything, so a
+      // missing exchange rate leaves the wallet untouched.
+      final current = ref.read(ledgerProvider);
+      final existingEmi = existingLoan == null
+          ? null
+          : existingLoanEmi(current, existingLoan.id, includeHidden: true);
+      final sameCurrency =
+          sourceAccount == null ||
+          sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
+      // Lent loan: what the paying account receives for each repayment.
+      int? receivedMinor;
+      // Borrowed loan: what leaves the paying account for each EMI.
+      var sourceAmountMinor = emiMinor;
+      int? counterAmountMinor;
+      if (emiMinor > 0 && sourceAccount != null && !sameCurrency) {
+        final emi = Money(amountMinor: emiMinor, currency: _currency);
+        if (isLent) {
           receivedMinor =
-              converted?.amountMinor ??
+              tryConvertMoney(
+                current,
+                emi,
+                sourceAccount.currency,
+              )?.amountMinor ??
               (existingEmi != null &&
                       existingEmi.counterAccountId == sourceAccount.id &&
                       existingEmi.counterAmount?.currency.toUpperCase() ==
@@ -1133,39 +1119,11 @@ class _LoanFormState extends ConsumerState<LoanForm> {
               'No exchange rate found between $_currency and ${sourceAccount.currency.toUpperCase()}. Add an exchange rate first.',
             );
           }
-        }
-        await ref
-            .read(ledgerProvider.notifier)
-            .upsertTransaction(
-              id: existingEmi?.id,
-              type: 'transfer',
-              accountId: loan.id,
-              counterAccountId: sourceAccount.id,
-              amountMinor: emiMinor,
-              counterAmountMinor: receivedMinor,
-              clearOriginalAmount: true,
-              status: loan.isArchived ? 'paused' : 'scheduled',
-              source: 'recurring',
-              notes: 'Scheduled repayment from ${loan.name}',
-              occurredAt: _nextEmiDate,
-              recurrenceFrequency: _frequency,
-              recurrenceInterval: _interval,
-              recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
-              clearRecurrenceLimit:
-                  limitFor(existingEmi?.recurrenceLimit) == null,
-              recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
-              recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
-            );
-      } else if (emiMinor > 0 && sourceAccount != null) {
-        final sameCurrency =
-            sourceAccount.currency.toUpperCase() == _currency.toUpperCase();
-        var sourceAmountMinor = emiMinor;
-        int? counterAmountMinor;
-        if (!sameCurrency) {
+        } else {
           counterAmountMinor = emiMinor;
           final converted = convertMoneyForDisplay(
-            latestState,
-            Money(amountMinor: emiMinor, currency: _currency),
+            current,
+            emi,
             sourceAccount.currency,
           );
           if (converted.currency.toUpperCase() ==
@@ -1182,36 +1140,102 @@ class _LoanFormState extends ConsumerState<LoanForm> {
             );
           }
         }
-        await ref
-            .read(ledgerProvider.notifier)
-            .upsertTransaction(
-              id: existingEmi?.id,
-              type: 'loan_repayment',
-              accountId: sourceAccount.id,
-              counterAccountId: loan.id,
-              amountMinor: sourceAmountMinor,
-              counterAmountMinor: counterAmountMinor,
-              originalAmountMinor: emiMinor,
-              originalCurrency: _currency,
-              clearOriginalAmount: sameCurrency,
-              status: loan.isArchived ? 'paused' : 'scheduled',
-              source: 'recurring',
-              categoryId: _firstCategoryId(latestState, preferred: 'emi'),
-              paymentMethod: 'Auto debit',
-              notes: 'Scheduled EMI for ${loan.name}',
-              occurredAt: _nextEmiDate,
-              recurrenceFrequency: _frequency,
-              recurrenceInterval: _interval,
-              recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
-              clearRecurrenceLimit:
-                  limitFor(existingEmi?.recurrenceLimit) == null,
-              recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
-              recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
-            );
-      } else if (existingEmi != null) {
-        await ref
-            .read(ledgerProvider.notifier)
-            .deleteTransaction(existingEmi.id);
+      }
+      final previousLoan = existingLoan == null
+          ? null
+          : (accountById(current, existingLoan.id) ?? existingLoan);
+      final previousRecords = [
+        if (existingLoan != null)
+          for (final t in current.transactions)
+            if (t.accountId == existingLoan.id ||
+                t.counterAccountId == existingLoan.id)
+              t,
+      ];
+
+      final notifier = ref.read(ledgerProvider.notifier);
+      final loan = await notifier.upsertAccount(
+        id: existingLoan?.id,
+        name: name,
+        type: _loanKind,
+        currency: _currency,
+        openingBalanceMinor: newOpeningBalanceMinor,
+        institution: _lenderController.text,
+        groupName: _nonLoanGroupName(existingLoan?.groupName),
+        loanDetails: loanDetails,
+        includeInTotals: _includeInTotals,
+        includeInReports: _includeInReports,
+        includeInNetWorth: _includeInNetWorth,
+        showOnHome: _showOnHome,
+        isArchived: existingLoan?.isArchived ?? false,
+      );
+      try {
+        if (emiMinor > 0 && sourceAccount != null && isLent) {
+          // The borrower repays a lent loan: money moves out of the
+          // receivable into the chosen account, so the plan is a transfer
+          // from the loan.
+          await notifier.upsertTransaction(
+            id: existingEmi?.id,
+            type: 'transfer',
+            accountId: loan.id,
+            counterAccountId: sourceAccount.id,
+            amountMinor: emiMinor,
+            counterAmountMinor: receivedMinor,
+            clearOriginalAmount: true,
+            status: loan.isArchived ? 'paused' : 'scheduled',
+            source: 'recurring',
+            notes: 'Scheduled repayment from ${loan.name}',
+            occurredAt: _nextEmiDate,
+            recurrenceFrequency: _frequency,
+            recurrenceInterval: _interval,
+            recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
+            clearRecurrenceLimit:
+                limitFor(existingEmi?.recurrenceLimit) == null,
+            recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
+            recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
+          );
+        } else if (emiMinor > 0 && sourceAccount != null) {
+          await notifier.upsertTransaction(
+            id: existingEmi?.id,
+            type: 'loan_repayment',
+            accountId: sourceAccount.id,
+            counterAccountId: loan.id,
+            amountMinor: sourceAmountMinor,
+            counterAmountMinor: counterAmountMinor,
+            originalAmountMinor: emiMinor,
+            originalCurrency: _currency,
+            clearOriginalAmount: sameCurrency,
+            status: loan.isArchived ? 'paused' : 'scheduled',
+            source: 'recurring',
+            categoryId: _firstCategoryId(
+              ref.read(ledgerProvider),
+              preferred: 'emi',
+            ),
+            paymentMethod: 'Auto debit',
+            notes: 'Scheduled EMI for ${loan.name}',
+            occurredAt: _nextEmiDate,
+            recurrenceFrequency: _frequency,
+            recurrenceInterval: _interval,
+            recurrenceLimit: limitFor(existingEmi?.recurrenceLimit),
+            clearRecurrenceLimit:
+                limitFor(existingEmi?.recurrenceLimit) == null,
+            recurrenceDaysOfWeek: List<int>.from(_daysOfWeek)..sort(),
+            recurrenceDaysOfMonth: List<int>.from(_daysOfMonth)..sort(),
+          );
+        } else if (existingEmi != null) {
+          await notifier.deleteTransaction(existingEmi.id);
+        }
+      } catch (_) {
+        // All or nothing: undo the account change when its plan fails.
+        try {
+          await notifier.revertLoanSave(
+            loan.id,
+            previous: previousLoan,
+            previousRecords: previousRecords,
+          );
+        } catch (revertError) {
+          debugPrint('Failed to undo the loan save: $revertError');
+        }
+        rethrow;
       }
       if (!mounted) return;
       if (context.canPop()) {
@@ -1221,6 +1245,13 @@ class _LoanFormState extends ConsumerState<LoanForm> {
       }
     } catch (error) {
       debugPrint('Failed to save loan: $error');
+      if (mounted) {
+        setState(
+          () => _formError = error is StateError
+              ? error.message
+              : 'Could not save the loan: $error',
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

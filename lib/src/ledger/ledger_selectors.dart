@@ -449,9 +449,15 @@ List<Money> cashCurrencyBalancesForAccount(LedgerState state, Account account) {
   return balances;
 }
 
+/// Largest integer that JSON, the PWA and the MCP host can hold exactly
+/// (JavaScript `Number.MAX_SAFE_INTEGER`).
+const int kMaxSafeMinorUnits = 9007199254740991;
+
 /// Converts [money] into [targetCurrency] when a finite positive exchange rate
 /// is available, returning `null` otherwise so callers never sum mismatched
-/// currencies as raw minor units.
+/// currencies as raw minor units. A result outside the safe-integer range
+/// ([kMaxSafeMinorUnits]) is also `null`: it cannot be stored exactly, so no
+/// client may show a rounded figure.
 Money? tryConvertMoney(
   LedgerState state,
   Money money, [
@@ -466,9 +472,11 @@ Money? tryConvertMoney(
     return null;
   }
   final sourceValue = money.amountMinor / math.pow(10, minorUnits(source));
-  final convertedMinor = (sourceValue * rate * math.pow(10, minorUnits(target)))
-      .round();
-  return Money(amountMinor: convertedMinor, currency: target);
+  final converted = sourceValue * rate * math.pow(10, minorUnits(target));
+  if (!converted.isFinite || converted.abs() > kMaxSafeMinorUnits) {
+    return null;
+  }
+  return Money(amountMinor: converted.round(), currency: target);
 }
 
 /// [money] in [targetCurrency] minor units, or `0` when no exchange rate is
@@ -490,6 +498,41 @@ int? transactionBaseMinor(LedgerState state, TransactionRecord transaction) {
   if (stored.currency.toUpperCase() == base) return stored.amountMinor;
   return tryConvertMoney(state, transaction.amount, base)?.amountMinor ??
       tryConvertMoney(state, stored, base)?.amountMinor;
+}
+
+/// [money], the full amount of one side of [transaction], in [targetCurrency]
+/// for a report. Prefers a value recorded with the transaction in that
+/// currency (the other side of a transfer, the original amount or the stored
+/// `baseAmount`), so past periods keep the rate from when they happened.
+/// Converts at today's rate only when nothing was recorded in
+/// [targetCurrency]; `null` when there is no rate either.
+Money? recordedTransactionValue(
+  LedgerState state,
+  TransactionRecord transaction,
+  Money money,
+  String targetCurrency,
+) {
+  final target = targetCurrency.toUpperCase();
+  if (money.currency.toUpperCase() == target) {
+    return money.copyWith(currency: target);
+  }
+  final sign = money.amountMinor < 0 ? -1 : 1;
+  for (final recorded in [
+    transaction.amount,
+    transaction.counterAmount,
+    transaction.originalAmount,
+    transaction.baseAmount,
+  ]) {
+    if (recorded != null &&
+        recorded.amountMinor != 0 &&
+        recorded.currency.toUpperCase() == target) {
+      return Money(
+        amountMinor: sign * recorded.amountMinor.abs(),
+        currency: target,
+      );
+    }
+  }
+  return tryConvertMoney(state, money, target);
 }
 
 Money convertMoneyForDisplay(
@@ -516,13 +559,15 @@ double? rateBetween(LedgerState state, String from, String to) {
   final direct = latestExchangeRate(state, source, target);
   final inverse = latestExchangeRate(state, target, source);
   if (direct != null && inverse != null && inverse.rate > 0) {
+    // A rate the user typed always beats a fetched one, whichever direction
+    // it was entered in; between two of the same kind the newer one wins.
+    final directManual = isManualExchangeRate(direct);
+    final inverseManual = isManualExchangeRate(inverse);
     final directDate = direct.updatedAt ?? direct.asOfDate;
     final inverseDate = inverse.updatedAt ?? inverse.asOfDate;
-    final useInverse =
-        inverseDate.isAfter(directDate) ||
-        (!directDate.isAfter(inverseDate) &&
-            inverse.provider == null &&
-            direct.provider != null);
+    final useInverse = directManual != inverseManual
+        ? inverseManual
+        : inverseDate.isAfter(directDate);
     final result = useInverse ? 1 / inverse.rate : direct.rate;
     cache[cacheKey] = result;
     return result;
@@ -567,12 +612,19 @@ ExchangeRateRecord? latestExchangeRate(
       )
       .toList();
   matches.sort((left, right) {
+    final leftManual = isManualExchangeRate(left);
+    if (leftManual != isManualExchangeRate(right)) return leftManual ? -1 : 1;
     final leftDate = left.updatedAt ?? left.asOfDate;
     final rightDate = right.updatedAt ?? right.asOfDate;
     return rightDate.compareTo(leftDate);
   });
   return matches.isEmpty ? null : matches.first;
 }
+
+/// Whether [rate] was entered by the user rather than fetched from a rate
+/// provider. Manual rates win over fetched ones in [rateBetween].
+bool isManualExchangeRate(ExchangeRateRecord rate) =>
+    rate.provider == null || rate.provider!.trim().isEmpty;
 
 int sourceDelta(TransactionRecord transaction) {
   if (incomeTypes.contains(transaction.type)) {
@@ -651,6 +703,53 @@ Money totalBalance(
     assets: Money(amountMinor: assets, currency: currency),
     liabilities: Money(amountMinor: liabilities, currency: currency),
   );
+}
+
+/// A balance that a total leaves out because no exchange rate converts it.
+typedef UnconvertedBalance = ({Account account, Money balance});
+
+/// Balances that [totalBalance] (or [netWorth] when [forNetWorth] is true)
+/// cannot convert into [targetCurrency] and therefore leaves out, so screens
+/// can warn instead of silently showing a smaller total. Uses the same
+/// accounts as the total. For cash accounts each non-zero foreign pocket with
+/// no rate into the account currency is listed too, matching the PWA's
+/// `unconvertedCashPockets`.
+List<UnconvertedBalance> unconvertedBalances(
+  LedgerState state, {
+  String? accountId,
+  String? targetCurrency,
+  bool forNetWorth = false,
+}) {
+  final currency = (targetCurrency ?? state.preferences.displayCurrency)
+      .toUpperCase();
+  final balances = accountBalanceMap(state);
+  final Iterable<Account> accounts;
+  if (forNetWorth) {
+    accounts = state.accounts.where((account) => account.countsInNetWorth);
+  } else if (accountId == 'cash_group') {
+    accounts = state.accounts.where((a) => a.type == 'cash' && !a.isDeleted);
+  } else if (accountId != null) {
+    accounts = state.accounts.where((a) => a.id == accountId && !a.isDeleted);
+  } else {
+    accounts = state.accounts.where((account) => account.countsInTotals);
+  }
+  final missing = <UnconvertedBalance>[];
+  for (final account in accounts) {
+    if (account.type == 'cash') {
+      for (final pocket in cashCurrencyBalancesForAccount(state, account)) {
+        if (pocket.amountMinor != 0 &&
+            tryConvertMoney(state, pocket, account.currency) == null) {
+          missing.add((account: account, balance: pocket));
+        }
+      }
+    }
+    final balance = accountBalanceFromMap(balances, account);
+    if (balance.amountMinor != 0 &&
+        tryConvertMoney(state, balance, currency) == null) {
+      missing.add((account: account, balance: balance));
+    }
+  }
+  return missing;
 }
 
 ({Money income, Money expense}) flowForPeriod(
@@ -788,8 +887,9 @@ Money totalBalance(
         }
         if (hasSource) {
           final delta = sourceDelta(transaction);
-          final converted = tryConvertMoney(
+          final converted = recordedTransactionValue(
             state,
+            transaction,
             Money(
               amountMinor: delta.abs(),
               currency: transaction.amount.currency,
@@ -803,8 +903,9 @@ Money totalBalance(
         }
         if (hasCounter) {
           final delta = counterDelta(transaction);
-          final converted = tryConvertMoney(
+          final converted = recordedTransactionValue(
             state,
+            transaction,
             Money(
               amountMinor: delta.abs(),
               currency:
@@ -820,8 +921,9 @@ Money totalBalance(
       } else {
         if (transaction.accountId == accountId) {
           final delta = sourceDelta(transaction);
-          final converted = tryConvertMoney(
+          final converted = recordedTransactionValue(
             state,
+            transaction,
             Money(
               amountMinor: delta.abs(),
               currency: transaction.amount.currency,
@@ -835,8 +937,9 @@ Money totalBalance(
         }
         if (transaction.counterAccountId == accountId) {
           final delta = counterDelta(transaction);
-          final converted = tryConvertMoney(
+          final converted = recordedTransactionValue(
             state,
+            transaction,
             Money(
               amountMinor: delta.abs(),
               currency:
@@ -856,16 +959,18 @@ Money totalBalance(
         continue;
       }
       if (incomeTypes.contains(transaction.type)) {
-        final converted = tryConvertMoney(
+        final converted = recordedTransactionValue(
           state,
+          transaction,
           transaction.amount,
           displayCurrency,
         );
         if (converted != null) income += converted.amountMinor;
       }
       if (expenseTypes.contains(transaction.type)) {
-        final converted = tryConvertMoney(
+        final converted = recordedTransactionValue(
           state,
+          transaction,
           transaction.amount,
           displayCurrency,
         );
@@ -981,15 +1086,127 @@ class LoanPayoffTracker {
     return remaining != null && remaining <= 0;
   }
 
+  /// What is still owed on [loan] after the occurrences recorded so far, or
+  /// `null` when the loan is not capped (no loan, or nothing owed up front).
+  int? remainingFor(Account? loan) => loan == null ? null : _remainingFor(loan);
+
   /// Records one occurrence of [plan] repaying [loan].
   void record(Account? loan, TransactionRecord plan) {
     if (loan == null) return;
     final remaining = _remainingFor(loan);
     if (remaining == null) return;
     _remaining[loan.id] =
-        remaining -
-        (plan.accountId == loan.id ? -sourceDelta(plan) : counterDelta(plan));
+        remaining - _loanSideMoney(plan, loan).amountMinor.abs();
   }
+}
+
+/// The side of [plan] that moves money in or out of [loan], in the loan's
+/// currency when the plan recorded it that way.
+Money _loanSideMoney(TransactionRecord plan, Account loan) {
+  if (plan.accountId == loan.id) return plan.amount;
+  final counter = plan.counterAmount;
+  // A legacy zero counter amount in the same currency means "same as amount",
+  // matching [counterDelta].
+  if (counter == null ||
+      (counter.amountMinor == 0 &&
+          counter.currency.toUpperCase() ==
+              plan.amount.currency.toUpperCase())) {
+    return plan.amount;
+  }
+  return counter;
+}
+
+/// [value] × [numerator] / [denominator], rounded half away from zero, without
+/// overflowing for large minor-unit amounts.
+int _scaleMinor(int value, int numerator, int denominator) {
+  final product = BigInt.from(value.abs()) * BigInt.from(numerator);
+  final divisor = BigInt.from(denominator);
+  final scaled = ((product + divisor ~/ BigInt.two) ~/ divisor).toInt();
+  return value < 0 ? -scaled : scaled;
+}
+
+/// [occurrence] reduced so it repays at most [remainingMinor] of [loan], the
+/// amount still owed, so a final repayment never overpays the loan. Both sides
+/// of a cross-currency repayment shrink in proportion. Unchanged when it does
+/// not overpay or its loan side is not in the loan's currency.
+TransactionRecord capLoanRepayment(
+  TransactionRecord occurrence,
+  Account loan,
+  int remainingMinor,
+) {
+  final loanSide = _loanSideMoney(occurrence, loan);
+  final loanSideMinor = loanSide.amountMinor.abs();
+  if (remainingMinor <= 0 ||
+      loanSideMinor <= remainingMinor ||
+      loanSide.currency.toUpperCase() != loan.currency.toUpperCase()) {
+    return occurrence;
+  }
+  Money scaled(Money money) {
+    if (money.currency.toUpperCase() == loanSide.currency.toUpperCase() &&
+        money.amountMinor.abs() == loanSideMinor) {
+      return money.copyWith(
+        amountMinor: money.amountMinor < 0 ? -remainingMinor : remainingMinor,
+      );
+    }
+    return money.copyWith(
+      amountMinor: _scaleMinor(
+        money.amountMinor,
+        remainingMinor,
+        loanSideMinor,
+      ),
+    );
+  }
+
+  return occurrence.copyWith(
+    amount: scaled(occurrence.amount),
+    baseAmount: scaled(occurrence.baseAmount),
+    counterAmount: occurrence.counterAmount == null
+        ? null
+        : scaled(occurrence.counterAmount!),
+    originalAmount: occurrence.originalAmount == null
+        ? null
+        : scaled(occurrence.originalAmount!),
+  );
+}
+
+/// The amounts one occurrence of [plan] posts. Auto-post and the calendar
+/// forecast both use it so the forecast shows exactly what will be posted:
+/// the amounts stored on the plan (never re-converted at today's rate), the
+/// stored base amount while it is still in the base currency, and a loan
+/// repayment capped at what [payoff] says is still owed on [repaidLoan].
+TransactionRecord planOccurrence(
+  LedgerState state,
+  TransactionRecord plan, {
+  Account? repaidLoan,
+  LoanPayoffTracker? payoff,
+}) {
+  final base = state.preferences.baseCurrency.toUpperCase();
+  var occurrence = plan;
+  if (plan.baseAmount.currency.toUpperCase() != base) {
+    final converted =
+        tryConvertMoney(state, plan.amount, base) ??
+        tryConvertMoney(state, plan.baseAmount, base);
+    if (converted != null) occurrence = plan.copyWith(baseAmount: converted);
+  }
+  final remaining = payoff?.remainingFor(repaidLoan);
+  if (repaidLoan != null && remaining != null) {
+    occurrence = capLoanRepayment(occurrence, repaidLoan, remaining);
+  }
+  return occurrence;
+}
+
+/// Whether a plan occurrence on [occurrence] is still within its end date
+/// [end]. The end date includes the whole end day in local time, whatever
+/// time of day either value carries (pickers return midnight, plans keep the
+/// clock time they were created at).
+bool isWithinRecurrenceEnd(DateTime occurrence, DateTime? end) {
+  if (end == null) return true;
+  int dayKey(DateTime value) {
+    final local = value.toLocal();
+    return local.year * 10000 + local.month * 100 + local.day;
+  }
+
+  return dayKey(occurrence) <= dayKey(end);
 }
 
 bool isPastLoan(LedgerState state, Account loan) {
@@ -1255,12 +1472,17 @@ final _dateFormatCache = <String, DateFormat>{};
 
 NumberFormat _cachedSimpleCurrencyFormat(
   String normalizedLocale,
-  String currency,
-) {
-  final key = '$normalizedLocale|$currency';
+  String currency, [
+  int? decimalDigits,
+]) {
+  final key = '$normalizedLocale|$currency|${decimalDigits ?? ''}';
   return _currencyFormatCache.putIfAbsent(
     key,
-    () => NumberFormat.simpleCurrency(locale: normalizedLocale, name: currency),
+    () => NumberFormat.simpleCurrency(
+      locale: normalizedLocale,
+      name: currency,
+      decimalDigits: decimalDigits,
+    ),
   );
 }
 
@@ -1274,17 +1496,64 @@ DateFormat _cachedDateFormat(String pattern, [String? normalizedLocale]) {
   );
 }
 
+/// Formats [money] with its currency's minor-unit digits (IDR 2, IQD 3, JPY 0),
+/// not intl's display defaults, and from integers, so no amount up to
+/// [kMaxSafeMinorUnits] is rounded on screen.
 String formatMoney(Money money, String locale) {
-  final amount = money.amountMinor / math.pow(10, minorUnits(money.currency));
+  final digits = minorUnits(money.currency);
   final normalizedLocale = locale.replaceAll('_', '-');
   try {
-    return _cachedSimpleCurrencyFormat(
-      normalizedLocale,
-      money.currency,
-    ).format(amount);
+    return _formatMinorExactly(
+      _cachedSimpleCurrencyFormat(normalizedLocale, money.currency, digits),
+      money.amountMinor,
+      digits,
+    );
   } catch (_) {
-    return '${money.currency} ${amount.toStringAsFixed(minorUnits(money.currency))}';
+    return '${money.currency} ${_plainDecimal(money.amountMinor, digits)}';
   }
+}
+
+String _formatMinorExactly(NumberFormat format, int minor, int digits) {
+  if (digits <= 0) return format.format(minor);
+  final scale = _pow10(digits);
+  final whole = minor.abs() ~/ scale;
+  final fraction = minor.abs() % scale;
+  // Below one major unit a double is exact, and it keeps the minus sign of
+  // amounts such as -0.50 that an integer whole part (0) would lose.
+  if (whole == 0) return format.format(minor / scale);
+  final text = format.format(minor < 0 ? -whole : whole);
+  final symbols = format.symbols;
+  final zero = symbols.ZERO_DIGIT.codeUnitAt(0);
+  final zeros = String.fromCharCodes(List.filled(digits, zero));
+  final marker = '${symbols.DECIMAL_SEP}$zeros';
+  final at = text.lastIndexOf(marker);
+  if (at < 0) throw StateError('Unexpected currency pattern: $text');
+  final fractionText = String.fromCharCodes(
+    fraction
+        .toString()
+        .padLeft(digits, '0')
+        .codeUnits
+        .map((unit) => zero + unit - 0x30),
+  );
+  final start = at + symbols.DECIMAL_SEP.length;
+  return text.replaceRange(start, start + digits, fractionText);
+}
+
+String _plainDecimal(int minor, int digits) {
+  if (digits <= 0) return minor.toString();
+  final scale = _pow10(digits);
+  final sign = minor < 0 ? '-' : '';
+  final whole = minor.abs() ~/ scale;
+  final fraction = (minor.abs() % scale).toString().padLeft(digits, '0');
+  return '$sign$whole.$fraction';
+}
+
+int _pow10(int digits) {
+  var result = 1;
+  for (var i = 0; i < digits; i++) {
+    result *= 10;
+  }
+  return result;
 }
 
 String formatCompactMoney(Money money, String locale) {
@@ -1386,7 +1655,10 @@ double? _inferredRateBetween(LedgerState state, String from, String to) {
   if (cache.containsKey(cacheKey)) return cache[cacheKey];
 
   final transactions = sortedTransactions(state, includeScheduled: false);
-  double? found;
+  // Newest first. One mistyped transfer must not set the rate, so the result
+  // is the newest of the recent rates that agree with their median.
+  const maxSamples = 9;
+  final samples = <double>[];
   for (final transaction in transactions) {
     final rate =
         _rateFromPair(transaction.amount, transaction.baseAmount, from, to) ??
@@ -1415,12 +1687,33 @@ double? _inferredRateBetween(LedgerState state, String from, String to) {
                 to,
               ));
     if (rate != null && rate > 0 && rate.isFinite) {
-      found = rate;
-      break;
+      samples.add(rate);
+      if (samples.length >= maxSamples) break;
     }
   }
+  final found = robustRecentRate(samples);
   cache[cacheKey] = found;
   return found;
+}
+
+/// The rate to infer from [newestFirst] implied rates: the newest one within
+/// 1.5× of their median, so a single mistyped amount is ignored. `null` when
+/// no rate agrees with the median (two rates far apart cannot say which one
+/// is wrong).
+double? robustRecentRate(List<double> newestFirst) {
+  if (newestFirst.isEmpty) return null;
+  if (newestFirst.length == 1) return newestFirst.first;
+  final sorted = [...newestFirst]..sort();
+  final middle = sorted.length ~/ 2;
+  final median = sorted.length.isOdd
+      ? sorted[middle]
+      : math.sqrt(sorted[middle - 1] * sorted[middle]);
+  const tolerance = 1.5;
+  for (final rate in newestFirst) {
+    final ratio = rate > median ? rate / median : median / rate;
+    if (ratio <= tolerance) return rate;
+  }
+  return null;
 }
 
 final _inferredRateCacheExpando = Expando<Map<String, double?>>();
@@ -2085,6 +2378,45 @@ CreditCardDueStatus? creditCardDueStatus(
 
     targetDueDate = thisMonthDueDate;
     cycleKey = thisMonthCycleKey;
+
+    // Before this month's due date, last month's bill is still the one to
+    // show while it is unpaid, so an overdue bill stays overdue when the new
+    // cycle starts. Only when the card owes money and that bill existed: the
+    // user tracks bills, or the card had activity by its due date.
+    if (today.isBefore(thisMonthDueDate)) {
+      final lastMonth = DateTime(current.year, current.month - 1);
+      final maxDayLastMonth = DateTime(
+        lastMonth.year,
+        lastMonth.month + 1,
+        0,
+      ).day;
+      final lastMonthDueDate = DateTime(
+        lastMonth.year,
+        lastMonth.month,
+        dueDay.clamp(1, maxDayLastMonth),
+      );
+      final lastMonthCycleKey =
+          '${lastMonthDueDate.year}-${lastMonthDueDate.month.toString().padLeft(2, '0')}';
+      final lastPaid = account.lastPaidBillMonth;
+      final lastMonthPaid =
+          lastPaid != null && lastPaid.compareTo(lastMonthCycleKey) >= 0;
+      final lastDueEnd = addCalendarDays(lastMonthDueDate, 1);
+      final billExisted =
+          lastPaid != null ||
+          state.transactions.any(
+            (t) =>
+                (t.accountId == account.id ||
+                    t.counterAccountId == account.id) &&
+                isPostedRecord(t) &&
+                t.occurredAt.isBefore(lastDueEnd),
+          );
+      if (!lastMonthPaid &&
+          billExisted &&
+          accountBalance(state, account).amountMinor < 0) {
+        targetDueDate = lastMonthDueDate;
+        cycleKey = lastMonthCycleKey;
+      }
+    }
 
     if (statementDay != null) {
       final stmtMonth = statementDay > dueDay
