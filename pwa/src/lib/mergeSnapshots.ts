@@ -10,27 +10,64 @@ function canonical(value: unknown): string {
   );
 }
 
+/** Merges two record lists by id; the first copy of a duplicated id wins. */
 function mergeRecords<T>(base: T[], cloud: T[], local: T[], idOf: (item: T) => string): T[] {
-  const before = new Map(base.map((item) => [idOf(item), canonical(item)]));
+  const before = new Map<string, string>();
+  for (const item of base) if (!before.has(idOf(item))) before.set(idOf(item), canonical(item));
   const unchanged = (item: T) => before.get(idOf(item)) === canonical(item);
-  const mine = new Map(local.map((item) => [idOf(item), item]));
-  const cloudIds = new Set(cloud.map(idOf));
+  const mine = new Map<string, T>();
+  for (const item of local) if (!mine.has(idOf(item))) mine.set(idOf(item), item);
+  const seen = new Set<string>();
   const result: T[] = [];
   for (const item of cloud) {
-    const other = mine.get(idOf(item));
+    const id = idOf(item);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const other = mine.get(id);
     // A record missing here but unchanged in the cloud was deleted here.
     if (other !== undefined) result.push(unchanged(other) ? item : other);
     else if (!unchanged(item)) result.push(item);
   }
   for (const item of local) {
-    if (!cloudIds.has(idOf(item)) && !unchanged(item)) result.push(item);
+    const id = idOf(item);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (!unchanged(item)) result.push(item);
   }
   return result;
 }
 
+const isRow = (value: unknown): value is Row =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+type Element = [key: string, value: unknown];
+
+/** Map entries by key; list items by their `id`, or by the value itself. */
+function elements(value: unknown): Element[] {
+  if (Array.isArray(value)) {
+    return value.map((item): Element => [
+      isRow(item) ? (item.id == null ? canonical(item) : String(item.id)) : String(item),
+      item,
+    ]);
+  }
+  return isRow(value) ? Object.entries(value) : [];
+}
+
+/**
+ * Mirrors `_mergePreferences` in ledger_merge.dart: the side that changed
+ * wins, and when both changed a map or list, their entries are merged one by
+ * one so an addition on either side is never lost.
+ */
 function mergeValues(base: unknown, cloud: unknown, local: unknown): unknown {
-  if (canonical(local) === canonical(base)) return cloud;
-  if (canonical(cloud) === canonical(base)) return local;
+  const before = canonical(base);
+  if (canonical(local) === before) return cloud;
+  if (canonical(cloud) === before || canonical(cloud) === canonical(local)) return local;
+  if (Array.isArray(cloud) || Array.isArray(local) || isRow(cloud) || isRow(local)) {
+    const merged = mergeRecords(elements(base), elements(cloud), elements(local), ([key]) => key);
+    return isRow(cloud) || isRow(local)
+      ? Object.fromEntries(merged)
+      : merged.map(([, value]) => value);
+  }
   return local;
 }
 

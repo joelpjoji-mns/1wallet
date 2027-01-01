@@ -105,7 +105,7 @@ function editNotes(occurredAt: string): string {
     baseCurrency: 'USD',
   });
   if (!('patch' in result)) throw new Error(JSON.stringify(result));
-  return result.patch.occurredAt!;
+  return { ...existing, ...result.patch }.occurredAt;
 }
 
 test('editing: saving the form keeps the same minute in every time zone', () => {
@@ -118,8 +118,10 @@ test('editing: saving the form keeps the same minute in every time zone', () => 
   }
 });
 
-test('KNOWN ISSUE (medium): editing a note moves a transaction from the repeated autumn hour by an hour', () =>
-  knownIssue('the datetime-local field cannot tell the two 01:30s apart', () =>
-    inZone('America/New_York', () => {
-      assert.equal(editNotes('2026-11-01T06:30:00.000Z'), '2026-11-01T06:30:00.000Z');
-    })));
+test('editing: a note edit keeps a time in the repeated autumn hour', () =>
+  inZone('America/New_York', () => {
+    // 01:30 happens twice that night; the form cannot tell them apart, so an
+    // unchanged date must not be written back at all.
+    assert.equal(editNotes('2026-11-01T06:30:00.000Z'), '2026-11-01T06:30:00.000Z');
+    assert.equal(editNotes('2026-11-01T05:30:00.000Z'), '2026-11-01T05:30:00.000Z');
+  }));

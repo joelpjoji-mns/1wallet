@@ -210,6 +210,64 @@ test('accounts: editing a cash opening balance changes that currency and keeps t
   assert.deepEqual([cash!.openingBalance, cash!.openingBalances], [usd(25_00), [usd(25_00), eur(30_00)]]);
 });
 
+test('accounts: turning a bank account with history into cash cannot relabel its money', async () => {
+  // PWA-01: the lock used to follow the form's new type instead of the stored one.
+  await open('Accounts');
+  await openRow('Main bank');
+  await app.type(app.field('Type'), 'cash');
+  assert.equal(app.field('Currency (locked: has history)').disabled, true);
+  // Even a value forced into the locked field is refused when saving.
+  await app.type(app.field('Currency (locked: has history)'), 'EUR');
+  await save();
+  assert.deepEqual(app.alerts(), ['Cannot change the currency of an account that already has transactions.']);
+  await app.type(app.field('Currency (locked: has history)'), 'USD');
+  await save();
+  assert.deepEqual(app.alerts(), []);
+  const bank = (await synced()).accounts.find((a) => a.id === 'bank')!;
+  assert.deepEqual([bank.type, bank.currency, bank.openingBalance], ['cash', 'USD', usd(1000_00)]);
+});
+
+test('accounts: the currency of a cash account picks a pocket and never relabels or drops the others', async () => {
+  const pockets = [usd(20_00), eur(30_00)];
+  const wallet = makeSnapshot({
+    accounts: [makeAccount({ id: 'cash', name: 'Wallet', type: 'cash', openingBalance: usd(20_00), openingBalances: pockets })],
+    transactions: [makeTx({ id: 'coffee', accountId: 'cash', amount: usd(3_00) })],
+  });
+  await open('Accounts', wallet);
+  const cloudCash = async () => (await synced()).accounts[0]!;
+
+  // PWA-02: picking EUR shows the EUR pocket; saving it untouched loses nothing.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'EUR');
+  assert.equal(app.field('Opening balance (EUR)').value, '30.00');
+  await save();
+  let cash = await cloudCash();
+  assert.deepEqual([cash.currency, cash.openingBalance, cash.openingBalances], ['USD', usd(20_00), pockets]);
+
+  // PWA-03: a new currency with no amount adds no phantom pocket and keeps USD primary.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'GBP');
+  assert.equal(app.field('Opening balance (GBP)').value, '0.00');
+  await save();
+  cash = await cloudCash();
+  assert.deepEqual([cash.currency, cash.openingBalance, cash.openingBalances], ['USD', usd(20_00), pockets]);
+
+  // Editing a pocket's amount changes that pocket only; a new one goes last.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'EUR');
+  await app.type(app.field('Opening balance (EUR)'), '35');
+  await save();
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'GBP');
+  await app.type(app.field('Opening balance (GBP)'), '5');
+  await save();
+  cash = await cloudCash();
+  assert.deepEqual(
+    [cash.currency, cash.openingBalance, cash.openingBalances],
+    ['USD', usd(20_00), [usd(20_00), eur(35_00), { amountMinor: 5_00, currency: 'GBP' }]],
+  );
+});
+
 test('home: totals follow the wallet and are marked stale while offline', async () => {
   await open('Home');
   assert.match(app.text(), /Total Balance ?\$2,987\.50/);
@@ -324,7 +382,45 @@ test('settings: a failed deletion is announced, keeps the user signed in and can
   assert.ok(!fake.log.includes('signOut'));
 });
 
-test('KNOWN ISSUE (medium): saving an open form undoes a change the phone made meanwhile', async () => {
+const signOutButtons = () => [...app.window.document.querySelectorAll<HTMLButtonElement>('button[aria-label="Sign out"]')];
+
+test('sign-out: a record added just before signing out reaches the cloud first', async () => {
+  for (const button of [0, 1]) {
+    await app.reset();
+    await open('History');
+    await app.click(app.button('Add transaction'));
+    await app.type(app.field('Amount (USD)'), '7.25');
+    await app.type(app.field('Name / payee'), 'Coffee');
+    await save();
+    await app.click(signOutButtons()[button]!);
+    assert.ok(app.hasButton('Continue with Google'), 'signed out');
+    assert.deepEqual(app.confirmMessages, []);
+    assert.equal((await readWallet('a')).transactions.at(-1)!.name, 'Coffee');
+  }
+});
+
+test('sign-out: when the last edit cannot be saved the user is asked before it is lost', async () => {
+  await open('History');
+  const before = storedDocs('a');
+  fake.before = (op) => {
+    if (op === 'commit') throw new Error('permission-denied');
+  };
+  await app.click(app.button('Add transaction'));
+  await app.type(app.field('Amount (USD)'), '7.25');
+  await app.type(app.field('Name / payee'), 'Coffee');
+  await save();
+  await app.click(signOutButtons()[0]!);
+  assert.match(app.confirmMessages.join(), /have not been saved to the cloud/);
+  assert.ok(!app.hasButton('Continue with Google'), 'declining keeps the user signed in');
+  assert.match(rows()[0]!, /^Coffee/);
+  assert.deepEqual(storedDocs('a'), before);
+
+  app.answerConfirm(true);
+  await app.click(signOutButtons()[0]!);
+  assert.ok(app.hasButton('Continue with Google'));
+});
+
+test('history: saving an open form keeps a change the phone made meanwhile', async () => {
   await open('History');
   await openRow('Corner shop');
   const phone = sampleWallet();
@@ -334,24 +430,42 @@ test('KNOWN ISSUE (medium): saving an open form undoes a change the phone made m
   await app.type(app.field('Notes'), 'with receipt');
   await save();
   const [edited] = (await synced()).transactions;
-  await knownIssue('the form submits every field, including ones the user never touched', () => {
-    assert.deepEqual([edited!.notes, edited!.amount], ['with receipt', usd(99_00)]);
-  });
+  assert.deepEqual([edited!.notes, edited!.amount, edited!.baseAmount], ['with receipt', usd(99_00), usd(99_00)]);
 });
 
-test('KNOWN ISSUE (low): a one-sided transfer from an old wallet cannot be edited', async () => {
+test('history: a note edit keeps split lines and wallet data from a newer phone app', async () => {
+  const wallet = sampleWallet();
+  const splitLines = [
+    { id: 'l1', categoryId: 'food', amount: usd(10_00) },
+    { id: 'l2', categoryId: 'home', amount: usd(2_50), note: 'soap' },
+  ];
+  wallet.transactions[0] = { ...wallet.transactions[0]!, splitLines };
+  wallet.extraRootKeys = { budgets: [{ id: 'b1', limit: usd(300_00) }], goals: [{ id: 'g1' }] };
+  await open('History', wallet);
+  const before = (await readWallet('a')).transactions.find((t) => t.id === 't1')!;
+  assert.deepEqual(before.splitLines, splitLines);
+  await openRow('Corner shop');
+  await app.type(app.field('Notes'), 'split receipt');
+  await save();
+  const cloud = await synced();
+  const edited = cloud.transactions.find((t) => t.id === 't1')!;
+  assert.deepEqual(edited, { ...before, notes: 'split receipt' });
+  assert.deepEqual(cloud.extraRootKeys, wallet.extraRootKeys);
+});
+
+test('history: a one-sided transfer from an old wallet can still be edited', async () => {
   const wallet = sampleWallet();
   wallet.transactions = [makeTx({ id: 'old', accountId: 'bank', type: 'transfer', name: 'Old transfer', counterAccountId: null })];
   await open('History', wallet);
   await openRow('Old transfer');
   await app.type(app.field('Notes'), 'edited');
   await save();
-  await knownIssue('TransactionModal demands a destination that buildTransactionPatch allows to be missing', () => {
-    assert.deepEqual(app.alerts(), []);
-  });
+  assert.deepEqual(app.alerts(), []);
+  const [edited] = (await synced()).transactions;
+  assert.deepEqual([edited!.notes, edited!.counterAccountId], ['edited', null]);
 });
 
-test('KNOWN ISSUE (low): retrying a refused form creates the new category twice', async () => {
+test('history: retrying a refused form creates the new category only once', async () => {
   const wallet = sampleWallet();
   wallet.transactions = [makeTx({
     id: 'emi', name: 'EMI', type: 'loan_repayment', accountId: 'bank', counterAccountId: 'euro', amount: usd(10_00), counterAmount: eur(9_00),
@@ -365,10 +479,10 @@ test('KNOWN ISSUE (low): retrying a refused form creates the new category twice'
   assert.match(app.alerts().join(), /enter the destination amount/);
   await app.type(app.field('Destination amount (EUR)'), '18');
   await save();
-  const created = (await synced()).categories.filter((c) => c.name === 'Car');
-  await knownIssue('the category is saved before the transaction is validated', () => {
-    assert.equal(created.length, 1);
-  });
+  const cloud = await synced();
+  const created = cloud.categories.filter((c) => c.name === 'Car');
+  assert.equal(created.length, 1);
+  assert.equal(cloud.transactions[0]!.categoryId, created[0]!.id);
 });
 
 test('KNOWN ISSUE (low): opening a dialog leaves keyboard focus on the page behind it', async () => {

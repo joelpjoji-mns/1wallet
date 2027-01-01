@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import { accountToFormValue, buildAccountPatch } from './accountEdit.ts';
 import { applyAccountPatch } from './accountPatch.ts';
 import { cashCurrencyBalancesForAccount } from './ledgerSelectors.ts';
 import type { Account, ExchangeRateRecord, TransactionRecord } from './ledgerTypes.ts';
@@ -185,22 +186,56 @@ test('validation: a refused edit says why and changes nothing', () => {
   assert.deepEqual(transfer, before);
 });
 
-test('KNOWN ISSUE (medium): editing a note drops the seconds and rewrites a zone-less time', () =>
-  knownIssue('the form only holds minutes and the builder always writes UTC', () => {
-    for (const occurredAt of ['2026-03-10T12:34:56.789Z', '2026-03-10T12:34:56.789123']) {
-      assert.equal(saved(richTx({ occurredAt }), { notes: 'edited' }).occurredAt, occurredAt);
-    }
-  }));
+test('editing: a note edit keeps the seconds and a zone-less time exactly as stored', () => {
+  for (const occurredAt of ['2026-03-10T12:34:56.789Z', '2026-03-10T12:34:56.789123']) {
+    assert.equal(saved(richTx({ occurredAt }), { notes: 'edited' }).occurredAt, occurredAt);
+  }
+});
 
-test('KNOWN ISSUE (high): editing a note relabels an amount recorded in another currency', async () => {
-  // AccountsPage lets a cash account change currency while it has history.
+test('editing: a note edit keeps an amount recorded in another currency than its account', () => {
   const cash = makeAccount({ id: 'cash', type: 'cash', openingBalances: [usd(100_00), eur(80_00)] });
-  const spent = deepFreeze(makeTx({ id: 'tx', accountId: 'cash', amount: eur(25_00) }));
+  const spent = deepFreeze(makeTx({ id: 'tx', accountId: 'cash', amount: eur(25_00), baseAmount: usd(27_00) }));
   const pockets = (tx: TransactionRecord) => cashCurrencyBalancesForAccount(cash, [tx]);
   assert.deepEqual(pockets(spent), [usd(100_00), eur(55_00)]);
-  await knownIssue('the builder forces the amount into the account currency', () => {
-    assert.deepEqual(pockets(saved(spent, { notes: 'edited' }, { accounts: [cash] })), pockets(spent));
-  });
+  const edited = saved(spent, { notes: 'edited' }, { accounts: [cash] });
+  assert.deepEqual(edited, { ...spent, notes: 'edited' });
+  assert.deepEqual(pockets(edited), pockets(spent));
+});
+
+test('editing: a note edit on a yen payment from a dollar account changes nothing else', () => {
+  // PWA-04: the form used to relabel JPY 1,234 as USD 1,234.00.
+  const bank = makeAccount({ id: 'bank', type: 'cash', openingBalances: [usd(100_00)] });
+  const spent = deepFreeze(makeTx({
+    id: 'tx', accountId: 'bank', amount: { amountMinor: 1234, currency: 'JPY' }, baseAmount: usd(8_23),
+    originalAmount: { amountMinor: 1234, currency: 'JPY' }, originalFxRate: 0.00667, fxRate: 0.00667,
+    occurredAt: '2026-03-10T12:34:56.000Z', status: 'pending',
+  }));
+  const rates = [{ base: 'USD', quote: 'JPY', rate: 150 }];
+  const result = submit(spent, { notes: 'sushi' }, { accounts: [bank], rates });
+  assert.deepEqual(result, { patch: { notes: 'sushi' }, notice: null });
+  assert.deepEqual(
+    cashCurrencyBalancesForAccount(bank, [{ ...spent, notes: 'sushi' }]),
+    cashCurrencyBalancesForAccount(bank, [spent]),
+  );
+  // Changing the amount keeps the currency it was recorded in.
+  const corrected = saved(spent, { amountMajor: '1500' }, { accounts: [bank], rates });
+  assert.deepEqual([corrected.amount, corrected.baseAmount], [{ amountMinor: 1500, currency: 'JPY' }, usd(10_00)]);
+});
+
+test('editing: a loan interest entry keeps its loan link and rate through other edits', () => {
+  // PWA-08: interest_in/interest_out are not counter types, but Flutter links
+  // them to the loan with counterAccountId and may record an fxRate.
+  for (const type of ['interest_in', 'interest_out']) {
+    const interest = richTx({ type, counterAccountId: 'loan', counterAmount: usd(5_00), fxRate: 1.1 });
+    for (const changes of [{ notes: 'edited' }, { amountMajor: '7' }, { status: 'pending' }]) {
+      const edited = saved(interest, changes);
+      assert.deepEqual(
+        [edited.counterAccountId, edited.counterAmount, edited.fxRate],
+        ['loan', usd(5_00), 1.1],
+        `${type} ${JSON.stringify(changes)}`,
+      );
+    }
+  }
 });
 
 test('KNOWN ISSUE (medium): correcting a foreign cash amount leaves the cash pocket unchanged', async () => {
@@ -215,10 +250,11 @@ test('KNOWN ISSUE (medium): correcting a foreign cash amount leaves the cash poc
   });
 });
 
-test('KNOWN ISSUE (medium): a cross-currency transfer can arrive as zero', () =>
-  knownIssue('Flutter refuses a destination of 0; the web accepts it and the money vanishes', () => {
-    assert.ok('error' in submit(RECORDS[7]!, { counterAmountMajor: '0' }));
-  }));
+test('validation: a cross-currency transfer cannot arrive as zero', () => {
+  assert.deepEqual(submit(RECORDS[7]!, { counterAmountMajor: '0' }), {
+    error: 'Destination amount must be greater than zero.',
+  });
+});
 
 test('accounts: a patch touches one account and can never change its id or encrypted details', () => {
   const secret = { iv: 'synthetic-iv', data: 'synthetic-ciphertext' };
@@ -235,4 +271,34 @@ test('accounts: a patch touches one account and can never change its id or encry
     accounts: [{ ...snapshot.accounts[0], name: 'Renamed' }, snapshot.accounts[1]],
   });
   assert.deepEqual(applyAccountPatch(snapshot, 'missing', { name: 'x', isArchived: true }), snapshot);
+});
+
+test('accounts: the form writes only what the user changed and never relabels money', () => {
+  const opened = deepFreeze(makeAccount({
+    id: 'cash', type: 'cash', openingBalance: usd(20_00), openingBalances: [usd(20_00), eur(30_00)], futureField: 1,
+  }));
+  // Another device hid the account from totals while the form was open.
+  const current = deepFreeze({ ...opened, includeInTotals: false });
+  const edit = (changes: Partial<ReturnType<typeof accountToFormValue>>) =>
+    buildAccountPatch({ value: { ...accountToFormValue(opened), ...changes }, existing: current, baseline: opened, hasHistory: true });
+  assert.deepEqual(edit({ name: ' Pocket money ' }), { patch: { name: 'Pocket money' } });
+  assert.deepEqual(edit({ currency: 'EUR', openingBalanceMajor: '30.00' }), { patch: {} });
+  assert.deepEqual(edit({ currency: 'GBP', openingBalanceMajor: '0' }), { patch: {} });
+  assert.deepEqual(edit({ currency: 'EUR', openingBalanceMajor: '10' }), {
+    patch: { openingBalances: [usd(20_00), eur(10_00)] },
+  });
+  assert.deepEqual(edit({ openingBalanceMajor: '25' }), {
+    patch: { openingBalances: [usd(25_00), eur(30_00)], openingBalance: usd(25_00) },
+  });
+
+  const bank = deepFreeze(makeAccount({ id: 'bank', openingBalance: usd(1000_00) }));
+  const bankEdit = (changes: Partial<ReturnType<typeof accountToFormValue>>, hasHistory: boolean) =>
+    buildAccountPatch({ value: { ...accountToFormValue(bank), ...changes }, existing: bank, hasHistory });
+  const refused = { error: 'Cannot change the currency of an account that already has transactions.' };
+  assert.deepEqual(bankEdit({ type: 'cash', currency: 'EUR' }, true), refused);
+  assert.deepEqual(bankEdit({ currency: 'EUR' }, true), refused);
+  assert.deepEqual(bankEdit({ type: 'cash' }, true), { patch: { type: 'cash' } });
+  assert.deepEqual(bankEdit({ currency: 'EUR', openingBalanceMajor: '900' }, false), {
+    patch: { currency: 'EUR', openingBalance: eur(900_00) },
+  });
 });

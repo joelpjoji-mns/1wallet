@@ -100,7 +100,10 @@ test('balances: a cash account total equals its pockets, and a foreign pocket ne
     usd(100_00),
     { amountMinor: 46_50, currency: 'EUR' },
   ]);
-  assert.deepEqual(accountBalanceMap([cash], [spendEuros]).get('cash'), usd(100_00));
+  assert.deepEqual(accountBalanceMap([cash], []).get('cash'), usd(100_00), 'no rate at all: EUR is left out');
+  // Like Flutter, without a stored rate the pocket converts at the rate the
+  // coffee was recorded at: 46.50 EUR × 4.00/3.50 = 53.14 USD.
+  assert.deepEqual(accountBalanceMap([cash], [spendEuros]).get('cash'), usd(153_14));
   const rates = [{ base: 'EUR', quote: 'USD', rate: 1.2 }];
   assert.deepEqual(accountBalanceMap([cash], [spendEuros], rates).get('cash'), usd(155_80));
 });
@@ -154,4 +157,24 @@ test('selectors never modify the wallet they are given', () => {
   dailyCashflow(transactions, rates, 'EUR', 'USD');
   upcomingTransactions(transactions, '2026-03-01T00:00:00.000Z', 30, ACCOUNTS, rates, 'USD');
   assert.deepEqual(sortedTransactions(transactions).map((t) => t.id), ['adjustment', 'income', 'expense', 'transfer']);
+});
+
+test('balances: without a stored rate a foreign record converts at the rate it was recorded at', () => {
+  const bank = makeAccount({ id: 'bank', openingBalance: usd(100_00) });
+  const eur = (amountMinor: number) => ({ amountMinor, currency: 'EUR' });
+  const dinner = makeTx({ id: 'dinner', accountId: 'bank', amount: eur(25_00), baseAmount: usd(27_50) });
+  // Flutter shows USD 72.50; the raw 25 EUR must never be counted as 25 USD,
+  // and it must not be ignored either.
+  assert.deepEqual(accountBalanceMap([bank], [dinner]).get('bank'), usd(72_50));
+  const later = makeTx({
+    id: 'later', accountId: 'bank', amount: eur(10_00), baseAmount: usd(12_00), occurredAt: '2026-03-20T12:00:00.000Z',
+  });
+  // The newest recorded rate wins (1.20), like Flutter's inferred rate.
+  assert.deepEqual(accountBalanceMap([bank], [dinner, later]).get('bank'), usd(100_00 - 30_00 - 12_00));
+  // A stored rate still comes first.
+  const rates = [{ base: 'EUR', quote: 'USD', rate: 1.0 }];
+  assert.deepEqual(accountBalanceMap([bank], [dinner], rates).get('bank'), usd(75_00));
+  // A planned record does not set the rate.
+  const planned = { ...later, status: 'scheduled' };
+  assert.deepEqual(accountBalanceMap([bank], [dinner, planned]).get('bank'), usd(72_50));
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Receipt, RefreshCw } from 'lucide-react';
 import { useWalletData } from '../context/WalletDataContext';
-import { normalizeLocale } from '../lib/money';
+import { normalizeLocale, recordedRates } from '../lib/money';
 import {
   accountBalance,
   accountBalanceMap,
@@ -47,6 +47,8 @@ export function HomePage() {
     () => accountBalanceMap(accounts, transactions, exchangeRates, baseCurrency),
     [accounts, transactions, exchangeRates, baseCurrency],
   );
+
+  const recorded = useMemo(() => recordedRates(transactions), [transactions]);
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => shouldIncludeAccountInTotals(a)),
@@ -115,6 +117,7 @@ export function HomePage() {
         exchangeRates,
         baseCurrency,
         baseAbs,
+        recorded,
       );
       if (converted === null) {
         const code = t.amount.currency.toUpperCase();
@@ -146,7 +149,7 @@ export function HomePage() {
       monthIncomeMinor: incomeTotal,
       monthExpenseMinor: expenseTotal,
     };
-  }, [transactions, monthStart, categoryById, displayCurrency, exchangeRates, baseCurrency]);
+  }, [transactions, monthStart, categoryById, displayCurrency, exchangeRates, baseCurrency, recorded]);
 
   const accountGroups = useMemo(() => {
     const groups = new Map<string, { label: string; amountMinor: number; count: number }>();
@@ -154,7 +157,7 @@ export function HomePage() {
       if (account.isArchived || account.isDeleted) continue;
       const label = accountTypeLabel(account.type);
       const balance = accountBalance(balances, account);
-      const converted = convertForDisplayWithFallback(balance, displayCurrency, exchangeRates, baseCurrency);
+      const converted = convertForDisplayWithFallback(balance, displayCurrency, exchangeRates, baseCurrency, null, recorded);
       if (converted === null) continue;
       const existing = groups.get(label) ?? { label, amountMinor: 0, count: 0 };
       existing.amountMinor += converted;
@@ -167,7 +170,7 @@ export function HomePage() {
         return cmp === 0 ? a.label.localeCompare(b.label) : cmp;
       })
       .slice(0, 6);
-  }, [accounts, balances, displayCurrency, exchangeRates, baseCurrency]);
+  }, [accounts, balances, displayCurrency, exchangeRates, baseCurrency, recorded]);
 
   const maxCategoryAbs = topCategories[0] ? Math.abs(topCategories[0].amountMinor) : 1;
   const maxGroupAbs = accountGroups[0] ? Math.abs(accountGroups[0].amountMinor) : 1;

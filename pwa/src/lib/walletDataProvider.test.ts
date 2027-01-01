@@ -253,7 +253,7 @@ test('deletion: a deletion job clears the wallet, cancels the pending save and b
   assert.deepEqual(storedDocs('a'), cloud);
 });
 
-test('KNOWN ISSUE (high): an edit made during a slow save causes a conflict with this same tab', async () => {
+test('saving: an edit made during a slow save is uploaded after it, without a conflict', async () => {
   await writeWallet('a', wallet('old'));
   await openWallet();
   const release = hold('commit');
@@ -261,14 +261,16 @@ test('KNOWN ISSUE (high): an edit made during a slow save causes a conflict with
   await advance(DEBOUNCE_MS);
   await app.settle(() => data.addTransaction(tx('two')));
   await advance(DEBOUNCE_MS);
+  assert.equal(fake.commits(), 1, 'the second save waits for the first');
+  fake.before = null;
   await release();
   await advance(RETRY_MS);
-  await knownIssue('scheduleSave starts a second save while the first is still running', () => {
-    assert.deepEqual(shown(), ['idle', ['old', 'one', 'two'], false]);
-  });
+  assert.equal(fake.commits(), 2);
+  assert.deepEqual(shown(), ['idle', ['old', 'one', 'two'], false]);
+  assert.deepEqual(idsIn(await readWallet('a')), ['old', 'one', 'two']);
 });
 
-test('KNOWN ISSUE (high): one edit after a failed first load can hide a whole legacy wallet', async () => {
+test('loading: after a failed first load no edit is written until the wallet has arrived', async () => {
   fake.write({
     'users/a/accounts/bank': { id: 'bank', currency: 'USD' },
     'users/a/transactions/old': { id: 'old', accountId: 'bank', amount: usd(5) },
@@ -277,12 +279,36 @@ test('KNOWN ISSUE (high): one edit after a failed first load can hide a whole le
   await openWallet();
   assert.equal(data.phase, 'error');
   fake.before = null;
-  await app.settle(() => data.addTransaction(tx('new')).catch(() => {}));
+  await app.settle(() => assert.rejects(data.addTransaction(tx('new')), /Could not save transaction/));
+  await advance(RETRY_MS);
+  assert.equal(fake.commits(), 0);
+  assert.match(app.text(), /could not be loaded from the cloud yet/);
+  assert.deepEqual(idsIn(await readWallet('a')), ['old']);
+
+  await app.settle(() => data.refresh());
+  await app.settle(() => data.addTransaction(tx('new')));
   await advance(DEBOUNCE_MS);
-  const ids = idsIn(await readWallet('a'));
-  await knownIssue('edits are only blocked in the loading phase, not after a failed load', () => {
-    assert.ok(ids.includes('old'), `the cloud wallet now holds only ${ids.join()}`);
-  });
+  assert.deepEqual(idsIn(await readWallet('a')), ['old', 'new']);
+});
+
+test('saving: hiding or closing the tab uploads a waiting edit at once', async () => {
+  await writeWallet('a', wallet('old'));
+  await openWallet();
+  await app.settle(() => data.addTransaction(tx('closed')));
+  await app.settle(() => app.window.dispatchEvent(new app.window.Event('pagehide')));
+  assert.deepEqual(idsIn(await readWallet('a')), ['old', 'closed']);
+
+  const { document } = app.window;
+  await app.settle(() => data.addTransaction(tx('hidden')));
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  try {
+    await app.settle(() => document.dispatchEvent(new app.window.Event('visibilitychange')));
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  }
+  assert.deepEqual(fake.commits(), 2);
+  assert.deepEqual(shown(), ['idle', ['old', 'closed', 'hidden'], false]);
+  assert.deepEqual(idsIn(await readWallet('a')), ['old', 'closed', 'hidden']);
 });
 
 test('KNOWN ISSUE (medium): returning to the tab brings a wallet under deletion back on screen', async () => {
