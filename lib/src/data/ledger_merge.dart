@@ -112,6 +112,39 @@ LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
   return result;
 }
 
+/// Hashes wallet content independently of JSON map and record ordering.
+String canonicalLedgerContentHash(LedgerState ledger) {
+  return canonicalSnapshotContentHash({
+    ...ledger.unknownFields.root,
+    'schemaVersion': ledger.unknownFields.isNewerThan(currentLedgerStateVersion)
+        ? ledger.unknownFields.sourceVersion
+        : currentLedgerStateVersion,
+    ...encodeLedgerCollections(ledger),
+  });
+}
+
+/// Hashes the stored snapshot without sync-only metadata.
+String canonicalSnapshotContentHash(Map<String, dynamic> snapshot) {
+  final collections = Map<String, dynamic>.from(snapshot)
+    ..remove('userId')
+    ..remove('syncSettings');
+  for (final key in [
+    'accounts',
+    'categories',
+    'transactions',
+    'captureCandidates',
+    'importBatches',
+    'exchangeRates',
+  ]) {
+    final value = collections[key];
+    if (value is! List) continue;
+    final records = value.toList()
+      ..sort((a, b) => _canonicalJson(a).compareTo(_canonicalJson(b)));
+    collections[key] = records;
+  }
+  return sha256.convert(utf8.encode(_canonicalJson(collections))).toString();
+}
+
 /// Combines two complete wallets.
 ///
 /// Without [base] or [preferLocal] (the offline → Google "merge" choice),
@@ -149,6 +182,36 @@ mergeLedgerStatesWithReport({
   bool preferLocal = false,
 }) {
   final conflicts = <LedgerMergeConflict>[];
+  final cloudFingerprint = ledgerFingerprint(cloud);
+  final localFingerprint = ledgerFingerprint(local);
+  final cloudPreferences = _mergeablePreferences(cloud.preferences);
+  final localPreferences = _mergeablePreferences(local.preferences);
+  for (final entry in cloudFingerprint.entries) {
+    final key = entry.key;
+    if (key.startsWith('pref:')) {
+      final name = key.substring(5);
+      final cloudValue = cloudPreferences[name];
+      final localValue = localPreferences[name];
+      if (cloudValue is Map ||
+          cloudValue is List ||
+          localValue is Map ||
+          localValue is List) {
+        continue;
+      }
+    }
+    final mine = localFingerprint[key];
+    if (mine == null || mine == entry.value) continue;
+    final before = base?[key];
+    if (mine == before || entry.value == before) continue;
+    conflicts.add(
+      LedgerMergeConflict(
+        key,
+        base == null && !preferLocal
+            ? LedgerConflictResolution.keptOtherDevice
+            : LedgerConflictResolution.keptThisDevice,
+      ),
+    );
+  }
   final merged = _restoreReferencedAccounts(
     _mergeCollections(
       cloud: cloud,
@@ -455,10 +518,21 @@ List<MapEntry<String, dynamic>> _elements(Object? value) => switch (value) {
   ],
   List() => [
     for (final item in value)
-      MapEntry(item is Map ? '${item['id']}' : '$item', item),
+      MapEntry(
+        item is Map
+            ? (item['id'] == null
+                  ? '@value:${_canonicalJson(item)}'
+                  : '${item['id']}')
+            : '$item',
+        item,
+      ),
   ],
   _ => const [],
 };
+
+@visibleForTesting
+List<MapEntry<String, dynamic>> preferenceElementsForTesting(Object? value) =>
+    _elements(value);
 
 String _hash(Object? value) => sha256
     .convert(utf8.encode(_canonicalJson(value)))

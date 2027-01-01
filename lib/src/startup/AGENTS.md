@@ -20,7 +20,7 @@ Coordinates application warmup, local database loading from disk, migration chec
 1. **Sequential Loading**:
    - Preferences and encryption keys must hydrate before the encrypted ledger payload is loaded and decoded.
 2. **Crash Resilience**:
-   - If initial hydration encounters corrupted data, the startup engine falls back to the most recent automatic backup without crashing the app.
+   - Ledger loading tries SharedPreferences, then the local mirror file. If neither readable copy can be recovered, startup shows a recoverable error and sync must not upload the placeholder wallet. Automatic backups are not silently restored.
 
 ---
 

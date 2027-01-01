@@ -151,15 +151,164 @@ void main() {
     });
 
     test('prefers this device when both sides changed a record', () {
-      final merged = mergeLedgerStates(
+      final result = mergeLedgerStatesWithReport(
         cloud: wallet([account('a', name: 'Cloud')]),
         local: wallet([account('a', name: 'Local')]),
         base: fingerprint,
         preferLocal: true,
       );
 
-      expect(names(merged)['a'], 'Local');
+      expect(names(result.ledger)['a'], 'Local');
+      expect(
+        result.conflicts,
+        contains(
+          const LedgerMergeConflict(
+            'account:a',
+            LedgerConflictResolution.keptThisDevice,
+          ),
+        ),
+      );
     });
+
+    test('reports only divergent edits when a baseline is known', () {
+      final result = mergeLedgerStatesWithReport(
+        cloud: wallet([account('a'), account('b', name: 'Cloud')]),
+        local: wallet([
+          account('a', name: 'Local'),
+          account('b', name: 'Cloud'),
+        ]),
+        base: fingerprint,
+        preferLocal: true,
+      );
+      expect(result.conflicts, isEmpty);
+      expect(names(result.ledger), {'a': 'Local', 'b': 'Cloud'});
+    });
+
+    test('reports divergent edits to a preference map entry', () {
+      LedgerState rules(String category) => wallet(
+        [],
+        preferences: LedgerPreferences(
+          merchantCategoryRules: {'coffee': category},
+        ),
+      );
+      final result = mergeLedgerStatesWithReport(
+        cloud: rules('cloud'),
+        local: rules('local'),
+        base: ledgerFingerprint(rules('original')),
+        preferLocal: true,
+      );
+      expect(
+        result.ledger.preferences.merchantCategoryRules['coffee'],
+        'local',
+      );
+      expect(
+        result.conflicts,
+        contains(
+          const LedgerMergeConflict(
+            'pref:merchantCategoryRules:coffee',
+            LedgerConflictResolution.keptThisDevice,
+          ),
+        ),
+      );
+    });
+
+    test(
+      'missing baseline preserves additions and reports same-id conflicts',
+      () {
+        final result = mergeLedgerStatesWithReport(
+          cloud: wallet([account('new', name: 'Cloud'), account('theirs')]),
+          local: wallet([account('new', name: 'Local'), account('mine')]),
+          base: const {},
+          preferLocal: true,
+        );
+        expect(names(result.ledger), {
+          'new': 'Local',
+          'theirs': 'Cash',
+          'mine': 'Cash',
+        });
+        expect(
+          result.conflicts,
+          contains(
+            const LedgerMergeConflict(
+              'account:new',
+              LedgerConflictResolution.keptThisDevice,
+            ),
+          ),
+        );
+      },
+    );
+
+    test('preferences with no baseline retain additions from both sides', () {
+      for (final base in <LedgerFingerprint?>[null, const {}]) {
+        final merged = mergeLedgerStates(
+          cloud: wallet(
+            [],
+            preferences: const LedgerPreferences(savedTags: ['cloud']),
+          ),
+          local: wallet(
+            [],
+            preferences: const LedgerPreferences(savedTags: ['local']),
+          ),
+          base: base,
+          preferLocal: true,
+        );
+        expect(merged.preferences.savedTags.toSet(), {'cloud', 'local'});
+      }
+    });
+
+    test('id-less map elements use canonical value identity', () {
+      final elements = preferenceElementsForTesting([
+        {
+          'name': 'one',
+          'options': {'a': 1, 'b': 2},
+        },
+        {'name': 'two'},
+        {
+          'options': {'b': 2, 'a': 1},
+          'name': 'one',
+        },
+        {'id': null, 'name': 'third'},
+      ]);
+      expect(elements[0].key, elements[2].key);
+      expect({for (final element in elements) element.key}, hasLength(3));
+    });
+
+    test(
+      'content hash ignores map and record order but includes nested data',
+      () {
+        final first = <String, dynamic>{
+          'accounts': [
+            {
+              'id': 'a',
+              'future': {'one': 1, 'two': 2},
+            },
+            {'id': 'b'},
+          ],
+          'schemaVersion': 1,
+          'syncSettings': {'interval': 1},
+        };
+        final reordered = <String, dynamic>{
+          'syncSettings': {'interval': 2},
+          'accounts': [
+            {'id': 'b'},
+            {
+              'future': {'two': 2, 'one': 1},
+              'id': 'a',
+            },
+          ],
+          'schemaVersion': 1,
+        };
+        expect(
+          canonicalSnapshotContentHash(first),
+          canonicalSnapshotContentHash(reordered),
+        );
+        (reordered['accounts'] as List)[1]['future']['one'] = 3;
+        expect(
+          canonicalSnapshotContentHash(first),
+          isNot(canonicalSnapshotContentHash(reordered)),
+        );
+      },
+    );
 
     test('prefers this device when there is no baseline yet', () {
       final merged = mergeLedgerStates(
@@ -387,7 +536,7 @@ void main() {
         'cloudState.updatedAt == null && cloudState.cloudRevision == null',
       ),
     );
-    expect(src, contains('detectLedgerMergeConflicts'));
+    expect(src, contains('mergeLedgerStatesWithReport'));
   });
 
   test('McpTokensController.cleanupInactive refreshes from listTokens instead of local clock filter', () async {
