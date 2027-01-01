@@ -506,7 +506,14 @@ class SplitLinesSummary extends ConsumerWidget {
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(
             key: const ValueKey('split-edit'),
-            style: AppButtonStyles.compact(context),
+            // Accent text on the accent-tinted glass pill is only 3.76:1 in
+            // light theme; the on-container tone keeps the accent hue at
+            // readable contrast in both themes.
+            style: AppButtonStyles.compact(context).merge(
+              TextButton.styleFrom(
+                foregroundColor: scheme.onPrimaryContainer,
+              ),
+            ),
             onPressed: onEdit,
             child: AppButtonLabel(
               icon: Icons.call_split_rounded,
