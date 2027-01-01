@@ -179,8 +179,10 @@ class _OfflineModeSheetState extends ConsumerState<OfflineModeSheet> {
                                 icon: Icons.save_alt_outlined,
                                 bottomSpacing: pointGap,
                                 text:
-                                    'You own your backups: export an encrypted backup file '
-                                    'from Settings › Data backup and keep it somewhere safe.',
+                                    'Automatic backups restore on this phone only. To '
+                                    'protect your wallet, export a password-protected '
+                                    'backup from Settings › Data backup and keep it '
+                                    'somewhere safe.',
                               ),
                               _Point(
                                 icon: Icons.cloud_upload_outlined,
@@ -195,7 +197,8 @@ class _OfflineModeSheetState extends ConsumerState<OfflineModeSheet> {
                                 color: scheme.error,
                                 text:
                                     'If you uninstall the app, clear its data or lose this '
-                                    'device without a backup, your wallet cannot be recovered.',
+                                    'device without a password-protected export, your '
+                                    'wallet cannot be recovered.',
                               ),
                               const SizedBox(height: AppSpacing.xxs),
                               AppPanel(

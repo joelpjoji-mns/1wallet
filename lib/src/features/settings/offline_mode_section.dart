@@ -9,6 +9,7 @@ import '../../auth/auth_session_teardown.dart';
 import '../../design/tokens.dart';
 import '../../offline_mode/offline_mode_controller.dart';
 import '../../widgets/app_kit.dart';
+import 'backup_export_reminder.dart';
 
 /// Confirmation copy for "use Google wallet". Only the installed app keeps
 /// an on-device copy of the offline wallet (see
@@ -23,7 +24,7 @@ String keepCloudConfirmBody({bool web = kIsWeb}) => web
           'account.';
 
 /// Offline-mode status plus the backup actions an offline user owns:
-/// encrypted export/import and the upgrade to Google backup & sync.
+/// password-protected export/import and the upgrade to Google backup & sync.
 class OfflineModeCard extends StatelessWidget {
   const OfflineModeCard({super.key});
 
@@ -31,6 +32,18 @@ class OfflineModeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PortableExportReminderCard(
+          onExport: () => context.push('/data-backup'),
+        ),
+        _offlineSection(context),
+      ],
+    );
+  }
+
+  Widget _offlineSection(BuildContext context) {
     return AppGroupedSection(
       header: 'Offline mode',
       children: [
@@ -38,8 +51,9 @@ class OfflineModeCard extends StatelessWidget {
           leading: Icon(Icons.phonelink_lock_outlined),
           title: Text('Stored only on this device'),
           subtitle: Text(
-            'Cloud sync is off and nothing is uploaded. Export an encrypted '
-            'backup regularly so you can restore your wallet.',
+            'Cloud sync is off and nothing is uploaded. Automatic backups '
+            'restore on this phone only, so export a password-protected '
+            'backup regularly.',
           ),
         ),
         const GlassDivider(),
@@ -58,7 +72,9 @@ class OfflineModeCard extends StatelessWidget {
         AppGroupedTile(
           leading: const Icon(Icons.file_download_outlined),
           title: const Text('Export encrypted backup'),
-          subtitle: const Text('AES-256 protected with your own passphrase.'),
+          subtitle: const Text(
+            'Protected with your own password. Restores on any phone.',
+          ),
           showChevron: true,
           onTap: () => context.push('/data-backup'),
         ),

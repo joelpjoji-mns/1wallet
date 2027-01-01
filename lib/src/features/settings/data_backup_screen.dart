@@ -14,9 +14,40 @@ import '../../design/tokens.dart';
 import '../../widgets/app_kit.dart';
 import '../common/file_picker_utils.dart';
 import '../common/route_scaffold.dart';
+import 'backup_export_reminder.dart';
+
+/// Plain-language reason a restore failed. Backups are fully decoded and
+/// checked before the wallet is replaced, so every decode failure leaves the
+/// wallet as it was and the message says so.
+String describeRestoreError(Object error) {
+  const unchanged = 'Your wallet was not changed.';
+  final text = error.toString();
+  if (text.contains('passphrase is incorrect')) {
+    return 'Wrong password, or the file was changed after it was saved. '
+        '$unchanged';
+  }
+  if (text.contains('requires its passphrase')) {
+    return 'This backup needs its password. $unchanged';
+  }
+  if (text.contains('encryption key is unavailable') ||
+      text.contains('belongs to another owner')) {
+    return 'This automatic backup can only be restored on the phone and app '
+        'install that made it. $unchanged';
+  }
+  if (text.contains('exceeds the supported size')) {
+    return 'This file is too large to be a 1Wallet backup. $unchanged';
+  }
+  if (error is FormatException || error is ArgumentError) {
+    return 'This file is damaged, incomplete or not a 1Wallet backup. '
+        '$unchanged';
+  }
+  return 'Restore failed: $error';
+}
 
 class DataBackupScreen extends ConsumerStatefulWidget {
   const DataBackupScreen({super.key});
+
+  static const lastExportKey = Key('data-backup-last-export');
 
   @override
   ConsumerState<DataBackupScreen> createState() => _DataBackupScreenState();
@@ -107,12 +138,12 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
             return;
           } catch (forceError) {
             if (!mounted) return;
-            setState(() => _status = 'Force restore failed: $forceError');
+            setState(() => _status = describeRestoreError(forceError));
             return;
           }
         }
       }
-      setState(() => _status = 'Auto-backup restore failed: $e');
+      setState(() => _status = describeRestoreError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -147,14 +178,20 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(ledgerProvider);
     final locale = state.preferences.locale;
+    final lastExport = ref
+        .watch(portableExportLogProvider(state.userId))
+        .exportedAt;
     return RouteScaffold(
       title: 'Data backup',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          PortableExportReminderCard(onExport: _exportPasswordProtected),
           SectionCard(
             title: 'Ledger snapshot',
-            subtitle: 'Export a checksum-protected local archive or restore one from a file.',
+            subtitle:
+                'Back up this wallet with a password-protected export, or '
+                'restore one from a file.',
             child: AppMetricRow(
               children: [
                 MetricTile(
@@ -173,61 +210,58 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
             ),
           ),
           const Gap(AppSpacing.lg),
-          if (_latestAutoBackup != null)
-            SectionCard(
-              title: 'Automatic Backup',
-              subtitle:
-                  'A recent automatic on-device backup was found:\nLast modified: ${_formatDateTime(_latestAutoBackupTime!)}\nPath: ${_latestAutoBackup!.path}',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+          SectionCard(
+            title: 'Export',
+            subtitle:
+                'Save a password-protected backup wherever you choose. It '
+                'restores on any phone, secure account details included.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  lastExport == null
+                      ? 'No password-protected export yet.'
+                      : 'Last password-protected export: '
+                            '${_formatDateTime(lastExport)}',
+                  key: DataBackupScreen.lastExportKey,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _exportPasswordProtected,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Export to file'),
+                ),
+              ],
+            ),
+          ),
+          const Gap(AppSpacing.lg),
+          SectionCard(
+            title: 'Automatic backup',
+            subtitle: _latestAutoBackupTime == null
+                ? _autoBackupScope
+                : '$_autoBackupScope\nLast saved: '
+                      '${_formatDateTime(_latestAutoBackupTime!)}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_latestAutoBackup != null) ...[
                   FilledButton.icon(
                     onPressed: _busy ? null : _restoreFromAutoBackup,
                     icon: const Icon(Icons.history_toggle_off_rounded),
                     label: const Text('Restore latest auto-backup'),
                   ),
                   const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _triggerManualAutoBackup,
-                    icon: const Icon(Icons.backup_outlined),
-                    label: const Text('Back up now'),
-                  ),
                 ],
-              ),
-            )
-          else
-            SectionCard(
-              title: 'Automatic Backup',
-              subtitle: '1Wallet automatically creates encrypted on-device backups whenever changes occur in your wallet.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.check_circle_rounded,
-                        color: Theme.of(context).colorScheme.positive,
-                        size: 20,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          'Auto-backup is active on device',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _triggerManualAutoBackup,
-                    icon: const Icon(Icons.backup_outlined),
-                    label: const Text('Back up now'),
-                  ),
-                ],
-              ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _triggerManualAutoBackup,
+                  icon: const Icon(Icons.backup_outlined),
+                  label: const Text('Back up now'),
+                ),
+              ],
             ),
+          ),
           const Gap(AppSpacing.lg),
           if (_preUpgradeBackup != null) ...[
             SectionCard(
@@ -247,33 +281,10 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
             const Gap(AppSpacing.lg),
           ],
           SectionCard(
-            title: 'Export',
-            subtitle: 'Save a portable 1Wallet archive to Documents/1Wallet. Secure exports require a password.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FilledButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _generateAndSaveArchive(encrypted: false),
-                  icon: const Icon(Icons.file_download_outlined),
-                  label: const Text('Export to file'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _generateAndSaveArchive(encrypted: true),
-                  icon: const Icon(Icons.lock_rounded),
-                  label: const Text('Secure export'),
-                ),
-              ],
-            ),
-          ),
-          const Gap(AppSpacing.lg),
-          SectionCard(
             title: 'Restore',
-            subtitle: 'Pick an archive file from your device. Checksum validation runs before replacing local data.',
+            subtitle:
+                'Pick a 1Wallet backup file. It is checked first: a wrong '
+                'password or a damaged file never changes your wallet.',
             child: FilledButton.tonalIcon(
               onPressed: _busy ? null : _pickAndRestoreArchive,
               icon: const Icon(Icons.restore_outlined),
@@ -287,6 +298,22 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
               child: Semantics(liveRegion: true, child: Text(_status!)),
             ),
           ],
+          const Gap(AppSpacing.lg),
+          SectionCard(
+            title: 'Unencrypted export',
+            subtitle:
+                'Advanced. Saves a readable file without a password. Anyone '
+                'who opens it can see your accounts and records. Secure '
+                'account details are left out.',
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : _exportUnencrypted,
+              icon: const Icon(Icons.lock_open_rounded),
+              label: const Text(
+                'Export JSON',
+                semanticsLabel: 'Unencrypted export',
+              ),
+            ),
+          ),
           const Gap(AppSpacing.lg),
           SectionCard(
             title: 'Current summary',
@@ -315,73 +342,141 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
     );
   }
 
-  Future<void> _generateAndSaveArchive({bool encrypted = false}) async {
+  static const _autoBackupScope =
+      'Saved on this phone after every change. It restores on this phone '
+      'only, not after reinstalling the app or on a new phone.';
+
+  static const _notSavedMessage =
+      'Backup was not saved. Choose a location in the save dialog and try '
+      'again.';
+
+  /// Saves [archive] only where the user picks. Returns the saved location,
+  /// or null when the dialog was cancelled or could not save. Nothing is
+  /// written anywhere else.
+  Future<String?> _saveWhereUserPicks(
+    String archive, {
+    required String fileName,
+    required String mimeType,
+  }) async {
+    final Uri? uri;
+    try {
+      uri = await FilePicker.saveFile(
+        dialogTitle: 'Save 1Wallet backup',
+        fileName: fileName,
+        mimeType: mimeType,
+        bytes: Uint8List.fromList(utf8.encode(archive)),
+      );
+    } catch (error) {
+      debugPrint('Save dialog failed: ${error.runtimeType}');
+      return null;
+    }
+    if (uri == null) return null;
+    return uri.hasScheme && uri.scheme == 'file'
+        ? uri.toFilePath()
+        : uri.toString();
+  }
+
+  /// Warns, naming the accounts, when some secure details cannot be opened
+  /// on this phone and so would not be readable after a restore.
+  Future<bool> _confirmUnreadableDetails(List<String> accounts) {
+    final names = accounts.toSet().join(', ');
+    return showAppConfirmDialog(
+      context,
+      title: 'Some secure details can\'t be exported',
+      message:
+          'The secure details of $names can\'t be opened on this phone, so '
+          'they won\'t be readable after restoring this backup. Everything '
+          'else is exported. You can enter those details again later.',
+      confirmLabel: 'Export anyway',
+      icon: Icons.warning_amber_rounded,
+    );
+  }
+
+  Future<void> _exportPasswordProtected() async {
     if (_busy) return;
     setState(() => _busy = true);
     final notifier = ref.read(ledgerProvider.notifier);
-    final defaultFileName = notifier.defaultManualBackupFileName();
-
     try {
-      String archive;
       final owner = ref.read(ledgerProvider).userId;
-      if (encrypted) {
-        final passphrase = await showDialog<String>(
-          context: context,
-          builder: (_) => const _BackupPassphraseDialog(exporting: true),
-        );
-        if (passphrase == null || !mounted) return;
-        setState(
-          () => _status = 'Encrypting backup. Keep the app open until the save dialog appears.',
-        );
-        archive = await notifier.exportPortableBackup(passphrase);
-      } else {
-        setState(() => _status = 'Exporting backup archive...');
-        archive = notifier.exportArchive();
+      final unreadable = await notifier.unreadableSecureAccounts();
+      if (!mounted) return;
+      if (unreadable.isNotEmpty &&
+          !await _confirmUnreadableDetails(unreadable)) {
+        return;
       }
+      if (!mounted) return;
+      final passphrase = await showDialog<String>(
+        context: context,
+        builder: (_) => const _BackupPassphraseDialog(exporting: true),
+      );
+      if (passphrase == null || !mounted) return;
+      setState(
+        () => _status =
+            'Encrypting backup. Keep the app open until the save dialog '
+            'appears.',
+      );
+      final revision = ref.read(ledgerProvider).localRevision;
+      final archive = await notifier.exportPortableBackup(passphrase);
       if (!mounted) return;
       if (ref.read(ledgerProvider).userId != owner) {
         throw StateError('The wallet session changed during export.');
       }
-
-      // Always save directly to the 1Wallet folder in Documents
-      String? localSavedPath;
-      try {
-        final docDir = await notifier.getAutoBackupDirectory();
-        final localFile = File('${docDir.path}/$defaultFileName');
-        await localFile.writeAsString(archive, flush: true);
-        localSavedPath = localFile.path;
-      } catch (err) {
-        debugPrint('Could not save directly to documents: $err');
-      }
-
-      String? outputFile;
-      try {
-        final uri = await FilePicker.saveFile(
-          dialogTitle: 'Save 1Wallet Backup',
-          fileName: defaultFileName,
-          type: FileType.custom,
-          allowedExtensions: ['onewallet', 'json'],
-          bytes: Uint8List.fromList(utf8.encode(archive)),
-        );
-        outputFile = uri != null
-            ? (uri.hasScheme && uri.scheme == 'file'
-                  ? uri.toFilePath()
-                  : uri.toString())
-            : null;
-      } catch (error) {
-        // Platform might not support the saveFile dialog.
-        debugPrint('Save dialog unavailable, using the default folder: $error');
-      }
-
+      final saved = await _saveWhereUserPicks(
+        archive,
+        fileName: notifier.defaultManualBackupFileName(),
+        mimeType: 'application/octet-stream',
+      );
       if (!mounted) return;
-      final saveLocation = outputFile ?? localSavedPath;
+      if (saved == null) {
+        setState(() => _status = _notSavedMessage);
+        return;
+      }
+      await ref
+          .read(portableExportLogProvider(owner).notifier)
+          .recordExport(revision: revision);
+      if (!mounted) return;
+      setState(() => _status = 'Password-protected backup saved to $saved');
+    } catch (e) {
+      debugPrint('Password-protected export failed: ${e.runtimeType}');
+      if (!mounted) return;
+      setState(() => _status = 'Failed to export backup: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _exportUnencrypted() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final confirmed = await showAppConfirmDialog(
+        context,
+        title: 'Export without a password?',
+        message:
+            'Anyone who opens this file can read your accounts and records. '
+            'Secure account details are left out. For a backup you can '
+            'restore safely, use Export to file.',
+        confirmLabel: 'Export unencrypted',
+        destructive: true,
+      );
+      if (!confirmed || !mounted) return;
+      final notifier = ref.read(ledgerProvider.notifier);
+      final archive = notifier.exportArchive();
+      final saved = await _saveWhereUserPicks(
+        archive,
+        fileName: notifier.defaultManualBackupFileName(encrypted: false),
+        mimeType: 'application/json',
+      );
+      if (!mounted) return;
       setState(
-        () =>
-            _status = saveLocation != null ? 'Archive saved to $saveLocation' : 'Backup was not saved. Choose a location in the save dialog and try again.',
+        () => _status = saved == null
+            ? _notSavedMessage
+            : 'Unencrypted export saved to $saved',
       );
     } catch (e) {
+      debugPrint('Unencrypted export failed: ${e.runtimeType}');
       if (!mounted) return;
-      setState(() => _status = 'Failed to save archive: $e');
+      setState(() => _status = 'Failed to export: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -463,12 +558,12 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
             return;
           } catch (e) {
             if (!mounted) return;
-            setState(() => _status = 'Force restore failed: $e');
+            setState(() => _status = describeRestoreError(e));
             return;
           }
         }
       }
-      setState(() => _status = 'Restore failed: $error');
+      setState(() => _status = describeRestoreError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -544,8 +639,11 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'Keep this passphrase safely. It cannot be recovered or reset.',
+        Text(
+          widget.exporting
+              ? 'You need this passphrase to restore the backup on any '
+                    'phone. It cannot be recovered or reset.'
+              : 'Enter the passphrase this backup was saved with.',
         ),
         AppGlassTextField(
           controller: _passphrase,
