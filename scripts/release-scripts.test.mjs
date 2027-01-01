@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { knownIssue } from '../firebase/functions/test/support/known-issue.mjs';
+import { knownIssue } from '../mcp-host/test/support/known-issue.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROVIDER = 'lib/src/features/updates/app_update_provider.dart';

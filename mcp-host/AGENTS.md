@@ -2,6 +2,8 @@
 
 This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Context Protocol (MCP)** server serving `https://onewallet-mcp.vercel.app`.
 
+It is the only server-side code. 1Wallet stays on the free Firebase Spark plan, so there are no Cloud Functions: `api/` on Vercel serves `mcp`, `mcpTokens`, `requestAccountDeletion`, `accountDeletionStatus` and the `purgeExpiredDeletionJobs` cron. The Flutter app and the PWA call only these Vercel URLs.
+
 ---
 
 ## Runtime & Deployment Invariants
@@ -12,7 +14,6 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
    - `firebase-admin@^14.7.0` pulls `jwks-rsa@4.x` which calls `require('jose')` on pure-ESM `jose@6.x`. Even on Vercel `nodejs26.x`, Vercel's Rust bytecode loader (`/opt/rust/bytecode.js`) throws `ERR_REQUIRE_ESM` at module load!
    - Keep `"overrides": { "jwks-rsa": "3.2.2" }` in `mcp-host/package.json` so `jwks-rsa` resolves to CJS-safe `jose@4.15.9` while keeping `firebase-admin@^14.7.0` with **0 vulnerabilities**.
    - Pinning `"engines": { "node": "22.x" }` also overrides Vercel Project Settings (`26.x`) — keep `"engines": { "node": ">=24" }`.
-   - `firebase/functions/package.json` is different: it must use a bare major, `"engines": { "node": "24" }`. firebase-tools turns `engines.node` into the runtime id `nodejs${engines.node}`, so `">=24"` fails deploy and the emulator with "not a supported version". `host.test.mjs` checks both files and the functions lockfile.
    - When debugging Vercel `FUNCTION_INVOCATION_FAILED` errors, always check the **Vercel Runtime Logs** and Node version first rather than downgrading `firebase-admin`.
 
 2. **Post-Deploy Live Smoke Check**
@@ -22,15 +23,13 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
 
 ---
 
-## Shared Core Parity Invariant
+## Tests
 
-- `mcp-host/test/host.test.mjs` asserts that these files are **byte-for-byte identical** between `mcp-host/src/` and `firebase/functions/src/`:
-  - `mcp-tokens.ts`
-  - `wallet-snapshot.ts`
-  - `mcp-server.ts`
-  - `mcp-firestore.ts`
-  - `deletion-job.ts`
-- Always mirror edits to both directories and run `npm test` in both `mcp-host/` and `firebase/functions/`.
+- `test/host.test.mjs`: Vercel handlers, CORS, rate limits, account deletion and packaging guards.
+- `test/mcp.test.mjs` and the `*.suite.mjs` files it imports: tools, REST routes, ledger maths, privacy, pagination and write isolation against a synthetic rich wallet (`test/support/rich-wallet.mjs`).
+- `test/deletion-job.test.mjs`: the account deletion protocol.
+- `test/emulator.test.mjs` (`npm run test:emulator`): runs `lib/src/cli.js http` against the Auth and Firestore emulators. CI runs it inside `emulators:exec --only auth,firestore`.
+- `knownIssue(...)` (`test/support/known-issue.mjs`) marks a reproduced bug that is not fixed yet; turn it into a normal test when you fix it.
 
 ---
 
@@ -40,7 +39,7 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
 - **Rate limiting**: Per-token sliding window (`120 req/min`, HTTP `429` + `Retry-After: 60`) in `src/handlers.ts`.
 - **On-device secrets**: `encryptedDetails` are always redacted and preserved untouched by MCP reads/writes.
 - **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense` and `income`, optional for `adjustment`, and forbidden for `transfer` / `card_payment`; `counterAmountMinor` is only allowed on transfers; unknown fields are rejected.
-- **Regression test invariant**: Every MCP or Vercel bug fix must add a BDD test in `mcp-host/test/host.test.mjs` and/or `firebase/functions/test/mcp.test.mjs` covering the entire bug class (e.g., all write tools reject read-only tokens; lockfile `jose` entries stay `<6`).
+- **Regression test invariant**: Every MCP or Vercel bug fix must add a BDD test in `mcp-host/test/` (`host.test.mjs`, `mcp.test.mjs` or a `*.suite.mjs`) covering the entire bug class (e.g., all write tools reject read-only tokens; lockfile `jose` entries stay `<6`).
 - **Env vars on Vercel**: `FIREBASE_SERVICE_ACCOUNT_JSON` and `APP_ORIGINS` (scoped to Production). Never print or commit secret values.
 
 ---
@@ -48,6 +47,7 @@ This directory (`mcp-host/`) hosts the standalone and Vercel-deployed **Model Co
 ## Verification Checklist
 
 ```bash
-cd mcp-host && npm test
-cd ../firebase/functions && npm test
+cd mcp-host && npm ci && npm test
+# Emulator tests (Java 21+), from the repository root:
+npx firebase-tools@15.19.0 emulators:exec --only auth,firestore --project demo-1wallet-rules "npm --prefix mcp-host run test:emulator && npm --prefix firebase test"
 ```

@@ -23,9 +23,9 @@ Feature: Repository Audit Security, Parity, and Config Invariants
     Given the repository configuration files are loaded
     Then MainActivity validates internal routes and configures FLAG_SECURE
 
-  Scenario: MCP host and Firebase Functions maintain runtime override and shared core parity
+  Scenario: The MCP host is the only MCP server and keeps its runtime overrides
     Given the repository configuration files are loaded
-    Then both MCP packages require Node 24+, override jwks-rsa to 3.2.2, keep jose below 6, and share identical core files
+    Then the MCP host requires Node 24+, overrides jwks-rsa to 3.2.2, keeps jose below 6, and is the only MCP server
 
   Scenario: Cloud sync pull guard is immune to peer clock skew when cloudRevision matches
     Given the repository configuration files are loaded

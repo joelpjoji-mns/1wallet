@@ -8,10 +8,10 @@ import {
   computeNetWorth,
   decodeSnapshot,
   minorUnitsForCurrency,
-} from "../lib/wallet-snapshot.js";
+} from "../lib/src/wallet-snapshot.js";
 
 const contract = JSON.parse(readFileSync(
-  new URL("../../../test/fixtures/ledger_math_contract.json", import.meta.url),
+  new URL("../../test/fixtures/ledger_math_contract.json", import.meta.url),
   "utf8",
 ));
 

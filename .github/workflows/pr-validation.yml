@@ -269,7 +269,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             firebase/package-lock.json
-            firebase/functions/package-lock.json
             mcp-host/package-lock.json
 
       - name: Install and test MCP host
@@ -278,13 +277,5 @@ jobs:
       - name: Install Firebase rules test dependencies
         run: npm ci --prefix firebase
 
-      - name: Install deletion backend dependencies
-        run: npm ci --prefix firebase/functions
-
-      - name: Build and test deletion protocol
-        run: npm --prefix firebase/functions test
-
-      - name: Run deletion and rules integration tests
-        env:
-          FUNCTIONS_REGION: us-central1
-        run: npx --yes firebase-tools@15.19.0 emulators:exec --only auth,firestore,functions --project demo-1wallet-rules "npm --prefix firebase/functions run test:emulator && npm --prefix firebase test"
+      - name: Run MCP host emulator and rules integration tests
+        run: npx --yes firebase-tools@15.19.0 emulators:exec --only auth,firestore --project demo-1wallet-rules "npm --prefix mcp-host run test:emulator && npm --prefix firebase test"

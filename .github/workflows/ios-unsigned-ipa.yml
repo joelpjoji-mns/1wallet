@@ -38,7 +38,6 @@ jobs:
           FIREBASE_IOS_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
-          FUNCTIONS_BASE_URL: ${{ secrets.FUNCTIONS_BASE_URL }}
           MCP_BASE_URL: ${{ secrets.MCP_BASE_URL }}
           ACCOUNT_DELETION_BASE_URL: ${{ secrets.ACCOUNT_DELETION_BASE_URL }}
         run: |
@@ -51,7 +50,6 @@ jobs:
             printf 'FIREBASE_APP_ID=%s\n' "$FIREBASE_IOS_APP_ID"
             printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
             printf 'GOOGLE_IOS_CLIENT_ID=%s\n' "$GOOGLE_IOS_CLIENT_ID"
-            printf 'FUNCTIONS_BASE_URL=%s\n' "$FUNCTIONS_BASE_URL"
             printf 'MCP_BASE_URL=%s\n' "$MCP_BASE_URL"
             printf 'ACCOUNT_DELETION_BASE_URL=%s\n' "$ACCOUNT_DELETION_BASE_URL"
           } > config.env

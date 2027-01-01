@@ -122,7 +122,7 @@ Synchronization with Firebase Firestore follows an optimistic document snapshot 
 - **Deletion**: A backend job fences writes, removes the owner's complete
   Firestore subtree, and deletes Auth last. The app verifies remote completion
   separately from strict local cleanup; an opaque receipt supports recovery.
-  See [the deployment and failure runbook](firebase/functions/README.md).
+  See [the deployment and failure runbook](mcp-host/ACCOUNT_DELETION.md).
 
 ### 6. Durable Android Capture
 

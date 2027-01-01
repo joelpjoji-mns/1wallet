@@ -178,9 +178,6 @@ void main() {
 
       final mcpSnap = File('mcp-host/src/wallet-snapshot.ts')
           .readAsStringSync();
-      final fnSnap = File('firebase/functions/src/wallet-snapshot.ts')
-          .readAsStringSync();
-      expect(mcpSnap, fnSnap);
       expect(mcpSnap, contains('invalid_loan_kind'));
       expect(mcpSnap, contains('invalid_status_transition'));
       expect(mcpSnap, contains('* 1e12'));

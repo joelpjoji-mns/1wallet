@@ -136,12 +136,6 @@ void main() {
           reason: 'MCP missing zero-decimal $code',
         );
       }
-      final fnSnapshot = File('firebase/functions/src/wallet-snapshot.ts')
-          .readAsBytesSync();
-      expect(
-        fnSnapshot,
-        File('mcp-host/src/wallet-snapshot.ts').readAsBytesSync(),
-      );
     });
 
     test('P1-02 / P1-03 / P1-08 / P1-11: merge, cross-currency, transfer candidate, tags & self-transfer guards', () async {

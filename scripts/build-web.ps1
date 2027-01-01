@@ -17,7 +17,6 @@ try {
         'FIREBASE_MESSAGING_SENDER_ID',
         'FIREBASE_APP_ID',
         'GOOGLE_WEB_CLIENT_ID',
-        'FUNCTIONS_BASE_URL',
         'MCP_BASE_URL',
         'MCP_SERVER_URL',
         'ACCOUNT_DELETION_BASE_URL'

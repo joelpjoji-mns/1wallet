@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { executeToolCall, handleRestApiRequest } from "../lib/mcp-server.js";
+import { executeToolCall, handleRestApiRequest } from "../lib/src/mcp-server.js";
 import { knownIssue } from "./support/known-issue.mjs";
 import {
   authFor,

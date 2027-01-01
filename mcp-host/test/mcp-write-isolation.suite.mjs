@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { FirestoreWalletGateway } from "../lib/mcp-firestore.js";
-import { MCP_TOOLS, executeToolCall, handleRestApiRequest } from "../lib/mcp-server.js";
+import { FirestoreWalletGateway } from "../lib/src/mcp-firestore.js";
+import { MCP_TOOLS, executeToolCall, handleRestApiRequest } from "../lib/src/mcp-server.js";
 import {
   WalletSyncConflictError,
   decodeChunkedSnapshot,
   decodeSnapshot,
   encodeChunkedSnapshot,
-} from "../lib/wallet-snapshot.js";
+} from "../lib/src/wallet-snapshot.js";
 import { knownIssue } from "./support/known-issue.mjs";
 import {
   WRITE_TOOL_CASES,

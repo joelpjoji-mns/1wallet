@@ -92,7 +92,7 @@ A confirmed bug that is not fixed yet gets a test wrapped in `knownIssue(reason,
 
 ### Cross-client and release contracts
 
-- `fixtures/wallet_codec_contract.json` is a synthetic wallet shared by the Flutter, PWA and Firebase Functions MCP suites. It covers distinct currencies for both transfer legs, a local booking date, a UTC instant, and an amount at JavaScript's safe integer ceiling. Preserve extension data and ciphertext on the PWA/MCP wire; Dart's typed codec is tested for its known fields.
+- `fixtures/wallet_codec_contract.json` is a synthetic wallet shared by the Flutter, PWA and MCP host suites. It covers distinct currencies for both transfer legs, a local booking date, a UTC instant, and an amount at JavaScript's safe integer ceiling. Preserve extension data and ciphertext on the PWA/MCP wire; Dart's typed codec is tested for its known fields.
 - Run `node --test scripts/*.test.mjs` for the offline workflow and release checks. The release-note CLI tests generate Play and Fastlane output only in temporary directories.
 
 ### Design-system & a11y coverage

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
 import 'package:one_wallet_flutter/src/utils/recurrence_utils.dart';
@@ -86,7 +85,6 @@ void registerAuditSteps(BddContext context) {
         'FIREBASE_PROJECT_ID=',
         'FIREBASE_APP_ID=',
         'FIREBASE_MESSAGING_SENDER_ID=',
-        'FUNCTIONS_BASE_URL=',
         'MCP_BASE_URL=',
         'ACCOUNT_DELETION_BASE_URL=',
         'permissions:',
@@ -153,16 +151,11 @@ void registerAuditSteps(BddContext context) {
 
   context.then(
     RegExp(
-      r'^both MCP packages require Node 24\+, override jwks-rsa to 3\.2\.2, keep jose below 6, and share identical core files$',
+      r'^the MCP host requires Node 24\+, overrides jwks-rsa to 3\.2\.2, keeps jose below 6, and is the only MCP server$',
     ),
     (_) async {
-      // Firebase deploys `nodejs${engines.node}`, so functions need a bare
-      // major; mcp-host deploys to Vercel and accepts a range.
-      const expectedNodeEngine = {
-        'mcp-host': '>=24',
-        'firebase/functions': '24',
-      };
-      for (final dir in ['mcp-host', 'firebase/functions']) {
+      const expectedNodeEngine = {'mcp-host': '>=24'};
+      for (final dir in ['mcp-host']) {
         final pkg = jsonDecode(
           File('$dir/package.json').readAsStringSync(),
         ) as Map<String, dynamic>;
@@ -192,20 +185,9 @@ void registerAuditSteps(BddContext context) {
         File('mcp-host/package.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       expect(mcpPkg['main'], 'lib/src/cli.js');
-      for (final file in [
-        'mcp-tokens.ts',
-        'wallet-snapshot.ts',
-        'mcp-server.ts',
-        'mcp-firestore.ts',
-      ]) {
-        final hashA = sha256.convert(
-          File('mcp-host/src/$file').readAsBytesSync(),
-        );
-        final hashB = sha256.convert(
-          File('firebase/functions/src/$file').readAsBytesSync(),
-        );
-        expect(hashA, hashB, reason: '$file must match byte-for-byte');
-      }
+      // Firebase Functions need the paid Blaze plan; mcp-host on Vercel is
+      // the single MCP and account deletion backend.
+      expect(Directory('firebase/functions').existsSync(), isFalse);
     },
   );
 

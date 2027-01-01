@@ -154,7 +154,6 @@ test('store releases run the suites that guard pull requests', () => {
     /:app:testDebugUnitTest/,
     /^pwa: .*npm test/m,
     /^mcp-host: .*npm test/m,
-    /^firebase\/functions: .*npm test/m,
     /node --test scripts\/\*\.test\.mjs/,
     /emulators:exec .*test:emulator.*npm --prefix firebase test/,
   ];
@@ -284,7 +283,7 @@ test('pull requests are checked for release notes, also after the description is
 });
 
 test('npm lockfiles match their package.json', () => {
-  for (const dir of ['mcp-host', 'pwa', 'firebase', 'firebase/functions']) {
+  for (const dir of ['mcp-host', 'pwa', 'firebase']) {
     const manifest = json(`${dir}/package.json`);
     const lock = json(`${dir}/package-lock.json`);
     const locked = lock.packages[''];

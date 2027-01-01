@@ -80,15 +80,10 @@ abstract final class FirebaseEnv {
 
   static bool get useFirebaseEmulator => _bool('FIREBASE_USE_EMULATOR');
   static String? get accountDeletionBaseUrl =>
-      _value('ACCOUNT_DELETION_BASE_URL') ??
-      _value('MCP_BASE_URL') ??
-      _emulatorFunctionsBaseUrl;
+      _value('ACCOUNT_DELETION_BASE_URL') ?? _value('MCP_BASE_URL');
 
   static String? get mcpBaseUrl =>
-      _value('MCP_BASE_URL') ??
-      _value('FUNCTIONS_BASE_URL') ??
-      _value('ACCOUNT_DELETION_BASE_URL') ??
-      _emulatorFunctionsBaseUrl;
+      _value('MCP_BASE_URL') ?? _value('ACCOUNT_DELETION_BASE_URL');
 
   static String? get mcpServerUrl {
     final explicit = _value('MCP_SERVER_URL');
@@ -96,14 +91,6 @@ abstract final class FirebaseEnv {
     final base = mcpBaseUrl;
     if (!_hasValue(base)) return null;
     return '${base!.replaceFirst(RegExp(r'/+$'), '')}/mcp';
-  }
-
-  static String? get _emulatorFunctionsBaseUrl {
-    if (!kDebugMode || !useFirebaseEmulator) return null;
-    final projectId = _value('FIREBASE_PROJECT_ID');
-    if (!_hasValue(projectId)) return null;
-    final region = _value('FUNCTIONS_REGION') ?? 'us-central1';
-    return 'http://$firebaseEmulatorHost:$firebaseFunctionsEmulatorPort/$projectId/$region';
   }
 
   static String get firebaseEmulatorHost {
@@ -117,11 +104,6 @@ abstract final class FirebaseEnv {
   static int get firebaseFirestoreEmulatorPort {
     return int.tryParse(_value('FIREBASE_FIRESTORE_EMULATOR_PORT') ?? '') ??
         8080;
-  }
-
-  static int get firebaseFunctionsEmulatorPort {
-    return int.tryParse(_value('FIREBASE_FUNCTIONS_EMULATOR_PORT') ?? '') ??
-        5001;
   }
 
   static String configurationSummary() {
@@ -149,7 +131,6 @@ abstract final class FirebaseEnv {
     for (final entry in <String, String?>{
       'ACCOUNT_DELETION_BASE_URL': accountDeletionBaseUrl,
       'MCP_BASE_URL': _value('MCP_BASE_URL'),
-      'FUNCTIONS_BASE_URL': _value('FUNCTIONS_BASE_URL'),
       'MCP_SERVER_URL': _value('MCP_SERVER_URL'),
     }.entries) {
       final url = entry.value;

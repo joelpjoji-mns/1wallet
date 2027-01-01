@@ -11,7 +11,7 @@ import {
   parseMcpToken,
   validateTokenCreation,
   verifyTokenHash,
-} from "../lib/mcp-tokens.js";
+} from "../lib/src/mcp-tokens.js";
 import {
   WalletSyncConflictError,
   WalletValidationError,
@@ -30,11 +30,11 @@ import {
   loanOutstandingMinor,
   loanRepaidMinor,
   nextCloudRevision,
-} from "../lib/wallet-snapshot.js";
+} from "../lib/src/wallet-snapshot.js";
 import {
   handleJsonRpcMessage,
   handleRestApiRequest,
-} from "../lib/mcp-server.js";
+} from "../lib/src/mcp-server.js";
 import "./ledger-math-contract.suite.mjs";
 import "./mcp-authorization.suite.mjs";
 import "./mcp-pagination.suite.mjs";
@@ -202,7 +202,7 @@ function createMemoryGateway(initial) {
 
 test("MCP account rename preserves existing transaction dates, balances and private fields", async () => {
   const { snapshot: input, balances } = JSON.parse(readFileSync(
-    new URL("../../../test/fixtures/wallet_codec_contract.json", import.meta.url),
+    new URL("../../test/fixtures/wallet_codec_contract.json", import.meta.url),
     "utf8",
   ));
   const original = decodeSnapshot(input);
@@ -1048,7 +1048,7 @@ test("Strict MCP validation covers income/expense/transfer, category kind, archi
 });
 
 test("BDD: idempotency, bulk create, planned occurrences, exists check, match_account, capture candidates, and read-only scope guard", async () => {
-  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
+  const { MCP_TOOLS } = await import("../lib/src/mcp-server.js");
   const baseSnap = decodeSnapshot({
     preferences: { baseCurrency: "INR", displayCurrency: "INR" },
     accounts: [
@@ -1386,7 +1386,7 @@ test("BDD: GET /v1/accounts/match, Flutter CaptureCandidate schema, hideInterest
     buildSanitizedUserDocument,
     existingLoanEmi,
     isHiddenInterest,
-  } = await import("../lib/wallet-snapshot.js");
+  } = await import("../lib/src/wallet-snapshot.js");
   const { gzipSync } = await import("node:zlib");
 
   const snap = decodeSnapshot({
@@ -1628,7 +1628,7 @@ test("BDD: GET /v1/accounts/match, Flutter CaptureCandidate schema, hideInterest
 });
 
 test("BDD: bulk unknown fields, planned payment edge cases, merge void/finished/maxItems, idempotency conflicts, check_transaction_exists, query params & strict booleans", async () => {
-  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
+  const { MCP_TOOLS } = await import("../lib/src/mcp-server.js");
   const snap = decodeSnapshot({
     preferences: { baseCurrency: "USD", displayCurrency: "USD" },
     accounts: [
@@ -1975,7 +1975,7 @@ test("BDD: FirestoreTokenStore uses transactions, chunks >500 deletes, awaits te
     FirestoreTokenStore,
     FirestoreWalletGateway,
     computeStaleChunkIds,
-  } = await import("../lib/mcp-firestore.js");
+  } = await import("../lib/src/mcp-firestore.js");
   const { Timestamp } = await import("firebase-admin/firestore");
 
   assert.deepEqual(
@@ -2353,8 +2353,8 @@ test("record_loan_repayment on a lent loan moves the receivable toward zero", ()
 });
 
 test("LED-14: create_account accepts exactly the loanKind values its input schema advertises", async () => {
-  const { MCP_TOOLS } = await import("../lib/mcp-server.js");
-  const { applyCreateAccount } = await import("../lib/wallet-snapshot.js");
+  const { MCP_TOOLS } = await import("../lib/src/mcp-server.js");
+  const { applyCreateAccount } = await import("../lib/src/wallet-snapshot.js");
   const advertised = MCP_TOOLS.find((t) => t.name === "create_account").inputSchema.properties.loanKind.enum;
   const accepted = ["borrowed", "lent", "loan", "overdraft", "receivable"].filter((loanKind) => {
     try {

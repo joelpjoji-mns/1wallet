@@ -101,9 +101,9 @@ When modifying any part of this repository, you must observe these strict system
 
 8. **Mandatory Repo-Wide Regression Tests for Every Bug Fix**:
    - Whenever a user reports a bug or you fix any broken behavior, **do not stop at patching the single file**.
-   - Scan the **entire app and repository** (Flutter, PWA, MCP host, Firebase Functions, Firestore rules, CI workflows) for every other occurrence of the same class of bug and fix them all.
+   - Scan the **entire app and repository** (Flutter, PWA, MCP host, Firestore rules, CI workflows) for every other occurrence of the same class of bug and fix them all.
    - **Always write an automated regression / BDD test** that fails before the fix and passes after it, asserting the invariant repo-wide where possible (for example, guarding every `GlassAppBar` usage, every write tool's read-only token check, or every dependency lockfile constraint) so the same bug class can never silently return.
-   - For any task touching `mcp-host/` or `firebase/functions/`, keep shared files byte-for-byte identical and follow [mcp-host/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/mcp-host/AGENTS.md).
+   - For any task touching `mcp-host/`, follow [mcp-host/AGENTS.md](file:///c:/Users/Joel/Documents/Github/1wallet/mcp-host/AGENTS.md). It is the only server code; there are no Firebase Cloud Functions (the project stays on the free Spark plan).
 
 ---
 

@@ -1,5 +1,5 @@
 {
-  "about": "Shared ledger maths contract. Expected values are worked out by hand from the rules in lib/src/ledger/ledger_selectors.dart and must hold in Flutter (test/ledger_math_contract_test.dart), the PWA (pwa/src/lib/ledgerMathContract.test.ts) and MCP (firebase/functions/test/ledger-math-contract.suite.mjs). knownIssues marks a client whose current result is wrong; its suite fails once the client is fixed so the entry can be removed.",
+  "about": "Shared ledger maths contract. Expected values are worked out by hand from the rules in lib/src/ledger/ledger_selectors.dart and must hold in Flutter (test/ledger_math_contract_test.dart), the PWA (pwa/src/lib/ledgerMathContract.test.ts) and MCP (mcp-host/test/ledger-math-contract.suite.mjs). knownIssues marks a client whose current result is wrong; its suite fails once the client is fixed so the entry can be removed.",
   "minorUnits": {
     "JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "PYG": 0, "UGX": 0, "RWF": 0,
     "XAF": 0, "XOF": 0, "XPF": 0, "DJF": 0, "GNF": 0, "KMF": 0, "BIF": 0, "VUV": 0,

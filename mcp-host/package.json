@@ -9,7 +9,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/host.test.mjs",
+    "test": "npm run build && node --test test/host.test.mjs test/mcp.test.mjs test/deletion-job.test.mjs",
+    "test:emulator": "npm run build && node --test test/emulator.test.mjs",
     "start:http": "npm run build && node lib/src/cli.js http",
     "start:stdio": "npm run build && node lib/src/cli.js stdio"
   },

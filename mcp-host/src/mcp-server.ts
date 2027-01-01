@@ -76,8 +76,8 @@ let cachedServerVersion: string | null = null;
 
 /**
  * The version of the package this module ships in, read from the nearest
- * package.json above it (mcp-host/lib/src, mcp-host/src on Vercel and
- * firebase/functions/lib all resolve to their own package.json), so
+ * package.json above it (mcp-host/lib/src and mcp-host/src on Vercel both
+ * resolve to mcp-host/package.json), so
  * serverInfo.version can never drift from the released package version.
  */
 export function mcpServerVersion(): string {

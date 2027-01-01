@@ -7,7 +7,7 @@ import {
   executeToolCall,
   handleJsonRpcMessage,
   handleRestApiRequest,
-} from "../lib/mcp-server.js";
+} from "../lib/src/mcp-server.js";
 import { knownIssue } from "./support/known-issue.mjs";
 import {
   READ_TOOL_ARGS,

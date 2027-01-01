@@ -6,7 +6,7 @@ import {
   executeToolCall,
   handleRestApiRequest,
   readMcpResource,
-} from "../lib/mcp-server.js";
+} from "../lib/src/mcp-server.js";
 import {
   CANARY,
   READ_TOOL_ARGS,

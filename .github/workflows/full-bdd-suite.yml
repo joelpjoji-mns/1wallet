@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   mcp-and-js-bdd:
-    name: "1 · MCP Host, Functions & PWA BDD Suite"
+    name: "1 · MCP Host & PWA BDD Suite"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -29,10 +29,6 @@ jobs:
 
       - name: Test MCP Host (including Vercel runtime BDD guards)
         working-directory: mcp-host
-        run: npm ci && npm test
-
-      - name: Test Firebase Functions (MCP & Deletion Protocol)
-        working-directory: firebase/functions
         run: npm ci && npm test
 
       - name: Test Web Companion PWA (Sync, Parity & UI Guards)

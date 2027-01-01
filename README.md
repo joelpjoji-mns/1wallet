@@ -300,7 +300,7 @@ We stand on the shoulders of open-source giants.
 | **Mobile & Desktop** | `flutter_riverpod`, `go_router`, `fl_chart`, `dynamic_color` | State, declarative routing, charts, Material 3 UI |
 | **Ingestion & ML** | `google_mlkit_text_recognition`, Android SMS/Notification capture | On-device receipt OCR & automated transaction parsing |
 | **Security & Storage** | `local_auth`, `flutter_secure_storage`, `encrypt`, `shared_preferences` | Biometric lock, AES-256-GCM encryption, offline persistence |
-| **Cloud & Backend** | `firebase_auth`, `cloud_firestore`, Firebase Functions | Auth, GZip chunked sync, serverless backend |
+| **Cloud & Backend** | `firebase_auth`, `cloud_firestore`, Vercel MCP host (`mcp-host/`) | Auth, GZip chunked sync, serverless backend |
 | **Web Companion** | React 19, TypeScript, Vite, Tailwind CSS (`pwa/`) | Installable cross-platform web client |
 | **AI Integration** | Node/TypeScript MCP Server (`mcp-host/`) | Token-guarded AI ledger access & validation |
 
@@ -386,7 +386,7 @@ flowchart TB
 │       └── widgets/           # Reusable UI components & dialogs
 ├── pwa/                       # Active web companion PWA (React + Vite + TS)
 ├── mcp-host/                  # Hosted Model Context Protocol (MCP) server
-├── firebase/                  # Firestore rules, emulator tests & Cloud Functions
+├── firebase/                  # Firestore rules & emulator tests
 ├── android/ & ios/            # Native platform runners & signing configs
 ├── web/prototype/             # Screen Studio for multi-width visual testing
 ├── scripts/                   # Release notes, build & prototype scripts
