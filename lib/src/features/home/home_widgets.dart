@@ -213,6 +213,12 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
     final currencyBreakdown = ref.watch(
       homeCurrencyBreakdownProvider(selectedAccountId),
     );
+    final unconverted = ref.watch(
+      homeUnconvertedBalancesProvider((
+        accountId: selectedAccountId,
+        targetCurrency: displayCurrency,
+      )),
+    );
 
     final reorderScope = HomeWidgetCardReorderScope.maybeOf(context);
     return Container(
@@ -457,6 +463,14 @@ class _BalanceHomeWidgetState extends ConsumerState<BalanceHomeWidget> {
                   ],
                 ],
               ),
+            ),
+            const SizedBox(height: AppSpacing.xs * 0.75),
+          ],
+          if (unconverted.isNotEmpty) ...[
+            HomeUnconvertedBalanceWarning(
+              balances: unconverted,
+              targetCurrency: displayCurrency,
+              locale: widget.state.preferences.locale,
             ),
             const SizedBox(height: AppSpacing.xs * 0.75),
           ],
@@ -4114,6 +4128,82 @@ class _TotalCreditSummary extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Warns under the home total when some balances have no exchange rate into
+/// [targetCurrency] and are therefore left out of it. Tapping opens
+/// Currencies, where the missing rate can be added.
+class HomeUnconvertedBalanceWarning extends StatelessWidget {
+  const HomeUnconvertedBalanceWarning({
+    required this.balances,
+    required this.targetCurrency,
+    required this.locale,
+    super.key,
+  });
+
+  final List<UnconvertedBalance> balances;
+  final String targetCurrency;
+  final String locale;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final target = targetCurrency.toUpperCase();
+    final currencies = {
+      for (final item in balances) item.balance.currency.toUpperCase(),
+    }.toList();
+    final String message;
+    if (balances.length == 1) {
+      final item = balances.single;
+      message =
+          'Total leaves out ${formatMoney(item.balance, locale)} in '
+          '${item.account.name}. Add a ${currencies.single} → $target rate.';
+    } else {
+      message =
+          'Total leaves out ${balances.length} balances with no rate to '
+          '$target (${currencies.join(', ')}). Add the missing rates.';
+    }
+    return Semantics(
+      button: true,
+      label: 'Total incomplete. Open currencies to add missing rates.',
+      child: InkWell(
+        key: const ValueKey('home-unconverted-warning'),
+        onTap: () => context.push('/currencies'),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.xxs,
+          ),
+          decoration: BoxDecoration(
+            color: scheme.warning.withAlphaFactor(0.12),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: scheme.warning.withAlphaFactor(0.35)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 16,
+                color: scheme.warning,
+              ),
+              const SizedBox(width: AppSpacing.xxs),
+              Expanded(
+                child: PrivacyText(
+                  message,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
