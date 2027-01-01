@@ -30,3 +30,5 @@ Provides shared algorithmic and platform utilities: AES-256 encryption, secure k
 
 - [ ] Run `test/secure_key_store_concurrency_test.dart`, `test/secure_key_store_retry_test.dart`, `test/number_formatter_overflow_test.dart`, `test/encrypt_test.dart`, and `test/decrypt_test.dart`.
 - [ ] Confirm that currency formatting never drops cents/minor units unless explicit rounding flags are supplied.
+
+- `SecureKeyStore.migrateLegacyValue` is the only path that reads legacy (hardcoded-key / CTR) ciphertext; it rejects non-text results and returns a `v2:` envelope. The wallet migrates all legacy fields once in the background after load.

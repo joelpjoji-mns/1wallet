@@ -10,11 +10,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// authenticated encryption with a **unique random IV per operation**.
 ///
 /// Storage format (new): versioned AES-GCM envelope.
-/// Storage format (legacy): `<cipherBase64>`  (hardcoded key + all-zero IV)
+/// Storage formats (legacy, read-only): `<cipherBase64>` (hardcoded key +
+/// all-zero IV) and `<ivBase64>:<cipherBase64>` (device key, AES-CTR).
 ///
-/// On decryption, legacy values are transparently detected and decrypted.
-/// On the next save the caller should re-encrypt with [encrypt] so the value
-/// is migrated to the secure format automatically.
+/// Legacy values are never written. [migrateLegacyValue] turns them into the
+/// versioned format; the wallet runs it once in the background after it
+/// loads (see `migrateLegacySecureFields` in `backup_codec.dart`).
 abstract final class SecureKeyStore {
   static const _storage = FlutterSecureStorage(
     iOptions: IOSOptions(
@@ -115,6 +116,29 @@ abstract final class SecureKeyStore {
   /// Returns true for either older format that needs authenticated re-encryption.
   /// Use this to decide whether to migrate after decryption.
   static bool isLegacyFormat(String stored) => !stored.startsWith('v2:');
+
+  /// Re-encrypts a value stored in a legacy format as a `v2:` envelope bound
+  /// to [userId] and [context]. Values already in `v2:` are returned as-is.
+  ///
+  /// The legacy ciphers are unauthenticated, so a result that is not readable
+  /// text is rejected with a [FormatException] instead of being re-encrypted
+  /// as garbage; the caller keeps the original value.
+  static Future<String> migrateLegacyValue(
+    String stored, {
+    required String? userId,
+    String context = '',
+  }) async {
+    if (!isLegacyFormat(stored)) return stored;
+    final plain = await decrypt(stored, allowLegacyMigration: true);
+    if (plain.isEmpty || _unreadableText.hasMatch(plain)) {
+      throw const FormatException('Legacy secure value is not readable text.');
+    }
+    return encrypt(plain, userId: userId, context: context);
+  }
+
+  static final _unreadableText = RegExp(
+    '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\uFFFD]',
+  );
 
   /// Clears cached in-memory AES keys (without deleting keys from OS storage).
   /// Call on normal sign-out so keys do not linger in RAM across accounts.

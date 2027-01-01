@@ -20,7 +20,6 @@ import '../ledger/ledger_selectors.dart';
 import '../services/notification_service.dart';
 import '../theme/theme_controller.dart';
 import '../utils/recurrence_utils.dart';
-import 'ledger_archive.dart';
 import 'ledger_codec.dart';
 import 'ledger_defaults.dart';
 import 'ledger_models.dart';
@@ -201,10 +200,15 @@ String sanitizeBackupFileSegment(String input) {
       .replaceAll(RegExp(r'^[\._-]+|[\._-]+$'), '');
 }
 
-/// Builds a human-readable, per-user filename suffix (using full name and/or
-/// email address) to place right before the `.onewallet` extension so local
-/// backups from different accounts never overwrite or bleed into each other.
-String buildUserBackupFileSuffix({
+/// Per-user filename suffix placed right before the `.onewallet` extension so
+/// local backups from different accounts never overwrite each other. It is
+/// an opaque hash of the user id: backups sit in a shared Documents folder,
+/// so file names must not reveal the owner's name or email.
+String buildUserBackupFileSuffix({String? userId}) => backupOwnerTag(userId);
+
+/// Suffix older versions wrote (full name and/or email, else the user id).
+/// Only used to find, migrate and delete those older files.
+String _legacyUserBackupFileSuffix({
   String? displayName,
   String? email,
   String? userId,
@@ -237,8 +241,9 @@ String buildUserBackupFileSuffix({
   return cleanId;
 }
 
-/// Returns all valid filename suffixes for a user in priority order so backups
-/// remain discoverable even if displayName was later added or updated.
+/// Returns all filename suffixes a user's backups may carry, current opaque
+/// suffix first, then the name/email suffixes older versions wrote, so older
+/// backups stay discoverable.
 List<String> buildCandidateUserBackupSuffixes({
   String? displayName,
   String? email,
@@ -251,12 +256,14 @@ List<String> buildCandidateUserBackupSuffixes({
     }
   }
 
-  final primary = buildUserBackupFileSuffix(
-    displayName: displayName,
-    email: email,
-    userId: userId,
+  addIfNonEmpty(buildUserBackupFileSuffix(userId: userId));
+  addIfNonEmpty(
+    _legacyUserBackupFileSuffix(
+      displayName: displayName,
+      email: email,
+      userId: userId,
+    ),
   );
-  addIfNonEmpty(primary);
 
   final rawEmail = email?.trim() ?? '';
   if (rawEmail.isNotEmpty && rawEmail.toLowerCase() != 'google account') {
@@ -285,24 +292,15 @@ String buildAutoBackupFileName({String? suffix, String variant = ''}) {
   return '1wallet_auto_backup$variantPart$suffixPart.onewallet';
 }
 
-String buildManualBackupFileName({
-  String? displayName,
-  String? email,
-  String? userId,
-  DateTime? date,
-}) {
+/// Suggested name for a file the user exports. It holds only the date, never
+/// the user's name or email. Unencrypted exports say so in the name.
+String buildManualBackupFileName({DateTime? date, bool encrypted = true}) {
   final d = date ?? DateTime.now();
   final dateStr =
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-  final suffix = buildUserBackupFileSuffix(
-    displayName: displayName,
-    email: email,
-    userId: userId,
-  );
-  if (suffix.isEmpty) {
-    return '1wallet_manual_export_$dateStr.onewallet';
-  }
-  return '1wallet_manual_export_${suffix}_$dateStr.onewallet';
+  return encrypted
+      ? '1wallet_backup_$dateStr.onewallet'
+      : '1wallet_unencrypted_export_$dateStr.json';
 }
 
 final ledgerRepositoryProvider = Provider<LedgerRepository>((ref) {
@@ -1146,17 +1144,9 @@ class LedgerController extends StateNotifier<LedgerState> {
     _checkSession();
   });
 
-  String defaultManualBackupFileName({DateTime? date}) {
-    return buildManualBackupFileName(
-      displayName: _activeUser?.displayName,
-      email: _activeUser?.email,
-      userId: _activeUser?.userId ?? state.userId,
-      date: date,
-    );
+  String defaultManualBackupFileName({DateTime? date, bool encrypted = true}) {
+    return buildManualBackupFileName(date: date, encrypted: encrypted);
   }
-
-  Future<Directory> getAutoBackupDirectory() =>
-      getOneWalletDocumentsDirectory();
 
   @override
   void dispose() {
@@ -1287,6 +1277,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         }
       }
     }
+    await _migrateLegacySecureFieldsAfterLoad(loadEpoch);
 
     drainCaptureSpoolsInBackground('wallet load');
     _syncSpoolPolling();
@@ -2242,12 +2233,21 @@ class LedgerController extends StateNotifier<LedgerState> {
     return true;
   });
 
-  String exportArchive({String source = 'flutter-local'}) {
-    return encodeLedgerArchive(state, source: source);
+  /// Unencrypted archive for the explicit "Unencrypted export" option. It is
+  /// readable by anyone, so secure account details are left out.
+  String exportArchive({String source = 'flutter-unencrypted-export'}) {
+    return encodePlainExport(state, source: source);
   }
 
+  /// Password-protected export that restores on any phone, secure details
+  /// included.
   Future<String> exportPortableBackup(String passphrase) =>
       encodePortableBackup(state, passphrase);
+
+  /// Names of accounts whose secure details cannot be opened on this device,
+  /// so a password-protected export would not carry them in readable form.
+  Future<List<String>> unreadableSecureAccounts() =>
+      findUnreadableSecureAccounts(state);
 
   Future<void> importArchive(
     String archiveSource, {
@@ -5890,6 +5890,23 @@ class LedgerController extends StateNotifier<LedgerState> {
     }
   }
 
+  /// Re-encrypts, once, every secure account field still stored in a legacy
+  /// format (hardcoded key / unauthenticated device key) as v2. Runs inside
+  /// the startup maintenance mutation. The whole wallet is committed in one
+  /// atomic save, so a crash leaves either the old or the migrated copy and
+  /// the next start simply retries. Never throws.
+  Future<void> _migrateLegacySecureFieldsAfterLoad(int loadEpoch) async {
+    try {
+      final current = state;
+      final migrated = await migrateLegacySecureFields(current);
+      if (!mounted || loadEpoch != _sessionEpoch) return;
+      if (identical(migrated, current) || !identical(state, current)) return;
+      await _commit(migrated, markUnsynced: true);
+    } catch (error) {
+      debugPrint('Legacy secure field migration skipped: ${error.runtimeType}');
+    }
+  }
+
   /// Writes [ledger] re-keyed for [owner] to the owner's pre-upgrade backup.
   /// It is sealed for the owner so it stays readable after the device signs
   /// in, and lives outside the rolling main/safety/previous rotation.
@@ -5907,12 +5924,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       final dir = await getOneWalletDocumentsDirectory();
       _checkBackupSession(epoch);
       await dir.create(recursive: true);
+      await _renameLegacyNamedBackups(dir, owner);
       final name = buildAutoBackupFileName(
-        suffix: buildUserBackupFileSuffix(
-          displayName: owner.displayName,
-          email: owner.email,
-          userId: owner.userId,
-        ),
+        suffix: buildUserBackupFileSuffix(userId: owner.userId),
         variant: preUpgradeBackupVariant,
       );
       final temporary = File('${dir.path}/$name.tmp');
@@ -5955,8 +5969,6 @@ class LedgerController extends StateNotifier<LedgerState> {
       _checkBackupSession(epoch);
       final user = userOverride ?? _activeUser;
       final suffix = buildUserBackupFileSuffix(
-        displayName: user?.displayName,
-        email: user?.email,
         userId: user?.userId ?? ledger.userId,
       );
       final archive = await encodeDeviceBackup(ledger);
@@ -5964,6 +5976,7 @@ class LedgerController extends StateNotifier<LedgerState> {
 
       final docsDir = await getOneWalletDocumentsDirectory();
       _checkBackupSession(epoch);
+      await _renameLegacyNamedBackups(docsDir, user);
       await _writeAutoBackupToDirectory(
         docsDir,
         archive,
@@ -6049,12 +6062,52 @@ class LedgerController extends StateNotifier<LedgerState> {
   }) async {
     final user = userOverride ?? _activeUser;
     final suffix = buildUserBackupFileSuffix(
-      displayName: user?.displayName,
-      email: user?.email,
       userId: user?.userId ?? ledger.userId,
     );
     final archive = await encodeDeviceBackup(ledger);
+    await _renameLegacyNamedBackups(dir, user);
     await _writeAutoBackupToDirectory(dir, archive, ledger, suffix: suffix);
+  }
+
+  /// Older versions put the owner's name and email in auto-backup file
+  /// names. Renames this user's files to the opaque name so the shared
+  /// Documents folder no longer reveals who owns them. Never overwrites a
+  /// file and never fails the backup.
+  Future<void> _renameLegacyNamedBackups(
+    Directory dir,
+    LedgerUserIdentity? user,
+  ) async {
+    if (user == null || !user.isAuthenticated) return;
+    final suffix = buildUserBackupFileSuffix(userId: user.userId);
+    final legacySuffixes = buildCandidateUserBackupSuffixes(
+      displayName: user.displayName,
+      email: user.email,
+      userId: user.userId,
+    ).where((candidate) => candidate != suffix);
+    for (final variant in const [
+      '',
+      'safety',
+      'previous',
+      preUpgradeBackupVariant,
+    ]) {
+      final target = File(
+        '${dir.path}/${buildAutoBackupFileName(suffix: suffix, variant: variant)}',
+      );
+      for (final legacy in legacySuffixes) {
+        final source = File(
+          '${dir.path}/${buildAutoBackupFileName(suffix: legacy, variant: variant)}',
+        );
+        try {
+          if (await target.exists()) break;
+          if (await source.exists()) {
+            await source.rename(target.path);
+            break;
+          }
+        } catch (error) {
+          debugPrint('Legacy backup name kept: ${error.runtimeType}');
+        }
+      }
+    }
   }
 
   Future<List<String>> _autoBackupSearchDirectories({Duration? timeout}) async {

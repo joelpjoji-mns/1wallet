@@ -50,11 +50,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final label in ['Back up now', 'Export to file', 'Secure export']) {
+    for (final label in ['Back up now', 'Export to file', 'Export JSON']) {
       final text = find.text(label);
       await tester.ensureVisible(text);
       await tester.pumpAndSettle();
-      final paragraph = tester.renderObject<RenderParagraph>(text);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: text,
+          matching: find.byType(RichText),
+          matchRoot: true,
+        ),
+      );
       expect(
         paragraph.size.height,
         lessThanOrEqualTo(paragraph.preferredLineHeight + 1),
