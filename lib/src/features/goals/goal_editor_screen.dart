@@ -10,6 +10,7 @@ import '../../ledger/goal_selectors.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
+import '../../widgets/privacy_text.dart';
 import '../common/full_screen_picker.dart';
 import '../common/minor_units_input.dart';
 import '../common/route_scaffold.dart';
@@ -491,7 +492,7 @@ class _GoalEditorScreenState extends ConsumerState<GoalEditorScreen> {
                         ? Icons.remove_circle_outline_rounded
                         : Icons.add_circle_outline_rounded,
                   ),
-                  title: Text(
+                  title: MaskedAmountText(
                     item.amountMinor < 0
                         ? 'Took out ${money(-item.amountMinor)}'
                         : 'Added ${money(item.amountMinor)}',
@@ -559,7 +560,7 @@ class _GoalProgressCard extends StatelessWidget {
           ),
           if (pace != null) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text(pace, key: const ValueKey('goal-pace')),
+            MaskedAmountText(pace, key: const ValueKey('goal-pace')),
           ],
           if (progress.isLinkMissing)
             Text(

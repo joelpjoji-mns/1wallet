@@ -7,6 +7,7 @@ import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_glass_page.dart';
 import '../../widgets/app_kit.dart';
+import '../../widgets/privacy_text.dart';
 import '../common/category_hierarchy_picker.dart';
 import '../common/minor_units_input.dart';
 import '../common/route_scaffold.dart';
@@ -486,7 +487,7 @@ class SplitLinesSummary extends ConsumerWidget {
           ],
           if (remainder != 0) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text(
+            MaskedAmountText(
               remainder > 0
                   ? '${formatMinorUnits(state, remainder, currency)} not '
                         'assigned yet'

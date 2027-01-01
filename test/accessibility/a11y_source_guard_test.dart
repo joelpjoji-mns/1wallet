@@ -83,6 +83,7 @@ void main() {
       'capture/notification_capture_screen.dart': 2, // InfoRow, Masked
       'capture/sms_capture_screen.dart': 2, // InfoRow, MaskedAmountText
       'cards/cards_screen.dart': 1, // MaskedAmountText
+      'common/minor_units_input.dart': 1, // MetricTile, PremiumRow, Masked
       'currencies/currencies_screen.dart': 1, // MetricTile
       'home/home_widgets_new.dart': 5, // HomeMetricTile, MaskedAmountText
       // Chart tooltip (painted, not in semantics), HomeMetricTile, a width

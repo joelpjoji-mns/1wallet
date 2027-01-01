@@ -10,6 +10,7 @@ import '../../design/tokens.dart';
 import '../../ledger/budget_selectors.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../widgets/app_kit.dart';
+import '../../widgets/privacy_text.dart';
 import '../common/minor_units_input.dart';
 import '../common/route_scaffold.dart';
 
@@ -286,11 +287,11 @@ class _BudgetTile extends StatelessWidget {
           const SizedBox(height: AppSpacing.xxs),
           BudgetProgressBar(status: status),
           const SizedBox(height: AppSpacing.xxs),
-          Text(
+          MaskedAmountText(
             '${money(status.spentMinor)} of ${money(status.availableMinor)} '
             '· ${status.percentUsed}%',
           ),
-          Text(
+          MaskedAmountText(
             healthText,
             key: ValueKey('budget-health-${budget.id}'),
             style: theme.textTheme.bodySmall?.copyWith(
@@ -299,7 +300,7 @@ class _BudgetTile extends StatelessWidget {
             ),
           ),
           if (budget.rollover && carry != 0)
-            Text(
+            MaskedAmountText(
               carry > 0
                   ? 'Includes ${money(carry)} rolled over'
                   : '${money(-carry)} overspent earlier is taken off',

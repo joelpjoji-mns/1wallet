@@ -9,6 +9,7 @@ import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/goal_selectors.dart';
 import '../../widgets/app_kit.dart';
+import '../../widgets/privacy_text.dart';
 import '../common/minor_units_input.dart';
 import '../common/route_scaffold.dart';
 
@@ -148,14 +149,14 @@ class _GoalTile extends StatelessWidget {
           const SizedBox(height: AppSpacing.xxs),
           GoalProgressBar(progress: progress),
           const SizedBox(height: AppSpacing.xxs),
-          Text(
+          MaskedAmountText(
             '${money(progress.savedMinor)} of ${money(goal.targetMinor)} '
             '· ${progress.percent}%',
           ),
           if (!goal.isAchieved && progress.remainingMinor > 0)
-            Text('${money(progress.remainingMinor)} to go'),
+            MaskedAmountText('${money(progress.remainingMinor)} to go'),
           if (pace != null)
-            Text(
+            MaskedAmountText(
               pace,
               key: ValueKey('goal-pace-${goal.id}'),
               style: theme.textTheme.bodySmall?.copyWith(
