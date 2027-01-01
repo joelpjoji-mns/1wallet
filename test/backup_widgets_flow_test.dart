@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:one_wallet_flutter/src/auth/app_mode.dart';
+import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/features/settings/backup_export_reminder.dart';
 import 'package:one_wallet_flutter/src/features/home/home_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/data_backup_screen.dart';
 import 'package:one_wallet_flutter/src/routing/app_router.dart';
@@ -67,6 +70,44 @@ void main() {
         reason: label,
       );
       expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline export reminder actions stay single-line at 320px', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appModeProvider.overrideWithValue(AppMode.offline),
+          ...authenticatedSampleOverrides(),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const DataBackupScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in [
+      PortableExportReminderCard.exportKey,
+      PortableExportReminderCard.dismissKey,
+    ]) {
+      final button = find.byKey(key);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: button, matching: find.byType(RichText)),
+      );
+      expect(
+        paragraph.size.height,
+        lessThanOrEqualTo(paragraph.preferredLineHeight + 1),
+        reason: '$key',
+      );
     }
     expect(tester.takeException(), isNull);
   });

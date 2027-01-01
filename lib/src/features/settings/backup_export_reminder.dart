@@ -189,14 +189,14 @@ class PortableExportReminderCard extends ConsumerWidget {
             FilledButton(
               key: exportKey,
               onPressed: onExport,
-              child: const Text('Export now'),
+              child: AppButtonLabel(label: 'Export now'),
             ),
             TextButton(
               key: dismissKey,
               onPressed: () => ref
                   .read(portableExportLogProvider(ledger.userId).notifier)
                   .dismiss(),
-              child: const Text('Not now'),
+              child: AppButtonLabel(label: 'Not now'),
             ),
           ],
         ),
