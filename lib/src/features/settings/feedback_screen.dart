@@ -115,14 +115,9 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen> {
       'Color Intensity: ${(themeState.colorIntensity * 100).round()}%',
     );
     buffer.writeln(
-      'Surface Contrast: ${(themeState.surfaceContrast * 100).round()}%',
+      'Glass Preset: ${AppearancePreset.nearest(ledger.preferences).label}',
     );
-    buffer.writeln(
-      'Outline Thickness: ${themeState.outlineThickness.toStringAsFixed(1)} px',
-    );
-    buffer.writeln(
-      'Outline Opacity: ${(themeState.outlineOpacity * 100).round()}%',
-    );
+    buffer.writeln('Reduce Effects: ${themeState.reduceEffects}');
     buffer.writeln('Base Currency: ${ledger.preferences.baseCurrency}');
     buffer.writeln('Display Currency: ${ledger.preferences.displayCurrency}');
     buffer.writeln('Active Locale: ${ledger.preferences.locale}');

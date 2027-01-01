@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,11 +11,9 @@ import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
-import 'package:one_wallet_flutter/src/features/settings/glass_effect_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/settings_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/theme_mode_screen.dart';
-import 'package:one_wallet_flutter/src/features/settings/theme_subpages.dart';
-import 'package:one_wallet_flutter/src/theme/app_theme.dart';
+import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
 
 import 'test_harness.dart';
 
@@ -276,75 +273,8 @@ void main() {
   });
 
   group('Settings screen glass appearance UI', () {
-    for (final scale in [1.0, 2.0]) {
-      testWidgets('glass preview stays readable at ${scale}x text', (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 568);
-        tester.view.devicePixelRatio = 1;
-        tester.platformDispatcher.textScaleFactorTestValue = scale;
-        addTearDown(tester.view.reset);
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-
-        final prefs = await SharedPreferences.getInstance();
-        final container = ProviderContainer(
-          overrides: authenticatedSampleOverrides(prefs: prefs),
-        );
-        addTearDown(container.dispose);
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              theme: AppTheme.light(),
-              home: const GlassEffectScreen(),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: 'initial preview');
-
-        for (final text in [
-          'Checking',
-          'Savings',
-          'Groceries',
-          '\$1,460.00',
-          '+\$7,370.00',
-          '-\$96.50',
-        ]) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.text(text),
-          );
-          final painter = TextPainter(
-            text: paragraph.text,
-            textDirection: paragraph.textDirection,
-            textScaler: paragraph.textScaler,
-          )..layout(maxWidth: paragraph.size.width);
-          expect(painter.computeLineMetrics(), hasLength(1), reason: text);
-          painter.dispose();
-          expect(paragraph.didExceedMaxLines, isFalse, reason: text);
-        }
-
-        if (scale == 2) {
-          for (final (label, heading) in [
-            ('FAB', 'Action Button (FAB) Finish'),
-            ('Dropdowns', 'Dropdown & Menus Finish'),
-            ('Toolbars', 'Toolbars & Buttons Finish'),
-            ('Surfaces', 'Cards & Base Surfaces Finish'),
-          ]) {
-            final option = find.text(label).first;
-            await tester.ensureVisible(option);
-            await tester.pumpAndSettle();
-            await tester.tap(option);
-            await tester.pumpAndSettle();
-            expect(find.text(heading), findsOneWidget);
-            expect(tester.takeException(), isNull, reason: label);
-          }
-        }
-      });
-    }
-
     testWidgets(
-      'Settings has no sliders and navigates through Theme to Glass effect and Lens & specular',
+      'Settings has no sliders and Theme switches every surface to a preset',
       (tester) async {
         final prefs = await SharedPreferences.getInstance();
         final container = ProviderContainer(
@@ -366,14 +296,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Top-level Settings page must NEVER contain sliders or inline lens controls.
         expect(find.byType(Slider), findsNothing);
-        expect(find.text('Blur Radius'), findsNothing);
-        expect(find.text('Background Opacity'), findsNothing);
-        expect(find.text('Refraction Strength'), findsNothing);
-        expect(find.text('Rim Sheen / Specular'), findsNothing);
-
-        // Scroll until Appearance is visible
         await tester.scrollUntilVisible(
           find.text('Theme'),
           200,
@@ -381,133 +304,44 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Clean Appearance category only exposes Theme and Dashboard widgets
+        // Appearance only exposes Theme and Dashboard widgets.
         expect(find.text('Appearance'), findsOneWidget);
-        expect(find.text('Theme'), findsOneWidget);
         expect(find.text('Dashboard widgets'), findsOneWidget);
         expect(find.text('Glass effect'), findsNothing);
-        expect(find.text('Reset theme to default'), findsNothing);
+        expect(find.textContaining('(Balanced)'), findsOneWidget);
 
-        // Open Theme hub (also slider-free)
         await tester.tap(find.text('Theme'));
         await tester.pumpAndSettle();
         expect(find.byType(ThemeModeScreen), findsOneWidget);
         expect(find.byType(Slider), findsNothing);
-        expect(find.text('Glass effect'), findsOneWidget);
-        expect(find.text('Lens & specular'), findsOneWidget);
+        for (final removed in [
+          'Blur Radius',
+          'Background Opacity',
+          'Refraction Strength',
+          'Rim Sheen / Specular',
+          'Lens & specular',
+        ]) {
+          expect(find.text(removed), findsNothing, reason: removed);
+        }
 
-        // Open Glass effect from Theme hub
-        await tester.ensureVisible(find.text('Glass effect'));
+        final subtle = find.byKey(const Key('appearance-preset-subtle'));
+        await tester.ensureVisible(subtle);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Glass effect'));
-        await tester.pumpAndSettle();
-
-        // Component selector items should be present
-        expect(find.text('Island Bar'), findsWidgets);
-        expect(find.text('FAB'), findsOneWidget);
-        expect(find.text('Dropdowns'), findsOneWidget);
-        expect(find.text('Toolbars'), findsOneWidget);
-        expect(find.text('Surfaces'), findsOneWidget);
-
-        // Finish options: Clear and Regular should be present, but Frosted must be REMOVED
-        expect(find.text('Clear'), findsWidgets);
-        expect(find.text('Regular'), findsWidgets);
-        expect(find.text('Frosted'), findsNothing);
-
-        // Blur & Opacity stay in Glass Effect; Refraction & Rim Sheen live on Lens & specular
-        expect(find.text('Blur Radius'), findsOneWidget);
-        expect(find.text('Background Opacity'), findsOneWidget);
-        expect(find.text('Refraction Strength'), findsNothing);
-        expect(find.text('Rim Sheen / Specular'), findsNothing);
-
-        // Select 'Clear' finish first, then switch back to 'Regular'
-        await tester.tap(find.text('Clear').first);
-        await tester.pumpAndSettle();
-        expect(
-          container
-              .read(ledgerProvider)
-              .preferences
-              .opticsFor(GlassComponentTarget.islandBar)
-              .finish,
-          AppGlassFinish.clear,
-        );
-        await tester.tap(find.text('Regular').first);
-        await tester.pumpAndSettle();
-        expect(
-          container
-              .read(ledgerProvider)
-              .preferences
-              .opticsFor(GlassComponentTarget.islandBar)
-              .finish,
-          AppGlassFinish.regular,
-        );
-        final badge = tester.widget<Text>(find.text('Recommended'));
-        final badgeContainer = tester.widget<Container>(
-          find
-              .ancestor(
-                of: find.text('Recommended'),
-                matching: find.byType(Container),
-              )
-              .first,
-        );
-        final background = (badgeContainer.decoration! as BoxDecoration).color!;
-        final foreground = badge.style!.color!;
-        final lighter =
-            foreground.computeLuminance() > background.computeLuminance()
-            ? foreground
-            : background;
-        final darker = lighter == foreground ? background : foreground;
-        expect(
-          (lighter.computeLuminance() + 0.05) /
-              (darker.computeLuminance() + 0.05),
-          greaterThanOrEqualTo(4.5),
-        );
-        expect(
-          container
-              .read(ledgerProvider)
-              .preferences
-              .opticsFor(GlassComponentTarget.islandBar)
-              .blur,
-          14.0,
-        );
-
-        // Switch to FAB component
-        await tester.tap(find.text('FAB'));
+        await tester.tap(subtle);
         await tester.pumpAndSettle();
 
-        // Finish options still present, header updated
-        expect(find.text('Action Button (FAB) Finish'), findsOneWidget);
-        expect(
-          find.text('Action Button (FAB) Optics Customization'),
-          findsOneWidget,
-        );
+        final prefsAfter = container.read(ledgerProvider).preferences;
+        for (final target in GlassComponentTarget.values) {
+          expect(
+            prefsAfter.opticsFor(target),
+            AppearancePreset.subtle.optics(target),
+            reason: target.name,
+          );
+        }
 
-        // Select Clear finish for FAB
-        await tester.tap(find.text('Clear').first);
+        Navigator.of(tester.element(find.byType(ThemeModeScreen))).pop();
         await tester.pumpAndSettle();
-        expect(
-          container
-              .read(ledgerProvider)
-              .preferences
-              .opticsFor(GlassComponentTarget.fab)
-              .finish,
-          AppGlassFinish.clear,
-        );
-
-        // Navigate back to Theme hub and open dedicated Lens & specular page
-        Navigator.of(tester.element(find.byType(GlassEffectScreen))).pop();
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Lens & specular'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Lens & specular'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ThemeLensScreen), findsOneWidget);
-        expect(find.text('Refraction Strength'), findsOneWidget);
-        expect(find.text('Rim Sheen / Specular'), findsOneWidget);
-        expect(find.text('Blur Radius'), findsNothing);
-        expect(find.text('Background Opacity'), findsNothing);
-        expect(find.text('Apply to all surfaces'), findsOneWidget);
+        expect(find.textContaining('(Subtle)'), findsOneWidget);
 
         // Allow auto-backup debounce timer to finish
         await tester.pump(const Duration(milliseconds: 600));

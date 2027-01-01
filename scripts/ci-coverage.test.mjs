@@ -149,7 +149,7 @@ test('every golden image is compared on Windows, where the baselines are rendere
 test('store releases run the suites that guard pull requests', () => {
   const runs = (name) =>
     workflows[name].jobs.verify.steps.map(({ dir, run }) => `${dir}: ${run}`).join('\n');
-  const flutter = [/^\.: flutter test$/m, /^packages\/one_wallet_money: .*dart test$/m];
+  const flutter = [/^\.: flutter test$/m];
   const backend = [
     /:app:testDebugUnitTest/,
     /^pwa: .*npm test/m,
@@ -160,6 +160,21 @@ test('store releases run the suites that guard pull requests', () => {
   ];
   for (const suite of [...flutter, ...backend]) assert.match(runs('play-store-publish.yml'), suite);
   for (const suite of flutter) assert.match(runs('ios-release.yml'), suite);
+});
+
+test('workflow steps and CODEOWNERS only point at paths that exist', () => {
+  const missing = [];
+  for (const [name, { jobs }] of Object.entries(workflows)) {
+    for (const [id, { steps }] of Object.entries(jobs)) {
+      for (const step of steps) {
+        if (!existsSync(join(root, step.dir))) missing.push(`${name} ${id} "${step.name}": ${step.dir}`);
+      }
+    }
+  }
+  for (const [, path] of read('.github/CODEOWNERS').matchAll(/^\/(\S+)/gm)) {
+    if (!existsSync(join(root, path))) missing.push(`CODEOWNERS: /${path}`);
+  }
+  assert.deepEqual(missing, []);
 });
 
 test('Dart files with a main() under test/ have the _test.dart name flutter test looks for', () => {

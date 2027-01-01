@@ -69,21 +69,36 @@ void main() {
       expect(identical(app().theme, initialLight), isTrue);
       expect(identical(app().darkTheme, initialDark), isTrue);
 
-      // A glass optics commit updates the glass theme but reuses ThemeData.
+      // Reduce effects updates the glass theme but reuses ThemeData.
       final blurBefore = glassBlur();
-      await container
-          .read(ledgerProvider.notifier)
-          .updatePreferencesWith((live) => live.copyWith(glassBlurLevel: 21.0));
+      await themeController.setReduceEffects(true);
       await tester.pump();
       expect(glassBlur(), isNot(blurBefore));
       expect(identical(app().theme, initialLight), isTrue);
       expect(identical(app().darkTheme, initialDark), isTrue);
 
+      // A glass-only write that keeps the same preset reuses ThemeData too.
+      await container
+          .read(ledgerProvider.notifier)
+          .updatePreferencesWith((live) => live.copyWith(glassBlurLevel: 14.5));
+      await tester.pump();
+      expect(identical(app().theme, initialLight), isTrue);
+      expect(identical(app().darkTheme, initialDark), isTrue);
+
+      // A preset with different surface contrast rebuilds the themes.
+      await container
+          .read(ledgerProvider.notifier)
+          .updatePreferencesWith(AppearancePreset.vivid.applyTo);
+      await tester.pump();
+      expect(identical(app().theme, initialLight), isFalse);
+      final vividLight = app().theme;
+      final vividDark = app().darkTheme;
+
       // A real theme change still rebuilds both themes.
       await themeController.setColorIntensity(1.4);
       await tester.pump();
-      expect(identical(app().theme, initialLight), isFalse);
-      expect(identical(app().darkTheme, initialDark), isFalse);
+      expect(identical(app().theme, vividLight), isFalse);
+      expect(identical(app().darkTheme, vividDark), isFalse);
 
       await tester.pump(const Duration(milliseconds: 600));
     },

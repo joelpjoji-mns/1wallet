@@ -58,7 +58,14 @@ if (!versionMatch) {
 }
 
 const [, pubspecVersionName] = versionMatch;
-const startRunEnv = parseInt(readArg('--start-run', process.env.ONEWALLET_START_RUN || '155'), 10);
+const startRunArg = readArg('--start-run', process.env.ONEWALLET_START_RUN || '155');
+for (const [name, value] of [['--run-number', runNumber], ['--start-run', startRunArg]]) {
+  if (value !== undefined && value !== null && value !== '' && !/^\d+$/.test(String(value).trim())) {
+    console.error(`${name} must be a whole number, got "${value}".`);
+    process.exit(1);
+  }
+}
+const startRunEnv = String(startRunArg ?? '').trim() === '' ? 155 : parseInt(startRunArg, 10);
 const { versionName, versionCode } = formatVersionInfo(pubspecVersionName, runNumber, startRunEnv);
 
 const channel = 'stable';

@@ -120,7 +120,6 @@ flowchart TD
 - Scaffolds a Melos workspace enabling code extraction without breaking existing apps:
   - `apps/one_wallet_flutter` (Main Flutter app)
   - `pwa/` (React/Vite companion web app)
-  - `packages/one_wallet_money` (Zero-dependency integer money math library)
   - `packages/one_wallet_design_system` (Tokens, glass components, and reusable UI)
 
 ### Accessibility (a11y) Standards

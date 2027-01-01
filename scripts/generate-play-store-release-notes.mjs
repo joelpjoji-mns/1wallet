@@ -20,6 +20,21 @@ function readPubspecVersion() {
   };
 }
 
+// Index of the last character of a Dart comment starting at `i`, or -1 when none starts there.
+// Scanners skip comments so an apostrophe in `// Don't ...` is not read as an opening quote.
+function dartCommentEnd(source, i) {
+  if (source[i] !== '/') return -1;
+  if (source[i + 1] === '/') {
+    const end = source.indexOf('\n', i);
+    return end === -1 ? source.length - 1 : end;
+  }
+  if (source[i + 1] === '*') {
+    const end = source.indexOf('*/', i + 2);
+    return end === -1 ? source.length - 1 : end + 1;
+  }
+  return -1;
+}
+
 function extractBracketedList(source, fieldName) {
   const fieldPattern = new RegExp(`\\b${fieldName}\\s*:`);
   const match = fieldPattern.exec(source);
@@ -40,6 +55,11 @@ function extractBracketedList(source, fieldName) {
       if (ch === quote) quote = null;
       continue;
     }
+    const commentEnd = dartCommentEnd(source, i);
+    if (commentEnd !== -1) {
+      i = commentEnd;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       quote = ch;
     } else if (ch === '[') {
@@ -58,8 +78,9 @@ function extractBracketedList(source, fieldName) {
   const items = [];
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (ch === '/' && raw[i + 1] === '/') {
-      while (i < raw.length && raw[i] !== '\n') i++;
+    const commentEnd = dartCommentEnd(raw, i);
+    if (commentEnd !== -1) {
+      i = commentEnd;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -96,6 +117,11 @@ function extractBalancedReleaseBlock(source, startIndex) {
         continue;
       }
       if (ch === quote) quote = null;
+      continue;
+    }
+    const commentEnd = dartCommentEnd(source, i);
+    if (commentEnd !== -1) {
+      i = commentEnd;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -196,11 +222,22 @@ function buildPlayStoreWhatsNew(items, maxChars = 500) {
 
   if (lines.length === 0 && items.length > 0) {
     // If even the first item was too long, truncate it
-    const first = items[0].slice(0, maxChars - 5) + '...';
+    const first = truncateGraphemes(items[0].trim(), maxChars - 5) + '...';
     return `- ${first}`;
   }
 
   return lines.join('\n');
+}
+
+// Cuts between user-perceived characters so an emoji is never split into a lone surrogate (U+FFFD).
+function truncateGraphemes(text, maxLength) {
+  if (text.length <= maxLength) return text;
+  let out = '';
+  for (const { segment } of new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)) {
+    if (out.length + segment.length > maxLength) break;
+    out += segment;
+  }
+  return out;
 }
 
 function main() {

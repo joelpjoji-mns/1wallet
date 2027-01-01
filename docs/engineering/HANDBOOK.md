@@ -95,7 +95,6 @@ Offline mode requires `cloudWritesAllowed(...) == false`. Under no circumstances
 The project uses Melos to orchestrate packages:
 - `.` (Root Flutter Application)
 - `pwa/` (React 19 + TypeScript companion web app)
-- `packages/one_wallet_money` (Standalone integer money arithmetic package)
 - `packages/one_wallet_design_system` (Extracted design tokens and components)
 
 Use `make help` or `melos run <script>` for common operations.

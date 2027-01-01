@@ -13,7 +13,11 @@ Controls application styling, dark/light/system theme modes, custom accent color
   - Colours come from tokens (`AppColors.*`, including the named AMOLED surface ramp and light background); never add hex literals here.
   - `snackBarTheme` uses inverse colour-scheme roles for visible transient feedback in both themes.
 - **`theme_controller.dart`**:
-  - `ThemeController`: StateNotifier managing `ThemeMode` (light, dark, system), selected primary accent color, and persistence to `SharedPreferences`.
+  - `ThemeController`: StateNotifier managing `ThemeMode` (light, dark, system), the accent colour and intensity, and the device-only `reduceEffects` switch, persisted to `SharedPreferences`.
+  - Multi-key writes (`resetToDefaults`, custom accent) go through `_persist`, which restores the previous values when any write fails, so a failed save never leaves a half-applied theme.
+- **`appearance_preset.dart`** (re-exported by `theme_controller.dart`):
+  - `AppearancePreset` (Subtle / Balanced / Vivid) drives every synced glass field in `LedgerPreferences` via `applyTo`; stored values from older versions map to the closest preset with `AppearancePreset.nearest`. Keep those fields in the model so older apps and the PWA stay compatible.
+  - `AppearanceLook` combines the preset with "Reduce effects" (plain regular finish, low blur, no refraction, sheen or interaction) and feeds the root `GlassTheme` and every glass finish provider.
 
 ---
 
@@ -28,5 +32,5 @@ Controls application styling, dark/light/system theme modes, custom accent color
 
 ## 🔍 LLM / Developer Checklist
 
-- [ ] Run `test/theme_controller_persistence_test.dart` and `test/app_theme_system_color_test.dart`.
+- [ ] Run `test/theme_controller_persistence_test.dart`, `test/theme_optics_settings_test.dart` and `test/app_theme_system_color_test.dart`.
 - [ ] Ensure that custom accent palettes generate compliant color schemes via `ColorScheme.fromSeed(...)`.

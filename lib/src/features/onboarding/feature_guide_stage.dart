@@ -535,7 +535,7 @@ class _FeatureGuidePhoneStageState
           x: 0.50,
           y: 0.28,
           label: 'Personalize 1Wallet',
-          detail: 'Switch between Light, Dark & AMOLED themes, Glass effect, and currencies.',
+          detail: 'Switch between Light, Dark & AMOLED themes, glass style, and currencies.',
         ),
         FeatureGuideCursorCue(
           x: 0.50,

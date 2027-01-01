@@ -9,7 +9,7 @@ Defines GitHub Actions automated pipelines for testing, validating pull requests
 
 | Workflow | Triggers & Responsibilities |
 | :--- | :--- |
-| `pr-validation.yml` | Triggered on pull requests to `main`, pushes to `main` and manual dispatch, so direct pushes cannot skip its gates. Executes `flutter analyze`, `flutter test`, the `one_wallet_money` package tests, Kotlin, script, PWA, MCP host, Functions and emulator rules tests. The `golden-images` job compares `test/goldens/` on Windows, where the baselines are rendered; list every test file that uses `matchesGoldenFile` there. |
+| `pr-validation.yml` | Triggered on pull requests to `main`, pushes to `main` and manual dispatch, so direct pushes cannot skip its gates. Executes `flutter analyze`, `flutter test`, Kotlin, script, PWA, MCP host, Functions and emulator rules tests. The `golden-images` job compares `test/goldens/` on Windows, where the baselines are rendered; list every test file that uses `matchesGoldenFile` there. |
 | `pr-release-notes.yml` | Pull requests to `main`, including description and label edits, and pushes to `main`, which pass because they have no description. Runs `scripts/validate-pr-release-notes.mjs`, so each pull request needs a release note or the `skip-release` label. Bot pull requests are exempt. |
 | `play-store-publish.yml` | Manual dispatch. Google Play publishing pipeline: preflight version/track checks and release notes (`whatsNewDirectory`), verify (Flutter analyze/tests, Android Kotlin `:app:testDebugUnitTest` on Java 21, PWA, MCP host, Functions, script and emulator rules tests, skippable via `skip_tests`), builds the signed AAB, and deploys to Play tracks without an environment approval gate. |
 | `full-bdd-suite.yml` | Push/PR to `main` and manual dispatch. Runs the MCP host, Firebase Functions and PWA Node suites, then the full Flutter format/analyze/test suite and Android Kotlin unit tests. |
@@ -23,7 +23,7 @@ Defines GitHub Actions automated pipelines for testing, validating pull requests
 ## 🛡️ Critical Invariants & Architecture
 
 1. **Deterministic Version Extraction**:
-   - Workflows derive versions directly from `pubspec.yaml` (`scripts/mobile-release-info.mjs`). Release tags must match `v<version>`.
+   - Workflows derive versions directly from `pubspec.yaml` (the `play-store-publish.yml` preflight reads its `version:` line). `scripts/mobile-release-info.mjs` and `scripts/mobile-release-notes.mjs` are local helpers that no workflow calls; they exit non-zero on a non-numeric run number or version code.
 2. **Keystore Decoding**:
    - Android release keystores are base64-decoded from secrets during runtime into a temporary runner file and purged upon job completion.
 3. **Automated Changelog Packaging**:
