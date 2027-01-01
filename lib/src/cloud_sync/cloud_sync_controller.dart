@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:archive/archive.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -19,6 +18,7 @@ import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
 import '../data/ledger_defaults.dart';
 import '../features/settings/account_deletion_controller.dart';
+import 'cloud_backup_chunks.dart';
 import 'cloud_sync_metadata.dart';
 import 'cloud_sync_write_guard.dart';
 
@@ -900,15 +900,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final bool shouldPull;
       if (!userDoc.exists) {
-        final legacyPrefs = await _firestore
-            .doc('users/${user.id}/metadata/preferences')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout);
-        _ensureCurrent(user.id, epoch);
-        shouldPull = hasCloudWalletData(
-          userDocExists: false,
-          legacyPreferencesDocExists: legacyPrefs.exists,
-        );
+        shouldPull = false;
       } else {
         shouldPull = shouldPullCloudSnapshot(
           hasLocalUserData: _walletHasUserData(localLedger),
@@ -1362,28 +1354,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           return idxA.compareTo(idxB);
         });
 
-      final compressedBytes = <int>[];
-      for (
-        var expectedIndex = 0;
-        expectedIndex < sortedDocs.length;
-        expectedIndex++
-      ) {
-        final doc = sortedDocs[expectedIndex];
-        final data = doc.data();
-        final idx = data['index'];
-        final blob = data['data'];
-        if (idx is! int ||
-            idx != expectedIndex ||
-            blob is! Blob ||
-            blob.bytes.isEmpty) {
-          throw FormatException(
-            'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
-          );
-        }
-        compressedBytes.addAll(blob.bytes);
-      }
-
-      final decompressedBytes = _decodeGzipBytes(compressedBytes);
+      final compressedBytes = _joinCloudBackupChunks(sortedDocs);
+      final decompressedBytes = decodeCloudBackupBytes(compressedBytes);
       _ensureCurrent(user.id, epoch);
       final postUserDoc = await _firestore
           .doc('users/${user.id}')
@@ -1541,59 +1513,28 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
       state = state.copyWith(metadata: metadata);
 
-      final docs = await Future.wait([
-        _firestore
-            .doc('users/$userId/metadata/preferences')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout),
-        _firestore
-            .doc('users/$userId')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout),
-      ]);
+      final userDoc = await _firestore
+          .doc('users/$userId')
+          .get(_serverGetOptions)
+          .timeout(cloudSyncReadTimeout);
       _ensureCurrent(userId, epoch);
-      final prefsDoc = docs[0];
-      final userDoc = docs[1];
 
-      // `metadata/preferences` is a legacy, pre-chunked-backup marker that
-      // neither the current Flutter client nor the PWA writes anymore — the
-      // PWA in particular only ever writes `users/{uid}` and
-      // `wallet_backups/chunk_N`. Gating on `prefsDoc.exists` alone would
-      // make Flutter blind to any PWA-created (or modern Flutter-created)
-      // wallet: an empty local ledger would wrongly fall into the
-      // "no cloud data" seed/idle path instead of pulling it, and a
-      // non-empty local ledger could seed right over it. `userDoc.exists`
-      // is written by every client on every successful upload (chunked or
-      // legacy), so it's a strictly more complete "has this account ever
-      // synced" signal; `prefsDoc.exists` is kept only as a belt-and-braces
-      // fallback for the (practically unreachable today) case of an
-      // ancient account that has legacy per-document data but somehow never
-      // wrote `users/{uid}` either.
-      var walletDataExists = hasCloudWalletData(
-        userDocExists: userDoc.exists,
-        legacyPreferencesDocExists: prefsDoc.exists,
-      );
+      // `users/{uid}` is written by every client on every upload. A wallet
+      // exists only in the chunked backup (`wallet_backups/chunk_N`); the
+      // pre-chunk per-document collections are never read, so a stale copy
+      // of them can never be restored or re-uploaded.
+      var walletDataExists = userDoc.exists;
       final observedCloud = _cloudWriteStateFromDocData(userDoc.data());
       if (userDoc.exists &&
-          !prefsDoc.exists &&
           (observedCloud.cloudRevision == null ||
               observedCloud.cloudRevision == 0)) {
-        final presence = await Future.wait([
-          _firestore
-              .collection('users/$userId/wallet_backups')
-              .limit(1)
-              .get(_serverGetOptions),
-          _firestore
-              .collection('users/$userId/accounts')
-              .limit(1)
-              .get(_serverGetOptions),
-          _firestore
-              .collection('users/$userId/transactions')
-              .limit(1)
-              .get(_serverGetOptions),
-        ]).timeout(cloudSyncReadTimeout);
+        final presence = await _firestore
+            .collection('users/$userId/wallet_backups')
+            .limit(1)
+            .get(_serverGetOptions)
+            .timeout(cloudSyncReadTimeout);
         _ensureCurrent(userId, epoch);
-        walletDataExists = presence.any((snapshot) => snapshot.docs.isNotEmpty);
+        walletDataExists = presence.docs.isNotEmpty;
         if (!walletDataExists) {
           metadata = metadata.copyWith(
             lastCloudRevision: observedCloud.cloudRevision,
@@ -1667,10 +1608,6 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
               );
 
         if (shouldPull) {
-          // We have cloud data (chunked, via `userDoc`/`wallet_backups`, or
-          // the ancient legacy per-document fallback via `prefsDoc` alone —
-          // `_restoreFromCloud` itself already handles that fallback
-          // regardless of whether `userDoc` exists). Restore it locally.
           await _restoreFromCloud(userId, metadata);
           _ensureCurrent(userId, epoch);
         }
@@ -1690,9 +1627,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           );
         }
       } else {
-        // No cloud wallet data of any kind (neither the modern chunked
-        // backup nor the legacy per-document collections) — a genuinely
-        // fresh account.
+        // No cloud wallet: a genuinely fresh account.
         final localNow = _ref.read(ledgerProvider);
         if (!isReadOnlyClient &&
             _walletHasUserData(localNow) &&
@@ -2046,16 +1981,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final jsonStr = jsonEncode(encodedData);
       final bytes = utf8.encode(jsonStr);
-      final compressedBytes = const GZipEncoder().encode(bytes);
-
-      const chunkSize = 900 * 1024; // 900 KB limit for Firestore Blobs
-      final chunks = <Uint8List>[];
-      for (var i = 0; i < compressedBytes.length; i += chunkSize) {
-        final end = (i + chunkSize < compressedBytes.length)
-            ? i + chunkSize
-            : compressedBytes.length;
-        chunks.add(Uint8List.fromList(compressedBytes.sublist(i, end)));
-      }
+      final chunks = await compute(encodeCloudBackupChunks, bytes);
+      _ensureCurrent(user.id, epoch);
 
       // Discover existing trailing chunks to prune *before* the transaction
       // (Firestore transactions can't run collection queries, only get()
@@ -2079,7 +2006,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       ensureWithinCloudSyncWriteBudget(
         newChunkCount: chunks.length,
         staleChunkCount: staleChunkIndices.length,
-        totalBytes: compressedBytes.length,
+        totalBytes: chunks.fold<int>(0, (total, chunk) => total + chunk.length),
       );
 
       // Captured once, client-side, right before the transaction — and
@@ -2141,6 +2068,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
               updatedAt: writeTimestamp,
               deviceId: metadata.deviceId,
               cloudRevision: revision,
+              ledgerVersion: currentLedgerStateVersion,
               isValidTimestamp: (value) => value is Timestamp,
             );
 
@@ -2864,27 +2792,40 @@ Map<String, dynamic> _encodeCloudSnapshotData(
   };
 }
 
-const int _kMaxCloudBackupBytes = 64 * 1024 * 1024;
-
-List<int> _decodeGzipBytes(List<int> bytes) {
-  final output = OutputMemoryStream();
-  final ok = const GZipDecoder().decodeStream(
-    InputMemoryStream(bytes),
-    output,
-    maxOutputSize: _kMaxCloudBackupBytes,
-  );
-  if (!ok) {
-    throw const FormatException(
-      'Cloud backup is corrupt or exceeds maximum safe uncompressed size (64 MiB).',
-    );
+/// Joins the `wallet_backups` chunk blobs (sorted by `index`) and rejects a
+/// backup with a gap, an empty chunk or a different number of chunks than
+/// its integrity record says were written.
+List<int> _joinCloudBackupChunks(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, {
+  void Function(int done, int total)? onChunk,
+}) {
+  final compressedBytes = <int>[];
+  for (var expectedIndex = 0; expectedIndex < docs.length; expectedIndex++) {
+    final doc = docs[expectedIndex];
+    final data = doc.data();
+    final idx = data['index'];
+    final blob = data['data'];
+    if (idx is! int ||
+        idx != expectedIndex ||
+        blob is! Blob ||
+        blob.bytes.isEmpty) {
+      throw FormatException(
+        'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
+      );
+    }
+    if (expectedIndex == 0) {
+      final integrity = readCloudBackupIntegrity(blob.bytes);
+      if (integrity != null && integrity.chunkCount != docs.length) {
+        throw FormatException(
+          'Cloud backup is incomplete: found ${docs.length} of '
+          '${integrity.chunkCount} chunks.',
+        );
+      }
+    }
+    compressedBytes.addAll(blob.bytes);
+    onChunk?.call(expectedIndex + 1, docs.length);
   }
-  final decoded = output.getBytes();
-  if (decoded.length > _kMaxCloudBackupBytes) {
-    throw const FormatException(
-      'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
-    );
-  }
-  return decoded;
+  return compressedBytes;
 }
 
 Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(
@@ -2902,97 +2843,34 @@ Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(
       .timeout(cloudSyncReadTimeout);
   ensureCurrent?.call();
 
-  Map<String, dynamic>? chunkedData;
-
-  if (backupQuery.docs.isNotEmpty) {
-    onProgress?.call('Downloading backup...', 0.1);
-    final compressedBytes = <int>[];
-    int processedChunks = 0;
-    final totalChunks = backupQuery.docs.length;
-
-    for (
-      var expectedIndex = 0;
-      expectedIndex < backupQuery.docs.length;
-      expectedIndex++
-    ) {
-      final doc = backupQuery.docs[expectedIndex];
-      final data = doc.data();
-      final idx = data['index'];
-      final blob = data['data'];
-      if (idx is! int ||
-          idx != expectedIndex ||
-          blob is! Blob ||
-          blob.bytes.isEmpty) {
-        throw FormatException(
-          'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
-        );
-      }
-      compressedBytes.addAll(blob.bytes);
-      processedChunks++;
-      onProgress?.call(
-        'Downloading chunk $processedChunks of $totalChunks...',
-        0.1 + (0.7 * (processedChunks / totalChunks)),
-      );
-    }
-
-    onProgress?.call('Extracting data...', 0.85);
-    // Using compute for heavy unzipping
-    final bytes = await compute(_decodeGzipBytes, compressedBytes);
-    ensureCurrent?.call();
-    final jsonStr = await compute(utf8.decode, bytes);
-    ensureCurrent?.call();
-    chunkedData = await compute(jsonDecode, jsonStr) as Map<String, dynamic>;
-    ensureCurrent?.call();
-    chunkedData['userId'] = userId;
-
-    return chunkedData;
+  // Missing chunks are an error, never a reason to fall back to anything
+  // else: the per-document collections of very old app versions are not
+  // read, so a stale copy of them can never come back.
+  if (backupQuery.docs.isEmpty) {
+    throw StateError(
+      'No valid cloud snapshot was found. Restore a backup explicitly.',
+    );
   }
 
-  // Tier 2: Fallback to legacy uncompressed collections if no compressed backup exists,
-  // OR if the chunked backup was empty (e.g. from an erroneous empty snapshot).
-  onProgress?.call('Checking legacy collections...', 0.5);
-  try {
-    final results = await Future.wait([
-      firestore.collection('users/$userId/accounts').get(options),
-      firestore.collection('users/$userId/categories').get(options),
-      firestore.collection('users/$userId/transactions').get(options),
-      firestore.collection('users/$userId/captureCandidates').get(options),
-      firestore.collection('users/$userId/importBatches').get(options),
-      firestore.doc('users/$userId/metadata/preferences').get(options),
-    ]).timeout(const Duration(seconds: 45));
-    ensureCurrent?.call();
-
-    final accountsQuery = results[0] as QuerySnapshot<Map<String, dynamic>>;
-    final categoriesQuery = results[1] as QuerySnapshot<Map<String, dynamic>>;
-    final txnsQuery = results[2] as QuerySnapshot<Map<String, dynamic>>;
-    final captureQuery = results[3] as QuerySnapshot<Map<String, dynamic>>;
-    final importsQuery = results[4] as QuerySnapshot<Map<String, dynamic>>;
-    final prefsDoc = results[5] as DocumentSnapshot<Map<String, dynamic>>;
-
-    if (accountsQuery.docs.isNotEmpty || txnsQuery.docs.isNotEmpty) {
-      debugPrint(
-        'CloudSync _fetchCloudRestoreData: recovered ${accountsQuery.docs.length} accounts and ${txnsQuery.docs.length} transactions from legacy collections!',
-      );
-      return {
-        'userId': userId,
-        'preferences': prefsDoc.exists ? prefsDoc.data() : null,
-        'accounts': accountsQuery.docs.map((d) => d.data()).toList(),
-        'categories': categoriesQuery.docs.map((d) => d.data()).toList(),
-        'transactions': txnsQuery.docs.map((d) => d.data()).toList(),
-        'captureCandidates': captureQuery.docs.map((d) => d.data()).toList(),
-        'importBatches': importsQuery.docs.map((d) => d.data()).toList(),
-        '_healedFromLegacyOrBackup': true,
-      };
-    }
-  } catch (e) {
-    if (!(isCurrent?.call() ?? true)) rethrow;
-    debugPrint('CloudSync _fetchCloudRestoreData legacy fetch error: $e');
-    rethrow;
-  }
-
-  throw StateError(
-    'No valid cloud snapshot was found. Restore a backup explicitly.',
+  onProgress?.call('Downloading backup...', 0.1);
+  final compressedBytes = _joinCloudBackupChunks(
+    backupQuery.docs,
+    onChunk: (done, total) => onProgress?.call(
+      'Downloading chunk $done of $total...',
+      0.1 + (0.7 * (done / total)),
+    ),
   );
+
+  onProgress?.call('Extracting data...', 0.85);
+  final bytes = await compute(decodeCloudBackupBytes, compressedBytes);
+  ensureCurrent?.call();
+  final jsonStr = await compute(utf8.decode, bytes);
+  ensureCurrent?.call();
+  final chunkedData =
+      await compute(jsonDecode, jsonStr) as Map<String, dynamic>;
+  ensureCurrent?.call();
+  chunkedData['userId'] = userId;
+  return chunkedData;
 }
 
 /// Read-only summary of a Google account's cloud wallet, used by the offline
@@ -3023,26 +2901,20 @@ Future<CloudWalletProbe> probeCloudWallet(
   String userId,
 ) async {
   const server = GetOptions(source: Source.server);
-  final docs = await Future.wait([
-    firestore.doc('users/$userId/metadata/preferences').get(server),
-    firestore.doc('users/$userId').get(server),
-  ]).timeout(cloudSyncReadTimeout);
-  final prefsDoc = docs[0];
-  final userDoc = docs[1];
-  var exists = hasCloudWalletData(
-    userDocExists: userDoc.exists,
-    legacyPreferencesDocExists: prefsDoc.exists,
-  );
+  final userDoc = await firestore
+      .doc('users/$userId')
+      .get(server)
+      .timeout(cloudSyncReadTimeout);
+  var exists = userDoc.exists;
   final live = _cloudWriteStateFromDocData(userDoc.data());
   if (userDoc.exists &&
-      !prefsDoc.exists &&
       (live.cloudRevision == null || live.cloudRevision == 0)) {
-    final presence = await Future.wait([
-      firestore.collection('users/$userId/wallet_backups').limit(1).get(server),
-      firestore.collection('users/$userId/accounts').limit(1).get(server),
-      firestore.collection('users/$userId/transactions').limit(1).get(server),
-    ]).timeout(cloudSyncReadTimeout);
-    exists = presence.any((snapshot) => snapshot.docs.isNotEmpty);
+    final presence = await firestore
+        .collection('users/$userId/wallet_backups')
+        .limit(1)
+        .get(server)
+        .timeout(cloudSyncReadTimeout);
+    exists = presence.docs.isNotEmpty;
   }
   return CloudWalletProbe(exists: exists, live: live);
 }

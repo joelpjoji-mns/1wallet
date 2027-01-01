@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
+import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 
@@ -753,6 +754,57 @@ void main() {
       await reached.future;
       // The app is closed before the download finishes.
       expect(await phone.hasUnsyncedFlag, isTrue);
+    });
+  });
+
+  group('missing cloud data', () {
+    scenario('old per-record collections are never restored', () async {
+      await syncedPhone();
+      expect(
+        cloud.documents['users/$_uid']!['ledgerVersion'],
+        currentLedgerStateVersion,
+      );
+      cloud.documents.remove(_chunk0);
+      cloud.documents['users/$_uid/accounts/old'] = {
+        'id': 'old',
+        'name': 'Stale 2019 account',
+      };
+      cloud.documents['users/$_uid/transactions/old-t'] = {
+        'id': 'old-t',
+        'accountId': 'old',
+        'amountMinor': 100,
+      };
+      final commits = cloud.commits;
+
+      final second = lab.device();
+      await second.start(uid: _uid);
+      await failed(second);
+      expect(second.entries, isEmpty);
+      expect(second.wallet.accounts.where((a) => a.id == 'old'), isEmpty);
+      expect(cloud.commits, commits, reason: 'Nothing may be uploaded.');
+    });
+
+    scenario('a backup with a missing chunk is an error', () async {
+      final (phone, account) = await syncedPhone();
+      final random = Random(5);
+      final noise = String.fromCharCodes([
+        for (var i = 0; i < 1400000; i++) 33 + random.nextInt(90),
+      ]);
+      await phone.spend(account.id, 1, id: 'large', notes: noise);
+      await phone.synced();
+      expect(cloud.chunkPaths(_uid), hasLength(2));
+      cloud.documents.remove('users/$_uid/wallet_backups/chunk_1');
+      final commits = cloud.commits;
+
+      final second = lab.device();
+      await second.start(uid: _uid);
+      await failed(second);
+      expect(
+        '${second.status.error} ${second.status.errorDetails}',
+        contains('1 of 2 chunks'),
+      );
+      expect(second.entries, isEmpty);
+      expect(cloud.commits, commits);
     });
   });
 }

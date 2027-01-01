@@ -363,45 +363,10 @@ void main() {
     });
   });
 
-  group('hasCloudWalletData', () {
-    test('regression: detects a PWA-created wallet (userDoc + wallet_backups '
-        'present) even though metadata/preferences was never written', () {
-      // The PWA only ever writes users/{uid} and wallet_backups/chunk_N —
-      // it never writes the legacy metadata/preferences marker. Gating
-      // `_bootstrap` solely on that legacy doc's existence would make an
-      // empty local ledger wrongly take the "no cloud data" path instead
-      // of pulling this wallet, and a non-empty local ledger could seed
-      // right over it.
-      final detected = hasCloudWalletData(
-        userDocExists: true,
-        legacyPreferencesDocExists: false,
-      );
-      expect(detected, isTrue);
-    });
-
-    test('true for an ancient legacy-only account (no userDoc yet)', () {
-      final detected = hasCloudWalletData(
-        userDocExists: false,
-        legacyPreferencesDocExists: true,
-      );
-      expect(detected, isTrue);
-    });
-
-    test('false for a genuinely fresh account (neither doc exists)', () {
-      final detected = hasCloudWalletData(
-        userDocExists: false,
-        legacyPreferencesDocExists: false,
-      );
-      expect(detected, isFalse);
-    });
-  });
-
   group('shouldPullCloudSnapshot', () {
     test('regression: pulls a PWA-created wallet into an empty local ledger '
         'with no other distinguishing signals', () {
-      // This is the decision made *after* hasCloudWalletData() above has
-      // already let `_bootstrap` into the pull-vs-push branch: an empty
-      // local ledger, and none of the other heuristics (revision,
+      // An empty local ledger, and none of the other heuristics (revision,
       // updatedAt, device id) have anything to go on yet either — the
       // "no local data to lose" rule alone must be enough to pull.
       final pull = shouldPullCloudSnapshot(

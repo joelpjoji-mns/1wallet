@@ -380,27 +380,6 @@ List<int> staleCloudSyncChunkIndices({
     ..sort();
 }
 
-/// Whether an account has *any* cloud wallet data reachable from
-/// `_bootstrap`/`fullSync`, from either the modern chunked-backup path
-/// (`users/{uid}`, written by every client — Flutter or PWA — on every
-/// successful upload) or the legacy per-document/`metadata/preferences`
-/// path (written by neither current client anymore, but still readable for
-/// very old accounts).
-///
-/// Gating solely on the legacy `metadata/preferences` doc's existence would
-/// make a client blind to any wallet created purely through the modern
-/// chunked path — in particular, the PWA writes `users/{uid}` and
-/// `wallet_backups/chunk_N` but never `metadata/preferences`. An empty
-/// local ledger would then wrongly take the "no cloud data" seed/idle path
-/// instead of pulling the PWA's wallet, and a non-empty local ledger could
-/// seed straight over it.
-bool hasCloudWalletData({
-  required bool userDocExists,
-  required bool legacyPreferencesDocExists,
-}) {
-  return userDocExists || legacyPreferencesDocExists;
-}
-
 /// The shared pull-vs-push decision used by both `fullSync` and
 /// `_bootstrap`: should this device pull the cloud snapshot down (instead of
 /// pushing its own local ledger up)?
@@ -671,6 +650,10 @@ const Set<String> allowedUserDocumentKeys = {
 /// `latestTransactionAt` written by pre-`6fe083df` clients) while preserving
 /// valid allowlisted optional fields (`createdAt`, `ledgerVersion`).
 ///
+/// [ledgerVersion] is the wallet format this client writes. The stored value
+/// never goes down, so a newer app's marker survives and older apps can see
+/// that they must update before uploading.
+///
 /// Writing this map without `SetOptions(merge: true)` ensures legacy extra
 /// fields on existing accounts never remain in `request.resource.data` and
 /// trigger `permission-denied` rejections under `isValidUserDocument()`.
@@ -681,6 +664,7 @@ Map<String, Object?> buildSanitizedUserDocument({
   required Object updatedAt,
   required String deviceId,
   required int cloudRevision,
+  int? ledgerVersion,
   bool Function(Object? value)? isValidTimestamp,
 }) {
   final doc = <String, Object?>{
@@ -691,6 +675,11 @@ Map<String, Object?> buildSanitizedUserDocument({
     'lastWriterDeviceId': deviceId,
     'cloudRevision': cloudRevision,
   };
+  bool validLedgerVersion(Object? value) =>
+      value is int && value >= 1 && value <= 1000;
+  if (validLedgerVersion(ledgerVersion)) {
+    doc['ledgerVersion'] = ledgerVersion;
+  }
 
   if (liveData != null) {
     final rawCreatedAt = liveData['createdAt'];
@@ -702,9 +691,8 @@ Map<String, Object?> buildSanitizedUserDocument({
     }
 
     final rawLedgerVersion = liveData['ledgerVersion'];
-    if (rawLedgerVersion is int &&
-        rawLedgerVersion >= 1 &&
-        rawLedgerVersion <= 1000) {
+    if (validLedgerVersion(rawLedgerVersion) &&
+        rawLedgerVersion as int > ((doc['ledgerVersion'] as int?) ?? 0)) {
       doc['ledgerVersion'] = rawLedgerVersion;
     }
   }
