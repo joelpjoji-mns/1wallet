@@ -9,7 +9,7 @@ import {
 } from '../lib/ledgerSelectors';
 import { generateId } from '../lib/id';
 import type { Account } from '../lib/ledgerTypes';
-import { isValidCurrencyCode, majorToMinor } from '../lib/money';
+import { buildAccountPatch } from '../lib/accountEdit';
 import { AccountModal, accountToFormValue, type AccountFormValue } from '../components/AccountModal';
 
 export function AccountsPage() {
@@ -38,65 +38,31 @@ export function AccountsPage() {
       (showExcluded || a.includeInTotals),
   );
 
+  const hasHistory = (id: string) =>
+    transactions.some((t) => t.accountId === id || t.counterAccountId === id);
+
   const handleSubmit = (value: AccountFormValue): string | null => {
     if (phase === 'loading') {
       return 'Wallet is still loading from the cloud. Please wait a moment before saving.';
     }
-    const currency = value.currency.trim().toUpperCase();
-    if (!isValidCurrencyCode(currency)) {
-      return 'Currency must be a 3-letter ISO code (for example USD, EUR, JPY, KWD).';
-    }
-    const parsedBalance = majorToMinor(value.openingBalanceMajor, currency);
-    if ('error' in parsedBalance) return parsedBalance.error;
-    const openingBalance = { amountMinor: parsedBalance.amountMinor, currency };
-    const patch = {
-      name: value.name.trim(),
-      type: value.type,
-      currency,
-      openingBalance,
-      institution: value.institution || null,
-      groupName: value.groupName || null,
-      includeInTotals: value.includeInTotals,
-      includeInReports: value.includeInReports,
-      includeInNetWorth: value.includeInNetWorth,
-      showOnHome: value.showOnHome,
-    };
+    const existing = value.id ? accounts.find((a) => a.id === value.id) : undefined;
+    const result = buildAccountPatch({
+      value,
+      existing,
+      // Compare with the account as the form was opened, so only fields
+      // changed in this dialog are written.
+      baseline: editing && editing.id === value.id ? editing : undefined,
+      hasHistory: existing != null && hasHistory(existing.id),
+    });
+    if ('error' in result) return result.error;
     if (value.id) {
-      const existing = accounts.find((a) => a.id === value.id);
-      const hasHistory = transactions.some(
-        (t) => t.accountId === value.id || t.counterAccountId === value.id,
-      );
-      if (
-        existing &&
-        value.type !== 'cash' &&
-        hasHistory &&
-        currency !== existing.currency.toUpperCase()
-      ) {
-        return 'Cannot change the currency of an account that already has transactions.';
-      }
-      const nextPatch =
-        existing &&
-        value.type === 'cash' &&
-        existing.openingBalances &&
-        existing.openingBalances.length > 0
-          ? {
-              ...patch,
-              openingBalances: existing.openingBalances.some(
-                (b) => b.currency.toUpperCase() === currency,
-              )
-                ? existing.openingBalances.map((b) =>
-                    b.currency.toUpperCase() === currency ? openingBalance : b,
-                  )
-                : [openingBalance, ...existing.openingBalances],
-            }
-          : patch;
-      void updateAccount(value.id, nextPatch);
+      void updateAccount(value.id, result.patch);
     } else {
       const newAccount: Account = {
         id: generateId('acc'),
         isArchived: false,
         sortOrder: accounts.length,
-        ...patch,
+        ...result.patch,
       } as Account;
       void addAccount(newAccount);
     }
@@ -197,13 +163,9 @@ export function AccountsPage() {
         <AccountModal
           initial={accountToFormValue(editing ?? undefined, baseCurrency)}
           isEditing={editing != null}
+          account={editing ?? undefined}
           hasEncryptedDetails={!!editing?.encryptedDetails && Object.keys(editing.encryptedDetails).length > 0}
-          hasHistory={
-            editing != null &&
-            transactions.some(
-              (t) => t.accountId === editing.id || t.counterAccountId === editing.id,
-            )
-          }
+          hasHistory={editing != null && hasHistory(editing.id)}
           isArchived={editing?.isArchived}
           onCancel={() => {
             setShowModal(false);

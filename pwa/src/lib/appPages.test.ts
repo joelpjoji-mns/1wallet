@@ -210,6 +210,64 @@ test('accounts: editing a cash opening balance changes that currency and keeps t
   assert.deepEqual([cash!.openingBalance, cash!.openingBalances], [usd(25_00), [usd(25_00), eur(30_00)]]);
 });
 
+test('accounts: turning a bank account with history into cash cannot relabel its money', async () => {
+  // PWA-01: the lock used to follow the form's new type instead of the stored one.
+  await open('Accounts');
+  await openRow('Main bank');
+  await app.type(app.field('Type'), 'cash');
+  assert.equal(app.field('Currency (locked: has history)').disabled, true);
+  // Even a value forced into the locked field is refused when saving.
+  await app.type(app.field('Currency (locked: has history)'), 'EUR');
+  await save();
+  assert.deepEqual(app.alerts(), ['Cannot change the currency of an account that already has transactions.']);
+  await app.type(app.field('Currency (locked: has history)'), 'USD');
+  await save();
+  assert.deepEqual(app.alerts(), []);
+  const bank = (await synced()).accounts.find((a) => a.id === 'bank')!;
+  assert.deepEqual([bank.type, bank.currency, bank.openingBalance], ['cash', 'USD', usd(1000_00)]);
+});
+
+test('accounts: the currency of a cash account picks a pocket and never relabels or drops the others', async () => {
+  const pockets = [usd(20_00), eur(30_00)];
+  const wallet = makeSnapshot({
+    accounts: [makeAccount({ id: 'cash', name: 'Wallet', type: 'cash', openingBalance: usd(20_00), openingBalances: pockets })],
+    transactions: [makeTx({ id: 'coffee', accountId: 'cash', amount: usd(3_00) })],
+  });
+  await open('Accounts', wallet);
+  const cloudCash = async () => (await synced()).accounts[0]!;
+
+  // PWA-02: picking EUR shows the EUR pocket; saving it untouched loses nothing.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'EUR');
+  assert.equal(app.field('Opening balance (EUR)').value, '30.00');
+  await save();
+  let cash = await cloudCash();
+  assert.deepEqual([cash.currency, cash.openingBalance, cash.openingBalances], ['USD', usd(20_00), pockets]);
+
+  // PWA-03: a new currency with no amount adds no phantom pocket and keeps USD primary.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'GBP');
+  assert.equal(app.field('Opening balance (GBP)').value, '0.00');
+  await save();
+  cash = await cloudCash();
+  assert.deepEqual([cash.currency, cash.openingBalance, cash.openingBalances], ['USD', usd(20_00), pockets]);
+
+  // Editing a pocket's amount changes that pocket only; a new one goes last.
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'EUR');
+  await app.type(app.field('Opening balance (EUR)'), '35');
+  await save();
+  await openRow('Wallet');
+  await app.type(app.field('Currency pocket'), 'GBP');
+  await app.type(app.field('Opening balance (GBP)'), '5');
+  await save();
+  cash = await cloudCash();
+  assert.deepEqual(
+    [cash.currency, cash.openingBalance, cash.openingBalances],
+    ['USD', usd(20_00), [usd(20_00), eur(35_00), { amountMinor: 5_00, currency: 'GBP' }]],
+  );
+});
+
 test('home: totals follow the wallet and are marked stale while offline', async () => {
   await open('Home');
   assert.match(app.text(), /Total Balance ?\$2,987\.50/);

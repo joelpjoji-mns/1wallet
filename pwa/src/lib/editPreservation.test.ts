@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import { accountToFormValue, buildAccountPatch } from './accountEdit.ts';
 import { applyAccountPatch } from './accountPatch.ts';
 import { cashCurrencyBalancesForAccount } from './ledgerSelectors.ts';
 import type { Account, ExchangeRateRecord, TransactionRecord } from './ledgerTypes.ts';
@@ -270,4 +271,34 @@ test('accounts: a patch touches one account and can never change its id or encry
     accounts: [{ ...snapshot.accounts[0], name: 'Renamed' }, snapshot.accounts[1]],
   });
   assert.deepEqual(applyAccountPatch(snapshot, 'missing', { name: 'x', isArchived: true }), snapshot);
+});
+
+test('accounts: the form writes only what the user changed and never relabels money', () => {
+  const opened = deepFreeze(makeAccount({
+    id: 'cash', type: 'cash', openingBalance: usd(20_00), openingBalances: [usd(20_00), eur(30_00)], futureField: 1,
+  }));
+  // Another device hid the account from totals while the form was open.
+  const current = deepFreeze({ ...opened, includeInTotals: false });
+  const edit = (changes: Partial<ReturnType<typeof accountToFormValue>>) =>
+    buildAccountPatch({ value: { ...accountToFormValue(opened), ...changes }, existing: current, baseline: opened, hasHistory: true });
+  assert.deepEqual(edit({ name: ' Pocket money ' }), { patch: { name: 'Pocket money' } });
+  assert.deepEqual(edit({ currency: 'EUR', openingBalanceMajor: '30.00' }), { patch: {} });
+  assert.deepEqual(edit({ currency: 'GBP', openingBalanceMajor: '0' }), { patch: {} });
+  assert.deepEqual(edit({ currency: 'EUR', openingBalanceMajor: '10' }), {
+    patch: { openingBalances: [usd(20_00), eur(10_00)] },
+  });
+  assert.deepEqual(edit({ openingBalanceMajor: '25' }), {
+    patch: { openingBalances: [usd(25_00), eur(30_00)], openingBalance: usd(25_00) },
+  });
+
+  const bank = deepFreeze(makeAccount({ id: 'bank', openingBalance: usd(1000_00) }));
+  const bankEdit = (changes: Partial<ReturnType<typeof accountToFormValue>>, hasHistory: boolean) =>
+    buildAccountPatch({ value: { ...accountToFormValue(bank), ...changes }, existing: bank, hasHistory });
+  const refused = { error: 'Cannot change the currency of an account that already has transactions.' };
+  assert.deepEqual(bankEdit({ type: 'cash', currency: 'EUR' }, true), refused);
+  assert.deepEqual(bankEdit({ currency: 'EUR' }, true), refused);
+  assert.deepEqual(bankEdit({ type: 'cash' }, true), { patch: { type: 'cash' } });
+  assert.deepEqual(bankEdit({ currency: 'EUR', openingBalanceMajor: '900' }, false), {
+    patch: { currency: 'EUR', openingBalance: eur(900_00) },
+  });
 });

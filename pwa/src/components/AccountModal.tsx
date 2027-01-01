@@ -1,5 +1,13 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import {
+  accountToFormValue,
+  cashOpeningPockets,
+  cashPocketAmount,
+  currencyIsLocked,
+  editsCashPocket,
+  type AccountFormValue,
+} from '../lib/accountEdit.ts';
 import type { Account } from '../lib/ledgerTypes.ts';
 import {
   currencyInputStep,
@@ -8,51 +16,9 @@ import {
   minorToMajorString,
 } from '../lib/money.ts';
 
-export interface AccountFormValue {
-  id?: string;
-  name: string;
-  type: string;
-  currency: string;
-  openingBalanceMajor: string;
-  institution: string;
-  groupName: string;
-  includeInTotals: boolean;
-  includeInReports: boolean;
-  includeInNetWorth: boolean;
-  showOnHome: boolean;
-}
-
+export type { AccountFormValue };
 // oxlint-disable-next-line react/only-export-components
-export function accountToFormValue(a?: Account, defaultCurrency = 'USD'): AccountFormValue {
-  if (!a) {
-    const currency = isValidCurrencyCode(defaultCurrency) ? defaultCurrency.trim().toUpperCase() : 'USD';
-    return {
-      name: '',
-      type: 'bank',
-      currency,
-      openingBalanceMajor: minorToMajorString(0, currency),
-      institution: '',
-      groupName: '',
-      includeInTotals: true,
-      includeInReports: true,
-      includeInNetWorth: true,
-      showOnHome: true,
-    };
-  }
-  return {
-    id: a.id,
-    name: a.name,
-    type: a.type,
-    currency: a.currency.toUpperCase(),
-    openingBalanceMajor: minorToMajorString(a.openingBalance.amountMinor, a.currency),
-    institution: a.institution ?? '',
-    groupName: a.groupName ?? '',
-    includeInTotals: a.includeInTotals,
-    includeInReports: a.includeInReports,
-    includeInNetWorth: a.includeInNetWorth,
-    showOnHome: a.showOnHome,
-  };
-}
+export { accountToFormValue };
 
 const ACCOUNT_TYPES = ['bank', 'cash', 'card', 'credit_card', 'wallet', 'investment', 'loan', 'other'];
 
@@ -64,6 +30,8 @@ function formatTypeLabel(type: string): string {
 interface Props {
   initial: AccountFormValue;
   isEditing: boolean;
+  /** The stored account being edited, for its cash pockets. */
+  account?: Account;
   hasEncryptedDetails: boolean;
   hasHistory?: boolean;
   onCancel: () => void;
@@ -77,6 +45,7 @@ interface Props {
 export function AccountModal({
   initial,
   isEditing,
+  account,
   hasEncryptedDetails,
   hasHistory = false,
   onCancel,
@@ -100,6 +69,32 @@ export function AccountModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onCancel]);
+
+  const locked = isEditing && currencyIsLocked(initial.type, value.type, hasHistory);
+  const pocketMode = account != null && editsCashPocket(account, value.type, hasHistory);
+
+  const handleTypeChange = (type: string) => {
+    setFormError(null);
+    setValue((prev) =>
+      isEditing && currencyIsLocked(initial.type, type, hasHistory)
+        ? { ...prev, type, currency: initial.currency, openingBalanceMajor: initial.openingBalanceMajor }
+        : { ...prev, type },
+    );
+  };
+
+  const handleCurrencyChange = (raw: string) => {
+    const currency = raw.toUpperCase();
+    setFormError(null);
+    setValue((prev) =>
+      pocketMode && account && isValidCurrencyCode(currency)
+        ? {
+            ...prev,
+            currency,
+            openingBalanceMajor: minorToMajorString(cashPocketAmount(account, currency), currency),
+          }
+        : { ...prev, currency },
+    );
+  };
 
   const typeOptions = ACCOUNT_TYPES.includes(value.type)
     ? ACCOUNT_TYPES
@@ -167,7 +162,7 @@ export function AccountModal({
 
         <label className="field">
           <span>Type</span>
-          <select value={value.type} onChange={(e) => set('type', e.target.value)}>
+          <select value={value.type} onChange={(e) => handleTypeChange(e.target.value)}>
             {typeOptions.map((t) => (
               <option key={t} value={t}>
                 {formatTypeLabel(t)}
@@ -177,19 +172,28 @@ export function AccountModal({
         </label>
 
         <label className="field">
-          <span>Currency{hasHistory && value.type !== 'cash' ? ' (locked: has history)' : ''}</span>
+          <span>Currency{locked ? ' (locked: has history)' : pocketMode ? ' pocket' : ''}</span>
           <input
             required
             type="text"
             maxLength={3}
             pattern="[A-Za-z]{3}"
             placeholder="USD"
-            disabled={hasHistory && value.type !== 'cash'}
+            disabled={locked}
             style={{ textTransform: 'uppercase' }}
             value={value.currency}
-            onChange={(e) => set('currency', e.target.value.toUpperCase())}
+            onChange={(e) => handleCurrencyChange(e.target.value)}
           />
         </label>
+        {pocketMode && account && (
+          <p className="hint-banner">
+            Cash pockets:{' '}
+            {cashOpeningPockets(account)
+              .map((p) => `${p.currency.toUpperCase()} ${minorToMajorString(p.amountMinor, p.currency)}`)
+              .join(' · ')}
+            . Enter a currency to edit its opening amount or add a pocket; the others stay as they are.
+          </p>
+        )}
 
         <label className="field">
           <span>Opening balance ({isValidCurrencyCode(value.currency) ? value.currency.toUpperCase() : '—'})</span>
