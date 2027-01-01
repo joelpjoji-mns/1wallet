@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web app: "Merge both" for sync conflicts, and account deletion from Settings.
 
 ### Fixed
+- Web edits now preserve foreign cash balances, exact large form amounts and local booking dates; dialogs receive keyboard focus, and wallets pending deletion cannot reappear on refresh.
+- Web and MCP metadata edits retain split lines, while incompatible split changes require the app's split editor.
+- Currency totals warn when exchange rates are missing, and native widgets never present a partial total as a complete balance.
 - Dates without a time zone are no longer shifted by the web app or MCP server.
 - Sync keeps the correct merge base on upgraded installs.
 - Captured messages awaiting review are not evicted by message bursts, and a failed Dismiss keeps its notification.

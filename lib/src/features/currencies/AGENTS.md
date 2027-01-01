@@ -20,6 +20,7 @@ Handles multi-currency settings, FX exchange rate display, rate caching, base cu
 2. **Deterministic FX Conversion**:
    - `amountMinor` converted to base currency uses: `(sourceMinor * rate) ~/ rateScale`.
    - Division by zero or negative FX rates must be prevented.
+   - If a balance cannot be converted, the displayed total must have a visible incomplete-total warning naming the missing currency pairs.
 
 ---
 

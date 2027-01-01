@@ -6,7 +6,6 @@ import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import type { LedgerSnapshot } from './ledgerTypes.ts';
 import { startApp } from './testing/appHarness.mjs';
 import { makeAccount, makeSnapshot, makeTx, usd } from './testing/fixtures.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 
 const app = await startApp();
 const { fake, firebase } = app;
@@ -311,12 +310,12 @@ test('saving: hiding or closing the tab uploads a waiting edit at once', async (
   assert.deepEqual(idsIn(await readWallet('a')), ['old', 'closed', 'hidden']);
 });
 
-test('KNOWN ISSUE (medium): returning to the tab brings a wallet under deletion back on screen', async () => {
+test('loading: a wallet under deletion stays hidden when returning to the tab', async () => {
   await writeWallet('a', wallet('old'));
   await openWallet();
   await app.settle(() => fake.write({ 'accountDeletionJobs/a': { status: 'queued' } }));
   await app.settle(() => app.window.dispatchEvent(new app.window.Event('focus')));
-  await knownIssue('reload paths do not check for a pending deletion', () => {
-    assert.deepEqual(idsIn(data.snapshot), []);
-  });
+  assert.deepEqual(idsIn(data.snapshot), []);
+  await app.settle(() => data.refresh());
+  assert.deepEqual(idsIn(data.snapshot), []);
 });

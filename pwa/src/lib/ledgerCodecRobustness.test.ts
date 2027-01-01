@@ -5,7 +5,6 @@ import { decodeSnapshot, encodeSnapshot } from './ledgerCodec.ts';
 import { accountBalanceMap } from './ledgerSelectors.ts';
 import { convertMinor } from './money.ts';
 import { deepFreeze, usd } from './testing/fixtures.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 const roundTrip = (value: unknown) => wire(encodeSnapshot(decodeSnapshot(value)));
@@ -161,8 +160,7 @@ test('codec: hostile keys cannot reach an object prototype at any level', () => 
   assert.doesNotMatch(JSON.stringify(encodeSnapshot(decoded)), /polluted/);
 });
 
-test('KNOWN ISSUE (low): an empty exchange-rate entry crashes every conversion', () => {
+test('codec: empty exchange-rate entries do not break conversion', () => {
   const { exchangeRates } = decodeSnapshot({ exchangeRates: [null, { base: 'EUR', quote: 'USD', rate: 2 }] });
-  return knownIssue('decodeSnapshot keeps entries that are not objects and parseRateRecord reads them', () =>
-    assert.doesNotThrow(() => convertMinor(100, 'EUR', 'USD', exchangeRates, 'USD')));
+  assert.equal(convertMinor(100, 'EUR', 'USD', exchangeRates, 'USD'), 200);
 });

@@ -45,10 +45,15 @@ export function minorUnitsForCurrency(currency: string): number {
 
 /** Formats an integer minor-unit amount as a plain decimal string for form inputs. */
 export function minorToMajorString(amountMinor: number, currency: string): string {
+  if (!Number.isSafeInteger(amountMinor)) {
+    throw new RangeError('Amount exceeds safe integer range.');
+  }
   const decimals = minorUnitsForCurrency(currency);
-  const divisor = 10 ** decimals;
-  const scaled = amountMinor / divisor;
-  return (Object.is(scaled, -0) ? 0 : scaled).toFixed(decimals);
+  const digits = Math.abs(amountMinor).toString().padStart(decimals + 1, '0');
+  const sign = amountMinor < 0 ? '-' : '';
+  return decimals === 0
+    ? `${sign}${digits}`
+    : `${sign}${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
 }
 
 /** HTML `<input type="number" step="...">` increment matching a currency's minor units. */
@@ -163,6 +168,7 @@ function parseRateDate(record: ExchangeRateRecord): number {
 }
 
 function parseRateRecord(record: ExchangeRateRecord): ParsedRateRecord | null {
+  if (record == null || typeof record !== 'object' || Array.isArray(record)) return null;
   const rawBase = record.base ?? record.baseCurrency ?? record.fromCurrency;
   const rawQuote = record.quote ?? record.quoteCurrency ?? record.toCurrency;
   if (typeof rawBase !== 'string' || typeof rawQuote !== 'string') return null;

@@ -171,6 +171,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(
     async (uid: string, generation: number) => {
+      if (deletionPendingRef.current) return;
       phaseRef.current = 'loading';
       setPhase('loading');
       setError(null);

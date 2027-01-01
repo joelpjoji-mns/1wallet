@@ -7,7 +7,6 @@ import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import type { LedgerSnapshot } from './ledgerTypes.ts';
 import { startApp } from './testing/appHarness.mjs';
 import { makeAccount, makeSnapshot, makeTx, usd } from './testing/fixtures.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 
 const app = await startApp();
 const { fake, firebase } = app;
@@ -485,10 +484,15 @@ test('history: retrying a refused form creates the new category only once', asyn
   assert.equal(cloud.transactions[0]!.categoryId, created[0]!.id);
 });
 
-test('KNOWN ISSUE (low): opening a dialog leaves keyboard focus on the page behind it', async () => {
+test('history: a dialog receives focus and traps Tab inside it', async () => {
   await open('History');
   await app.click(app.button('Add transaction'));
-  await knownIssue('the dialog is aria-modal but never receives focus', () => {
-    assert.ok(app.find('[role="dialog"]').contains(app.window.document.activeElement));
-  });
+  const dialog = app.find('[role="dialog"]');
+  assert.ok(dialog.contains(app.window.document.activeElement));
+  const buttons = dialog.querySelectorAll('button');
+  const last = buttons[buttons.length - 1]!;
+  last.focus();
+  last.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  assert.ok(dialog.contains(app.window.document.activeElement));
+  assert.notEqual(app.window.document.activeElement, last);
 });

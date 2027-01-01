@@ -2435,6 +2435,20 @@ export function applyUpdateTransaction(
     throw new WalletValidationError("transaction_not_found", `Transaction "${id}" not found.`);
   }
   const existing = snapshot.transactions[index];
+  if (
+    Array.isArray(existing.splits) &&
+    existing.splits.length > 0 &&
+    (
+      (input.amountMinor !== undefined && input.amountMinor !== existing.amount.amountMinor) ||
+      (input.accountId !== undefined && input.accountId !== existing.accountId) ||
+      (input.categoryId !== undefined && input.categoryId !== existing.categoryId)
+    )
+  ) {
+    throw new WalletValidationError(
+      "split_edit_requires_app",
+      "Edit split amounts and categories in the 1Wallet app. Notes and dates can still be edited here.",
+    );
+  }
 
   let accountId = existing.accountId;
   if (input.accountId !== undefined && input.accountId !== existing.accountId) {
@@ -2842,6 +2856,12 @@ export function applyMergeTransactions(
   }
 
   for (const tx of targets) {
+    if (Array.isArray(tx.splits) && tx.splits.length > 0) {
+      throw new WalletValidationError(
+        "split_edit_requires_app",
+        "Split transactions cannot be merged through MCP. Edit their lines in the 1Wallet app.",
+      );
+    }
     if (NON_MERGEABLE_TX_TYPES.has(tx.type)) {
       throw new WalletValidationError(
         "merge_type_not_allowed",

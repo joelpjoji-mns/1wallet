@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useDialogFocus } from './useDialogFocus.ts';
 import { useEffect, useId, useState } from 'react';
 import {
   accountToFormValue,
@@ -55,6 +56,7 @@ export function AccountModal({
   onDelete,
 }: Props) {
   const titleId = useId();
+  const dialogRef = useDialogFocus();
   const [value, setValue] = useState<AccountFormValue>(initial);
   const [formError, setFormError] = useState<string | null>(null);
   const set = <K extends keyof AccountFormValue>(key: K, v: AccountFormValue[K]) => {
@@ -125,6 +127,8 @@ export function AccountModal({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"

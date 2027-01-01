@@ -41,6 +41,7 @@ It is the only server-side code. 1Wallet stays on the free Firebase Spark plan, 
 - **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense` and `income`, optional for `adjustment`, and forbidden for `transfer` / `card_payment`; `counterAmountMinor` is only allowed on transfers and must equal `amountMinor` when both sides share a currency; currencies must be ones the app supports; dates must be real calendar dates (a date-only value is local midnight, like Flutter); unknown fields are rejected.
 - **Privacy**: capture candidates never return the raw SMS/notification text (`hasRawText` only).
 - **Forward compatibility**: unknown top-level keys, unknown per-record fields and records the codec cannot read are preserved through read-modify-write, and unreadable records are reported as `skippedRecords` instead of failing every tool.
+- **Split records**: metadata edits preserve lines; changing an amount, account or category, or merging a split record, requires the app's split editor so lines cannot become inconsistent.
 - **Regression test invariant**: Every MCP or Vercel bug fix must add a BDD test in `mcp-host/test/` (`host.test.mjs`, `mcp.test.mjs` or a `*.suite.mjs`) covering the entire bug class (e.g., all write tools reject read-only tokens; lockfile `jose` entries stay `<6`).
 - **Env vars on Vercel**: `FIREBASE_SERVICE_ACCOUNT_JSON` and `APP_ORIGINS` (scoped to Production). Never print or commit secret values.
 

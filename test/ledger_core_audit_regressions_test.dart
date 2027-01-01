@@ -17,6 +17,7 @@ import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/calendar/calendar_forecast.dart';
 import 'package:one_wallet_flutter/src/features/home/home_widgets.dart';
+import 'package:one_wallet_flutter/src/features/currencies/currencies_screen.dart';
 import 'package:one_wallet_flutter/src/features/loans/loans_screen.dart';
 import 'package:one_wallet_flutter/src/features/recurring/recurring_screen.dart';
 import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
@@ -514,6 +515,40 @@ void main() {
           matching: find.textContaining('JPY → USD'),
         ),
         findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the currencies total names the missing exchange rate', (
+      tester,
+    ) async {
+      final state = noRateWallet();
+      final container = ProviderContainer(
+        overrides: authenticatedSampleOverrides(ledger: state),
+      );
+      addTearDown(container.dispose);
+      await container.read(ledgerProvider.notifier).restoreLedgerState(state);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const CurrenciesScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('currencies-unconverted-warning')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('currencies-unconverted-warning')),
+            )
+            .data,
+        contains('JPY to USD'),
       );
       expect(tester.takeException(), isNull);
     });

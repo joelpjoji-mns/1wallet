@@ -8,7 +8,6 @@ import { dailyCashflow, parseLocalDateKey, toLocalDateKey } from './ledgerSelect
 import { buildTransactionPatch } from './transactionEdit.ts';
 import { startApp } from './testing/appHarness.mjs';
 import { makeAccount, makeTx, usd } from './testing/fixtures.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 
 /** Zone to its `getTimezoneOffset()` in January. */
 const JANUARY_OFFSET: Record<string, number> = {
@@ -85,14 +84,13 @@ test('dates: a zone-less time from the phone stays verbatim and on its own day e
   }
 });
 
-test('KNOWN ISSUE (low): a date without a time moves to the day before, west of UTC', () =>
-  knownIssue('isoDate reads a date-only string as UTC midnight; Flutter reads it as local midnight', () =>
+test('dates: date-only records stay on their booking day west of UTC', () =>
     inZone('America/Los_Angeles', () => {
       const { transactions } = decodeSnapshot({
         transactions: [{ id: 'tx', amount: usd(1), occurredAt: '2026-03-10' }],
       });
       assert.equal(toLocalDateKey(transactions[0]!.occurredAt), '2026-03-10');
-    })));
+    }));
 
 /** Saves `tx` through the real edit form after changing only its notes. */
 function editNotes(occurredAt: string): string {

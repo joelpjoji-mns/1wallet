@@ -119,6 +119,9 @@ function stringMap(value: unknown, fallback: Record<string, string> = {}): Recor
 
 function isoDate(value: unknown, fallback?: string): string {
   if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))) {
+      return `${value}T00:00:00.000`;
+    }
     // Flutter's zone-less local times stay verbatim so they never shift.
     if (/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value) && !Number.isNaN(Date.parse(value))) {
       return value;

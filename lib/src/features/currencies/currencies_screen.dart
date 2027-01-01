@@ -29,6 +29,7 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
     final state = ref.watch(ledgerProvider);
     final currencies = availableCurrencies(state);
     final total = totalBalance(state);
+    final missingRates = unconvertedBalances(state);
     final isSelectionMode = _selectedForDeletion.isNotEmpty;
 
     return RouteScaffold(
@@ -111,6 +112,16 @@ class _CurrenciesScreenState extends ConsumerState<CurrenciesScreen> {
               ],
             ),
           ),
+          if (missingRates.isNotEmpty) ...[
+            const Gap(AppSpacing.md),
+            Text(
+              key: const ValueKey('currencies-unconverted-warning'),
+              'Total incomplete. Add exchange rates for '
+              '${missingRates.map((item) => item.balance.currency).toSet().join(', ')} '
+              'to ${state.preferences.displayCurrency}.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
           const Gap(AppSpacing.lg),
           SectionCard(
             title: 'Available currencies',

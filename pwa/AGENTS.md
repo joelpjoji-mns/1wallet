@@ -34,6 +34,11 @@ pwa/
    - `pendingSaveGuard.ts` and `walletSyncGuards.ts` prevent multi-tab race conditions and inadvertent overwrites of remote cloud data.
 3. **Minor Currency Units**:
    - Monetary values in `money.ts` and `ledgerTypes.ts` use integer minor units (`amountMinor`).
+   - Form text must round-trip safe integers exactly, without dividing them through floating point.
+4. **Split Records**:
+   - Preserve split lines on metadata edits. Until the web editor can edit individual lines, reject changes to a split record's amount, account, type or category and direct the user to the app.
+5. **Account Deletion**:
+   - Once a deletion job is observed, all load paths must stay blocked for that session, including focus, reconnect and manual refresh.
 
 ---
 

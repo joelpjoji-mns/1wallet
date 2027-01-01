@@ -8,7 +8,6 @@ import type { Account, ExchangeRateRecord, TransactionRecord } from './ledgerTyp
 import { buildTransactionPatch, type TransactionEditInput } from './transactionEdit.ts';
 import { startApp } from './testing/appHarness.mjs';
 import { deepFreeze, makeAccount, makeSnapshot, makeTx, usd } from './testing/fixtures.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 
 const app = await startApp();
 const { transactionToFormValue } = await import('../components/TransactionModal.tsx');
@@ -238,21 +237,33 @@ test('editing: a loan interest entry keeps its loan link and rate through other 
   }
 });
 
-test('KNOWN ISSUE (medium): correcting a foreign cash amount leaves the cash pocket unchanged', async () => {
+test('editing: correcting a foreign cash amount updates the pocket proportionally', () => {
   const cash = makeAccount({ id: 'cash', type: 'cash', openingBalances: [usd(100_00), eur(80_00)] });
   const spent = deepFreeze(makeTx({
     id: 'tx', accountId: 'cash', amount: usd(12_00), originalAmount: eur(10_00), originalFxRate: 1.2,
   }));
   const pockets = (tx: TransactionRecord) => cashCurrencyBalancesForAccount(cash, [tx]);
   assert.deepEqual(pockets(spent), [usd(100_00), eur(70_00)]);
-  await knownIssue('the builder updates amount but not originalAmount', () => {
-    assert.notDeepEqual(pockets(saved(spent, { amountMajor: '24' }, { accounts: [cash] })), pockets(spent));
-  });
+  assert.deepEqual(
+    pockets(saved(spent, { amountMajor: '24' }, { accounts: [cash] })),
+    [usd(100_00), eur(60_00)],
+  );
 });
 
 test('validation: a cross-currency transfer cannot arrive as zero', () => {
   assert.deepEqual(submit(RECORDS[7]!, { counterAmountMajor: '0' }), {
     error: 'Destination amount must be greater than zero.',
+  });
+
+  test('editing: split amounts cannot be changed without updating the lines', () => {
+    const split = makeTx({
+      splits: [
+        { categoryId: 'food', amountMinor: 600 },
+        { categoryId: 'travel', amountMinor: 400 },
+      ],
+    });
+    assert.deepEqual(saved(split, { notes: 'receipt' }), { ...split, notes: 'receipt' });
+    assert.ok('error' in submit(split, { amountMajor: '20' }));
   });
 });
 

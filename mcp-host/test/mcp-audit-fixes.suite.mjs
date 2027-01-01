@@ -39,6 +39,28 @@ const pocket = (account, currency) =>
 const storedJson = (gateway) =>
   JSON.parse(gunzipSync(Buffer.from(gateway.bytes(), "base64")).toString("utf8"));
 
+test("split records keep balanced lines through metadata edits and reject incompatible writes", async () => {
+  const wallet = richWalletJson();
+  const record = wallet.transactions.find((t) => t.id === "food-1") ??
+    wallet.transactions.find((t) => t.type === "expense");
+  assert.ok(record);
+  record.splits = [
+    { categoryId: "food", amountMinor: 600 },
+    { categoryId: "food", amountMinor: record.amount.amountMinor - 600 },
+  ];
+  const gateway = createRecordingGateway(wallet);
+  await succeed(gateway, "update_transaction", { id: record.id, notes: "receipt checked" });
+  assert.deepEqual(gateway.wallet().transactions.find((t) => t.id === record.id).splits, record.splits);
+  await refused(gateway, "update_transaction", {
+    id: record.id, amountMinor: record.amount.amountMinor + 100,
+  }, "split_edit_requires_app");
+  const other = wallet.transactions.find((t) => t.id !== record.id && t.type === "expense");
+  assert.ok(other);
+  await refused(gateway, "merge_transactions", {
+    transactionIds: [record.id, other.id],
+  }, "split_edit_requires_app");
+});
+
 test("MCP-01: a same-currency transfer cannot credit more than it debits", async () => {
   const gateway = createRecordingGateway();
   const args = { type: "transfer", accountId: "checking", counterAccountId: "savings", amountMinor: 500 };

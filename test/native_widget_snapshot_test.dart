@@ -128,12 +128,38 @@ void main() {
           ],
         ),
       );
+
       for (final id in nativeFinancialWidgetIds) {
         expect(data[id]['status'], 'error', reason: id);
         expect(data[id]['value'], 'Unavailable', reason: id);
       }
       expect(data['quick_actions']['status'], 'ready');
       expect(data['pending_review']['value'], '0');
+    },
+  );
+
+  test(
+    'a valid first account cannot hide a missing rate in another account',
+    () {
+      final data = widgets(
+        empty.copyWith(
+          accounts: [
+            account,
+            account.copyWith(
+              id: 'foreign',
+              showOnHome: false,
+              currency: 'JPY',
+              openingBalance: const Money(
+                amountMinor: 1000000,
+                currency: 'JPY',
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(data['balance']['status'], 'error');
+      expect(data['balance']['value'], 'Unavailable');
+      expect(data['quick_actions']['status'], 'ready');
     },
   );
 

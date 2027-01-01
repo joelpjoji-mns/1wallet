@@ -195,10 +195,9 @@ Map<String, Object?> buildNativeWidgetSnapshot(
         missingFxCount++;
       }
     }
-    // Keep non-FX-dependent widgets working even if one account lacks a rate;
-    // balance_trend uses `tryConvertedMinor` safely without throwing across all
-    // 15 widgets.
-    final _ = missingFxCount;
+    if (missingFxCount > 0) {
+      throw StateError('Exchange rate unavailable');
+    }
     final balance = totalBalance(state);
     final worth = netWorth(state);
     final flow = flowForPeriod(

@@ -19,6 +19,8 @@ Wraps native platform capabilities and long-running services, primarily local sc
    - Notification channels on Android must be created with appropriate importance and description so users can customize them in system settings.
 2. **Payload Parsing**:
    - Tapping a notification provides an action payload (e.g. route `/review` or `/transaction/:id`). The payload must be validated safely before navigation.
+3. **Incomplete Currency Totals**:
+   - Native financial widgets show an explicit exchange-rate error rather than publishing a partial total as a complete balance. Nonfinancial shortcuts remain available.
 
 ---
 

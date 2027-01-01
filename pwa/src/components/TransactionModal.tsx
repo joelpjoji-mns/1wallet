@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useDialogFocus } from './useDialogFocus.ts';
 import { useEffect, useId, useState } from 'react';
 import {
   COUNTER_ACCOUNT_TYPES,
@@ -59,6 +60,7 @@ export function TransactionModal({
   onCreateCategory,
 }: Props) {
   const titleId = useId();
+  const dialogRef = useDialogFocus();
   const [value, setValue] = useState<TransactionFormValue>(initial);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -202,6 +204,8 @@ export function TransactionModal({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"

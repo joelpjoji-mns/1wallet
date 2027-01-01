@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { convertMinor, formatMoney, majorToMinor, minorToMajorString } from './money.ts';
-import { knownIssue } from './testing/knownIssue.ts';
 import { forAll, type Random } from './testing/seededRandom.ts';
 
 const DECIMALS = { JPY: 0, KRW: 0, USD: 2, INR: 2, KWD: 3, BHD: 3 } as const;
@@ -67,12 +66,11 @@ test('money: extra digits round half away from zero, symmetrically for both sign
   );
 });
 
-test('KNOWN ISSUE (low): amounts above about 7e15 minor units lose their last digit in form text', () =>
-  knownIssue('minorToMajorString divides as a double near MAX_SAFE_INTEGER', () => {
+test('money: form text preserves every digit up to the safe-integer limit', () => {
     for (const amountMinor of [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1]) {
       assert.equal(parse(minorToMajorString(amountMinor, 'USD'), 'USD'), amountMinor);
     }
-  }));
+  });
 
 test('money: conversion is sign-symmetric and agrees with the same rate stored in reverse', () => {
   forAll(

@@ -173,9 +173,39 @@ export function buildTransactionPatch({
     before === null ||
     currency !== before.currency.trim().toUpperCase() ||
     parsedMinor(before.amountMajor, before.currency) !== amountMinor;
+  if (
+    existing &&
+    Array.isArray(existing.splits) &&
+    existing.splits.length > 0 &&
+    (amountChanged || typeChanged || changed('accountId') || changed('categoryId'))
+  ) {
+    return { error: 'Edit split amounts and categories in the 1Wallet app. Notes and dates can still be edited here.' };
+  }
   let notice: string | null = null;
   if (amountChanged) {
     patch.amount = { amountMinor, currency };
+    const original = existing?.originalAmount;
+    if (
+      existing &&
+      original &&
+      original.currency.toUpperCase() !== existing.amount.currency.toUpperCase()
+    ) {
+      if (currency !== existing.amount.currency.toUpperCase() || existing.amount.amountMinor === 0) {
+        return { error: 'Keep the recorded currency when correcting a foreign-currency payment.' };
+      }
+      const numerator = BigInt(original.amountMinor) * BigInt(amountMinor);
+      const denominator = BigInt(existing.amount.amountMinor);
+      const negative = (numerator < 0n) !== (denominator < 0n);
+      const magnitude = numerator < 0n ? -numerator : numerator;
+      const divisor = denominator < 0n ? -denominator : denominator;
+      const scaled = Number((magnitude * 2n + divisor) / (divisor * 2n));
+      if (!Number.isSafeInteger(scaled)) return { error: 'Amount exceeds safe integer range.' };
+      patch.originalAmount = {
+        amountMinor: negative && scaled !== 0 ? -scaled : scaled,
+        currency: original.currency,
+      };
+      patch.originalFxRate = rateFromMoneyPair(patch.originalAmount, patch.amount, original.currency, currency);
+    }
     const recorded = recordedRates(transactions ?? (existing ? [existing] : []));
     const converted =
       currency === normalizedBase
