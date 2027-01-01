@@ -3,17 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:local_auth/local_auth.dart';
 
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
+import '../../ledger/ledger_selectors.dart';
 import '../../widgets/sensitive_copy_notice.dart';
 import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/credit_card_view.dart';
 import '../common/route_scaffold.dart';
 import '../onboarding/feature_discovery_guide.dart';
+import 'secure_details_access.dart';
 
 class SecureAccountDetailsScreen extends ConsumerStatefulWidget {
   const SecureAccountDetailsScreen({super.key, required this.accountId});
@@ -47,27 +48,29 @@ class _SecureAccountDetailsScreenState
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      if (!_unlocked) {
-        await _authenticateAndLoad();
-        return;
-      }
-      await _loadEncryptedDetails();
+      await _authenticateAndLoad();
     });
   }
 
   Future<void> _authenticateAndLoad() async {
     if (_authenticating) return;
+    final ledger = ref.read(ledgerProvider);
+    final account = accountById(ledger, widget.accountId);
+    if (account == null) return;
     setState(() => _authenticating = true);
     try {
-      final auth = LocalAuthentication();
-      final ok = await auth.authenticate(
-        localizedReason: 'Authenticate to view secure account details',
-      );
-      if (!mounted) return;
-      if (ok) {
-        setState(() => _unlocked = true);
-        await _loadEncryptedDetails();
-      }
+      final ok = await ref
+          .read(secureDetailsUnlockProvider.notifier)
+          .unlock(
+            account,
+            userId: ledger.userId,
+            reason: 'Authenticate to view secure account details',
+          );
+      if (!mounted || !ok) return;
+      // Show the form only once it is filled in: saving blank fields that are
+      // still loading would drop the stored values.
+      await _loadEncryptedDetails();
+      if (mounted) setState(() => _unlocked = true);
     } catch (e) {
       debugPrint('Secure details authentication failed: ${e.runtimeType}');
     } finally {
@@ -85,34 +88,23 @@ class _SecureAccountDetailsScreenState
 
     if (account.encryptedDetails != null) {
       try {
-        final details = account.encryptedDetails!;
-        final decryptedEntries = <String, String>{};
-        bool hasLegacy = false;
-
-        for (final entry in details.entries) {
-          if (statementMetadataKeys.contains(entry.key)) continue;
-          try {
-            final versioned = entry.value.startsWith('v2:');
-            final decrypted = await SecureKeyStore.decrypt(
-              entry.value,
-              userId: versioned ? state.userId : null,
-              context: versioned
-                  ? SecureKeyStore.fieldContext(account.id, entry.key)
-                  : null,
-              allowLegacyMigration: !versioned,
-            );
-            if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
-              return;
-            }
-            decryptedEntries[entry.key] = decrypted;
-            if (SecureKeyStore.isLegacyFormat(entry.value)) hasLegacy = true;
-          } catch (e) {
-            _decryptionFailed = true;
-            debugPrint('Secure details unavailable: ${e.runtimeType}');
-          }
+        final details = await decryptSecureDetails(
+          account,
+          userId: state.userId,
+        );
+        if (!mounted || ref.read(ledgerProvider).userId != state.userId) {
+          return;
+        }
+        final decryptedEntries = details.values;
+        final hasLegacy = decryptedEntries.keys.any(
+          (key) =>
+              SecureKeyStore.isLegacyFormat(account.encryptedDetails![key]!),
+        );
+        if (details.error case final error?) {
+          _decryptionFailed = true;
+          debugPrint('Secure details unavailable: ${error.runtimeType}');
         }
 
-        if (!mounted) return;
         decryptedEntries.forEach((k, decrypted) {
           if (k == 'number' || k == 'account_number') {
             if (account.type == 'card' || account.type == 'credit_card') {
@@ -142,8 +134,6 @@ class _SecureAccountDetailsScreenState
         if (hasLegacy && mounted && !_decryptionFailed) {
           unawaited(_saveSecureDetails(account, silent: true));
         }
-
-        if (mounted) setState(() {});
       } catch (e) {
         debugPrint('Decryption error: ${e.runtimeType}');
       }
@@ -381,6 +371,7 @@ class _SecureAccountDetailsScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(ledgerProvider);
+    final unlock = ref.watch(secureDetailsUnlockProvider);
     final account = state.accounts.firstWhereOrNull(
       (a) => a.id == widget.accountId,
     );
@@ -402,6 +393,15 @@ class _SecureAccountDetailsScreenState
     }
 
     if (!_unlocked) {
+      final alreadyUnlocked =
+          unlock == (userId: state.userId, accountId: account.id);
+      if (alreadyUnlocked) {
+        return const RouteScaffold(
+          discoveryFeature: 'account-details',
+          title: 'Secure Details',
+          child: Center(child: AppInlineSpinner()),
+        );
+      }
       return RouteScaffold(
         discoveryFeature: 'account-details',
         title: 'Secure Details',

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
@@ -55,6 +57,19 @@ void main() {
       expect(cardAccount.displayLast4Label, equals('Card ending in'));
       expect(creditCardAccount.displayLast4Label, equals('Card ending in'));
       expect(bankAccount.displayLast4Label, equals('Account ending in'));
+
+      // The label already says "ending in"; no caller may append it again.
+      final doubled = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.dart'))
+          .where(
+            (file) =>
+                RegExp(r'displayLast4Label\}?\s+ending in')
+                    .hasMatch(file.readAsStringSync()),
+          )
+          .map((file) => file.path);
+      expect(doubled, isEmpty);
     });
 
     test('2. Recurrence cursor does not advance for once frequency', () {

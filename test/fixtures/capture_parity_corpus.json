@@ -362,6 +362,291 @@
       "currency": "INR",
       "direction": "unknown",
       "last4": null
+    },
+    {
+      "id": "indian-lakh-grouping",
+      "text": "INR 1,23,456.78 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 12345678,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "balance-before-transaction",
+      "text": "Avl Bal INR 9,999.00. INR 250.00 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 25000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "foreign-amount-before-home-value",
+      "text": "USD 20.00 (INR 1,660.00) spent on card XX1234",
+      "accept": true,
+      "amountMinor": 2000,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "two-decimal-amount-beside-zero-decimal-value",
+      "text": "USD 12.50 spent on card XX1234 (JPY 1,900)",
+      "accept": true,
+      "amountMinor": 1250,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "1234",
+      "knownIssue": {
+        "field": "amountMinor",
+        "sides": [
+          "android"
+        ],
+        "reason": "the alert borrows JPY from elsewhere in the message and reads USD 12.50 as 13 yen"
+      }
+    },
+    {
+      "id": "space-grouped-euro",
+      "text": "1 234,56 € paid at Carrefour",
+      "accept": true,
+      "amountMinor": 123456,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "dot-grouped-decimal-comma",
+      "text": "Paid 1.234,56 EUR at Lidl",
+      "accept": true,
+      "amountMinor": 123456,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "kwd-grouped-three-decimals",
+      "text": "KWD 1,250.750 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 1250750,
+      "currency": "KWD",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "jpy-multi-comma",
+      "text": "JPY 1,234,567 paid at Yodobashi",
+      "accept": true,
+      "amountMinor": 1234567,
+      "currency": "JPY",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "uppercase-message",
+      "text": "RS.1,000.00 DEBITED FROM A/C X1234",
+      "accept": true,
+      "amountMinor": 100000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "newline-separated",
+      "text": "Rs 500\ndebited\nfrom A/c XX1234",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "emoji-and-cjk-merchant",
+      "text": "☕ $4.50 spent at 喫茶店 🍰 card ending 4242",
+      "accept": true,
+      "amountMinor": 450,
+      "currency": "USD",
+      "direction": "debit",
+      "last4": "4242"
+    },
+    {
+      "id": "six-digit-account-suffix",
+      "text": "INR 10.00 debited from A/c XXXX123456",
+      "accept": true,
+      "amountMinor": 1000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "3456"
+    },
+    {
+      "id": "three-digit-account-suffix",
+      "text": "INR 10.00 debited from A/c *789",
+      "accept": true,
+      "amountMinor": 1000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "789"
+    },
+    {
+      "id": "debit-later-reversed",
+      "text": "Rs 300 debited from A/c XX1234 has been reversed",
+      "accept": true,
+      "amountMinor": 30000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234"
+    },
+    {
+      "id": "ignore-word-inside-merchant",
+      "text": "Rs 640 paid at Wholesale Mart",
+      "accept": true,
+      "amountMinor": 64000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "trigger-word-inside-other-word",
+      "text": "Prepaid plan Rs 299 is active",
+      "accept": false,
+      "amountMinor": 29900,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "last4-not-read-after-transaction",
+      "text": "Transaction of Rs 900 on card XX1234 at AMAZON",
+      "accept": true,
+      "amountMinor": 90000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": "1234",
+      "knownIssue": {
+        "field": "last4",
+        "sides": [
+          "dart",
+          "android"
+        ],
+        "reason": "the unanchored 'ac' in the first last-4 pattern matches inside a word, so the amount becomes the card digits"
+      }
+    },
+    {
+      "id": "last4-not-read-after-cashback",
+      "text": "Cashback of Rs 500 credited to your a/c XX1234",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": "1234",
+      "knownIssue": {
+        "field": "last4",
+        "sides": [
+          "dart",
+          "android"
+        ],
+        "reason": "the unanchored 'ac' in the first last-4 pattern matches inside a word, so the amount becomes the card digits"
+      }
+    },
+    {
+      "id": "declined-card",
+      "text": "Card XX1234: payment of Rs 900 was declined",
+      "accept": false,
+      "amountMinor": 90000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "failed-payment",
+      "text": "UPI payment of Rs 75.50 to Cafe failed",
+      "accept": false,
+      "amountMinor": 7550,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "loan-promo",
+      "text": "Pre-approved loan: Rs 5,00,000 credited instantly. Apply now",
+      "accept": false,
+      "amountMinor": 50000000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": null
+    },
+    {
+      "id": "zero-amount",
+      "text": "Rs 0.00 debited from A/c XX1234",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "implausibly-large-amount",
+      "text": "INR 99,999,999,999.00 debited from A/c XX1234",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "punctuation-instead-of-amount",
+      "text": "Rs ,.-- debited from your wallet",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "no-amount-at-all",
+      "text": "Amount debited from your account",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "bare-number",
+      "text": "500.00",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "empty",
+      "text": "",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "whitespace-only",
+      "text": " \n\t ",
+      "accept": false,
+      "amountMinor": null,
+      "currency": null,
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "very-long-message",
+      "text": "Rs 500 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234",
+      "fillerRepeats": 600
     }
   ],
   "billRows": [
@@ -424,6 +709,131 @@
       "id": "plain-debit",
       "text": "Rs.500 debited from a/c XX1234 at AMAZON on 01-01-24.",
       "isBill": false
+    }
+  ],
+  "wordRows": [
+    {
+      "id": "regex-metacharacters-are-literal",
+      "text": "Paid at C++ (Conf) [x]",
+      "words": [
+        "c++"
+      ],
+      "match": "c++"
+    },
+    {
+      "id": "dot-is-not-a-wildcard",
+      "text": "paid at axb",
+      "words": [
+        "a.b"
+      ],
+      "match": null
+    },
+    {
+      "id": "unbalanced-group-does-not-crash",
+      "text": "rs 5 (test) paid",
+      "words": [
+        "(test",
+        "[x"
+      ],
+      "match": "(test"
+    },
+    {
+      "id": "star-is-literal",
+      "text": "paid to ***",
+      "words": [
+        ".*"
+      ],
+      "match": null
+    },
+    {
+      "id": "plural-is-another-word",
+      "text": "special offers paid",
+      "words": [
+        "offer"
+      ],
+      "match": null
+    },
+    {
+      "id": "digits-join-a-word",
+      "text": "otp123 paid",
+      "words": [
+        "otp"
+      ],
+      "match": null
+    },
+    {
+      "id": "underscore-separates-words",
+      "text": "otp_code 12",
+      "words": [
+        "otp"
+      ],
+      "match": "otp"
+    },
+    {
+      "id": "accented-letter-joins-a-word",
+      "text": "café paid",
+      "words": [
+        "caf"
+      ],
+      "match": null
+    },
+    {
+      "id": "accented-word-ignores-case",
+      "text": "CAFÉ paid",
+      "words": [
+        "Café"
+      ],
+      "match": "Café"
+    },
+    {
+      "id": "non-latin-word",
+      "text": "списание 500 р",
+      "words": [
+        "списание"
+      ],
+      "match": "списание"
+    },
+    {
+      "id": "emoji-is-a-boundary",
+      "text": "🎉offer🎉",
+      "words": [
+        "offer"
+      ],
+      "match": "offer"
+    },
+    {
+      "id": "phrase-across-sentence-start",
+      "text": "do not share this",
+      "words": [
+        "do not share"
+      ],
+      "match": "do not share"
+    },
+    {
+      "id": "first-listed-word-wins",
+      "text": "offer and sale",
+      "words": [
+        "sale",
+        "offer"
+      ],
+      "match": "sale"
+    },
+    {
+      "id": "blank-words-never-match",
+      "text": "anything",
+      "words": [
+        "",
+        "  "
+      ],
+      "match": null
+    },
+    {
+      "id": "padded-word-is-trimmed",
+      "text": "big offer",
+      "words": [
+        " offer "
+      ],
+      "match": " offer "
     }
   ]
 }

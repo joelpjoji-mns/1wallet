@@ -11,3 +11,6 @@ release-signing.properties.local
 *.local
 **/*.keystore
 **/*.jks
+
+# IDE (Eclipse Buildship)
+.settings/

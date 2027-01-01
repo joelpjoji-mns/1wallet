@@ -95,7 +95,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               hintText: 'Search accounts...',
               value: _query,
               onChanged: (value) => setState(() => _query = value),
-              height: 46,
+              height: 48,
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -325,8 +325,11 @@ class _CurrencySummaryHeader extends StatelessWidget {
           for (final entry in currencyEntries)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.xxxs),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Wraps so large text keeps the whole amount visible.
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
                 children: [
                   Text(
                     entry.key == state.preferences.baseCurrency
@@ -420,7 +423,7 @@ class _AccountRow extends StatelessWidget {
       subtitle: [
         accountTypeLabel(account.type),
         if (account.displayLast4 != null)
-          '${account.displayLast4Label} ending in ${account.displayLast4}',
+          '${account.displayLast4Label} ${account.displayLast4}',
         if (!isCash) account.currency else 'Multi-currency',
         account.institution,
         account.groupName,

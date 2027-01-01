@@ -115,9 +115,14 @@ void main() {
     final appSource = File('lib/src/app/one_wallet_app.dart')
         .readAsStringSync();
     expect(appSource, contains('g1455.GlassHost('));
-    final glassHostKey = RegExp(r"GlassHost\(\s*key:\s*ValueKey\(([^)]+)\)")
-        .firstMatch(appSource)
-        ?.group(1);
+    final glassHostKey = RegExp(
+      r"GlassHost\(\s*key:\s*(?:const )?ValueKey\(([^)]+)\)",
+    ).firstMatch(appSource)?.group(1);
+    // If a key exists the pattern must capture it, or the loop below is skipped.
+    expect(
+      RegExp(r'GlassHost\(\s*key:').hasMatch(appSource),
+      glassHostKey != null,
+    );
     if (glassHostKey != null) {
       for (final forbidden in [
         'surfaceContrast',
@@ -144,8 +149,12 @@ void main() {
         .readAsStringSync();
     expect(shellSource, contains('BottomIslandNavBar('));
     final islandKey = RegExp(
-      r"BottomIslandNavBar\(\s*key:\s*ValueKey\(([\s\S]*?)\),",
+      r"BottomIslandNavBar\(\s*key:\s*(?:const )?ValueKey\(([\s\S]*?)\),",
     ).firstMatch(shellSource)?.group(1);
+    expect(
+      RegExp(r'BottomIslandNavBar\(\s*key:').hasMatch(shellSource),
+      islandKey != null,
+    );
     if (islandKey != null) {
       for (final forbidden in [
         'islandOutlineThickness',

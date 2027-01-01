@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
+import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_metadata.dart';
 import 'package:one_wallet_flutter/src/data/ledger_merge.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/features/settings/mcp_api.dart';
@@ -152,6 +155,54 @@ void main() {
 
       expect(merged.preferences.baseCurrency, 'EUR');
       expect(merged.preferences.savedTags, ['cloud-tag']);
+    });
+
+    test(
+      'SYN-1: a clean synced device adopts its wallet as baseline',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        const synced = CloudSyncMetadata(
+          deviceId: 'd',
+          userId: 'u1',
+          lastCloudRevision: 3,
+        );
+
+        // Unsynced edits or a device that never synced must not become a base.
+        await CloudSyncMetadata.adoptBaseIfMissing(
+          metadata: const CloudSyncMetadata(deviceId: 'd', userId: 'u1'),
+          ledger: base,
+        );
+        expect(await CloudSyncMetadata.loadBase('u1'), isNull);
+        SharedPreferences.setMockInitialValues({'has_unsynced_changes': true});
+        await CloudSyncMetadata.adoptBaseIfMissing(
+          metadata: synced,
+          ledger: base,
+        );
+        expect(await CloudSyncMetadata.loadBase('u1'), isNull);
+
+        SharedPreferences.setMockInitialValues({});
+        await CloudSyncMetadata.adoptBaseIfMissing(
+          metadata: synced,
+          ledger: base,
+        );
+        final merged = mergeLedgerStates(
+          cloud: base,
+          local: wallet([account('a'), account('c')]),
+          base: await CloudSyncMetadata.loadBase('u1'),
+          preferLocal: true,
+        );
+        expect(names(merged).keys, ['a', 'c']);
+      },
+    );
+
+    test('SYN-3: automatic merge retries back off and stay bounded', () {
+      expect([0, 1, 2, 3].map((n) => autoMergeDelay(n).inSeconds), [
+        0,
+        5,
+        10,
+        20,
+      ]);
+      expect(autoMergeDelay(1000), const Duration(seconds: 320));
     });
   });
 

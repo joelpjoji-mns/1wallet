@@ -11,7 +11,8 @@ class CaptureNotificationActionReceiver : BroadcastReceiver() {
         if (intent.action != CaptureNotificationHelper.ACTION_DISMISS_CAPTURE) return
 
         val notificationId = intent.getIntExtra(CaptureNotificationHelper.EXTRA_NOTIFICATION_ID, -1)
-        if (notificationId >= 0) {
+        fun cancelAlert() {
+            if (notificationId < 0) return
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(notificationId)
@@ -24,6 +25,7 @@ class CaptureNotificationActionReceiver : BroadcastReceiver() {
         val entryId = intent.getStringExtra(CaptureNotificationHelper.EXTRA_ENTRY_ID)
         val candidateId = intent.getStringExtra(CaptureNotificationHelper.EXTRA_CANDIDATE_ID)
         if (owner.isNullOrBlank() || entryId.isNullOrBlank() || candidateId.isNullOrBlank()) {
+            cancelAlert()
             return
         }
 
@@ -31,6 +33,9 @@ class CaptureNotificationActionReceiver : BroadcastReceiver() {
         CaptureQueue.executor.execute {
             try {
                 val dismissed = CaptureQueue.dismiss(context, owner, entryId, candidateId)
+                // Only clear the alert once the dismissal is durable, so a failed
+                // write leaves the button there to retry.
+                cancelAlert()
                 if (dismissed) {
                     MainActivity.notifyCaptureDismissed(owner, candidateId)
                 }

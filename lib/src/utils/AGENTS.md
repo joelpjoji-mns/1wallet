@@ -22,6 +22,7 @@ Provides shared algorithmic and platform utilities: AES-256 encryption, secure k
    - Number formatters and currency helpers operate on integer minor units (`int amountMinor`). Never cast to double for intermediate arithmetic.
 2. **Key Store Concurrency**:
    - `SecureKeyStore` incorporates retry loops and concurrency protection to prevent platform channel deadlocks on Android and iOS keychain accesses.
+   - Only key access is queued. Encryption and decryption run outside the queue, so a card never waits for a backup of the whole wallet.
 
 ---
 

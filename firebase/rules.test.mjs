@@ -936,6 +936,42 @@ test('wallets/default/snapshots/.../chunks enforces immutable creation, bounds, 
   await assertSucceeds(chunkRef.delete());
 });
 
+test('a rejected snapshot chunk leaves the prior wallet pointer and payload readable, then permits a valid retry', async () => {
+  const owner = ownerDb();
+  const wallet = owner.doc(`users/${OWNER_UID}/wallets/default`);
+  const current = wallet.collection('snapshots').doc(VALID_SNAPSHOT_ID);
+  const nextId = '20261225100001-abcdef12';
+  const next = wallet.collection('snapshots').doc(nextId);
+  const updatedAt = new Date('2026-12-25T10:00:00Z');
+
+  const currentBatch = owner.batch();
+  currentBatch.set(wallet, validWalletDoc({ updatedAt }));
+  currentBatch.set(current, validSnapshotDoc({ createdAt: updatedAt }));
+  currentBatch.set(current.collection('chunks').doc('00000'), { index: 0, content: 'original' });
+  await assertSucceeds(currentBatch.commit());
+  const originalPointer = (await wallet.get()).data();
+
+  async function publish(index) {
+    const batch = owner.batch();
+    batch.set(wallet, validWalletDoc({ updatedAt, cloudRevision: 2, latestSnapshotId: nextId }));
+    batch.set(next, validSnapshotDoc({ createdAt: updatedAt, snapshotId: nextId }));
+    batch.set(next.collection('chunks').doc('00000'), { index, content: 'replacement' });
+    return batch.commit();
+  }
+  await assert.rejects(publish(1), { code: 'permission-denied' });
+  assert.deepEqual((await wallet.get()).data(), originalPointer);
+  assert.equal((await next.get()).exists, false, 'rejected publication left a snapshot manifest');
+  assert.equal((await next.collection('chunks').doc('00000').get()).exists, false);
+
+  await assertSucceeds(publish(0));
+  const pointer = (await wallet.get()).data();
+  assert.equal(pointer.cloudRevision, 2);
+  assert.equal(pointer.latestSnapshotId, nextId);
+  assert.equal((await next.get()).data().snapshotId, nextId);
+  assert.equal((await next.collection('chunks').doc('00000').get()).data().content, 'replacement');
+  assert.equal((await current.collection('chunks').doc('00000').get()).data().content, 'original');
+});
+
 test('appUpdates/ios/releases validates schema, URL scheme, optional fields, and denies list/write', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const f = ctx.firestore();
@@ -1308,4 +1344,286 @@ test('appUpdates rules validate URL authority, list items, apk fileName, and min
   }
   await assertFails(anon.doc('appUpdates/android/releases/r_bad_min').get());
   await assertFails(anon.doc('appUpdates/android/releases/r_bad_list').get());
+});
+
+const ALL_OPS = ['get', 'list', 'create', 'update', 'delete'];
+
+const WALLET = `users/${OWNER_UID}/wallets/default`;
+const SNAPSHOT = `${WALLET}/snapshots/${VALID_SNAPSHOT_ID}`;
+
+// Every `match` block in firestore.rules, what its owner may do, and what anyone may do.
+const ACCESS = [
+  {
+    rule: 'accountDeletionJobs/{userId}',
+    path: `accountDeletionJobs/${OWNER_UID}`,
+    data: () => ({ uid: OWNER_UID, status: 'queued' }),
+    owner: ['get'],
+  },
+  {
+    rule: 'mcpTokens/{tokenId}',
+    path: 'mcpTokens/token-hash',
+    data: () => ({ uid: OWNER_UID, scope: 'write' }),
+    owner: [],
+  },
+  {
+    rule: 'appUpdates/{platform}/releases/{releaseId}',
+    path: 'appUpdates/ios/releases/ios-stable-1',
+    data: () => validIosRelease(),
+    owner: ['get'],
+    public: ['get'],
+  },
+  {
+    rule: 'appUpdates/{platform}/channels/{channel}',
+    path: 'appUpdates/android/channels/stable',
+    data: () => validChannelDoc('android', 'stable'),
+    owner: ['get'],
+    public: ['get'],
+  },
+  {
+    rule: 'users/{userId}',
+    path: `users/${OWNER_UID}`,
+    data: () => ({ email: 'owner@example.com' }),
+    owner: ['get', 'create', 'update', 'delete'],
+  },
+  {
+    rule: 'users/{userId}/discovery/{documentId}',
+    path: `users/${OWNER_UID}/discovery/intro`,
+    data: () => ({ completed: true, updatedAt: new Date() }),
+    owner: ['get', 'create', 'update'],
+  },
+  {
+    rule: 'users/{userId}/metadata/{metadataId}',
+    path: `users/${OWNER_UID}/metadata/preferences`,
+    data: () => ({ theme: 'dark' }),
+    owner: ['get', 'create', 'update', 'delete'],
+  },
+  ...[
+    'accounts',
+    'categories',
+    'transactions',
+    'budgets',
+    'goals',
+    'captureCandidates',
+    'importBatches',
+  ].map((name) => ({
+    rule: `users/{userId}/${name}/{documentId}`,
+    path: `users/${OWNER_UID}/${name}/doc-1`,
+    data: () => ({ id: 'doc-1', name: 'Synthetic' }),
+    owner: ALL_OPS,
+  })),
+  {
+    rule: 'users/{userId}/wallet_backups/{chunkId}',
+    path: `users/${OWNER_UID}/wallet_backups/chunk_0`,
+    data: () => ({
+      index: 0,
+      data: Bytes.fromUint8Array(new Uint8Array([1, 2, 3])),
+      updatedAt: new Date(),
+    }),
+    owner: ALL_OPS,
+  },
+  {
+    rule: 'users/{userId}/wallets/{walletId}',
+    path: WALLET,
+    data: () => validWalletDoc(),
+    owner: ['get', 'create', 'update', 'delete'],
+  },
+  {
+    rule: 'users/{userId}/wallets/{walletId}/snapshots/{snapshotId}',
+    path: SNAPSHOT,
+    data: () => validSnapshotDoc(),
+    owner: ['get', 'list', 'create', 'delete'],
+  },
+  {
+    rule: 'users/{userId}/wallets/{walletId}/snapshots/{snapshotId}/chunks/{chunkId}',
+    path: `${SNAPSHOT}/chunks/00000`,
+    data: () => ({ index: 0, content: 'chunk-payload' }),
+    owner: ['get', 'list', 'create', 'delete'],
+  },
+];
+
+function rulePaths() {
+  const source = readFileSync(new URL('./firestore.rules', import.meta.url), 'utf8').replace(
+    /\/\/.*$/gm,
+    '',
+  );
+  const paths = [];
+  const open = [];
+  let depth = 0;
+  for (const line of source.split('\n')) {
+    const match = line.match(/^\s*match\s+(\/\S+)\s*\{\s*$/);
+    if (match) open.push({ depth, path: match[1] });
+    depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    while (open.length && depth <= open.at(-1).depth) open.pop();
+    if (match) paths.push(open.slice(1).map((entry) => entry.path).join('').slice(1));
+  }
+  return paths.filter(Boolean);
+}
+
+async function asAdmin(run) {
+  let result;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    result = await run(ctx.firestore());
+  });
+  return result;
+}
+
+function attempt(db, op, path, data) {
+  const ref = db.doc(path);
+  switch (op) {
+    case 'get':
+      return ref.get();
+    case 'list':
+      return ref.parent.get();
+    case 'delete':
+      return ref.delete();
+    default:
+      return ref.set(data);
+  }
+}
+
+/** Puts `path` in the state `op` needs, runs it, and checks the outcome and the stored document. */
+async function checkAccess(admin, db, op, { path, data }, allowed, label) {
+  const stored = async () => (await admin.doc(path).get()).data();
+  await (op === 'create' ? admin.doc(path).delete() : admin.doc(path).set(data()));
+  const before = JSON.stringify(await stored());
+  const request = attempt(db, op, path, data());
+  try {
+    await (allowed ? assertSucceeds(request) : assertFails(request));
+  } catch (error) {
+    throw new Error(`${label}: ${op} ${path} should be ${allowed ? 'allowed' : 'denied'}`, {
+      cause: error,
+    });
+  }
+  const after = await stored();
+  if (!allowed) assert.equal(JSON.stringify(after), before, `${label}: ${op} ${path} changed data`);
+  else if (op === 'delete') assert.equal(after, undefined, `${label}: ${path} still exists`);
+}
+
+const STRANGERS = [
+  ['signed out', () => anonDb()],
+  ['another user', () => otherDb()],
+  [
+    'an anonymous-auth user',
+    () =>
+      testEnv
+        .authenticatedContext('anonymous-uid', { firebase: { sign_in_provider: 'anonymous' } })
+        .firestore(),
+  ],
+  [
+    "a user claiming admin rights and the owner's address",
+    () =>
+      testEnv
+        .authenticatedContext('spoof-uid', {
+          admin: true,
+          email: 'owner@example.com',
+          email_verified: false,
+          user_id: OWNER_UID,
+        })
+        .firestore(),
+  ],
+];
+
+test('the access matrix covers every path in firestore.rules', () => {
+  assert.deepEqual(
+    rulePaths().sort(),
+    ACCESS.map((entry) => entry.rule).sort(),
+    'Add new firestore.rules paths to ACCESS so their access is checked.',
+  );
+});
+
+for (const entry of ACCESS) {
+  test(`access matrix: ${entry.rule}`, () =>
+    asAdmin(async (admin) => {
+      const owner = ownerDb();
+      const strangers = STRANGERS.map(([who, db]) => [who, db()]);
+      for (const op of ALL_OPS) {
+        await checkAccess(admin, owner, op, entry, entry.owner.includes(op), 'owner');
+        for (const [who, db] of strangers) {
+          await checkAccess(admin, db, op, entry, (entry.public ?? []).includes(op), who);
+        }
+      }
+    }));
+}
+
+test('a deletion tombstone blocks every operation on every user path, for that user only', () =>
+  asAdmin(async (admin) => {
+    const owner = ownerDb();
+    const userPaths = ACCESS.filter((entry) => entry.path.startsWith('users/'));
+    const tombstone = (uid) => admin.doc(`accountDeletionJobs/${uid}`).set({ uid });
+
+    await tombstone(OTHER_UID);
+    for (const entry of userPaths) {
+      await checkAccess(admin, owner, 'get', entry, true, "owner beside another user's tombstone");
+    }
+
+    await tombstone(OWNER_UID);
+    for (const entry of userPaths) {
+      for (const op of ALL_OPS) {
+        await checkAccess(admin, owner, op, entry, false, 'owner being deleted');
+      }
+    }
+  }));
+
+test('paths without a rule are denied to everyone', async () => {
+  const user = `users/${OWNER_UID}`;
+  const paths = [
+    'unknownCollection/doc',
+    'appUpdates/android',
+    'appUpdates/android/drafts/next',
+    'mcpTokens/token/usage/today',
+    `accountDeletionJobs/${OWNER_UID}/log/1`,
+    `${user}/unknownCollection/doc`,
+    `${user}/transactions/tx/splits/1`,
+    `${user}/wallet_backups/chunk_0/copies/1`,
+    `${user}/metadata/other`,
+    `${user}/discovery/other`,
+    `${user}/wallets/second`,
+    `${user}/wallets/second/snapshots/${VALID_SNAPSHOT_ID}`,
+    `${WALLET}/unknownCollection/doc`,
+    `${SNAPSHOT}/chunks/0/parts/1`,
+  ];
+  const owner = ownerDb();
+  const anon = anonDb();
+  await asAdmin(async (admin) => {
+    for (const path of paths) {
+      const entry = { path, data: () => ({ name: 'Synthetic' }) };
+      for (const op of ALL_OPS) {
+        await checkAccess(admin, owner, op, entry, false, 'owner');
+        await checkAccess(admin, anon, op, entry, false, 'signed out');
+      }
+    }
+  });
+});
+
+test('collection group queries cannot reach across users', async () => {
+  const names = new Set();
+  for (const entry of ACCESS) {
+    await asAdmin((admin) => admin.doc(entry.path).set(entry.data()));
+    names.add(entry.path.split('/').at(-2));
+  }
+  for (const name of names) {
+    for (const db of [ownerDb(), otherDb(), anonDb()]) {
+      await assertFails(db.collectionGroup(name).get());
+      await assertFails(db.collectionGroup(name).limit(1).get());
+    }
+  }
+});
+
+test('reading a missing document does not reveal to strangers whether it exists', async () => {
+  for (const { path } of ACCESS) {
+    await assertFails(otherDb().doc(path).get());
+    await assertFails(anonDb().doc(path).get());
+  }
+});
+
+test("a batch that touches another user's wallet fails as a whole", async () => {
+  const other = otherDb();
+  const batch = other.batch();
+  batch.set(other.doc(`users/${OTHER_UID}/transactions/mine`), { amountMinor: 1 });
+  batch.set(other.doc(`users/${OWNER_UID}/transactions/theirs`), { amountMinor: 1 });
+  await assertFails(batch.commit());
+  assert.equal(
+    await asAdmin(async (admin) => (await admin.doc(`users/${OTHER_UID}/transactions/mine`).get()).exists),
+    false,
+  );
 });

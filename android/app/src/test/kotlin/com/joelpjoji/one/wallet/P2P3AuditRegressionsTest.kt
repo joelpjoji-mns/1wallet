@@ -88,6 +88,59 @@ class P2P3AuditRegressionsTest {
     }
 
     @Test
+    fun blockPatternEscapesMatchDartSemantics() {
+        val match = { text: String, pattern: String ->
+            CaptureNotificationHelper.findMatchingBlockPattern(text, listOf(pattern)) != null
+        }
+        // Dart reads \Q as the letter Q; Java would start a quoted block.
+        assertTrue(match("QaXbE", """\Qa.b\E"""))
+        assertTrue(!match("a.b", """\Qa.b\E"""))
+        assertTrue(match("ref 123", """ref\s\d+"""))
+    }
+
+    @Test
+    fun captureQueueKeepsUnreadCapturesAtTheSoftCap() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        CaptureQueue.closeForTesting()
+        context.deleteDatabase("capture_queue.db")
+        CaptureQueue.configure(context, "owner-a", """{"smsCaptureEnabled":true}""")
+
+        val dbPath = context.getDatabasePath("capture_queue.db")
+        val now = System.currentTimeMillis()
+        SQLiteDatabase.openDatabase(dbPath.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.beginTransaction()
+            try {
+                for (i in 0 until CaptureQueue.MAX_ENTRIES) {
+                    db.insertOrThrow(
+                        "entries",
+                        null,
+                        ContentValues().apply {
+                            put("id", "unread-$i")
+                            put("source", "sms")
+                            put("owner", "owner-a")
+                            put("payload", "{}")
+                            put("state", "pending")
+                            put("created", now - CaptureQueue.MAX_ENTRIES + i)
+                        },
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+        assertNotNull(CaptureQueue.appendReturningId(context, "sms", JSONObject("""{"body":"x"}"""), "owner-a"))
+
+        SQLiteDatabase.openDatabase(dbPath.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT COUNT(*) FROM entries WHERE state='pending'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(CaptureQueue.MAX_ENTRIES + 1, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun mainActivityAndEveryLauncherAliasDisableDeepLinkingAndUseNormalTheme() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val packageManager = context.packageManager

@@ -248,7 +248,8 @@ class TransactionCommandStrip extends StatelessWidget {
                     ];
                     return Wrap(
                       spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
+                      // Each pill's 48dp hit area already spaces the rows.
+                      runSpacing: 0,
                       children: [
                         for (final filter in filters)
                           SizedBox(width: width, child: filter),
@@ -292,12 +293,12 @@ class CompactSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 42,
+      height: 48,
       child: PremiumSearchInput(
         hintText: 'Search records',
         value: value,
         onChanged: onChanged,
-        height: 42,
+        height: 48,
       ),
     );
   }
@@ -371,63 +372,70 @@ class FilterPill extends StatelessWidget {
         ? scheme.primary.withValues(alpha: isDark ? 0.35 : 0.25)
         : scheme.outlineVariant.withValues(alpha: 0.4);
 
-    final content = DecoratedBox(
-      decoration: BoxDecoration(
-        color: bg,
+    // Short compact pills keep their painted height inside a 48dp hit area.
+    final hitInset = compact && compactHeight < 48
+        ? (48 - compactHeight) / 2
+        : 0.0;
+    final content = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: borderColor, width: 0.5),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          onTap: onTap,
-          child: Container(
-            constraints: compact
-                ? BoxConstraints(minHeight: compactHeight)
-                : null,
-            alignment: compact ? Alignment.center : null,
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
-              vertical: compact && compactHeight < 48
-                  ? AppSpacing.xxs
-                  : AppSpacing.xs,
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: hitInset),
+          child: Ink(
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              border: Border.all(color: borderColor, width: 0.5),
             ),
-            child: compact
-                ? MediaQuery.textScalerOf(context).scale(12) > 18
-                      ? Icon(icon, size: 24, color: fg, semanticLabel: label)
-                      : Text(
-                          displayLabel ?? label,
-                          semanticsLabel: label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: fg,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 15, color: scheme.primary),
-                      const SizedBox(width: AppSpacing.xxs),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: fg,
-                                fontWeight: FontWeight.w700,
-                              ),
+            child: Container(
+              constraints: compact
+                  ? BoxConstraints(minHeight: compactHeight - 1)
+                  : null,
+              alignment: compact ? Alignment.center : null,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
+                vertical: compact && compactHeight < 48
+                    ? AppSpacing.xxs
+                    : AppSpacing.xs,
+              ),
+              child: compact
+                  ? MediaQuery.textScalerOf(context).scale(12) > 18
+                        ? Icon(icon, size: 24, color: fg, semanticLabel: label)
+                        : Text(
+                            displayLabel ?? label,
+                            semanticsLabel: label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: fg,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 15, color: scheme.primary),
+                        const SizedBox(width: AppSpacing.xxs),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: fg,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.xxxs),
-                      Icon(Icons.expand_more_rounded, size: 17, color: fg),
-                    ],
-                  ),
+                        const SizedBox(width: AppSpacing.xxxs),
+                        Icon(Icons.expand_more_rounded, size: 17, color: fg),
+                      ],
+                    ),
+            ),
           ),
         ),
       ),

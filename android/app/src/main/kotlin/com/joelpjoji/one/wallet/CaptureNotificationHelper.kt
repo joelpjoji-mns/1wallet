@@ -243,6 +243,16 @@ object CaptureNotificationHelper {
     fun findMatchingIgnoreWord(lowerText: String, ignoreWords: List<String>): String? =
         findMatchingWord(IGNORE_WORD_EXCEPTION.replace(lowerText, " "), ignoreWords)
 
+    /** Escapes that only Java understands; Dart reads them as the plain letter. */
+    private val JAVA_ONLY_ESCAPES = "QEAzZGhHRXaepP"
+    private val ESCAPE = Regex("""\\(.)""")
+
+    private fun dartCompatiblePattern(pattern: String): String =
+        ESCAPE.replace(pattern) {
+            val next = it.groupValues[1]
+            if (next in JAVA_ONLY_ESCAPES) next else it.value
+        }
+
     /**
      * Mirrors Dart's `smsBlockPatterns` check in `ledger_providers.dart`
      * (case-insensitive regex, skipping invalid regex patterns).
@@ -252,7 +262,7 @@ object CaptureNotificationHelper {
             val pattern = raw.trim()
             if (pattern.isEmpty()) continue
             try {
-                if (Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(rawText)) {
+                if (Regex(dartCompatiblePattern(pattern), RegexOption.IGNORE_CASE).containsMatchIn(rawText)) {
                     return raw
                 }
             } catch (error: Exception) {

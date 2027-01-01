@@ -32,6 +32,7 @@ import {
 import { PendingSaveGuard } from '../lib/pendingSaveGuard';
 import { applyAccountPatch } from '../lib/accountPatch';
 import { resolveOverwriteBaseline } from '../lib/conflictBaseline';
+import { mergeSnapshots } from '../lib/mergeSnapshots';
 import {
   emptyLedgerSnapshot,
   type Account,
@@ -62,6 +63,8 @@ interface WalletDataContextValue {
    * reloaded cloud baseline via an atomic transaction.
    */
   keepLocalAndOverwriteCloud: () => Promise<void>;
+  /** Combines this tab's edit with the newer cloud wallet and uploads it. */
+  mergeAndUpload: () => Promise<void>;
   /**
    * Discards the currently-held unsynced local edit (which exists only in
    * this tab's memory) and loads the verified current cloud snapshot.
@@ -115,6 +118,8 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
 
   const lastKnownMetaRef = useRef<CloudMeta>(EMPTY_CLOUD_META);
   const snapshotRef = useRef(snapshot);
+  // The wallet as last seen in sync with the cloud, for three-way merging.
+  const baseSnapshotRef = useRef(snapshot);
   const phaseRef = useRef<SyncPhase>(phase);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -176,6 +181,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
           return;
         }
         commitSnapshot(incoming);
+        baseSnapshotRef.current = incoming;
         lastKnownMetaRef.current = downloaded.meta;
         conflictGenerationRef.current += 1;
         setConflictCloud(null);
@@ -332,6 +338,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         const meta = await claimAndWriteSnapshot(uid, next, profile, expectedMeta);
         if (activeUidRef.current === uid) {
           lastKnownMetaRef.current = meta;
+          baseSnapshotRef.current = next;
           conflictGenerationRef.current += 1;
           setConflictCloud(null);
           setHasUnsyncedChanges(saveGuardRef.current.hasPending());
@@ -598,7 +605,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     }
   }, [user, persist, startLoad]);
 
-  const keepLocalAndOverwriteCloud = useCallback(async () => {
+  const resolveByUpload = useCallback(async (mode: 'overwrite' | 'merge') => {
     if (!user || activeUidRef.current !== user.uid) return;
     if (savingSelfRef.current) return;
     if (deletionPendingRef.current) {
@@ -613,13 +620,19 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       // Do NOT overwrite lastKnownMetaRef before persist() actually succeeds.
-      const latestMeta = await resolveOverwriteBaseline(conflictCloud?.meta, () => downloadSnapshot(uid));
+      const cloudCopy = mode === 'merge' ? (conflictCloud ?? (await downloadSnapshot(uid))) : null;
+      const latestMeta =
+        cloudCopy?.meta ?? (await resolveOverwriteBaseline(conflictCloud?.meta, () => downloadSnapshot(uid)));
       if (activeUidRef.current !== uid) {
         savingSelfRef.current = false;
         return;
       }
       const pending = saveGuardRef.current.take();
-      const targetSnapshot = pending?.payload.snapshot ?? snapshotRef.current;
+      let targetSnapshot = pending?.payload.snapshot ?? snapshotRef.current;
+      if (cloudCopy) {
+        targetSnapshot = mergeSnapshots(baseSnapshotRef.current, cloudCopy.snapshot, targetSnapshot);
+        commitSnapshot(targetSnapshot);
+      }
       const targetProfile = pending?.payload.profile ?? {
         email: user.email,
         displayName: user.displayName,
@@ -635,7 +648,10 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       phaseRef.current = 'conflict';
       setPhase('conflict');
     }
-  }, [user, conflictCloud, persist]);
+  }, [user, conflictCloud, persist, commitSnapshot]);
+
+  const keepLocalAndOverwriteCloud = useCallback(() => resolveByUpload('overwrite'), [resolveByUpload]);
+  const mergeAndUpload = useCallback(() => resolveByUpload('merge'), [resolveByUpload]);
 
   const discardConflictAndReload = useCallback(async () => {
     if (!user) return;
@@ -668,6 +684,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       conflictCloud,
       refresh,
       keepLocalAndOverwriteCloud,
+      mergeAndUpload,
       discardConflictAndReload,
       addAccount,
       updateAccount,
@@ -689,6 +706,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       conflictCloud,
       refresh,
       keepLocalAndOverwriteCloud,
+      mergeAndUpload,
       discardConflictAndReload,
       addAccount,
       updateAccount,

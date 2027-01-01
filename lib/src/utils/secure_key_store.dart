@@ -42,11 +42,11 @@ abstract final class SecureKeyStore {
     String? userId,
     String purpose = 'details',
     String context = '',
-  }) => _cryptoOperation(() async {
+  }) async {
     final alias = _alias(userId, purpose);
-    final key = await _getKey(alias, create: true);
+    final key = await _queuedKey(alias, create: true);
     return compute(_sealAuthenticated, (plaintext, key.bytes, alias, context));
-  });
+  }
 
   /// Decrypts a [stored] value produced by either [encrypt] (new format) or the
   /// old hardcoded-key approach (legacy format).
@@ -58,7 +58,7 @@ abstract final class SecureKeyStore {
     String? purpose,
     String? context,
     bool allowLegacyMigration = false,
-  }) => _cryptoOperation(() async {
+  }) async {
     if (stored.startsWith('v2:')) {
       final (alias, storedContext, nonce, data) = await compute(
         _parseAuthenticated,
@@ -72,7 +72,7 @@ abstract final class SecureKeyStore {
           'Encrypted data belongs to another owner or purpose.',
         );
       }
-      final key = await _getKey(alias, create: false);
+      final key = await _queuedKey(alias, create: false);
       return compute(_openAuthenticated, (
         key.bytes,
         nonce,
@@ -103,7 +103,14 @@ abstract final class SecureKeyStore {
         'Unable to decrypt legacy secure value: ${e.runtimeType}',
       );
     }
-  });
+  }
+
+  /// Reads the details key of [userId] into memory so that a following
+  /// [decrypt] does not wait for the OS keystore. Never creates a key.
+  static Future<void> preloadKey({required String userId}) => _queuedKey(
+    _alias(userId, 'details'),
+    create: false,
+  ).then<void>((_) {}, onError: (Object _) {});
 
   /// Returns true for either older format that needs authenticated re-encryption.
   /// Use this to decide whether to migrate after decryption.
@@ -140,6 +147,12 @@ abstract final class SecureKeyStore {
   // ---------------------------------------------------------------------------
   // Internal helpers
   // ---------------------------------------------------------------------------
+
+  /// Key lookups wait for a running [clear], so nothing is encrypted with a key
+  /// that is being deleted. Only the lookup is queued: the cipher work of a
+  /// large backup must not delay a card number.
+  static Future<enc.Key> _queuedKey(String alias, {required bool create}) =>
+      _cryptoOperation(() => _getKey(alias, create: create));
 
   static Future<enc.Key> _getKey(String alias, {required bool create}) {
     // Concurrent callers (e.g. saving several secure fields from different
@@ -219,7 +232,7 @@ abstract final class SecureKeyStore {
     }
     final ivBytes = base64Decode(stored.substring(0, separatorIdx));
     final cipherBase64 = stored.substring(separatorIdx + 1);
-    final key = await _getKey(_keyAlias, create: false);
+    final key = await _queuedKey(_keyAlias, create: false);
     return compute(_openSic, (key.bytes, ivBytes, cipherBase64));
   }
 

@@ -223,6 +223,13 @@ class _ObsoleteSync implements Exception {
   const _ObsoleteSync();
 }
 
+/// Wait before automatic merge [attempt] (0-based): immediate, then doubling
+/// from five seconds to about five minutes.
+@visibleForTesting
+Duration autoMergeDelay(int attempt) => attempt == 0
+    ? Duration.zero
+    : Duration(seconds: 5 * (1 << (attempt - 1).clamp(0, 6)));
+
 class CloudSyncController extends StateNotifier<CloudSyncState> {
   CloudSyncController(this._ref) : super(const CloudSyncState()) {
     _init();
@@ -641,6 +648,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
 
     if (!isPending) {
+      await CloudSyncMetadata.adoptBaseIfMissing(
+        metadata: state.metadata,
+        ledger: _ref.read(ledgerProvider),
+      );
+      if (!_isCurrent(user.id, epoch)) return;
       if (fromResume || fromScreen) {
         unawaited(fullSync(reason: fromResume ? 'resume' : 'screen'));
       }
@@ -1516,6 +1528,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           _ensureCurrent(userId, epoch);
         }
 
+        if (!isReadOnlyClient && !shouldPull && !hasUnsyncedChanges) {
+          await CloudSyncMetadata.adoptBaseIfMissing(
+            metadata: metadata,
+            ledger: localLedger,
+          );
+          _ensureCurrent(userId, epoch);
+        }
+
         if (!isReadOnlyClient && !shouldPull && hasUnsyncedChanges) {
           state = state.copyWith(
             phase: CloudSyncPhase.idle,
@@ -2179,9 +2199,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   void _scheduleAutoMerge(String userId, int epoch) {
     if (isReadOnlyClient) return;
     final attempt = _autoMergeAttemptCount++;
-    final delay = attempt == 0
-        ? Duration.zero
-        : Duration(seconds: 5 * (1 << (attempt - 1).clamp(0, 6)));
+    final delay = autoMergeDelay(attempt);
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, () async {
       _retryTimer = null;

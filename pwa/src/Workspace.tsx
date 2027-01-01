@@ -136,6 +136,7 @@ function ConflictBanner() {
     snapshot,
     conflictCloud,
     keepLocalAndOverwriteCloud,
+    mergeAndUpload,
     discardConflictAndReload,
   } = useWalletData();
   if (phase !== 'conflict') return null;
@@ -170,6 +171,9 @@ function ConflictBanner() {
         )}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn-primary" onClick={() => void mergeAndUpload()}>
+          Merge both
+        </button>
         <button
           type="button"
           className="btn-secondary"

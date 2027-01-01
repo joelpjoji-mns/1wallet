@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +30,12 @@ class _FakeAuthenticator implements AppAuthenticator {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(ensureInterFontLoadedForTests);
+  setUpAll(() async {
+    await ensureInterFontLoadedForTests();
+    final icons = FontLoader('MaterialIcons')
+      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+    await icons.load();
+  });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -74,6 +80,91 @@ void main() {
     expect(tester.getBottomLeft(unlock).dy, lessThanOrEqualTo(296));
     expect(unlock.hitTestable(), findsOneWidget);
   });
+
+  for (final (width, scale, amoled) in [
+    (320.0, 2.0, true),
+    (360.0, 2.0, false),
+    (390.0, 1.0, true),
+    (390.0, 1.0, false),
+  ]) {
+    final themeName = amoled ? 'amoled' : 'light';
+    testWidgets('lock hides wallet semantics at $width/$scale/$themeName', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({
+        'one_wallet.device.app_lock.enabled.v1': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final auth = _FakeAuthenticator()..answers.addAll([false, true]);
+      const privateLabel = 'Synthetic balance: 37 dollars';
+      var balanceTaps = 0;
+      final gate = GlobalKey();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLockProvider.overrideWith(
+              (ref) => AppLockController(prefs, auth),
+            ),
+          ],
+          child: MaterialApp(
+            theme: (amoled ? AppTheme.amoled() : AppTheme.light()).copyWith(
+              platform: TargetPlatform.android,
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: RepaintBoundary(
+              key: gate,
+              child: AppLockGate(
+                child: Scaffold(
+                  body: Center(
+                    child: TextButton(
+                      onPressed: () => balanceTaps++,
+                      child: const Text(privateLabel),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final unlock = find.widgetWithText(FilledButton, 'Unlock');
+      expect(unlock.hitTestable(), findsOneWidget);
+      expect(find.bySemanticsLabel('Unlock'), findsOneWidget);
+      expect(find.bySemanticsLabel(privateLabel), findsNothing);
+      if (width == 320 || (width == 390 && !amoled)) {
+        await expectLater(
+          find.byKey(gate),
+          matchesGoldenFile(
+            'goldens/locked_wallet_${width.toInt()}_$themeName.png',
+          ),
+        );
+      }
+
+      await tester.tap(unlock);
+      await tester.pumpAndSettle();
+      expect(auth.calls, 2);
+      expect(find.bySemanticsLabel(privateLabel), findsOneWidget);
+      await tester.tap(find.text(privateLabel));
+      expect(balanceTaps, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(find.bySemanticsLabel(privateLabel), findsNothing);
+      expect(find.text(privateLabel).hitTestable(), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(privateLabel), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test(
     'account visibility preferences default and sync through wallet codec',

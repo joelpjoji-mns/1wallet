@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:one_wallet_flutter/src/auth/app_mode.dart';
 import 'package:one_wallet_flutter/src/data/backup_codec.dart';
+import 'package:one_wallet_flutter/src/data/ledger_archive.dart';
+import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/utils/secure_key_store.dart';
@@ -98,6 +102,87 @@ void main() {
     );
     expect(_amounts(ledger.state), before);
     expect(ledger.state.userId, localOwnerId);
+  });
+
+  test('missing passphrase, truncated data, and ciphertext tampering preserve wallet and disk', () async {
+    final seed = await _walletWithSecret(localOwnerId);
+    final repository = MemoryLedgerRepository(seed);
+    final ledger = LedgerController(
+      repository,
+      initialState: seed,
+      initialUser: LedgerUserIdentity.localOwner,
+    );
+    addTearDown(ledger.dispose);
+    await ledger.flushPendingWrites();
+    final backup = await ledger.exportPortableBackup('fixture-passphrase');
+    final before = encodeLedgerState(ledger.state);
+    final envelope = jsonDecode(backup) as Map<String, dynamic>;
+    final data = envelope['data'] as String;
+    final tampered = jsonEncode({
+      ...envelope,
+      'data': '${data[0] == 'A' ? 'B' : 'A'}${data.substring(1)}',
+    });
+    final unsupportedVersion = jsonEncode({...envelope, 'version': 2});
+    final unsupportedKdf = jsonEncode({...envelope, 'kdf': 'unsupported'});
+    final invalidSalt = jsonEncode({...envelope, 'salt': 'AA=='});
+    final invalidNonce = jsonEncode({...envelope, 'nonce': 'AA=='});
+
+    for (final (label, candidate, passphrase) in [
+      ('missing passphrase', backup, null),
+      ('wrong passphrase', backup, 'not-the-passphrase'),
+      (
+        'truncated envelope',
+        backup.substring(0, backup.length - 12),
+        'fixture-passphrase',
+      ),
+      ('modified ciphertext', tampered, 'fixture-passphrase'),
+      ('unsupported format version', unsupportedVersion, 'fixture-passphrase'),
+      ('unsupported key derivation', unsupportedKdf, 'fixture-passphrase'),
+      ('short salt', invalidSalt, 'fixture-passphrase'),
+      ('short nonce', invalidNonce, 'fixture-passphrase'),
+    ]) {
+      await expectLater(
+        ledger.importArchive(candidate, passphrase: passphrase, force: true),
+        throwsA(isA<FormatException>()),
+        reason: label,
+      );
+      expect(encodeLedgerState(ledger.state), before, reason: label);
+      expect(
+        encodeLedgerState(repository.saved!),
+        before,
+        reason: '$label must not replace the durable wallet',
+      );
+    }
+    expect(await _readCard(ledger.state, localOwnerId), _cardNumber);
+  });
+
+  test('legacy archive decoding requires explicit confirmation', () async {
+    final wallet = await _walletWithSecret(localOwnerId);
+    final archive = encodeLedgerArchive(wallet);
+
+    await expectLater(
+      decodeBackup(archive, targetUserId: localOwnerId),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          'Legacy backup requires explicit confirmation.',
+        ),
+      ),
+    );
+
+    final restored = await decodeBackup(
+      archive,
+      targetUserId: localOwnerId,
+      allowLegacy: true,
+    );
+    expect(encodeLedgerState(restored), encodeLedgerState(wallet));
+    expect(await _readCard(restored, localOwnerId), _cardNumber);
+  });
+
+  test('portable backup export rejects an empty passphrase', () async {
+    final wallet = await _walletWithSecret(localOwnerId);
+    await expectLater(encodePortableBackup(wallet, ''), throwsArgumentError);
   });
 
   test(

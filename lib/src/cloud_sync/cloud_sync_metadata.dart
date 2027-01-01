@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/ledger_merge.dart';
+import '../data/ledger_models.dart';
+
 const _cloudSyncStorageKey = 'one_wallet_flutter.cloud_sync.v1';
 const _metadataUnset = Object();
 
@@ -223,6 +226,23 @@ class CloudSyncMetadata {
       debugPrint('Ignoring unreadable cloud sync baseline: $error');
       return null;
     }
+  }
+
+  /// A device that has synced before and has nothing unsynced holds exactly
+  /// what it last synced. Record that before the next edit, so a later merge
+  /// can tell deletions from additions even if the baseline was never stored.
+  static Future<void> adoptBaseIfMissing({
+    required CloudSyncMetadata? metadata,
+    required LedgerState ledger,
+  }) async {
+    final userId = ledger.userId;
+    if (metadata?.userId != userId || metadata?.lastCloudRevision == null) {
+      return;
+    }
+    if (await loadBase(userId) != null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('has_unsynced_changes') ?? false) return;
+    await saveBase(userId, ledgerFingerprint(ledger));
   }
 
   static Future<void> clear() async {

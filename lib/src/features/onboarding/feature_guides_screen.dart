@@ -56,7 +56,7 @@ class _FeatureGuidesScreenState extends State<FeatureGuidesScreen> {
             hintText: 'Search guides (bills, loans, SMS, backup...)',
             value: _query,
             onChanged: (value) => setState(() => _query = value),
-            height: 46,
+            height: 48,
           ),
           const SizedBox(height: AppSpacing.md),
           if (filtered.isEmpty)
@@ -199,11 +199,13 @@ class _HeroMetaChip extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: scheme.primary),
           const SizedBox(width: AppSpacing.xxs),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],

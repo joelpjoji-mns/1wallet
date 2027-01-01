@@ -1,0 +1,68 @@
+{
+  "snapshot": {
+    "userId": "fixture-owner",
+    "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+    "accounts": [
+      {
+        "id": "yen",
+        "name": "Synthetic yen",
+        "type": "bank",
+        "currency": "JPY",
+        "openingBalance": { "amountMinor": 10000, "currency": "JPY" },
+        "encryptedDetails": { "label": "synthetic-ciphertext-not-for-clients" }
+      },
+      {
+        "id": "dinar",
+        "name": "Synthetic dinar",
+        "type": "bank",
+        "currency": "KWD",
+        "openingBalance": { "amountMinor": -125, "currency": "KWD" }
+      },
+      {
+        "id": "dollar",
+        "name": "Synthetic dollar",
+        "type": "bank",
+        "currency": "USD",
+        "openingBalance": { "amountMinor": 9007199254740991, "currency": "USD" }
+      }
+    ],
+    "categories": [
+      { "id": "fixture-category", "name": "Synthetic expense", "kind": "expense" }
+    ],
+    "transactions": [
+      {
+        "id": "foreign-transfer",
+        "type": "transfer",
+        "status": "cleared",
+        "source": "manual",
+        "accountId": "yen",
+        "counterAccountId": "dinar",
+        "amount": { "amountMinor": 500, "currency": "JPY" },
+        "counterAmount": { "amountMinor": 1750, "currency": "KWD" },
+        "baseAmount": { "amountMinor": 337, "currency": "USD" },
+        "occurredAt": "2024-02-29T23:59:59.125",
+        "tags": ["fixture"],
+        "notes": "Preserve the local booking date",
+        "futureClientData": { "kept": [0, "future"] }
+      },
+      {
+        "id": "expense",
+        "type": "expense",
+        "status": "cleared",
+        "source": "manual",
+        "accountId": "dollar",
+        "categoryId": "fixture-category",
+        "amount": { "amountMinor": 37, "currency": "USD" },
+        "baseAmount": { "amountMinor": 37, "currency": "USD" },
+        "occurredAt": "2024-03-01T00:00:00.005Z",
+        "notes": "Edit this note"
+      }
+    ],
+    "futureRootData": { "kept": true }
+  },
+  "balances": {
+    "yen": { "amountMinor": 9500, "currency": "JPY" },
+    "dinar": { "amountMinor": 1625, "currency": "KWD" },
+    "dollar": { "amountMinor": 9007199254740954, "currency": "USD" }
+  }
+}

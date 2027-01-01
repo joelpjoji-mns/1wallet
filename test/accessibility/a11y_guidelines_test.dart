@@ -144,6 +144,11 @@ void main() {
         await _goTo(tester, router, route);
         _expectNoErrors(tester, route: route);
       }
+      for (final route in ['/', '#tab1', '/accounts', '/guides']) {
+        tester.view.physicalSize = const Size(320, 700);
+        await _goTo(tester, router, route);
+        _expectNoErrors(tester, route: '$route at 320');
+      }
     });
 
     testWidgets('/settings lays out at 360px and 2.0x text without overflow', (
@@ -207,16 +212,9 @@ const _knownViolations = <String>{
   '/ | This week',
   '/ | USD',
   '/ | Manage',
-  // Records filter chips and search field (transactions_components.dart
-  // ~228/296, transactions_screen.dart ~1414) are under 48dp tall.
+  // liquid_glass_widgets exposes only the text line as the field's semantics
+  // node. Taps on the rest of the 48dp box still focus it (PremiumSearchInput).
   '#tab1 | Search records',
-  '#tab1 | All types',
-  '#tab1 | All time',
-  '#tab1 | All accounts',
-  '#tab1 | All categories',
-  '#tab1 | All statuses',
-  // Search fields (accounts_screen.dart ~95, feature_guides_screen.dart ~56)
-  // render a ~40dp GlassSearchBar.
   '/accounts | Search accounts...',
   '/guides | Search guides (bills, loans, SMS, backup...)',
 };

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Web app: "Merge both" for sync conflicts, and account deletion from Settings.
+
+### Fixed
+- Dates without a time zone are no longer shifted by the web app or MCP server.
+- Sync keeps the correct merge base on upgraded installs.
+- Captured messages awaiting review are not evicted by message bursts, and a failed Dismiss keeps its notification.
+- History filters are easier to tap, and search fields focus when tapped anywhere inside them.
+- Accounts no longer shows "ending in" twice next to the last four digits.
+- Card details no longer wait for a running backup, so they open right after you unlock them.
+- Unlocking the card on an account page also unlocks its Secure details, until you hide the card, leave the account or leave the app.
+- Hiding the card also hides its custom secure fields.
+
 ## [1.0.94] - 2027-01-01
 
 ### Changed

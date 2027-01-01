@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   MAX_ACTIVE_TOKENS_PER_USER,
   McpHttpError,
@@ -21,6 +22,7 @@ import {
   decodeChunkedSnapshot,
   decodeSnapshot,
   encodeChunkedSnapshot,
+  encodeSnapshot,
   existingLoanEmi,
   formatMoney,
   hasWriteConflict,
@@ -33,6 +35,11 @@ import {
   handleJsonRpcMessage,
   handleRestApiRequest,
 } from "../lib/mcp-server.js";
+import "./ledger-math-contract.suite.mjs";
+import "./mcp-authorization.suite.mjs";
+import "./mcp-pagination.suite.mjs";
+import "./mcp-privacy.suite.mjs";
+import "./mcp-write-isolation.suite.mjs";
 
 function sampleSnapshot() {
   return decodeSnapshot({
@@ -192,6 +199,50 @@ function createMemoryGateway(initial) {
     },
   };
 }
+
+test("MCP account rename preserves existing transaction dates, balances and private fields", async () => {
+  const { snapshot: input, balances } = JSON.parse(readFileSync(
+    new URL("../../../test/fixtures/wallet_codec_contract.json", import.meta.url),
+    "utf8",
+  ));
+  const original = decodeSnapshot(input);
+  const gateway = createMemoryGateway(original);
+  const auth = {
+    token: { id: "fixture-token", uid: input.userId, scope: "write", expiresAtMs: null },
+  };
+  const response = await handleRestApiRequest(
+    { method: "PATCH", path: "/v1/accounts/yen", body: { name: "Renamed yen" } },
+    gateway,
+    auth,
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+
+  const stored = decodeChunkedSnapshot(encodeChunkedSnapshot(gateway.getCurrentSnapshot()));
+  const encoded = encodeSnapshot(stored);
+  const yen = stored.accounts.find((account) => account.id === "yen");
+  assert.equal(yen.name, "Renamed yen");
+  assert.deepEqual(yen.encryptedDetails, input.accounts[0].encryptedDetails);
+  assert.deepEqual(encoded.futureRootData, input.futureRootData);
+  assert.deepEqual(encoded.transactions, encodeSnapshot(original).transactions);
+  for (const expected of input.transactions) {
+    const actual = encoded.transactions.find((tx) => tx.id === expected.id);
+    assert.equal(actual.occurredAt, expected.occurredAt, expected.id);
+    assert.deepEqual(actual.futureClientData, expected.futureClientData, expected.id);
+  }
+  assert.deepEqual(Object.fromEntries(accountBalanceMap(stored)), balances);
+
+  const read = await handleRestApiRequest(
+    { method: "GET", path: "/v1/accounts/yen", query: {} },
+    gateway,
+    { token: { ...auth.token, scope: "read" } },
+  );
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  for (const result of [response, read]) {
+    const payload = JSON.stringify(result.body);
+    assert.match(payload, /Renamed yen/);
+    assert.doesNotMatch(payload, /encryptedDetails|synthetic-ciphertext-not-for-clients/);
+  }
+});
 
 test("token generation, parsing, constant-time hash verification, and status lifecycle", () => {
   const gen = generateMcpToken();

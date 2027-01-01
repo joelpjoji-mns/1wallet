@@ -1,0 +1,256 @@
+{
+  "about": "Shared ledger maths contract. Expected values are worked out by hand from the rules in lib/src/ledger/ledger_selectors.dart and must hold in Flutter (test/ledger_math_contract_test.dart), the PWA (pwa/src/lib/ledgerMathContract.test.ts) and MCP (firebase/functions/test/ledger-math-contract.suite.mjs). knownIssues marks a client whose current result is wrong; its suite fails once the client is fixed so the entry can be removed.",
+  "minorUnits": {
+    "JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "PYG": 0, "UGX": 0, "RWF": 0,
+    "XAF": 0, "XOF": 0, "XPF": 0, "DJF": 0, "GNF": 0, "KMF": 0, "BIF": 0, "VUV": 0,
+    "BHD": 3, "IQD": 3, "JOD": 3, "KWD": 3, "LYD": 3, "OMR": 3, "TND": 3,
+    "USD": 2, "EUR": 2, "GBP": 2, "INR": 2, "CHF": 2, "usd": 2, "jpy": 0, "kwd": 3, "ZZZ": 2
+  },
+  "amountParsing": [
+    { "input": "0", "currency": "USD", "minor": 0 },
+    { "input": "0.01", "currency": "USD", "minor": 1 },
+    { "input": "19.99", "currency": "USD", "minor": 1999 },
+    { "input": "1.005", "currency": "USD", "minor": 101 },
+    { "input": "-1.005", "currency": "USD", "minor": -101 },
+    { "input": "1.004", "currency": "USD", "minor": 100 },
+    { "input": ".5", "currency": "USD", "minor": 50 },
+    { "input": "7.", "currency": "USD", "minor": 700 },
+    { "input": "0.994999999999999999", "currency": "USD", "minor": 99 },
+    { "input": "9.995", "currency": "USD", "minor": 1000 },
+    { "input": "1,234.56", "currency": "USD", "minor": 123456 },
+    { "input": "1.234,56", "currency": "EUR", "minor": 123456 },
+    { "input": "12,34,567.89", "currency": "INR", "minor": 123456789 },
+    { "input": "12,5", "currency": "EUR", "minor": 1250 },
+    { "input": "1,234", "currency": "USD", "minor": 123400 },
+    { "input": "1,234", "currency": "KWD", "minor": 1234 },
+    { "input": "1.2345", "currency": "KWD", "minor": 1235 },
+    { "input": "1500", "currency": "JPY", "minor": 1500 },
+    { "input": "1,500", "currency": "JPY", "minor": 1500 },
+    { "input": "1.5", "currency": "JPY", "minor": 2 },
+    { "input": "90071992547409.91", "currency": "USD", "minor": 9007199254740991 },
+    { "input": "-90071992547409.91", "currency": "USD", "minor": -9007199254740991 },
+    { "input": "90071992547409.92", "currency": "USD", "minor": null },
+    { "input": "9007199254740991", "currency": "JPY", "minor": 9007199254740991 },
+    { "input": "9007199254740992", "currency": "JPY", "minor": null },
+    { "input": "99999999999999999999999999", "currency": "USD", "minor": null },
+    { "input": "abc", "currency": "USD", "minor": null },
+    { "input": "1e5", "currency": "USD", "minor": null },
+    { "input": "1.2.3", "currency": "USD", "minor": null },
+    { "input": "--5", "currency": "USD", "minor": null },
+    { "input": "5-", "currency": "USD", "minor": null },
+    { "input": "NaN", "currency": "USD", "minor": null },
+    { "input": "Infinity", "currency": "USD", "minor": null },
+    { "input": "$5", "currency": "USD", "minor": null }
+  ],
+  "wallets": [
+    {
+      "name": "every transaction type moves money in the documented direction",
+      "why": "Income-like types credit, expense-like types debit, transfers, card payments and loan repayments move the same amount to the counter account, and adjustments keep their sign.",
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "accounts": [
+          { "id": "bank", "name": "Bank", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 100000, "currency": "USD" } },
+          { "id": "savings", "name": "Savings", "type": "savings", "currency": "USD", "openingBalance": { "amountMinor": 0, "currency": "USD" } },
+          { "id": "card", "name": "Card", "type": "credit_card", "currency": "USD", "openingBalance": { "amountMinor": 0, "currency": "USD" } },
+          { "id": "loan", "name": "Loan", "type": "loan", "currency": "USD", "openingBalance": { "amountMinor": -50000, "currency": "USD" } }
+        ],
+        "transactions": [
+          { "id": "t01", "type": "income", "accountId": "bank", "amount": { "amountMinor": 5000, "currency": "USD" } },
+          { "id": "t02", "type": "refund", "accountId": "bank", "amount": { "amountMinor": 300, "currency": "USD" } },
+          { "id": "t03", "type": "interest_in", "accountId": "bank", "amount": { "amountMinor": 20, "currency": "USD" } },
+          { "id": "t04", "type": "cashback", "accountId": "bank", "amount": { "amountMinor": 10, "currency": "USD" } },
+          { "id": "t05", "type": "borrowed", "accountId": "bank", "amount": { "amountMinor": 1000, "currency": "USD" } },
+          { "id": "t06", "type": "investment_sell", "accountId": "bank", "amount": { "amountMinor": 700, "currency": "USD" } },
+          { "id": "t07", "type": "expense", "accountId": "bank", "amount": { "amountMinor": 1234, "currency": "USD" } },
+          { "id": "t08", "type": "fee", "accountId": "bank", "amount": { "amountMinor": 99, "currency": "USD" } },
+          { "id": "t09", "type": "interest_out", "accountId": "bank", "amount": { "amountMinor": 45, "currency": "USD" } },
+          { "id": "t10", "type": "lent", "accountId": "bank", "amount": { "amountMinor": 200, "currency": "USD" } },
+          { "id": "t11", "type": "investment_buy", "accountId": "bank", "amount": { "amountMinor": 500, "currency": "USD" } },
+          { "id": "t12", "type": "loan_repayment", "accountId": "bank", "counterAccountId": "loan", "amount": { "amountMinor": 2500, "currency": "USD" } },
+          { "id": "t13", "type": "transfer", "accountId": "bank", "counterAccountId": "savings", "amount": { "amountMinor": 10000, "currency": "USD" } },
+          { "id": "t14", "type": "expense", "accountId": "card", "amount": { "amountMinor": 4000, "currency": "USD" } },
+          { "id": "t15", "type": "card_payment", "accountId": "bank", "counterAccountId": "card", "amount": { "amountMinor": 1500, "currency": "USD" } },
+          { "id": "t16", "type": "adjustment", "accountId": "bank", "amount": { "amountMinor": -77, "currency": "USD" } },
+          { "id": "t17", "type": "adjustment", "accountId": "savings", "amount": { "amountMinor": 5, "currency": "USD" } },
+          { "id": "t18", "type": "expense", "accountId": "bank", "amount": { "amountMinor": -300, "currency": "USD" } }
+        ]
+      },
+      "balances": {
+        "bank": { "amountMinor": 90575, "currency": "USD" },
+        "savings": { "amountMinor": 10005, "currency": "USD" },
+        "card": { "amountMinor": -2500, "currency": "USD" },
+        "loan": { "amountMinor": -47500, "currency": "USD" }
+      },
+      "netWorth": { "total": 50580, "assets": 100580, "liabilities": -50000, "currency": "USD" }
+    },
+    {
+      "name": "inactive, orphaned and excluded records never move the visible totals",
+      "why": "Scheduled, paused, void and finished rows are not posted. A missing account cannot absorb money or break the other leg. Archived, deleted and opted-out accounts stay out of net worth.",
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "accounts": [
+          { "id": "bank", "name": "Bank", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 1000, "currency": "USD" } },
+          { "id": "archived", "name": "Old", "type": "bank", "currency": "USD", "isArchived": true, "openingBalance": { "amountMinor": 7000, "currency": "USD" } },
+          { "id": "deleted", "name": "Gone", "type": "bank", "currency": "USD", "isDeleted": true, "openingBalance": { "amountMinor": 8000, "currency": "USD" } },
+          { "id": "hidden", "name": "Opted out", "type": "bank", "currency": "USD", "includeInNetWorth": false, "openingBalance": { "amountMinor": 9000, "currency": "USD" } }
+        ],
+        "transactions": [
+          { "id": "s1", "type": "expense", "status": "scheduled", "accountId": "bank", "amount": { "amountMinor": 99999, "currency": "USD" } },
+          { "id": "s2", "type": "expense", "status": "paused", "accountId": "bank", "amount": { "amountMinor": 99999, "currency": "USD" } },
+          { "id": "s3", "type": "income", "status": "void", "accountId": "bank", "amount": { "amountMinor": 99999, "currency": "USD" } },
+          { "id": "s4", "type": "transfer", "status": "finished", "accountId": "bank", "counterAccountId": "archived", "amount": { "amountMinor": 99999, "currency": "USD" } },
+          { "id": "o1", "type": "expense", "accountId": "missing", "amount": { "amountMinor": 500, "currency": "USD" } },
+          { "id": "o2", "type": "transfer", "accountId": "bank", "counterAccountId": "missing", "amount": { "amountMinor": 250, "currency": "USD" } },
+          { "id": "o3", "type": "transfer", "accountId": "missing", "counterAccountId": "bank", "amount": { "amountMinor": 40, "currency": "USD" } },
+          { "id": "o4", "type": "expense", "accountId": "deleted", "amount": { "amountMinor": 100, "currency": "USD" } }
+        ]
+      },
+      "balances": {
+        "bank": { "amountMinor": 790, "currency": "USD" },
+        "archived": { "amountMinor": 7000, "currency": "USD" },
+        "deleted": { "amountMinor": 7900, "currency": "USD" },
+        "hidden": { "amountMinor": 9000, "currency": "USD" }
+      },
+      "netWorth": { "total": 790, "assets": 790, "liabilities": 0, "currency": "USD" }
+    },
+    {
+      "name": "stored rates convert directly, inversely and through the base currency",
+      "why": "1000 JPY / 150 = 6.67 USD; 1 USD = 150 JPY; 2 EUR x 1.25 x 150 = 375 JPY; 1 USD / 3.25 = 0.308 KWD; the newer GBP to EUR rate of 1.6 beats the older EUR to GBP 0.8, so 10 EUR = 6.25 GBP. CHF has no rate and must be skipped, never added as raw minor units. Only the base currency is used as a stepping stone, so the GBP balance has no route to USD and stays out of net worth.",
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "exchangeRates": [
+          { "base": "USD", "quote": "JPY", "rate": 150, "asOfDate": "2026-01-01T00:00:00.000Z" },
+          { "base": "USD", "quote": "JPY", "rate": 99, "asOfDate": "2025-01-01T00:00:00.000Z" },
+          { "base": "EUR", "quote": "USD", "rate": 1.25, "asOfDate": "2026-01-01T00:00:00.000Z" },
+          { "base": "KWD", "quote": "USD", "rate": 3.25, "asOfDate": "2026-01-01T00:00:00.000Z" },
+          { "base": "EUR", "quote": "GBP", "rate": 0.8, "asOfDate": "2026-01-01T00:00:00.000Z" },
+          { "base": "GBP", "quote": "EUR", "rate": 1.6, "asOfDate": "2026-01-02T00:00:00.000Z" }
+        ],
+        "accounts": [
+          { "id": "usd", "name": "Dollar", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 0, "currency": "USD" } },
+          { "id": "jpy", "name": "Yen", "type": "bank", "currency": "JPY", "openingBalance": { "amountMinor": 1000, "currency": "JPY" } },
+          { "id": "kwd", "name": "Dinar", "type": "bank", "currency": "KWD", "openingBalance": { "amountMinor": 0, "currency": "KWD" } },
+          { "id": "gbp", "name": "Pound", "type": "bank", "currency": "GBP", "openingBalance": { "amountMinor": 0, "currency": "GBP" } }
+        ],
+        "transactions": [
+          { "id": "f1", "type": "expense", "accountId": "usd", "amount": { "amountMinor": 1000, "currency": "JPY" } },
+          { "id": "f2", "type": "expense", "accountId": "jpy", "amount": { "amountMinor": 100, "currency": "USD" } },
+          { "id": "f3", "type": "expense", "accountId": "jpy", "amount": { "amountMinor": 200, "currency": "EUR" } },
+          { "id": "f4", "type": "income", "accountId": "kwd", "amount": { "amountMinor": 100, "currency": "USD" } },
+          { "id": "f5", "type": "income", "accountId": "gbp", "amount": { "amountMinor": 1000, "currency": "EUR" } },
+          { "id": "f6", "type": "expense", "accountId": "usd", "amount": { "amountMinor": 500, "currency": "CHF" } },
+          { "id": "f7", "type": "transfer", "accountId": "usd", "counterAccountId": "jpy", "amount": { "amountMinor": 1000, "currency": "USD" }, "counterAmount": { "amountMinor": 1490, "currency": "JPY" } }
+        ]
+      },
+      "balances": {
+        "usd": { "amountMinor": -1667, "currency": "USD" },
+        "jpy": { "amountMinor": 1965, "currency": "JPY" },
+        "kwd": { "amountMinor": 308, "currency": "KWD" },
+        "gbp": { "amountMinor": 625, "currency": "GBP" }
+      },
+      "netWorth": { "total": -257, "assets": 1410, "liabilities": -1667, "currency": "USD" }
+    },
+    {
+      "name": "cash pockets hold each currency separately and convert only for the total",
+      "why": "A foreign original amount leaves the pocket when that currency is held, otherwise the account-currency amount is used. 92.75 USD + 40 EUR x 1.25 + 2000 JPY / 150 = 156.08 USD.",
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "exchangeRates": [
+          { "base": "USD", "quote": "JPY", "rate": 150, "asOfDate": "2026-01-01T00:00:00.000Z" },
+          { "base": "EUR", "quote": "USD", "rate": 1.25, "asOfDate": "2026-01-01T00:00:00.000Z" }
+        ],
+        "accounts": [
+          { "id": "bank", "name": "Bank", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 10000, "currency": "USD" } },
+          {
+            "id": "cash", "name": "Cash", "type": "cash", "currency": "USD",
+            "openingBalance": { "amountMinor": 10000, "currency": "USD" },
+            "openingBalances": [
+              { "amountMinor": 10000, "currency": "USD" },
+              { "amountMinor": 5000, "currency": "EUR" }
+            ]
+          }
+        ],
+        "transactions": [
+          { "id": "c1", "type": "expense", "accountId": "cash", "amount": { "amountMinor": 1250, "currency": "USD" }, "originalAmount": { "amountMinor": 1000, "currency": "EUR" } },
+          { "id": "c2", "type": "expense", "accountId": "cash", "amount": { "amountMinor": 625, "currency": "USD" }, "originalAmount": { "amountMinor": 500, "currency": "GBP" } },
+          { "id": "c3", "type": "transfer", "accountId": "bank", "counterAccountId": "cash", "amount": { "amountMinor": 2000, "currency": "USD" }, "counterAmount": { "amountMinor": 3000, "currency": "JPY" } },
+          { "id": "c4", "type": "expense", "accountId": "cash", "amount": { "amountMinor": 667, "currency": "USD" }, "originalAmount": { "amountMinor": 1000, "currency": "JPY" } },
+          { "id": "c5", "type": "adjustment", "accountId": "cash", "amount": { "amountMinor": -100, "currency": "USD" } },
+          { "id": "c6", "type": "expense", "status": "void", "accountId": "cash", "amount": { "amountMinor": 4242, "currency": "EUR" } }
+        ]
+      },
+      "balances": {
+        "bank": { "amountMinor": 8000, "currency": "USD" },
+        "cash": { "amountMinor": 15608, "currency": "USD" }
+      },
+      "cashPockets": { "cash": { "USD": 9275, "EUR": 4000, "JPY": 2000 } },
+      "netWorth": { "total": 23608, "assets": 23608, "liabilities": 0, "currency": "USD" }
+    },
+    {
+      "name": "a foreign payment without a stored rate uses the rate recorded on the transaction",
+      "why": "10 AED was booked as 2.72 USD, so the dollar account falls by 2.72. Skipping it would overstate the balance.",
+      "knownIssues": { "pwa": "PWA getExchangeRateValue has no recorded-rate fallback, so the payment is ignored and the balance shows 272 minor units too much." },
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "accounts": [
+          { "id": "usd", "name": "Dollar", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 10000, "currency": "USD" } }
+        ],
+        "transactions": [
+          { "id": "r1", "type": "expense", "accountId": "usd", "amount": { "amountMinor": 1000, "currency": "AED" }, "baseAmount": { "amountMinor": 272, "currency": "USD" } }
+        ]
+      },
+      "balances": { "usd": { "amountMinor": 9728, "currency": "USD" } },
+      "netWorth": { "total": 9728, "assets": 9728, "liabilities": 0, "currency": "USD" }
+    },
+    {
+      "name": "the recorded-rate fallback uses the latest instant, not the latest date text",
+      "why": "23:00Z on 1 January is later than 01:00+05:00 on 2 January (20:00Z). 1 AED = 0.25 USD from the later row, so 20 AED + 4 AED = 6 USD.",
+      "knownIssues": { "pwa": "PWA getExchangeRateValue has no recorded-rate fallback." },
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "USD" },
+        "categories": [],
+        "accounts": [
+          { "id": "usd", "name": "Dollar", "type": "bank", "currency": "USD", "openingBalance": { "amountMinor": 10000, "currency": "USD" } }
+        ],
+        "transactions": [
+          { "id": "r1", "type": "expense", "accountId": "usd", "occurredAt": "2024-01-02T01:00:00+05:00", "amount": { "amountMinor": 2000, "currency": "AED" }, "baseAmount": { "amountMinor": 400, "currency": "USD" } },
+          { "id": "r2", "type": "expense", "accountId": "usd", "occurredAt": "2024-01-01T23:00:00Z", "amount": { "amountMinor": 400, "currency": "AED" }, "baseAmount": { "amountMinor": 100, "currency": "USD" } }
+        ]
+      },
+      "balances": { "usd": { "amountMinor": 9400, "currency": "USD" } },
+      "netWorth": { "total": 9400, "assets": 9400, "liabilities": 0, "currency": "USD" }
+    },
+    {
+      "name": "a conversion that cannot be stored exactly is skipped on every client",
+      "why": "90,071,992,547,409.91 USD at 150 is above the largest integer JSON and web clients can hold, so no client may use a rounded figure.",
+      "knownIssues": { "flutter": "Dart tryConvertMoney has no safe-integer limit, so the phone shows a balance the web and MCP clients cannot represent." },
+      "snapshot": {
+        "userId": "fixture-owner",
+        "preferences": { "baseCurrency": "USD", "displayCurrency": "JPY" },
+        "categories": [],
+        "exchangeRates": [
+          { "base": "USD", "quote": "JPY", "rate": 150, "asOfDate": "2026-01-01T00:00:00.000Z" }
+        ],
+        "accounts": [
+          { "id": "jpy", "name": "Yen", "type": "bank", "currency": "JPY", "openingBalance": { "amountMinor": 5, "currency": "JPY" } }
+        ],
+        "transactions": [
+          { "id": "big", "type": "income", "accountId": "jpy", "amount": { "amountMinor": 9007199254740991, "currency": "USD" } }
+        ]
+      },
+      "balances": { "jpy": { "amountMinor": 5, "currency": "JPY" } },
+      "netWorth": { "total": 5, "assets": 5, "liabilities": 0, "currency": "JPY" }
+    }
+  ]
+}

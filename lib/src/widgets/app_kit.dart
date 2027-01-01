@@ -244,46 +244,53 @@ class GlassDropdownPill<T> extends ConsumerWidget {
           final content = Tooltip(
             message: semanticLabel ?? label,
             excludeFromSemantics: true,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: pillColor,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadii.pill),
-                border: pillBorder,
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  onTap: toggleMenu,
-                  child: Container(
-                    constraints: BoxConstraints(minHeight: compactHeight),
-                    alignment: Alignment.center,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                      vertical: compactHeight < 48
-                          ? AppSpacing.xxs
-                          : AppSpacing.xs,
+                onTap: toggleMenu,
+                // Short pills keep their painted height inside a 48dp hit area.
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: compactHeight < 48 ? (48 - compactHeight) / 2 : 0,
+                  ),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      color: pillColor,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: pillBorder,
                     ),
-                    child:
-                        icon != null &&
-                            MediaQuery.textScalerOf(context).scale(12) > 18
-                        ? Icon(
-                            icon,
-                            size: 24,
-                            color: pillForeground,
-                            semanticLabel: semanticLabel ?? label,
-                          )
-                        : Text(
-                            displayLabel ?? label,
-                            semanticsLabel: semanticLabel ?? label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(
-                                  color: pillForeground,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                          ),
+                    child: Container(
+                      // The 0.5px border on each side completes the height.
+                      constraints: BoxConstraints(minHeight: compactHeight - 1),
+                      alignment: Alignment.center,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                        vertical: compactHeight < 48
+                            ? AppSpacing.xxs
+                            : AppSpacing.xs,
+                      ),
+                      child:
+                          icon != null &&
+                              MediaQuery.textScalerOf(context).scale(12) > 18
+                          ? Icon(
+                              icon,
+                              size: 24,
+                              color: pillForeground,
+                              semanticLabel: semanticLabel ?? label,
+                            )
+                          : Text(
+                              displayLabel ?? label,
+                              semanticsLabel: semanticLabel ?? label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    color: pillForeground,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -1658,6 +1665,7 @@ class PremiumSearchInput extends StatefulWidget {
 
 class _PremiumSearchInputState extends State<PremiumSearchInput> {
   late final TextEditingController _controller;
+  final FocusNode _focusNode = FocusNode();
 
   @override
   void initState() {
@@ -1679,6 +1687,7 @@ class _PremiumSearchInputState extends State<PremiumSearchInput> {
   @override
   void dispose() {
     _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -1690,8 +1699,9 @@ class _PremiumSearchInputState extends State<PremiumSearchInput> {
     final iconColor = isDark
         ? Colors.white.withValues(alpha: 0.90)
         : scheme.primary;
-    return GlassSearchBar(
+    final searchBar = GlassSearchBar(
       controller: _controller,
+      focusNode: _focusNode,
       placeholder: widget.hintText,
       onChanged: widget.onChanged,
       height: widget.height,
@@ -1710,6 +1720,15 @@ class _PremiumSearchInputState extends State<PremiumSearchInput> {
       clearIconColor: scheme.onSurfaceVariant.withValues(alpha: 0.85),
       quality: GlassQuality.standard,
       useOwnLayer: true,
+    );
+    // The package only hit-tests the text line; let the whole field focus it.
+    return TextFieldTapRegion(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        onTap: _focusNode.requestFocus,
+        child: searchBar,
+      ),
     );
   }
 }

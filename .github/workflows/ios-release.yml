@@ -11,13 +11,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
 jobs:
   verify:
     name: Verify Analyze & Critical Guards
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -34,8 +38,12 @@ jobs:
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
 
-      - name: Critical tests
-        run: flutter test test/bdd_suite_test.dart test/cloud_sync_write_guard_test.dart test/ui_design_system_guard_test.dart
+      - name: Run full Flutter test suite
+        run: flutter test
+
+      - name: Test money package
+        working-directory: packages/one_wallet_money
+        run: dart pub get && dart test
 
   release-ios:
     name: Build & Publish iOS
@@ -43,7 +51,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2

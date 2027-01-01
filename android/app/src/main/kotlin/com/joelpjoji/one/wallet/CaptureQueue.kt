@@ -12,6 +12,7 @@ import org.json.JSONObject
 
 object CaptureQueue {
     internal const val MAX_ENTRIES = 2000
+    internal const val PENDING_CEILING_FACTOR = 5
     internal const val HANDLED_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
     internal const val NOTIFICATION_ID_BASE = 1_000_000
     private const val CREATE_NOTIFICATION_IDS =
@@ -217,7 +218,11 @@ object CaptureQueue {
             db.delete("entries", "id=?", arrayOf(oldId))
         }
         excess -= nonPendingIds.size
+        // Unread captures are not evicted at the soft cap: dropping one loses
+        // a transaction silently. Only a runaway queue is trimmed.
+        excess -= MAX_ENTRIES * (PENDING_CEILING_FACTOR - 1)
         if (excess <= 0) return
+        android.util.Log.w("1WalletCapture", "Capture queue full; dropping $excess oldest entries")
         val oldestIds = mutableListOf<String>()
         db.rawQuery(
             "SELECT id FROM entries ORDER BY created ASC, id ASC LIMIT ?",

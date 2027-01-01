@@ -1,6 +1,10 @@
+import { useState } from 'react';
+import { reauthenticateWithPopup } from 'firebase/auth';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useWalletData } from '../context/WalletDataContext';
+import { requestAccountDeletion } from '../lib/accountDeletion';
+import { googleProvider } from '../lib/firebase';
 
 function formatSyncTime(iso: string | null): string {
   if (!iso) return 'Never synced';
@@ -105,6 +109,48 @@ export function SettingsPage() {
           </div>
         )}
       </div>
+
+      <DeleteAccountCard />
+    </div>
+  );
+}
+
+function DeleteAccountCard() {
+  const { user, signOutUser } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (!user || !googleProvider) return null;
+  const provider = googleProvider;
+
+  const deleteAccount = async () => {
+    if (!window.confirm('Permanently delete your account and cloud wallet? This cannot be undone.')) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      // The server only accepts a recent sign-in.
+      await reauthenticateWithPopup(user, provider);
+      await requestAccountDeletion(user.uid, await user.getIdToken(true));
+      await signOutUser();
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'Account deletion failed. Please try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass-card">
+      <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>Delete account</h3>
+      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+        Removes your sign-in, cloud wallet and connected AI tokens.
+      </p>
+      <button type="button" className="btn-danger" disabled={busy} onClick={() => void deleteAccount()}>
+        {busy ? 'Deleting…' : 'Delete account'}
+      </button>
+      {failure && (
+        <div className="hint-banner" role="alert" style={{ marginTop: 12 }}>
+          {failure}
+        </div>
+      )}
     </div>
   );
 }

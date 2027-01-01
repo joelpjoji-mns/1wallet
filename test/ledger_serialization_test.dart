@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
+import 'package:one_wallet_flutter/src/ledger/ledger_selectors.dart';
 
 class _Repository extends LedgerRepository {
   LedgerState? saved;
@@ -94,6 +97,70 @@ void main() {
       expect(ledger.state.preferences.locale, 'fr_FR');
       expect(ledger.state.preferences.privacyModeEnabled, isTrue);
       expect(ledger.changeVersion, 2);
+    },
+  );
+
+  test(
+    'editing and deleting generated transfers conserves both JPY legs',
+    () async {
+      const seed = 39107;
+      final random = Random(seed);
+      final ledger = await controller();
+      for (final id in ['left', 'right']) {
+        await ledger.upsertAccount(
+          id: id,
+          name: id,
+          type: 'bank',
+          currency: 'JPY',
+          openingBalanceMinor: 50000,
+        );
+      }
+      final occurredAt = DateTime.utc(2025, 1, 2);
+      var movedRight = 0;
+
+      void checkBalances(String scenario) {
+        final state = ledger.state;
+        final balances = {
+          for (final account in state.accounts)
+            account.id: accountBalance(state, account).amountMinor,
+        };
+        expect(balances, {
+          'left': 50000 - movedRight,
+          'right': 50000 + movedRight,
+        }, reason: 'seed=$seed $scenario');
+      }
+
+      for (var i = 0; i < 12; i++) {
+        final amount = 1 + random.nextInt(1000);
+        final replacement = 1 + random.nextInt(1000);
+        final sign = i.isEven ? 1 : -1;
+        final (from, to) = i.isEven ? ('left', 'right') : ('right', 'left');
+        final id = 'transfer-$i';
+        Future<void> post(int value) => ledger.upsertTransaction(
+          id: id,
+          type: 'transfer',
+          accountId: from,
+          counterAccountId: to,
+          amountMinor: value,
+          occurredAt: occurredAt,
+        );
+
+        await post(amount);
+        movedRight += sign * amount;
+        checkBalances('post $id: $from -> $to $amount');
+        await post(replacement);
+        movedRight += sign * (replacement - amount);
+        checkBalances('edit $id: $amount -> $replacement');
+        if (i % 3 == 0) {
+          await ledger.deleteTransaction(id);
+          movedRight -= sign * replacement;
+          checkBalances('delete $id ($replacement)');
+        }
+      }
+      expect(
+        ledger.state.transactions.map((record) => record.id),
+        hasLength(8),
+      );
     },
   );
 }

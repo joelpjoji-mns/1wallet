@@ -99,15 +99,23 @@ void main() {
         final pills = find.byType(FilterPill);
         expect(pills, findsNWidgets(6));
         final bounds = List.generate(6, (i) => tester.getRect(pills.at(i)));
+        // The painted pill; the widget around it is the taller hit area.
+        final painted = List.generate(
+          6,
+          (i) => tester.getRect(
+            find.descendant(of: pills.at(i), matching: find.byType(Ink)),
+          ),
+        );
         for (var i = 0; i < 6; i++) {
           expect(bounds[i].width, closeTo(bounds[0].width, 0.01));
+          expect(bounds[i].height, closeTo(48, 0.5));
           // 30% shorter than the 48px standard pill.
-          expect(bounds[i].height, closeTo(34, 0.5));
+          expect(painted[i].height, closeTo(34, 0.5));
           expect(bounds[i].top, closeTo(bounds[i < 3 ? 0 : 3].top, 0.01));
           expect(bounds[i].left, closeTo(bounds[i % 3].left, 0.01));
           expect(bounds[i].right, lessThanOrEqualTo(width - 16));
         }
-        expect(bounds[3].top, greaterThan(bounds[0].bottom));
+        expect(painted[3].top, greaterThan(painted[0].bottom));
         expect(find.bySemanticsLabel('All types'), findsOneWidget);
         if (!hasTags) {
           expect(

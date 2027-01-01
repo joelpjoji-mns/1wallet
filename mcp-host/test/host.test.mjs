@@ -1162,3 +1162,29 @@ test("MCP planned payments keep their month-end anchor after a short month (Flut
   assert.deepEqual(dueDates("2028-02-29T09:00:00.000Z", "yearly", 4), ["2029-02-28", "2030-02-28", "2031-02-28", "2032-02-29"]);
   assert.deepEqual(dueDates("2027-01-15T09:00:00.000Z", "monthly", 2), ["2027-02-15", "2027-03-15"]);
 });
+
+test("MCP-1: zone-less Flutter local times survive an MCP round trip and recurrence", async () => {
+  const { decodeSnapshot, encodeSnapshot, applyRecordPlannedPaymentOccurrence } =
+    await import("../lib/src/wallet-snapshot.js");
+  const local = "2027-07-01T23:30:00.000";
+  const snapshot = decodeSnapshot({
+    accounts: [{ id: "a", name: "Bank", type: "bank", currency: "GBP" }],
+    categories: [{ id: "c", name: "Rent", kind: "expense" }],
+    transactions: [
+      {
+        id: "plan",
+        categoryId: "c",
+        type: "expense",
+        status: "scheduled",
+        accountId: "a",
+        occurredAt: local,
+        recurrenceFrequency: "monthly",
+        amount: { amountMinor: 100, currency: "GBP" },
+      },
+    ],
+  });
+  assert.equal(encodeSnapshot(snapshot).transactions[0].occurredAt, local);
+  const result = applyRecordPlannedPaymentOccurrence(snapshot, { planId: "plan" });
+  assert.equal(result.occurrence.occurredAt, local);
+  assert.equal(result.plan.occurredAt, "2027-08-01T23:30:00.000");
+});

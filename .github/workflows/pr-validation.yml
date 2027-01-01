@@ -24,10 +24,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           # Must match android/gradle/gradle-daemon-jvm.properties.
@@ -68,6 +68,10 @@ jobs:
       - name: Run Tests
         run: flutter test
 
+      - name: Test money package
+        working-directory: packages/one_wallet_money
+        run: dart pub get && dart test
+
       - name: Ensure dummy google-services.json for Android tests
         run: |
           if [ ! -f android/app/google-services.json ]; then
@@ -101,8 +105,8 @@ jobs:
       - name: Android queue tests and debug build
         run: bash android/gradlew -p android :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Test release resource validator
-        run: node --test scripts/validate-android-notification-resources.test.mjs scripts/android-apk-tools.test.mjs scripts/workflow-guards.test.mjs
+      - name: Test release and workflow scripts
+        run: node --test scripts/*.test.mjs
 
       - name: Validate PWA TypeScript, lint, and tests
         working-directory: pwa
@@ -117,15 +121,50 @@ jobs:
           flutter build apk --release --target-platform android-arm64 --split-per-abi
           node scripts/validate-android-notification-resources.mjs --apk build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
+  golden-images:
+    name: Golden Images
+    # The baselines in test/goldens are rendered on Windows, and text edges
+    # differ on other systems. test/flutter_test_config.dart skips the
+    # comparison there, so this job is the one that enforces them.
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter dependencies
+        run: flutter pub get
+
+      - name: Create placeholder environment
+        shell: bash
+        run: touch config.env .env
+
+      - name: Compare golden images
+        run: flutter test test/shared_components_golden_test.dart test/app_lock_preferences_test.dart
+
+      - name: Upload image differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: golden-differences
+          path: test/failures/
+          if-no-files-found: ignore
+          retention-days: 14
+
   bdd-specs:
     name: BDD Executable Specifications
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 21
@@ -161,7 +200,7 @@ jobs:
 
       - name: Publish BDD Gherkin Reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bdd-gherkin-reports
           path: build/reports/
@@ -172,10 +211,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -215,16 +254,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 21
 
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm

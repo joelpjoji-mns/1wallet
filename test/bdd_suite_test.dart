@@ -6,9 +6,13 @@ import 'bdd/bdd_context.dart';
 import 'bdd/bdd_parser.dart';
 import 'bdd/bdd_reporter.dart';
 import 'bdd/step_definitions/audit_steps.dart';
+import 'bdd/step_definitions/journey_steps.dart';
 import 'bdd/step_definitions/offline_steps.dart';
+import 'bdd/step_definitions/persistence_steps.dart';
+import 'sync_device.dart';
 
 void main() {
+  setUpAll(SyncLab.initialize);
   final reporter = BddReporter();
   final featuresDir = Directory('test/bdd/features');
 
@@ -48,6 +52,8 @@ void main() {
             final context = BddContext();
             registerOfflineSteps(context);
             registerAuditSteps(context);
+            registerPersistenceSteps(context);
+            registerJourneySteps(context);
 
             final stepRecords = <StepExecutionRecord>[];
             var scenarioPassed = true;

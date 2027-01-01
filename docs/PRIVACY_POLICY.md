@@ -57,7 +57,7 @@ All data transmitted between your device and Google Cloud services is encrypted 
 ## 4. Data Retention and Deletion
 
 - **Local Data:** You can delete all local data at any time by navigating to **Settings > Clear Data** or by uninstalling the application.
-- **Cloud Data:** If you have enabled cloud sync, you can delete your cloud account and all associated cloud ledger records directly inside **Settings > Account > Delete Account & Data**. Once deleted, all cloud records are permanently purged.
+- **Cloud Data:** If you have enabled cloud sync, you can delete your cloud account and all associated cloud ledger records directly inside **Settings > Account > Delete Account & Data** in the app, or **Settings > Delete account** in the web app. Once deleted, all cloud records are permanently purged.
 
 ---
 

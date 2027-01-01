@@ -37,4 +37,47 @@ void main() {
     final decrypted = await Future.wait(results.map(SecureKeyStore.decrypt));
     expect(decrypted, ['first-secret', 'second-secret']);
   });
+
+  // Bug: every operation waited for the one before it, so unlocking a card
+  // during the automatic backup took as long as encrypting the whole wallet.
+  test('a card number does not wait for a large backup', () async {
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
+      <String, String>{},
+    );
+    SecureKeyStore.clearMemoryCache();
+    final card = await SecureKeyStore.encrypt('4000123412341234', userId: 'u');
+
+    final finished = <String>[];
+    final backup = SecureKeyStore.encrypt(
+      'x' * 1000000,
+      userId: 'u',
+      purpose: 'backup',
+    ).then((_) => finished.add('backup'));
+    final reveal = SecureKeyStore.decrypt(card, userId: 'u').then((value) {
+      expect(value, '4000123412341234');
+      finished.add('card');
+    });
+    await Future.wait([backup, reveal]);
+
+    expect(finished, ['card', 'backup']);
+  });
+
+  test(
+    'a value encrypted while keys are being erased stays readable',
+    () async {
+      FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
+        <String, String>{},
+      );
+      SecureKeyStore.clearMemoryCache();
+      await SecureKeyStore.encrypt('old', userId: 'u');
+
+      final erased = SecureKeyStore.clear(userId: 'u');
+      final sealed = SecureKeyStore.encrypt('new', userId: 'u');
+      await erased;
+      final stored = await sealed;
+      SecureKeyStore.clearMemoryCache();
+
+      expect(await SecureKeyStore.decrypt(stored, userId: 'u'), 'new');
+    },
+  );
 }

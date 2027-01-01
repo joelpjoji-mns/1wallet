@@ -609,6 +609,30 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('PremiumSearchInput focuses from anywhere in the field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        Center(
+          child: SizedBox(
+            width: 320,
+            child: PremiumSearchInput(hintText: 'Search', onChanged: (_) {}),
+          ),
+        ),
+      ),
+    );
+    final field = tester.getRect(find.byType(PremiumSearchInput));
+    expect(field.height, greaterThanOrEqualTo(48));
+    await tester.tapAt(Offset(field.center.dx, field.top + 3));
+    await tester.pump();
+
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+  });
+
   group('showAppConfirmDialog', () {
     Future<Future<bool>> open(
       WidgetTester tester, {

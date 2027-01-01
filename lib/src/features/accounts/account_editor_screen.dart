@@ -6,14 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:local_auth/local_auth.dart';
 
 import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
 import '../../utils/currency_utils.dart';
-import '../../utils/secure_key_store.dart';
 import '../../widgets/app_kit.dart';
 import '../../widgets/currency_picker.dart';
 import '../../widgets/credit_card_view.dart';
@@ -25,6 +23,7 @@ import '../common/route_scaffold.dart';
 import '../onboarding/guided_editor_overlay.dart';
 import '../onboarding/feature_discovery_guide.dart';
 import 'account_delete_dialog.dart';
+import 'secure_details_access.dart';
 
 class AccountEditorScreen extends ConsumerStatefulWidget {
   const AccountEditorScreen({super.key, this.accountId, this.initialType});
@@ -95,7 +94,14 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     final state = ref.watch(ledgerProvider);
     final account = accountById(state, widget.accountId);
     _syncForm(state, account);
+    final unlock = ref.watch(secureDetailsUnlockProvider);
+    ref.listen(secureDetailsUnlockProvider, (_, next) {
+      if (next == null && _isCardUnlocked) setState(_forgetCardDetails);
+    });
     final isNew = account == null;
+    final cardUnlocked =
+        _isCardUnlocked &&
+        unlock == (userId: state.userId, accountId: account?.id);
     final selectedColor =
         _selectedColor ??
         account?.color ??
@@ -203,7 +209,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
           if (account != null) ...[
             Semantics(
               button: true,
-              label: _isCardUnlocked
+              label: cardUnlocked
                   ? 'Hide secure card details'
                   : 'Unlock secure card details',
               child: Material(
@@ -211,26 +217,26 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadii.lg),
                   onTap: () {
-                    if (_isCardUnlocked) {
-                      setState(() => _isCardUnlocked = false);
+                    if (cardUnlocked) {
+                      ref.read(secureDetailsUnlockProvider.notifier).lock();
                     } else {
                       _unlockCardInline(account);
                     }
                   },
                   child: CreditCardView(
                     type: isCardType ? 'card' : 'bank',
-                    cardNumber: _isCardUnlocked
+                    cardNumber: cardUnlocked
                         ? _unlockedNumber
                         : (account.displayLast4 ?? '0000'),
                     expiry: isCardType
-                        ? (_isCardUnlocked
+                        ? (cardUnlocked
                               ? _unlockedExpiry
                               : (account.encryptedDetails != null
                                     ? 'MM/YY'
                                     : ''))
                         : '',
                     ccv: isCardType
-                        ? (_isCardUnlocked
+                        ? (cardUnlocked
                               ? _unlockedCcv
                               : (account.encryptedDetails != null ? '***' : ''))
                         : '',
@@ -244,15 +250,17 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                                 account.color ??
                                 Theme.of(context).colorScheme.primary)
                             .withValues(alpha: 0.59),
-                    isUnlocked: _isCardUnlocked,
-                    customFields: _unlockedCustomFields,
+                    isUnlocked: cardUnlocked,
+                    customFields: cardUnlocked
+                        ? _unlockedCustomFields
+                        : const {},
                   ),
                 ),
               ),
             ),
             const Gap(AppSpacing.md),
             OutlinedButton.icon(
-              onPressed: () => _handleSecureNavigation(context, account.id),
+              onPressed: () => _handleSecureNavigation(context, account),
               icon: const Icon(Icons.edit_note_rounded),
               label: const Text(
                 'Secure details',
@@ -697,72 +705,28 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     );
   }
 
+  void _forgetCardDetails() {
+    _isCardUnlocked = false;
+    _unlockedNumber = '';
+    _unlockedExpiry = '';
+    _unlockedCcv = '';
+    _unlockedCustomFields = {};
+  }
+
   Future<void> _unlockCardInline(Account account) async {
     if (kIsWeb) {
       await _showSecureMobileOnlyDialog();
       return;
     }
-    final owner = ref.read(ledgerProvider).userId;
-    final auth = LocalAuthentication();
     try {
-      final authenticated = await auth.authenticate(
-        localizedReason: 'Authenticate to view secure details',
-      );
-      if (authenticated &&
-          mounted &&
-          ref.read(ledgerProvider).userId == owner) {
-        final latest = accountById(ref.read(ledgerProvider), account.id);
-        if (latest == null) throw StateError('The account no longer exists.');
-        if (latest.encryptedDetails != null) {
-          String uNum = '';
-          String uExp = '';
-          String uCcv = '';
-          final Map<String, String> uCustom = {};
-
-          final details = latest.encryptedDetails!;
-          for (final entry in details.entries) {
-            if (statementMetadataKeys.contains(entry.key)) continue;
-            final versioned = entry.value.startsWith('v2:');
-            final decrypted = await SecureKeyStore.decrypt(
-              entry.value,
-              userId: versioned ? owner : null,
-              context: versioned
-                  ? SecureKeyStore.fieldContext(latest.id, entry.key)
-                  : null,
-              allowLegacyMigration: !versioned,
-            );
-            if (!mounted || ref.read(ledgerProvider).userId != owner) return;
-            final k = entry.key;
-            if (k == 'number' || k == 'account_number') {
-              uNum = decrypted;
-            } else if (k == 'expiry') {
-              uExp = decrypted;
-            } else if (k == 'ccv') {
-              uCcv = decrypted;
-            } else if (k == 'routing_number') {
-              // Legacy support: convert to custom field
-              uCustom['Routing Number'] = decrypted;
-            } else if (k != 'name' && k != 'bank_name') {
-              uCustom[k] = decrypted;
-            }
-          }
-
-          if (mounted) {
-            setState(() {
-              _unlockedNumber = uNum;
-              _unlockedExpiry = uExp;
-              _unlockedCcv = uCcv;
-              _unlockedCustomFields = uCustom;
-              _isCardUnlocked = true;
-            });
-          }
-        } else {
-          // If no details exist, just unlock to show empty fields
-          setState(() {
-            _isCardUnlocked = true;
-          });
-        }
-      }
+      final unlocked = await ref
+          .read(secureDetailsUnlockProvider.notifier)
+          .unlock(
+            account,
+            userId: ref.read(ledgerProvider).userId,
+            reason: 'Authenticate to view secure details',
+          );
+      if (unlocked) await _revealCard(account.id);
     } catch (e, stack) {
       debugPrint('Secure card access failed: ${e.runtimeType}');
       debugPrintStack(stackTrace: stack);
@@ -778,42 +742,59 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     }
   }
 
+  Future<void> _revealCard(String accountId) async {
+    if (!mounted) return;
+    final ledger = ref.read(ledgerProvider);
+    final account = accountById(ledger, accountId);
+    if (account == null) throw StateError('The account no longer exists.');
+    final details = await decryptSecureDetails(account, userId: ledger.userId);
+    // The app may have been hidden, or the wallet switched, in the meantime.
+    if (!mounted ||
+        ref.read(ledgerProvider).userId != ledger.userId ||
+        ref.read(secureDetailsUnlockProvider) !=
+            (userId: ledger.userId, accountId: accountId)) {
+      return;
+    }
+    if (details.error case final error?) throw error;
+    setState(() {
+      _forgetCardDetails();
+      for (final MapEntry(:key, :value) in details.values.entries) {
+        switch (key) {
+          case 'number' || 'account_number':
+            _unlockedNumber = value;
+          case 'expiry':
+            _unlockedExpiry = value;
+          case 'ccv':
+            _unlockedCcv = value;
+          case 'routing_number':
+            // Legacy support: convert to custom field
+            _unlockedCustomFields['Routing Number'] = value;
+          case 'name' || 'bank_name':
+            break;
+          default:
+            _unlockedCustomFields[key] = value;
+        }
+      }
+      _isCardUnlocked = true;
+    });
+  }
+
   Future<void> _handleSecureNavigation(
     BuildContext context,
-    String accountId,
+    Account account,
   ) async {
     if (kIsWeb) {
       await _showSecureMobileOnlyDialog();
       return;
     }
-    if (_isCardUnlocked) {
-      await context.push('/account/$accountId/secure');
-      if (mounted) {
-        setState(() {
-          _isCardUnlocked = false;
-        });
-      }
-      return;
-    }
-
-    final auth = LocalAuthentication();
+    final access = ref.read(secureDetailsUnlockProvider.notifier);
     try {
-      final authenticated = await auth.authenticate(
-        localizedReason: 'Authenticate to edit secure details',
+      final unlocked = await access.unlock(
+        account,
+        userId: ref.read(ledgerProvider).userId,
+        reason: 'Authenticate to edit secure details',
       );
-      if (authenticated && context.mounted) {
-        // Since they authenticated successfully, let's also unlock inline.
-        setState(() {
-          _isCardUnlocked = true;
-        });
-        await context.push('/account/$accountId/secure');
-        // When they return from secure details, lock it again so they can fetch fresh details if they want.
-        if (mounted) {
-          setState(() {
-            _isCardUnlocked = false;
-          });
-        }
-      }
+      if (!unlocked) return;
     } catch (e) {
       debugPrint('Auth error: ${e.runtimeType}');
       if (context.mounted) {
@@ -825,6 +806,16 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
           showCancel: false,
         );
       }
+      return;
+    }
+    if (!context.mounted) return;
+    await context.push('/account/${account.id}/secure');
+    if (!mounted) return;
+    if (_isCardUnlocked) {
+      // Show what was just saved. The unlock is still valid, so no prompt.
+      await _unlockCardInline(account);
+    } else {
+      access.lock();
     }
   }
 

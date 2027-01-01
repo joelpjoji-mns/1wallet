@@ -2,6 +2,9 @@ package com.joelpjoji.one.wallet
 
 import android.app.Notification
 import android.content.Context
+import android.os.Bundle
+import android.os.Process
+import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.After
@@ -48,6 +51,51 @@ class CaptureQueueTest {
         assertEquals(1, CaptureQueue.pending(context, "sms", "owner-a").size)
         assertTrue(CaptureQueue.pending(context, "sms", "owner-b").isEmpty())
     }
+
+    @Test fun notificationDeliverySpoolsOnlyTheStandaloneBankAlert() {
+        val bank = "test.wallet.fixturebank"
+        CaptureQueue.configure(
+            context,
+            "owner-a",
+            """{"notificationCaptureEnabled":true,"notificationTargetPackages":["$bank","${context.packageName}"]}""",
+        )
+        val receiver = NotificationReceiver()
+        val body = "USD 12.34 debited at Fixture Books"
+        fun deliver(id: Int, pkg: String = bank, attributes: Int = 0, text: String? = body) {
+            val notification = Notification().apply {
+                flags = attributes
+                extras = Bundle().apply {
+                    if (text != null) putCharSequence(Notification.EXTRA_TEXT, text)
+                }
+            }
+            @Suppress("DEPRECATION")
+            val posted = StatusBarNotification(
+                pkg, pkg, id, null, 12345, 1, 0, notification, Process.myUserHandle(), 1700000000000L,
+            )
+            receiver.captureNotification(posted, context)
+        }
+
+        for ((label, send) in listOf<Pair<String, () -> Unit>>(
+            "group summary" to { deliver(1, attributes = Notification.FLAG_GROUP_SUMMARY) },
+            "ongoing" to { deliver(2, attributes = Notification.FLAG_ONGOING_EVENT) },
+            "self-posted" to { deliver(3, pkg = context.packageName) },
+            "unlisted app" to { deliver(4, pkg = "test.wallet.unlisted") },
+            "missing text" to { deliver(5, text = null) },
+        )) {
+            send()
+            assertTrue("$label must not be spooled", CaptureQueue.pending(context, "notification", "owner-a").isEmpty())
+        }
+
+        deliver(6)
+        deliver(6)
+        CaptureQueue.closeForTesting()
+        val saved = CaptureQueue.pending(context, "notification", "owner-a").single()
+        val payload = JSONObject(saved.getValue("payload"))
+        assertEquals(body, payload.getString("body"))
+        assertEquals(bank, payload.getString("packageName"))
+        assertTrue(CaptureQueue.pending(context, "notification", "owner-b").isEmpty())
+    }
+
     @Test fun legacyMigrationIsIdempotentAndRequiresAssignment() {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val key = "flutter.one_wallet_flutter.sms_spool"

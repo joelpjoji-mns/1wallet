@@ -425,8 +425,20 @@ function strList(value: unknown, fallback: string[] = []): string[] {
     : fallback;
 }
 
+// Flutter stores local wall-clock times with no zone. Converting them to UTC
+// here would shift every record by the user's offset, so keep them verbatim.
+const ZONELESS_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/** Reads a zone-less time as UTC so calendar arithmetic keeps its wall clock. */
+function wallClockDate(iso: string): Date {
+  return new Date(ZONELESS_DATE_TIME_RE.test(iso) ? `${iso}Z` : iso);
+}
+
 function isoDate(value: unknown, fallback?: string): string {
   if (typeof value === "string") {
+    if (ZONELESS_DATE_TIME_RE.test(value) && !Number.isNaN(Date.parse(value))) {
+      return value;
+    }
     const parsed = Date.parse(value);
     if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
   }
@@ -1750,7 +1762,7 @@ function assertIsoDate(
       `${field} must be a valid ISO-8601 date/time string (e.g. "2026-12-24T12:00:00Z").`,
     );
   }
-  return new Date(Date.parse(value)).toISOString();
+  return isoDate(value.trim());
 }
 
 function assertActiveAccount(
@@ -3129,7 +3141,7 @@ function recurrenceAnchorDay(plan: TransactionRecord): number {
     if (day === -1 || day >= 32) return 31;
     if (day >= 1) return Math.trunc(day);
   }
-  return new Date(plan.occurredAt).getUTCDate();
+  return wallClockDate(plan.occurredAt).getUTCDate();
 }
 
 /**
@@ -3141,7 +3153,7 @@ function anchoredRecurrenceDaysOfMonth(plan: TransactionRecord): number[] | null
   const days = plan.recurrenceDaysOfMonth;
   if (days && days.length > 0) return days;
   const frequency = (plan.recurrenceFrequency ?? "monthly").toLowerCase();
-  const day = new Date(plan.occurredAt).getUTCDate();
+  const day = wallClockDate(plan.occurredAt).getUTCDate();
   if ((frequency === "monthly" || frequency === "yearly") && day >= 29) return [day];
   return days;
 }
@@ -3152,7 +3164,7 @@ function advanceRecurrenceIsoDate(
   interval: number,
   anchorDay?: number,
 ): string {
-  const base = new Date(iso);
+  const base = wallClockDate(iso);
   if (!Number.isFinite(base.getTime())) {
     return new Date().toISOString();
   }
@@ -3187,7 +3199,8 @@ function advanceRecurrenceIsoDate(
       break;
     }
   }
-  return next.toISOString();
+  const result = next.toISOString();
+  return ZONELESS_DATE_TIME_RE.test(iso) ? result.slice(0, -1) : result;
 }
 
 export function applyRecordPlannedPaymentOccurrence(
