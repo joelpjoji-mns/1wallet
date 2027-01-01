@@ -781,6 +781,16 @@ class AppMainDrawer extends ConsumerWidget {
                         badge: _countBadge(upcomingPlannedCount),
                       ),
                       DrawerRowConfig.route(
+                        'Budgets',
+                        Icons.pie_chart_outline_rounded,
+                        '/budgets',
+                      ),
+                      DrawerRowConfig.route(
+                        'Goals',
+                        Icons.savings_outlined,
+                        '/goals',
+                      ),
+                      DrawerRowConfig.route(
                         'Loans',
                         Icons.account_balance_outlined,
                         '/loans',

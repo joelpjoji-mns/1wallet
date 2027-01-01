@@ -16,6 +16,7 @@ import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../ledger/split_selectors.dart';
 import '../../utils/currency_utils.dart';
 import '../../utils/number_formatter.dart';
 import '../../widgets/app_kit.dart';
@@ -3598,7 +3599,8 @@ List<_CategoryTotal> _categoryTotals(
   final end = range?.end ?? DateTime(now.year, now.month + 1);
   final rootBuckets = <String, _CategoryBucket>{};
 
-  for (final transaction in state.transactions) {
+  // Split records count once per line, under each line's category.
+  for (final transaction in expandSplitRecords(state.transactions)) {
     if (!isPostedRecord(transaction)) continue;
     if (transaction.isExcludedFromReports) continue;
     if (transaction.occurredAt.isBefore(start) ||

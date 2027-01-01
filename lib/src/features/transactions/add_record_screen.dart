@@ -27,6 +27,7 @@ import '../common/category_hierarchy_picker.dart';
 import '../common/full_screen_picker.dart';
 import '../onboarding/guided_editor_overlay.dart';
 import 'attachment_thumbnail.dart';
+import 'split_editor.dart';
 
 class AddRecordScreen extends ConsumerStatefulWidget {
   const AddRecordScreen({
@@ -83,6 +84,8 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   final _localAmountController = TextEditingController();
   final _counterAmountController = TextEditingController();
   final _charges = <_ChargeDraft>[];
+  // Split lines in the account currency; fewer than two means no split.
+  var _splits = <TransactionSplit>[];
   DateTime _occurredAt = DateTime.now();
   bool _isScanning = false;
   bool _isSaving = false;
@@ -724,6 +727,25 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                           ListView(
                             padding: const EdgeInsets.all(AppSpacing.md),
                             children: [
+                              if (splittableTransactionTypes.contains(
+                                _type,
+                              )) ...[
+                                SectionCard(
+                                  key: const ValueKey('add-record-split'),
+                                  title: 'Split',
+                                  subtitle: _splits.length >= 2
+                                      ? 'Each line counts in its own category'
+                                      : 'Spread this amount over categories',
+                                  child: SplitLinesSummary(
+                                    lines: _splits,
+                                    totalMinor: _splitTotalMinor(state),
+                                    currency:
+                                        sourceAccount?.currency ?? txCurrency,
+                                    onEdit: () => _editSplit(state),
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                              ],
                               RawAutocomplete<String>(
                                 textEditingController: _notesController,
                                 focusNode: _notesFocusNode,
@@ -1673,6 +1695,48 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
     if (nextId != null) setState(() => _categoryId = nextId);
   }
 
+  /// The amount split lines must add up to: the record amount in the
+  /// account currency (the local amount for a foreign-currency record).
+  int _splitTotalMinor(LedgerState state) {
+    final account = accountById(state, _accountId);
+    if (account == null) return 0;
+    final txCurrency = _transactionCurrency ?? account.currency;
+    if (txCurrency.toUpperCase() == account.currency.toUpperCase()) {
+      return _amountMinorFromInput(_resolvedMainAmountInput(), txCurrency);
+    }
+    return _amountMinorFromInput(_resolvedLocalAmountInput(), account.currency);
+  }
+
+  Future<void> _editSplit(LedgerState state) async {
+    final account = accountById(state, _accountId);
+    final total = _splitTotalMinor(state);
+    if (account == null || total <= 0) {
+      setState(
+        () => _saveError = 'Choose an account and enter the amount first.',
+      );
+      return;
+    }
+    final lines = await showSplitEditor(
+      context: context,
+      state: state,
+      totalMinor: total,
+      currency: account.currency,
+      initialLines: _splits,
+      fallbackCategoryId: _categoryId,
+    );
+    if (lines == null || !mounted) return;
+    setState(() {
+      _saveError = null;
+      if (lines.length >= 2) {
+        _splits = lines;
+        _categoryId = lines.first.categoryId;
+      } else {
+        _splits = [];
+        if (lines.length == 1) _categoryId = lines.single.categoryId;
+      }
+    });
+  }
+
   Future<void> _selectDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -1913,6 +1977,20 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       }
     }
 
+    final splitRecord =
+        splittableTransactionTypes.contains(_type) && _splits.length >= 2;
+    if (splitRecord) {
+      final splitError = splitLinesError(_splits, finalAmountMinor);
+      if (splitError != null) {
+        setState(
+          () => _saveError =
+              'The split no longer matches the amount. $splitError',
+        );
+        return;
+      }
+      _categoryId ??= _splits.first.categoryId;
+    }
+
     if (_type == 'loan_repayment' && _categoryId == null) {
       _categoryId =
           firstActiveCategory(state, preferred: 'emi')?.id ??
@@ -1991,6 +2069,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
             originalTransactionId:
                 widget.plannedId ?? editingTransaction?.originalTransactionId,
             attachments: _attachments,
+            splits: splitRecord ? _splits : const [],
           );
 
       if (plannedTransaction != null) {
@@ -2159,6 +2238,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       _accountId = source.accountId;
       _counterAccountId = source.counterAccountId;
       _categoryId = source.categoryId;
+      _splits = [...source.splits];
       _notesController.text = source.notes ?? '';
       _tags
         ..clear()

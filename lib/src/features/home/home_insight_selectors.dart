@@ -1,5 +1,6 @@
 import '../../data/ledger_models.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../ledger/split_selectors.dart';
 import '../../utils/date_range_utils.dart' show calendarDaysBetween;
 import '../../utils/recurrence_utils.dart';
 
@@ -429,7 +430,7 @@ CategorySpikeResult categorySpikes(
       today.day.clamp(1, lastDay) + 1,
     );
     final totals = <String, int>{};
-    for (final t in state.transactions) {
+    for (final t in expandSplitRecords(state.transactions)) {
       if (_inactiveStatuses.contains(t.status)) continue;
       if (!t.isExcludedFromReports && isHiddenInterest(state, t)) continue;
       final account = accountById(state, t.accountId);

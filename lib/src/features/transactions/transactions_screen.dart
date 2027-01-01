@@ -11,6 +11,7 @@ import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../ledger/ledger_selectors.dart';
+import '../../ledger/split_selectors.dart';
 import '../../utils/currency_utils.dart';
 import '../../utils/date_range_utils.dart';
 import '../../widgets/app_kit.dart';
@@ -109,7 +110,8 @@ final _filteredTransactionsProvider = Provider.autoDispose
               if (categoryId == null ||
                   categoryById(state, categoryId) == null) {
                 if (!filter.includeUncategorizedCategory) return false;
-              } else if (!categoryMatchIds.contains(categoryId)) {
+              } else if (!categoryMatchIds.contains(categoryId) &&
+                  !recordTouchesCategories(transaction, categoryMatchIds)) {
                 return false;
               }
             }

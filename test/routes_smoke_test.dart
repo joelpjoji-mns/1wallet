@@ -98,8 +98,13 @@ void main() {
       '/login',
       '/signup',
       '/onboarding',
+      '/budgets',
+      '/budgets?month=2024-02',
       '/budgets/new',
+      '/budgets/gone',
+      '/goals',
       '/goals/new',
+      '/goals/gone',
       '/categories',
       '/currencies',
       '/sync',
@@ -170,7 +175,9 @@ void main() {
       '/workflows',
       '/workflows/new',
       '/recurring',
+      '/budgets',
       '/budgets/new',
+      '/goals',
       '/goals/new',
     ];
 

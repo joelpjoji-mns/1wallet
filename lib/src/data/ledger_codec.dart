@@ -78,6 +78,7 @@ LedgerState normalizeLedgerState(
       externalRef: transaction.externalRef,
       originalTransactionId: transaction.originalTransactionId,
       postMode: transaction.postMode,
+      splits: transaction.splits,
     );
   }
 
@@ -184,6 +185,8 @@ Map<String, Object?> _ledgerToJson(LedgerState state) {
         .toList(),
     'importBatches': state.importBatches.map(_importBatchToJson).toList(),
     'exchangeRates': state.exchangeRates.map(_exchangeRateToJson).toList(),
+    'budgets': [for (final budget in state.budgets) budget.toJson()],
+    'goals': [for (final goal in state.goals) goal.toJson()],
   };
 }
 
@@ -191,10 +194,11 @@ LedgerState _ledgerFromJson(Map<String, dynamic> json) {
   final decodedCategories = _list(json['categories'])
       .map(_categoryFromJson)
       .toList();
+  final preferences = _preferencesFromJson(_map(json['preferences']));
   return LedgerState(
     version: currentLedgerStateVersion,
     userId: _string(json['userId'], fallback: 'local-user'),
-    preferences: _preferencesFromJson(_map(json['preferences'])),
+    preferences: preferences,
     accounts: _list(json['accounts']).map(_accountFromJson).toList(),
     categories: decodedCategories.isEmpty
         ? lifeCategoryTaxonomy()
@@ -211,6 +215,14 @@ LedgerState _ledgerFromJson(Map<String, dynamic> json) {
     exchangeRates: _list(json['exchangeRates'])
         .map(_exchangeRateFromJson)
         .toList(),
+    budgets: decodeBudgetList(
+      json['budgets'],
+      fallbackCurrency: preferences.baseCurrency,
+    ),
+    goals: decodeGoalList(
+      json['goals'],
+      fallbackCurrency: preferences.baseCurrency,
+    ),
   );
 }
 
@@ -802,6 +814,9 @@ Map<String, Object?> _transactionToJson(TransactionRecord transaction) {
     'externalRef': transaction.externalRef,
     'originalTransactionId': transaction.originalTransactionId,
     'postMode': transaction.postMode,
+    // Only split records carry the key, so older records hash the same.
+    if (transaction.splits.isNotEmpty)
+      'splits': [for (final line in transaction.splits) line.toJson()],
   };
 }
 
@@ -852,6 +867,7 @@ TransactionRecord _transactionFromJson(Map<String, dynamic> json) {
     externalRef: _nullableString(json['externalRef']),
     originalTransactionId: _nullableString(json['originalTransactionId']),
     postMode: _nullableString(json['postMode']),
+    splits: TransactionSplit.listFromJson(json['splits']),
   );
 }
 
@@ -1162,3 +1178,31 @@ Map<String, Object?> preferencesToJson(LedgerPreferences preferences) =>
     _preferencesToJson(preferences);
 LedgerPreferences preferencesFromJson(Map<String, dynamic> json) =>
     _preferencesFromJson(json);
+
+Map<String, Object?> budgetToJson(Budget budget) => budget.toJson();
+Map<String, Object?> goalToJson(Goal goal) => goal.toJson();
+
+/// Budgets stored under the top-level `budgets` key. Missing or malformed
+/// input (wallets saved before budgets existed) decodes to an empty list.
+List<Budget> decodeBudgetList(Object? raw, {String fallbackCurrency = ''}) {
+  if (raw is! List) return const [];
+  final seen = <String>{};
+  return [
+    for (final item in raw)
+      if (Budget.fromJson(item, fallbackCurrency: fallbackCurrency)
+          case final Budget budget when seen.add(budget.id))
+        budget,
+  ];
+}
+
+/// Goals stored under the top-level `goals` key; see [decodeBudgetList].
+List<Goal> decodeGoalList(Object? raw, {String fallbackCurrency = ''}) {
+  if (raw is! List) return const [];
+  final seen = <String>{};
+  return [
+    for (final item in raw)
+      if (Goal.fromJson(item, fallbackCurrency: fallbackCurrency)
+          case final Goal goal when seen.add(goal.id))
+        goal,
+  ];
+}

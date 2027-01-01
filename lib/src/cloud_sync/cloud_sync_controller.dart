@@ -2563,6 +2563,9 @@ LedgerState _parseCloudRestoreData(Map<String, dynamic> data) {
   final captureData = data['captureCandidates'] as List?;
   final importsData = data['importBatches'] as List?;
   final exchangeRatesData = data['exchangeRates'] as List?;
+  final baseCurrency = prefsData == null
+      ? const LedgerPreferences().baseCurrency
+      : preferencesFromJson(prefsData).baseCurrency;
 
   return normalizeLedgerState(
     emptyLedgerState(userId: userId).copyWith(
@@ -2594,6 +2597,11 @@ LedgerState _parseCloudRestoreData(Map<String, dynamic> data) {
               ?.map((d) => exchangeRateFromJson(d as Map<String, dynamic>))
               .toList() ??
           [],
+      budgets: decodeBudgetList(
+        data['budgets'],
+        fallbackCurrency: baseCurrency,
+      ),
+      goals: decodeGoalList(data['goals'], fallbackCurrency: baseCurrency),
     ),
     // Cloud snapshots can arrive from a peer (another device, or the PWA)
     // whose own local state has since diverged — e.g. a category deleted on
@@ -2651,6 +2659,12 @@ Map<String, dynamic> _encodeCloudSnapshotData(
     'exchangeRates': ledger.exchangeRates
         .map((r) => exchangeRateToJson(r).cast<String, dynamic>())
         .toList(),
+    'budgets': [
+      for (final b in ledger.budgets) budgetToJson(b).cast<String, dynamic>(),
+    ],
+    'goals': [
+      for (final g in ledger.goals) goalToJson(g).cast<String, dynamic>(),
+    ],
   };
 }
 

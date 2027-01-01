@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'automation_rules.dart';
+import 'budget_goal_models.dart';
 import 'category_taxonomy.dart';
 
 export 'automation_rules.dart';
+export 'budget_goal_models.dart';
 
 const statementMetadataKeys = {
   'lastStatementAmountMinor',
@@ -1393,6 +1395,7 @@ class TransactionRecord {
     this.externalRef,
     this.originalTransactionId,
     this.postMode,
+    this.splits = const [],
   });
 
   final String id;
@@ -1430,6 +1433,10 @@ class TransactionRecord {
   final String? originalTransactionId;
   final String? postMode;
 
+  /// Category lines of a split record (2+ lines summing to [amount]); empty
+  /// for a normal record. Balances use [amount]; reports use the lines.
+  final List<TransactionSplit> splits;
+
   TransactionRecord copyWith({
     String? id,
     String? type,
@@ -1465,6 +1472,7 @@ class TransactionRecord {
     String? externalRef,
     String? originalTransactionId,
     String? postMode,
+    List<TransactionSplit>? splits,
   }) {
     return TransactionRecord(
       id: id ?? this.id,
@@ -1504,6 +1512,7 @@ class TransactionRecord {
       originalTransactionId:
           originalTransactionId ?? this.originalTransactionId,
       postMode: postMode ?? this.postMode,
+      splits: splits ?? this.splits,
     );
   }
 }
@@ -1674,6 +1683,8 @@ class LedgerState {
     required this.captureCandidates,
     this.importBatches = const [],
     this.exchangeRates = const [],
+    this.budgets = const [],
+    this.goals = const [],
     this.localRevision = 0,
     this.ingressReceipts = const {},
     this.hasAuthoritativeEmptyWallet = false,
@@ -1688,6 +1699,8 @@ class LedgerState {
   final List<CaptureCandidate> captureCandidates;
   final List<ImportBatch> importBatches;
   final List<ExchangeRateRecord> exchangeRates;
+  final List<Budget> budgets;
+  final List<Goal> goals;
   final int localRevision;
   final Set<String> ingressReceipts;
   final bool hasAuthoritativeEmptyWallet;
@@ -1702,6 +1715,8 @@ class LedgerState {
     List<CaptureCandidate>? captureCandidates,
     List<ImportBatch>? importBatches,
     List<ExchangeRateRecord>? exchangeRates,
+    List<Budget>? budgets,
+    List<Goal>? goals,
     int? localRevision,
     Set<String>? ingressReceipts,
     bool? hasAuthoritativeEmptyWallet,
@@ -1716,6 +1731,8 @@ class LedgerState {
       captureCandidates: captureCandidates ?? this.captureCandidates,
       importBatches: importBatches ?? this.importBatches,
       exchangeRates: exchangeRates ?? this.exchangeRates,
+      budgets: budgets ?? this.budgets,
+      goals: goals ?? this.goals,
       localRevision: localRevision ?? this.localRevision,
       ingressReceipts: ingressReceipts ?? this.ingressReceipts,
       hasAuthoritativeEmptyWallet:
@@ -1737,6 +1754,8 @@ class LedgerState {
         ledger.captureCandidates.isNotEmpty ||
         ledger.importBatches.isNotEmpty ||
         ledger.exchangeRates.isNotEmpty ||
+        ledger.budgets.isNotEmpty ||
+        ledger.goals.isNotEmpty ||
         ledger.preferences.savedTags.isNotEmpty ||
         ledger.preferences.automationRules.isNotEmpty ||
         ledger.preferences.loanPriorityIds.isNotEmpty ||

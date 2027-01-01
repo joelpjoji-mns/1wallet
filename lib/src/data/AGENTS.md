@@ -44,6 +44,13 @@ This directory is the foundational domain layer of 1Wallet. It defines the core 
    - Hard delete is different from soft delete: `deleteAccount` soft-deletes (see above) so the account can be restored; its history is kept but excluded from aggregates while deleted. "Delete forever" in the account editor (`deleteAccountPermanently`) and in Deleted accounts (`purgeAccount`) permanently removes the account together with every transaction that touches it and its planned-payment templates (`FutureGenerationRule`s), so nothing is left in the ledger. To remove an account and its history for good, use purge, not soft delete.
    - Deletion guards must use `visiblePlansLinkedToAccount`, never raw `scheduled`/`paused` records, so hidden templates cannot block deletion.
 
+### Budgets, goals and split transactions (wallet JSON, stable names)
+Models live in `budget_goal_models.dart`. Older wallets without these keys decode to empty lists; PWA/MCP codecs must keep them as unknown fields.
+- Top-level `budgets`: `[{id, categoryId (null = all spending), limitMinor (int, minor units of currency), currency (base currency when saved), rollover (bool), createdAt (ISO instant; rollover starts this month), updatedAt?}]`.
+- Top-level `goals`: `[{id, name, targetMinor (int), currency, targetDate? (YYYY-MM-DD), linkedAccountId? (progress = that account balance), contributions: [{id, amountMinor (int, negative = withdrawal), date (YYYY-MM-DD), note?}], achievedAt?, notes?, createdAt}]`.
+- Transaction `splits` (only written when non-empty): `[{categoryId, amountMinor (int, record amount currency), note?}]`. Only `expense`/`income` records use them; 2+ positive lines must sum exactly to `amount.amountMinor`. Balances use the record amount once; category reports and budgets use `expandSplitRecords` / `reportLinesOf` (lib/src/ledger/split_selectors.dart), which share the stored `baseAmount` across lines with integer largest-remainder rounding. `categoryId` stays the first line's category for older readers.
+- Merge: budgets and goals merge by id like other records. Known limit: a cloud snapshot written by a client that drops these keys can look like a deletion in the three-way merge.
+
 ---
 
 ## 🔍 LLM / Developer Checklist
