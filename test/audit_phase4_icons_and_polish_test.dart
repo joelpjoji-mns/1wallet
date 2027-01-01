@@ -141,7 +141,11 @@ void main() {
       final syncSrc = File('lib/src/cloud_sync/cloud_sync_controller.dart')
           .readAsStringSync();
       expect(syncSrc, contains('isCloudSyncVersionStable('));
-      expect(syncSrc, contains('64 * 1024 * 1024'));
+      expect(syncSrc, contains("import 'cloud_backup_chunks.dart'"));
+      expect(syncSrc, contains('decodeCloudBackupBytes('));
+      final chunksSrc = File('lib/src/cloud_sync/cloud_backup_chunks.dart')
+          .readAsStringSync();
+      expect(chunksSrc, contains('64 * 1024 * 1024'));
     });
   });
 }

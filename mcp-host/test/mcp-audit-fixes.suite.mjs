@@ -46,11 +46,25 @@ test("split records keep balanced lines through metadata edits and reject incomp
   assert.ok(record);
   record.splits = [
     { categoryId: "food", amountMinor: 600 },
-    { categoryId: "food", amountMinor: record.amount.amountMinor - 600 },
+    { categoryId: "split-other", amountMinor: record.amount.amountMinor - 600 },
   ];
+  wallet.categories.push({ id: "split-other", name: "Split other", kind: "expense" });
   const gateway = createRecordingGateway(wallet);
   await succeed(gateway, "update_transaction", { id: record.id, notes: "receipt checked" });
   assert.deepEqual(gateway.wallet().transactions.find((t) => t.id === record.id).splits, record.splits);
+  const listed = await read(gateway, "list_transactions", { categoryId: "split-other" });
+  assert.equal(listed.isError, undefined);
+  const found = listed.payload.transactions.find((t) => t.id === record.id);
+  assert.ok(found);
+  assert.deepEqual(found.splits, [
+    { ...record.splits[0], categoryName: wallet.categories.find((c) => c.id === "food").name },
+    { ...record.splits[1], categoryName: "Split other" },
+  ]);
+  const invalidWallet = richWalletJson();
+  invalidWallet.transactions[0].splits = [{ categoryId: "food", amountMinor: 0 }];
+  const invalid = await read(createRecordingGateway(invalidWallet), "list_transactions", {});
+  assert.equal(invalid.isError, true);
+  assert.equal(invalid.payload.error, "invalid_split");
   await refused(gateway, "update_transaction", {
     id: record.id, amountMinor: record.amount.amountMinor + 100,
   }, "split_edit_requires_app");

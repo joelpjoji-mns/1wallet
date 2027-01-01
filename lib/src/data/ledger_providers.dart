@@ -1708,7 +1708,11 @@ class LedgerController extends StateNotifier<LedgerState> {
             errorMessage: '${error.runtimeType}',
           ),
         );
-      } catch (_) {}
+      } catch (diagnosticsError) {
+        debugPrint(
+          'Could not record offline-upgrade capture failure: ${diagnosticsError.runtimeType}',
+        );
+      }
     }
     _checkSession();
     final previousActiveUser = _activeUser;

@@ -42,6 +42,7 @@ import {
   loanOutstandingMinor,
   sanitizeAccountView,
   sanitizeTransactionView,
+  transactionCategorySplits,
   scheduledTransactions,
 } from "./wallet-snapshot.js";
 
@@ -955,7 +956,12 @@ export function buildTransactionsList(
       if (accountId && tx.accountId !== accountId && tx.counterAccountId !== accountId) {
         return false;
       }
-      if (categoryId && tx.categoryId !== categoryId) return false;
+      if (categoryId) {
+        const splits = transactionCategorySplits(tx);
+        if (splits.length > 0
+          ? !splits.some((line) => line.categoryId === categoryId)
+          : tx.categoryId !== categoryId) return false;
+      }
       if (type && tx.type !== type) return false;
       if (status) {
         if (tx.status !== status) return false;

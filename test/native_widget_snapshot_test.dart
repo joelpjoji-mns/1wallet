@@ -163,6 +163,50 @@ void main() {
     },
   );
 
+  test(
+    'native category totals allocate split lines without doubling the balance',
+    () {
+      final spend =
+          transaction(
+            'split',
+            value: const Money(amountMinor: 1000, currency: 'USD'),
+          ).copyWith(
+            splits: const [
+              TransactionSplit(categoryId: 'food', amountMinor: 600),
+              TransactionSplit(categoryId: 'bills', amountMinor: 400),
+            ],
+          );
+      final state = empty.copyWith(
+        accounts: [account],
+        categories: const [
+          Category(id: 'food', name: 'Food', kind: 'expense'),
+          Category(id: 'bills', name: 'Bills', kind: 'expense'),
+        ],
+        transactions: [spend],
+      );
+      final data = widgets(state);
+      final rows = data['top_categories']['rows'] as List;
+      expect(rows.map((dynamic row) => row['label']), ['Food', 'Bills']);
+      expect(rows.map((dynamic row) => row['value']), [
+        formatMoney(
+          const Money(amountMinor: -600, currency: 'USD'),
+          state.preferences.locale,
+        ),
+        formatMoney(
+          const Money(amountMinor: -400, currency: 'USD'),
+          state.preferences.locale,
+        ),
+      ]);
+      expect(
+        data['balance']['value'],
+        formatMoney(
+          const Money(amountMinor: 9000, currency: 'USD'),
+          state.preferences.locale,
+        ),
+      );
+    },
+  );
+
   test('negative savings, large balances and non-two-decimal currencies stay exact', () {
     final state = empty.copyWith(
       accounts: [

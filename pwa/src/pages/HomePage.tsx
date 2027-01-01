@@ -6,6 +6,7 @@ import {
   accountBalance,
   accountBalanceMap,
   accountTypeLabel,
+  categoryAmounts,
   convertForDisplayWithFallback,
   EXPENSE_TYPES,
   formatMoney,
@@ -94,11 +95,12 @@ export function HomePage() {
   }, []);
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c] as const)), [categories]);
 
-  const { topCategories, unconvertedSpendByCurrency, monthIncomeMinor, monthExpenseMinor } = useMemo(() => {
+  const { topCategories, unconvertedSpendByCurrency, monthIncomeMinor, monthExpenseMinor, invalidSplits } = useMemo(() => {
     const netTotals = new Map<string, number>();
     const unconverted = new Map<string, number>();
     let incomeTotal = 0;
     let expenseTotal = 0;
+    let invalidSplits = false;
     for (const t of transactions) {
       const isIncome = INCOME_TYPES.has(t.type);
       const isExpense = EXPENSE_TYPES.has(t.type);
@@ -130,9 +132,16 @@ export function HomePage() {
         expenseTotal += converted;
       }
       const signed = isIncome ? converted : -converted;
-      const category = t.categoryId ? categoryById.get(t.categoryId) : undefined;
-      const rootId = category ? rootCategoryFor(category, categoryById).id : '__uncategorized__';
-      netTotals.set(rootId, (netTotals.get(rootId) ?? 0) + signed);
+      const lines = categoryAmounts(t, signed);
+      if (lines === null) {
+        invalidSplits = true;
+        continue;
+      }
+      for (const line of lines) {
+        const category = line.categoryId ? categoryById.get(line.categoryId) : undefined;
+        const rootId = category ? rootCategoryFor(category, categoryById).id : '__uncategorized__';
+        netTotals.set(rootId, (netTotals.get(rootId) ?? 0) + line.amountMinor);
+      }
     }
     const items = [...netTotals.entries()]
       .filter(([, amountMinor]) => amountMinor !== 0)
@@ -148,6 +157,7 @@ export function HomePage() {
       unconvertedSpendByCurrency: unconverted,
       monthIncomeMinor: incomeTotal,
       monthExpenseMinor: expenseTotal,
+      invalidSplits,
     };
   }, [transactions, monthStart, categoryById, displayCurrency, exchangeRates, baseCurrency, recorded]);
 
@@ -317,6 +327,11 @@ export function HomePage() {
           <h3 style={{ color: 'var(--text-muted)', fontSize: '14px', fontWeight: 600, marginBottom: '16px' }}>
             Categories (net this month)
           </h3>
+          {invalidSplits && (
+            <p role="alert" className="hint-banner">
+              Category totals are incomplete: a split is invalid. Review it in the app.
+            </p>
+          )}
           {topCategories.length === 0 ? (
             <p style={{ color: 'var(--text-muted)' }}>No categorized activity yet this month.</p>
           ) : (

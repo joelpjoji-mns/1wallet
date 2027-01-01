@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   accountBalanceMap,
   cashCurrencyBalancesForAccount,
+  categoryAmounts,
   dailyCashflow,
   EXPENSE_TYPES,
   INACTIVE_STATUSES,
@@ -47,6 +48,36 @@ const ledgerOf = (types: string[]) => (random: Random) =>
 const totalOf = (transactions: TransactionRecord[]) =>
   [...accountBalanceMap(ACCOUNTS, transactions).values()].reduce((sum, m) => sum + m.amountMinor, 0);
 const OPENING_TOTAL = totalOf([]);
+
+test('split category allocation preserves signed converted totals and stable remainders', () => {
+  const transaction = makeTx({
+    id: 'split',
+    accountId: 'bank',
+    amount: usd(3),
+    splits: [
+      { categoryId: 'food', amountMinor: 1 },
+      { categoryId: 'rent', amountMinor: 1 },
+      { categoryId: 'travel', amountMinor: 1 },
+    ],
+  });
+  assert.deepEqual(categoryAmounts(transaction, -2), [
+    { categoryId: 'food', amountMinor: -1 },
+    { categoryId: 'rent', amountMinor: -1 },
+    { categoryId: 'travel', amountMinor: 0 },
+  ]);
+  assert.deepEqual(categoryAmounts(makeTx({ id: 'plain', accountId: 'bank', categoryId: 'food' }), 100), [
+    { categoryId: 'food', amountMinor: 100 },
+  ]);
+  for (const splits of [
+    [{ categoryId: 'food', amountMinor: 4 }],
+    [{ categoryId: 'food', amountMinor: 0 }],
+    [{ categoryId: 'food', amountMinor: 1.5 }],
+    [null],
+    'invalid',
+  ]) {
+    assert.equal(categoryAmounts({ ...transaction, splits }, 2), null);
+  }
+});
 
 test('balances: transfers, card payments and loan repayments never create or destroy money', () => {
   forAll({ seed: 2101, runs: 400 }, ledgerOf(COUNTER_TYPES), (transactions) => {

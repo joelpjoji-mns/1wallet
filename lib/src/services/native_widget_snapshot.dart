@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../data/ledger_models.dart';
 import '../ledger/ledger_selectors.dart';
+import '../ledger/split_selectors.dart';
 import '../utils/date_range_utils.dart';
 
 enum NativeWidgetAvailability { ready, loading, signedOut, error, private }
@@ -673,7 +674,7 @@ Map<String, Object?> buildNativeWidgetSnapshot(
     final totals = <String, int>{};
     final catColors = <String, int?>{};
     final catNames = <String, String>{};
-    for (final t in records.where(
+    for (final t in expandSplitRecords(records).where(
       (t) =>
           !t.occurredAt.isBefore(month) &&
           !t.isExcludedFromReports &&
@@ -682,7 +683,9 @@ Map<String, Object?> buildNativeWidgetSnapshot(
       final isIncome = incomeTypes.contains(t.type);
       final isExpense = expenseTypes.contains(t.type);
       if (!isIncome && !isExpense) continue;
-      final signed = isIncome ? converted(t.amount) : -converted(t.amount);
+      final recorded = recordedTransactionValue(state, t, t.amount, currency);
+      if (recorded == null) throw StateError('Exchange rate unavailable');
+      final signed = isIncome ? recorded.amountMinor : -recorded.amountMinor;
       final category = categories[t.categoryId];
       if (category == null) {
         totals['__uncategorized__'] =

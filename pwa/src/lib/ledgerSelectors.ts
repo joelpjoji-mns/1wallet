@@ -102,6 +102,47 @@ export function rootCategoryFor(
   return current;
 }
 
+/** Allocates an already-converted total without losing a minor unit to rounding. */
+export function categoryAmounts(
+  transaction: TransactionRecord,
+  convertedTotal: number,
+): { categoryId: string | null; amountMinor: number }[] | null {
+  const raw = transaction.splits;
+  if (raw === undefined || raw === null || (Array.isArray(raw) && raw.length === 0)) {
+    return [{ categoryId: transaction.categoryId ?? null, amountMinor: convertedTotal }];
+  }
+  if (!Array.isArray(raw) || !Number.isSafeInteger(convertedTotal) ||
+    !Number.isSafeInteger(transaction.amount.amountMinor)) return null;
+  const lines: { categoryId: string; weight: bigint }[] = [];
+  for (const value of raw) {
+    const entry: unknown = value;
+    if (typeof entry !== 'object' || entry === null ||
+      !('categoryId' in entry) || !('amountMinor' in entry) ||
+      typeof entry.categoryId !== 'string' || entry.categoryId.length === 0 ||
+      typeof entry.amountMinor !== 'number' ||
+      !Number.isSafeInteger(entry.amountMinor) || entry.amountMinor <= 0) return null;
+    lines.push({ categoryId: entry.categoryId, weight: BigInt(entry.amountMinor) });
+  }
+  const sum = lines.reduce((total, line) => total + line.weight, 0n);
+  if (sum !== BigInt(Math.abs(transaction.amount.amountMinor))) return null;
+  const absolute = BigInt(Math.abs(convertedTotal));
+  const sign = convertedTotal < 0 ? -1 : 1;
+  const allocations = lines.map((line, index) => ({
+    ...line, index, value: absolute * line.weight / sum, remainder: absolute * line.weight % sum,
+  }));
+  let remaining = absolute - allocations.reduce((total, line) => total + line.value, 0n);
+  const ranked = [...allocations].sort((a, b) =>
+    a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  for (const line of ranked) {
+    if (remaining === 0n) break;
+    line.value += 1n;
+    remaining -= 1n;
+  }
+  return allocations.map((line) => ({
+    categoryId: line.categoryId, amountMinor: line.value === 0n ? 0 : sign * Number(line.value),
+  }));
+}
+
 export function isHiddenInterest(
   accountsById: Map<string, Account>,
   t: TransactionRecord,

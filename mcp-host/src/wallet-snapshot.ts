@@ -1641,6 +1641,28 @@ export function sanitizeAccountView(
   };
 }
 
+export function transactionCategorySplits(
+  tx: TransactionRecord,
+): { categoryId: string; amountMinor: number }[] {
+  const raw = tx.splits;
+  if (raw === undefined || raw === null) return [];
+  const invalid = () => new WalletValidationError(
+    "invalid_split",
+    `Transaction ${tx.id} has invalid split categories. Review it in the app.`,
+  );
+  if (!Array.isArray(raw)) throw invalid();
+  const lines: { categoryId: string; amountMinor: number }[] = [];
+  for (const entry of raw) {
+    if (!isPlainObject(entry) || typeof entry.categoryId !== "string" ||
+      entry.categoryId.length === 0 || typeof entry.amountMinor !== "number" ||
+      !Number.isSafeInteger(entry.amountMinor) || entry.amountMinor <= 0) throw invalid();
+    lines.push({ categoryId: entry.categoryId, amountMinor: entry.amountMinor });
+  }
+  if (lines.length > 0 && lines.reduce((sum, line) => sum + BigInt(line.amountMinor), 0n) !==
+    BigInt(Math.abs(tx.amount.amountMinor))) throw invalid();
+  return lines;
+}
+
 export function sanitizeTransactionView(
   snapshot: LedgerSnapshot,
   tx: TransactionRecord,
@@ -1663,6 +1685,10 @@ export function sanitizeTransactionView(
     counterAccountName: counterAccount?.name ?? null,
     categoryId: tx.categoryId ?? null,
     categoryName: category?.name ?? null,
+    splits: transactionCategorySplits(tx).map((line) => ({
+      ...line,
+      categoryName: categoriesById.get(line.categoryId)?.name ?? null,
+    })),
     amountMinor: tx.amount.amountMinor,
     currency: tx.amount.currency,
     formattedAmount: formatMoney(tx.amount),

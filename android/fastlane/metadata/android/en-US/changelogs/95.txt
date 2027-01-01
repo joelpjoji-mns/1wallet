@@ -1,0 +1,6 @@
+- Monthly category budgets with rollover, savings goals and split transactions.
+- Reconcile account balances with a dated adjustment.
+- Preview CSV, OFX and QIF imports and export filtered CSV records.
+- Captured spending learns category suggestions from your own history, on device.
+- Sync pauses for unreadable wallets, missing chunks and large unexpected deletions.
+- Cloud verification checks content, and merge decisions are shown on the Sync screen.

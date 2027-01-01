@@ -52,7 +52,7 @@ export function SettingsPage() {
 
       <div className="glass-card" style={{ marginBottom: 20 }}>
         <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>General</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 16 }}>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Base currency</div>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{(preferences.baseCurrency || 'USD').toUpperCase()}</div>

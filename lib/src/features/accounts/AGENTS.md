@@ -25,6 +25,10 @@ Handles display, creation, editing, and secure balance details for user financia
 4. **One Unlock per Account Visit**:
    - Ask for identity only through `secureDetailsUnlockProvider`. The unlock is held in memory for one user and one account, and ends when the card is hidden, the account page closes or the app is hidden. Wipe decrypted values when it ends, including custom fields.
    - Secure details shows its form only after the stored values are loaded, so Save cannot write blanks over them.
+5. **Reconciliation and Patch Edits**:
+   - Reconciliation appends a dated adjustment and stores the reconciled balance/time. Account edits preserve unrelated fields rather than replacing them with form defaults.
+6. **Secure Details Deletion**:
+   - Clearing every secure field deletes the encrypted payload. Replacing unreadable restored data requires an explicit action; failed saves remain visible and must not navigate away as though successful.
 
 ---
 

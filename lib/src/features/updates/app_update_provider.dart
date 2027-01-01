@@ -181,6 +181,41 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.95',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.95',
+    versionCode: 95,
+    runtimeVersion: '1.0.95',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2027-01-01T15:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Monthly category budgets with rollover, savings goals and split transactions.',
+        'Reconcile account balances with a dated adjustment.',
+        'Preview CSV, OFX and QIF imports and export filtered CSV records.',
+        'Captured spending learns category suggestions from your own history, on device.',
+      ],
+      bugFixes: const [
+        'Sync pauses for unreadable wallets, missing chunks and large unexpected deletions.',
+        'Cloud verification checks content, and merge decisions are shown on the Sync screen.',
+        'Foreign-currency edits, recurring end dates, loan repayments and money formatting stay consistent.',
+        'Capture parsing, duplicate detection and failed-save retries protect recorded spending.',
+        'Clearing secure details really removes them; failed saves remain visible.',
+        'Web and AI edits preserve untouched fields and newer wallet data.',
+      ],
+      notes: const [
+        'File export defaults to a portable password-protected backup. Automatic backups restore on this installation only.',
+        'Glass appearance uses three presets and a Reduce effects switch.',
+        'The server runs on Vercel; paid Firebase Functions are no longer required.',
+      ],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.94',
     platform: 'android',
     channel: 'stable',

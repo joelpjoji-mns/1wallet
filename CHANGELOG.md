@@ -9,11 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.95] - 2027-01-01
+
 ### Added
 - Web app: "Merge both" for sync conflicts, and account deletion from Settings.
 - Monthly category and overall budgets with rollover, savings goals with linked balances or manual contributions, and split transaction categories.
+- Account reconciliation records a dated balance adjustment and the last reconciliation time without rewriting history.
+- Import/export previews support CSV, OFX/QFX and QIF, with duplicate detection and date-range or tax-deductible CSV exports.
+- Local category suggestions learn from the user's own transaction history without network calls.
+
+### Changed
+- Password-protected portable backups are the primary file export; automatic backups are clearly marked as installation-bound and offline users get export reminders.
+- Unencrypted exports are explicit, omit secure details, use anonymous filenames and save only to the chosen location.
+- Glass appearance uses Subtle, Balanced and Vivid presets plus a device-local Reduce effects switch.
+- Vercel is the only server host; Firebase Functions and the unused money package are retired without requiring a paid Firebase plan.
 
 ### Fixed
+- Web category reports allocate split amounts exactly, AI category filters include split lines, and responsive web grids fit compact viewports without horizontal scrolling.
+- Sync blocks unreadable local wallets, missing or corrupt cloud chunks, unsupported newer schemas and unexpectedly large automatic deletions. Verification compares canonical content and merge decisions are surfaced.
+- Flutter saves preserve extension fields, merging keeps referenced accounts archived, and imports no longer depend on notes for duplicate detection.
+- Plans honor manual review and inclusive end dates; final loan repayments are capped and non-zero loan balances remain visible.
+- Manual exchange rates take precedence, historical reports use recorded values and integer money formatting preserves currency precision.
+- Capture handles grouped/localized amounts, separates balances and card digits from spending, keeps uncertain repeats for review and retries failed saves.
+- Resolved and old capture text is pruned, diagnostic text is redacted and lock-screen capture alerts omit financial details.
+- Account edits preserve unrelated fields; secure details can be cleared or replaced after an unreadable-device-key warning, and save errors stay visible.
+- MCP rejects invalid dates, currencies and money-creating transfers, handles supported plan schedules and preserves foreign cash amounts on edits, merges and occurrences.
+- Release-note generation ignores Dart comments, rejects TODO-only notes and invalid version codes, and truncates emoji safely.
 - Creating a savings goal with an initial contribution is atomic, and failed budget or goal saves remain visible in the editor.
 - Local persistence commits the startup-preferred wallet copy before publishing its mirror, preventing crash-time rollback to an older copy.
 - Web edits now preserve foreign cash balances, exact large form amounts and local booking dates; dialogs receive keyboard focus, and wallets pending deletion cannot reappear on refresh.
@@ -27,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Card details no longer wait for a running backup, so they open right after you unlock them.
 - Unlocking the card on an account page also unlocks its Secure details, until you hide the card, leave the account or leave the app.
 - Hiding the card also hides its custom secure fields.
+
+### Known limitations
+- Cross-client deletion tombstones and revision-bound cloud chunk rules still require a coordinated data-format rollout; large-deletion guards are not a replacement for them.
+- Budgets, goals and split editing are managed in Flutter. Web and MCP preserve these fields, report split categories and reject incompatible split edits.
+- Preservation of unknown fields does not yet cover every nested extension or exchange-rate field. Large controller extraction and a shared cross-language core remain future work.
 
 ## [1.0.94] - 2027-01-01
 

@@ -56,6 +56,8 @@ void main() {
       expect(find.text('Add tags (e.g. Work, Vacation)'), findsNothing);
 
       // Tap the text field directly to focus it
+      await tester.ensureVisible(tagField);
+      await tester.pumpAndSettle();
       await tester.tap(tagField);
       await tester.pumpAndSettle();
 
@@ -93,6 +95,8 @@ void main() {
       expect(find.text('Travel'), findsNothing);
 
       // Tap field again while a tag already exists: dropdown should NOT show on empty text
+      await tester.ensureVisible(tagField);
+      await tester.pumpAndSettle();
       await tester.tap(tagField);
       await tester.pumpAndSettle();
       expect(find.text('Travel'), findsNothing);
