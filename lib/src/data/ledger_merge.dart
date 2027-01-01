@@ -1,25 +1,69 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'ledger_codec.dart';
 import 'ledger_models.dart';
 
-/// Combines two complete wallets for the offline → Google "merge" choice.
+/// Hash of every record and preference in a synced wallet. Comparing both
+/// sides against it tells which one changed since the last sync.
+typedef LedgerFingerprint = Map<String, String>;
+
+LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
+  final result = <String, String>{};
+  void addAll<T>(
+    String prefix,
+    Iterable<T> items,
+    String Function(T) idOf,
+    Object? Function(T) toJson,
+  ) {
+    for (final item in items) {
+      result['$prefix:${idOf(item)}'] = _hash(toJson(item));
+    }
+  }
+
+  addAll('account', ledger.accounts, (a) => a.id, accountToJson);
+  addAll('category', ledger.categories, (c) => c.id, categoryToJson);
+  addAll('transaction', ledger.transactions, (t) => t.id, transactionToJson);
+  addAll(
+    'captureCandidate',
+    ledger.captureCandidates,
+    (c) => c.id,
+    captureCandidateToJson,
+  );
+  addAll('importBatch', ledger.importBatches, (b) => b.id, importBatchToJson);
+  addAll('exchangeRate', ledger.exchangeRates, _rateKey, exchangeRateToJson);
+  for (final entry in _mergeablePreferences(ledger.preferences).entries) {
+    result['pref:${entry.key}'] = _hash(entry.value);
+    for (final element in _elements(entry.value)) {
+      result['pref:${entry.key}:${element.key}'] = _hash(element.value);
+    }
+  }
+  return result;
+}
+
+/// Combines two complete wallets.
 ///
-/// [cloud] is the base: its preferences, owner and any record whose id exists
-/// on both sides are kept. Records that exist only in [local] are appended,
-/// so no local account, category, transaction, capture or import is dropped.
-/// Record ids are generated per record, so ids shared by both sides denote
-/// the same record (for example a built-in category).
+/// Without [base] or [preferLocal] (the offline → Google "merge" choice),
+/// [cloud] wins for preferences and any record whose id exists on both sides;
+/// records that exist only in [local] are appended.
+///
+/// With [base] (automatic sync), only the side that changed since the last
+/// sync wins and deletions are kept. When both changed, or there is no [base]
+/// yet and [preferLocal] is set, this device's copy wins.
 ///
 /// Both wallets must already belong to the same owner; secure account fields
 /// are expected to be wrapped for that owner (see `rekeyLedgerForOwner`).
 LedgerState mergeLedgerStates({
   required LedgerState cloud,
   required LedgerState local,
+  LedgerFingerprint? base,
+  bool preferLocal = false,
 }) {
   if (cloud.userId != local.userId) {
     throw ArgumentError('Only wallets of the same owner can be merged.');
   }
+  if (base != null || preferLocal) return _threeWayMerge(cloud, local, base);
   final accounts = _union(cloud.accounts, local.accounts, (item) => item.id);
   final enabledCurrencies = <String>{
     for (final currency in cloud.preferences.enabledCurrencies)
@@ -112,6 +156,171 @@ LedgerState mergeLedgerStates({
     hasAuthoritativeEmptyWallet: false,
   );
 }
+
+LedgerState _threeWayMerge(
+  LedgerState cloud,
+  LedgerState local,
+  LedgerFingerprint? base,
+) {
+  final accounts = _mergeRecords(
+    'account',
+    cloud.accounts,
+    local.accounts,
+    (a) => a.id,
+    accountToJson,
+    base,
+  );
+  final preferences = _mergePreferences(
+    cloud.preferences,
+    local.preferences,
+    base,
+  );
+  return cloud.copyWith(
+    accounts: accounts,
+    categories: _mergeRecords(
+      'category',
+      cloud.categories,
+      local.categories,
+      (c) => c.id,
+      categoryToJson,
+      base,
+    ),
+    transactions: _mergeRecords(
+      'transaction',
+      cloud.transactions,
+      local.transactions,
+      (t) => t.id,
+      transactionToJson,
+      base,
+    ),
+    captureCandidates: _mergeRecords(
+      'captureCandidate',
+      cloud.captureCandidates,
+      local.captureCandidates,
+      (c) => c.id,
+      captureCandidateToJson,
+      base,
+    ),
+    importBatches: _mergeRecords(
+      'importBatch',
+      cloud.importBatches,
+      local.importBatches,
+      (b) => b.id,
+      importBatchToJson,
+      base,
+    ),
+    exchangeRates: _mergeRecords(
+      'exchangeRate',
+      cloud.exchangeRates,
+      local.exchangeRates,
+      _rateKey,
+      exchangeRateToJson,
+      base,
+    ),
+    preferences: preferences.copyWith(
+      enabledCurrencies: {
+        for (final currency in preferences.enabledCurrencies)
+          currency.toUpperCase(),
+        for (final account in accounts) account.currency.toUpperCase(),
+      }.toList()..sort(),
+    ),
+    ingressReceipts: Set<String>.unmodifiable({
+      ...cloud.ingressReceipts,
+      ...local.ingressReceipts,
+    }),
+    hasAuthoritativeEmptyWallet: false,
+  );
+}
+
+List<T> _mergeRecords<T>(
+  String prefix,
+  List<T> cloud,
+  List<T> local,
+  String Function(T) idOf,
+  Object? Function(T) toJson,
+  LedgerFingerprint? base,
+) {
+  final localById = {for (final item in local) idOf(item): item};
+  final cloudIds = <String>{};
+  bool unchanged(T item, String id) =>
+      base?['$prefix:$id'] == _hash(toJson(item));
+  return [
+    for (final item in cloud)
+      if (cloudIds.add(idOf(item)))
+        // A record missing here but unchanged in the cloud was deleted here.
+        if (localById[idOf(item)] case final T mine)
+          unchanged(mine, idOf(item)) ? item : mine
+        else if (!unchanged(item, idOf(item)))
+          item,
+    for (final item in local)
+      if (!cloudIds.contains(idOf(item)) && !unchanged(item, idOf(item))) item,
+  ];
+}
+
+LedgerPreferences _mergePreferences(
+  LedgerPreferences cloud,
+  LedgerPreferences local,
+  LedgerFingerprint? base,
+) {
+  final theirs = _mergeablePreferences(cloud);
+  final mine = _mergeablePreferences(local);
+  final merged = <String, dynamic>{};
+  for (final key in {...theirs.keys, ...mine.keys}) {
+    final c = theirs[key];
+    final l = mine[key];
+    final before = base == null ? null : base['pref:$key'] ?? _hash(null);
+    final Object? value;
+    if (_hash(l) == before) {
+      value = c;
+    } else if (_hash(c) == before || _hash(c) == _hash(l)) {
+      value = l;
+    } else if (c is Map || l is Map || c is List || l is List) {
+      final entries = _mergeRecords(
+        'pref:$key',
+        _elements(c),
+        _elements(l),
+        (e) => e.key,
+        (e) => e.value,
+        base,
+      );
+      value = c is Map || l is Map
+          ? Map<String, dynamic>.fromEntries(entries)
+          : [for (final entry in entries) entry.value];
+    } else {
+      value = l;
+    }
+    if (value != null) merged[key] = value;
+  }
+  // Round-trip so nested values have the shapes the decoder expects.
+  return preferencesFromJson(
+    jsonDecode(jsonEncode(merged)) as Map<String, dynamic>,
+  );
+}
+
+Map<String, Object?> _mergeablePreferences(LedgerPreferences preferences) =>
+    preferencesToJson(preferences)
+      // Duplicates the flat homeWidget* keys, which the decoder prefers.
+      ..remove('homeWidgets');
+
+List<MapEntry<String, dynamic>> _elements(Object? value) => switch (value) {
+  Map() => [
+    for (final entry in value.entries) MapEntry('${entry.key}', entry.value),
+  ],
+  List() => [
+    for (final item in value)
+      MapEntry(item is Map ? '${item['id']}' : '$item', item),
+  ],
+  _ => const [],
+};
+
+String _hash(Object? value) => sha256
+    .convert(utf8.encode(_canonicalJson(value)))
+    .toString()
+    .substring(0, 16);
+
+String _rateKey(ExchangeRateRecord rate) =>
+    '${rate.base.toUpperCase()}|${rate.quote.toUpperCase()}|'
+    '${rate.asOfDate.toUtc().toIso8601String()}';
 
 List<T> _union<T>(List<T> base, List<T> extra, String Function(T) idOf) {
   final seen = <String>{for (final item in base) idOf(item)};

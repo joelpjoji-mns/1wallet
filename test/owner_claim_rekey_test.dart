@@ -214,6 +214,8 @@ void main() {
         'currentMetadata.copyWith(userId: userId',
         'metadata.copyWith(userId: userId',
         'metadata.copyWith(userId: user.id',
+        // Fingerprint of the sync baseline; the copy is never stored.
+        'ledger.copyWith(userId: userId',
       },
       'offline_mode_controller.dart': {
         // Cloud snapshot of the account being upgraded to.

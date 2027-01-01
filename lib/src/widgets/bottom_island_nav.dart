@@ -232,6 +232,8 @@ class BottomIslandNavBar extends StatelessWidget {
 
                         Widget islandSurface = DecoratedBox(
                           key: const ValueKey('bottom-island-pill'),
+                          // Painted over the glass so it isn't blurred away.
+                          position: DecorationPosition.foreground,
                           decoration: BoxDecoration(
                             borderRadius: pillRadius,
                             border: hasIslandBorder

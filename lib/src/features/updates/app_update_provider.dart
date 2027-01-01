@@ -181,6 +181,32 @@ enum UpdateStatus { idle, checking, downloading, downloaded, installing, error }
 
 final List<AppUpdateRelease> kBuiltInReleaseHistory = [
   AppUpdateRelease(
+    id: '1.0.94',
+    platform: 'android',
+    channel: 'stable',
+    status: 'published',
+    versionName: '1.0.94',
+    versionCode: 94,
+    runtimeVersion: '1.0.94',
+    releaseType: 'patch',
+    requirement: 'optional',
+    mandatory: false,
+    minimumSupportedVersionCode: 1,
+    publishedAt: '2027-01-01T06:00:00.000Z',
+    changelog: Changelog(
+      newFeatures: const [
+        'Sync is now fully automatic: changes merge and retry on their own.',
+      ],
+      bugFixes: const [
+        'Fixed the "Wallet changed during overwrite" sync error.',
+        'Saving a captured alert no longer flashes an "already saved" warning.',
+        'The island bar outline now shows above the glass.',
+        'Long amounts no longer overflow transaction rows on small screens.',
+      ],
+      notes: const ['The "Merge & sync now" button is no longer needed.'],
+    ),
+  ),
+  AppUpdateRelease(
     id: '1.0.93',
     platform: 'android',
     channel: 'stable',

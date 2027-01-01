@@ -110,12 +110,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         sync.phase == CloudSyncPhase.checking ||
         sync.phase == CloudSyncPhase.restoring ||
         sync.phase == CloudSyncPhase.uploading;
-    final hasConflict =
-        sync.phase == CloudSyncPhase.error &&
-        (sync.error?.toLowerCase().contains('conflict') == true ||
-            sync.error?.toLowerCase().contains('wallet changed') == true ||
-            sync.error?.toLowerCase().contains('changed on another device') ==
-                true);
 
     return AppScreen(
       title: 'Data & Sync',
@@ -253,53 +247,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         ),
                       ),
                     ],
-                  ),
-                ],
-                if (hasConflict) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Container(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: AppSurfaces.panel(context),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.merge_rounded,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                'Changes waiting to merge',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          '1Wallet always merges changes from this device, web, and MCP so nothing is overwritten. Tap below to retry merging now.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        AppActionButton(
-                          prominent: true,
-                          onPressed: isWorking
-                              ? null
-                              : () => ref
-                                    .read(cloudSyncControllerProvider.notifier)
-                                    .mergeWithCloud(),
-                          icon: Icons.merge_rounded,
-                          label: 'Merge & sync now',
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ],

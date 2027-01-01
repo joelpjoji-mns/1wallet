@@ -981,6 +981,7 @@ class LiveGlassPreview extends StatelessWidget {
       finish: finish,
       labelled: false,
       child: DecoratedBox(
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: pillRadius,
           border: hasIslandBorder

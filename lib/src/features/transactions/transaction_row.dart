@@ -186,7 +186,16 @@ class TransactionRow extends StatelessWidget {
                 ),
                 if (!stackAmount) ...[
                   const SizedBox(width: AppSpacing.sm),
-                  amounts,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: amounts,
+                    ),
+                  ),
                 ],
               ],
             ),

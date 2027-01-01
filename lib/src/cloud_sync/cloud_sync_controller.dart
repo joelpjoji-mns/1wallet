@@ -649,6 +649,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
     if (fromResume || fromScreen) {
       _uploadCircuitOpenUntil = 0;
+      _autoMergeAttemptCount = 0;
       _scheduleUpload(immediate: true);
       return;
     }
@@ -666,10 +667,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
 
     final lastSyncDate = DateTime.tryParse(lastSyncStr);
-    if (lastSyncDate == null ||
-        DateTime.now().difference(lastSyncDate).inMinutes >= (interval * 60)) {
+    if (lastSyncDate == null) {
       _scheduleUpload();
+      return;
     }
+    final remaining =
+        Duration(hours: interval) - DateTime.now().difference(lastSyncDate);
+    _scheduleUpload(delay: remaining > Duration.zero ? remaining : null);
   }
 
   Future<void> fullSync({required String reason}) async {
@@ -908,7 +912,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
   /// Merge the latest version-consistent cloud wallet with unsynced local edits
   /// so no records from either side are lost, then upload the merged snapshot.
-  Future<CloudWriteResult> mergeWithCloud({bool isAutoMerge = false}) async {
+  Future<CloudWriteResult> mergeWithCloud() async {
     if (state.accountDeletionPending) {
       return const CloudWriteResult(
         CloudWriteOutcome.unavailable,
@@ -960,7 +964,6 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         cloudLedger: cloudLedger,
         verifiedVersion: verifiedVersion,
         restoreData: restoreData,
-        stopOnConflict: isAutoMerge,
       );
       if (!merged) {
         return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
@@ -988,7 +991,6 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     required CloudWriteState verifiedVersion,
     required Map<String, dynamic> restoreData,
     int? expectedLocalRevision,
-    bool stopOnConflict = false,
   }) async {
     // Retry up to 3 times if a background notification/SMS capture updates
     // the local wallet while we are merging with the cloud snapshot.
@@ -1008,25 +1010,23 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           ? cloudLedger
           : cloudLedger.copyWith(userId: userId);
 
-      if (stopOnConflict) {
-        final conflicts = detectLedgerMergeConflicts(
-          cloud: alignedCloud,
-          local: alignedLocal,
-        );
-        if (conflicts.isNotEmpty) {
-          state = state.copyWith(
-            phase: CloudSyncPhase.error,
-            pendingUpload: true,
-            error:
-                'Conflicting edits found on ${conflicts.length} record(s). Open Data & Sync to review and merge.',
-            errorDetails: conflicts.join(', '),
-          );
-          return false;
-        }
+      final differing = detectLedgerMergeConflicts(
+        cloud: alignedCloud,
+        local: alignedLocal,
+      );
+      if (differing.isNotEmpty) {
+        debugPrint('Merging ${differing.length} differing record(s).');
       }
 
+      final base = await CloudSyncMetadata.loadBase(userId);
+      _ensureCurrent(userId, epoch);
       final mergedLedger = normalizeLedgerState(
-        mergeLedgerStates(cloud: alignedCloud, local: alignedLocal),
+        mergeLedgerStates(
+          cloud: alignedCloud,
+          local: alignedLocal,
+          base: base,
+          preferLocal: true,
+        ),
         forceFullCategoryReferenceScan: true,
       );
       _ensureCurrent(userId, epoch);
@@ -1080,6 +1080,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       syncIntervalHours: restoredInterval,
     );
     await newMetadata.save();
+    _ensureCurrent(userId, epoch);
+    await CloudSyncMetadata.saveBase(
+      userId,
+      await compute(ledgerFingerprint, cloudLedger.copyWith(userId: userId)),
+    );
     _ensureCurrent(userId, epoch);
 
     state = state.copyWith(
@@ -1581,19 +1586,22 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
   }
 
-  void _scheduleUpload({bool immediate = false}) {
+  void _scheduleUpload({bool immediate = false, Duration? delay}) {
     if (isReadOnlyClient) {
       state = state.copyWith(pendingUpload: false, isReadOnly: true);
       return;
     }
     state = state.copyWith(pendingUpload: true);
-    _retryTimer?.cancel();
-    _retryTimer = null;
+    // A scheduled auto-merge would upload these changes too; keep it.
+    if (delay == null) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+    }
     _uploadTimer?.cancel();
     _uploadTimer = Timer(
       immediate
           ? Duration.zero
-          : const Duration(milliseconds: uploadDebounceMs),
+          : delay ?? const Duration(milliseconds: uploadDebounceMs),
       () {
         _uploadTimer = null;
         uploadSnapshot(reason: immediate ? 'resume' : 'auto');
@@ -1956,6 +1964,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
       await metadata.save();
       _ensureCurrent(user.id, epoch);
+      await CloudSyncMetadata.saveBase(
+        user.id,
+        await compute(ledgerFingerprint, currentLedger),
+      );
+      _ensureCurrent(user.id, epoch);
 
       _uploadFailureCount = 0;
       _uploadCircuitOpenUntil = 0;
@@ -1986,17 +1999,23 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       // `CloudSyncConflictResolution`'s doc comment in
       // `cloud_sync_write_guard.dart` for why the previous
       // `unawaited(fullSync(reason: 'conflict-recheck'))` here could recurse
-      // indefinitely. `_resolveUploadConflict` below can only ever pull (if
-      // safe) or leave this conflict state as-is; it never re-invokes
-      // `uploadSnapshot()`.
-      state = state.copyWith(
-        pendingUpload: true,
-        phase: CloudSyncPhase.error,
-        error: e.message,
-        errorDetails: e.technicalDetails,
-      );
-      if (reason != 'user-overwrite') {
+      // indefinitely. `_resolveUploadConflict` below merges or pulls first,
+      // with backoff, instead of re-sending the same snapshot.
+      if (reason == 'user-overwrite') {
+        state = state.copyWith(
+          pendingUpload: true,
+          phase: CloudSyncPhase.error,
+          error: e.message,
+          errorDetails: e.technicalDetails,
+        );
+      } else {
+        state = state.copyWith(
+          pendingUpload: true,
+          phase: CloudSyncPhase.idle,
+          error: null,
+        );
         unawaited(_resolveUploadConflict(user.id));
+        return CloudWriteResult(CloudWriteOutcome.failed, message: e.message);
       }
     } on CloudSyncOversizeException catch (e) {
       if (!_isCurrent(user.id, epoch)) {
@@ -2133,48 +2152,48 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         shouldPull: shouldPull,
       );
 
-      if (resolution == CloudSyncConflictResolution.pullCloudSnapshot) {
-        await _restoreFromCloud(userId, metadata);
-      } else if (resolution ==
-              CloudSyncConflictResolution.preserveLocalAndSurfaceConflict &&
-          _autoMergeAttemptCount < 2) {
-        _autoMergeAttemptCount++;
-        debugPrint(
-          '_resolveUploadConflict: auto-merging local and cloud changes (attempt $_autoMergeAttemptCount)',
-        );
-        // Wait for the enclosing uploadSnapshot task to finish and clear
-        // `_uploadTask` before running the automatic merge + upload cycle.
-        final enclosing = _uploadTask;
-        unawaited(
-          Future<void>(() async {
-            if (enclosing != null) {
-              try {
-                await enclosing;
-              } catch (error) {
-                debugPrint(
-                  'Enclosing upload failed before auto-merge: ${error.runtimeType}',
-                );
-              }
-            } else {
-              await Future<void>.microtask(() {});
-            }
-            if (!_isCurrent(userId, epoch)) return;
-            await mergeWithCloud(isAutoMerge: true);
-          }),
-        );
+      // Wait for the enclosing uploadSnapshot task to clear `_uploadTask`.
+      try {
+        await _uploadTask;
+      } catch (error) {
+        debugPrint('Upload failed before auto-resolve: ${error.runtimeType}');
       }
-      // The other two outcomes are deliberately no-ops here: uploadSnapshot()
-      // already left `pendingUpload: true` and a conflict error in state, so
-      // local data stays exactly as it is until a later legitimate trigger
-      // (a new local edit, app resume, or explicit user action) re-attempts
-      // the sync from scratch.
+      _ensureCurrent(userId, epoch);
+
+      if (resolution ==
+          CloudSyncConflictResolution.preserveLocalAndSurfaceConflict) {
+        _scheduleAutoMerge(userId, epoch);
+      } else if (userDoc.exists) {
+        // Nothing local to lose, so adopt the newer cloud copy.
+        await _restoreFromCloud(userId, metadata);
+      }
     } catch (e) {
       if (!_isCurrent(userId, epoch)) return;
-      // A failure re-checking the cloud state (e.g. offline) shouldn't
-      // clobber the conflict error uploadSnapshot() already surfaced —
-      // leave it as-is; the next legitimate trigger will try again.
       debugPrint('_resolveUploadConflict: re-check failed ($e)');
+      _scheduleAutoMerge(userId, epoch);
     }
+  }
+
+  /// Merges and uploads again, backing off from immediately to five minutes
+  /// while conflicts or failures continue. A successful upload resets it.
+  void _scheduleAutoMerge(String userId, int epoch) {
+    if (isReadOnlyClient) return;
+    final attempt = _autoMergeAttemptCount++;
+    final delay = attempt == 0
+        ? Duration.zero
+        : Duration(seconds: 5 * (1 << (attempt - 1).clamp(0, 6)));
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () async {
+      _retryTimer = null;
+      if (!_isCurrent(userId, epoch)) return;
+      if (state.phase == CloudSyncPhase.disabled) return;
+      debugPrint('Auto-merging local and cloud changes (attempt $attempt)');
+      final result = await mergeWithCloud();
+      if (!_isCurrent(userId, epoch)) return;
+      if (result.outcome != CloudWriteOutcome.uploaded && _retryTimer == null) {
+        _scheduleAutoMerge(userId, epoch);
+      }
+    });
   }
 
   Future<void> _restoreFromCloud(
@@ -2255,10 +2274,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           verifiedVersion: verifiedVersion,
           restoreData: restoreData,
           expectedLocalRevision: localRevision,
-          stopOnConflict: true,
         );
-        if (merged && _autoMergeAttemptCount < 2) {
-          _autoMergeAttemptCount++;
+        if (merged) {
           unawaited(
             Future<void>.delayed(Duration.zero, () async {
               if (!_isCurrent(userId, epoch)) return;
@@ -2296,8 +2313,16 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             : currentMetadata.lastObservedCloudUpdatedAt,
         syncIntervalHours: restoredInterval,
       );
+      _ensureCurrent(userId, epoch);
       await newMetadata.save();
       _ensureCurrent(userId, epoch);
+      if (!isReadOnlyClient) {
+        await CloudSyncMetadata.saveBase(
+          userId,
+          await compute(ledgerFingerprint, ledger.copyWith(userId: userId)),
+        );
+        _ensureCurrent(userId, epoch);
+      }
 
       state = state.copyWith(
         phase: CloudSyncPhase.idle,

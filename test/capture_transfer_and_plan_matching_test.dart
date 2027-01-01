@@ -797,6 +797,9 @@ A/c no. XX0655
         await tester.tap(saveBtn);
         await _pumpBounded(tester);
 
+        // Saving approves the alert itself; that must not raise a warning.
+        expect(find.textContaining('This alert is already'), findsNothing);
+
         final updatedState = container.read(ledgerProvider);
 
         // Candidate marked approved

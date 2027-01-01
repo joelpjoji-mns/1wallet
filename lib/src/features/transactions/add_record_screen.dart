@@ -86,6 +86,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   DateTime _occurredAt = DateTime.now();
   bool _isScanning = false;
   bool _isSaving = false;
+  bool _saved = false;
   String? _saveError;
   bool _localAmountEdited = false;
   bool _counterAmountEdited = false;
@@ -334,6 +335,10 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
                   children: [
                     const SizedBox(height: AppSpacing.xs),
                     if (widget.captureCandidateId != null &&
+                        // Saving marks the alert approved; don't warn about
+                        // our own change while this screen closes.
+                        !_isSaving &&
+                        !_saved &&
                         (captureCandidate == null ||
                             captureCandidate.status != 'pending')) ...[
                       Padding(
@@ -1846,7 +1851,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
   }
 
   Future<void> _saveRecord() async {
-    if (_isSaving) return;
+    if (_isSaving || _saved) return;
     final state = ref.read(ledgerProvider);
     final account = accountById(state, _accountId);
     if (account == null) {
@@ -2077,6 +2082,7 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
       }
 
       if (!mounted) return;
+      _saved = true;
       if (context.canPop()) {
         context.pop();
       } else {

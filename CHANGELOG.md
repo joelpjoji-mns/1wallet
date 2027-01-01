@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.94] - 2027-01-01
+
+### Changed
+- Cloud sync is fully automatic: conflicting uploads are three-way merged against the last synced copy and retried with backoff. The "Merge & sync now" button was removed.
+
+### Fixed
+- "Wallet changed during overwrite" no longer appears as a sync error.
+- Saving a captured alert no longer flashes a red "already saved" warning.
+- The island bar outline is drawn above the glass.
+- Long amounts no longer overflow transaction rows on narrow screens.
+
+---
+
 ## [1.0.93] - 2026-12-31
 
 ### Fixed

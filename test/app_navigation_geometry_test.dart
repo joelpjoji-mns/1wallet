@@ -78,6 +78,15 @@ void main() {
       size.height - bottomInset - AppSizes.bottomBarOuterVerticalPadding - 2,
     );
     expect(islandRect.height, AppSizes.bottomBarContentHeight);
+    // The outline must paint over the glass, not underneath it.
+    expect(
+      tester
+          .widget<DecoratedBox>(
+            find.byKey(const ValueKey('bottom-island-pill')),
+          )
+          .position,
+      DecorationPosition.foreground,
+    );
     expect(islandRect.top - fabRect.bottom, AppSizes.bottomBarGap + 2);
   });
 

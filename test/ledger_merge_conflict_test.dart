@@ -65,6 +65,96 @@ LedgerState _baseState({
 );
 
 void main() {
+  group('three-way sync merge', () {
+    Account account(String id, {String name = 'Cash'}) => Account(
+      id: id,
+      name: name,
+      type: 'cash',
+      currency: 'USD',
+      openingBalance: const Money(amountMinor: 0, currency: 'USD'),
+    );
+
+    LedgerState wallet(
+      List<Account> accounts, {
+      LedgerPreferences preferences = const LedgerPreferences(),
+    }) => _baseState(accounts: accounts, preferences: preferences);
+
+    Map<String, String> names(LedgerState state) => {
+      for (final a in state.accounts) a.id: a.name,
+    };
+
+    final base = wallet([account('a'), account('b'), account('c')]);
+    final fingerprint = ledgerFingerprint(base);
+
+    test('keeps each side\'s own edits, deletions and additions', () {
+      final local = wallet([
+        account('a', name: 'Local edit'),
+        account('c'),
+        account('local-new'),
+      ]);
+      final cloud = wallet([
+        account('a'),
+        account('b'),
+        account('c', name: 'Cloud edit'),
+        account('cloud-new'),
+      ]);
+
+      final merged = mergeLedgerStates(
+        cloud: cloud,
+        local: local,
+        base: fingerprint,
+        preferLocal: true,
+      );
+
+      expect(names(merged), {
+        'a': 'Local edit',
+        'c': 'Cloud edit',
+        'local-new': 'Cash',
+        'cloud-new': 'Cash',
+      });
+    });
+
+    test('prefers this device when both sides changed a record', () {
+      final merged = mergeLedgerStates(
+        cloud: wallet([account('a', name: 'Cloud')]),
+        local: wallet([account('a', name: 'Local')]),
+        base: fingerprint,
+        preferLocal: true,
+      );
+
+      expect(names(merged)['a'], 'Local');
+    });
+
+    test('prefers this device when there is no baseline yet', () {
+      final merged = mergeLedgerStates(
+        cloud: wallet([account('a', name: 'Cloud'), account('only-cloud')]),
+        local: wallet([account('a', name: 'Local')]),
+        preferLocal: true,
+      );
+
+      expect(names(merged), {'a': 'Local', 'only-cloud': 'Cash'});
+    });
+
+    test('merges preferences setting by setting', () {
+      final start = wallet(const []);
+      final merged = mergeLedgerStates(
+        cloud: wallet(
+          const [],
+          preferences: const LedgerPreferences(savedTags: ['cloud-tag']),
+        ),
+        local: wallet(
+          const [],
+          preferences: const LedgerPreferences(baseCurrency: 'EUR'),
+        ),
+        base: ledgerFingerprint(start),
+        preferLocal: true,
+      );
+
+      expect(merged.preferences.baseCurrency, 'EUR');
+      expect(merged.preferences.savedTags, ['cloud-tag']);
+    });
+  });
+
   test('future rule conflicts are detected without losing local edits', () {
     final rule = FutureGenerationRule(
       id: 'rule-1',

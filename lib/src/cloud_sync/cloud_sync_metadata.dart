@@ -194,9 +194,41 @@ class CloudSyncMetadata {
     }
   }
 
+  static const _baseStorageKey = 'cloud_sync_base_v1';
+
+  /// Stores what the cloud held at the last sync, for automatic merging.
+  static Future<void> saveBase(
+    String userId,
+    Map<String, String> fingerprint,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      _baseStorageKey,
+      jsonEncode({'userId': userId, 'records': fingerprint}),
+    )) {
+      await prefs.remove(_baseStorageKey);
+      debugPrint('Could not store the cloud sync baseline.');
+    }
+  }
+
+  static Future<Map<String, String>?> loadBase(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_baseStorageKey);
+    if (raw == null) return null;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      if (json['userId'] != userId) return null;
+      return (json['records'] as Map<String, dynamic>).cast<String, String>();
+    } on Object catch (error) {
+      debugPrint('Ignoring unreadable cloud sync baseline: $error');
+      return null;
+    }
+  }
+
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.remove(_cloudSyncStorageKey)) {
+    if (!await prefs.remove(_cloudSyncStorageKey) ||
+        !await prefs.remove(_baseStorageKey)) {
       throw StateError('Could not clear cloud sync metadata.');
     }
   }

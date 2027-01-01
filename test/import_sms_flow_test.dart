@@ -108,6 +108,13 @@ void main() {
     final candidate = await container
         .read(ledgerProvider.notifier)
         .importSmsMessage(_sms);
+    // Only the imported SMS may offer "Confirm", whatever the time of day.
+    for (final other in container.read(ledgerProvider).captureCandidates) {
+      if (other.id == candidate!.id) continue;
+      await container
+          .read(ledgerProvider.notifier)
+          .updateCaptureCandidateStatus(other.id, 'dismissed');
+    }
     final before = container.read(ledgerProvider).transactions.length;
 
     router.go('/review');

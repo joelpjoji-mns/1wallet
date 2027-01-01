@@ -1,3 +1,6 @@
-- Restored Spark-compatible account deletion.
-- Restored the 1.0.91 application and fixed cloud sync for future-generation rules.
-- Conflicting local and cloud rule edits remain protected.
+- Sync is now fully automatic: changes merge and retry on their own.
+- Fixed the "Wallet changed during overwrite" sync error.
+- Saving a captured alert no longer flashes an "already saved" warning.
+- The island bar outline now shows above the glass.
+- Long amounts no longer overflow transaction rows on small screens.
+- The "Merge & sync now" button is no longer needed.

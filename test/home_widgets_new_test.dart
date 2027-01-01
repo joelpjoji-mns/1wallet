@@ -535,14 +535,16 @@ void main() {
         final base = sampleLedgerState();
         final sampleTx = base.transactions.first;
 
-        // Find a recent Saturday and Wednesday
+        // First Saturday and Wednesday of this month, so both are in range.
         final now = DateTime.now();
-        final saturday = now.subtract(
-          Duration(days: (now.weekday - DateTime.saturday) % 7),
+        DateTime firstOfMonth(int weekday) => DateTime(
+          now.year,
+          now.month,
+          1 + (weekday - DateTime(now.year, now.month).weekday) % 7,
+          12,
         );
-        final wednesday = now.subtract(
-          Duration(days: (now.weekday - DateTime.wednesday) % 7),
-        );
+        final saturday = firstOfMonth(DateTime.saturday);
+        final wednesday = firstOfMonth(DateTime.wednesday);
 
         final weekendTx = sampleTx.copyWith(
           id: 'tx-weekend',
