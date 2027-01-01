@@ -507,10 +507,10 @@ class SplitLinesSummary extends ConsumerWidget {
           child: TextButton(
             key: const ValueKey('split-edit'),
             // Accent text on the accent-tinted glass pill is only 3.76:1 in
-            // light theme; the on-container tone keeps the accent hue at
-            // readable contrast in both themes.
+            // light theme (4.44:1 even in the on-container tone over glass);
+            // onSurface stays readable in both themes.
             style: AppButtonStyles.compact(context).merge(
-              TextButton.styleFrom(foregroundColor: scheme.onPrimaryContainer),
+              TextButton.styleFrom(foregroundColor: scheme.onSurface),
             ),
             onPressed: onEdit,
             child: AppButtonLabel(
