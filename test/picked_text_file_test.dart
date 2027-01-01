@@ -48,4 +48,14 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('Latin-1 fallback is opt-in for bank files', () {
+    final file = decodePickedTextFile(
+      name: 'bank.qif',
+      bytes: Uint8List.fromList([0x43, 0x61, 0x66, 0xe9]),
+      allowedExtensions: const ['qif'],
+      latin1Fallback: true,
+    );
+    expect(file.text, 'Café');
+  });
 }

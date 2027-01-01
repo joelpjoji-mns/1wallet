@@ -484,6 +484,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const GlassDivider(),
                       AppGroupedTile(
+                        leading: const Icon(Icons.import_export_rounded),
+                        title: const Text('Import & export'),
+                        subtitle: const Text(
+                          'Import CSV, OFX or QIF files and export CSV.',
+                        ),
+                        showChevron: true,
+                        onTap: () => context.push('/settings/import-export'),
+                      ),
+                      const GlassDivider(),
+                      AppGroupedTile(
                         key: const Key('settings-mcp-server-tile'),
                         leading: const Icon(Icons.smart_toy_outlined),
                         title: const Text('MCP server'),

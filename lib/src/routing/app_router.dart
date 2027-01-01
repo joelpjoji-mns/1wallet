@@ -22,6 +22,7 @@ import '../features/accounts/deleted_accounts_screen.dart';
 import '../features/workflows/workflow_editor_screen.dart';
 import '../features/workflows/workflow_templates.dart';
 import '../features/workflows/workflows_screen.dart';
+import '../features/import_export/import_export_screen.dart';
 import '../features/settings/account_deletion_screen.dart';
 import '../features/settings/app_icon_catalog.dart'
     show showAppIconPreviewProvider;
@@ -541,6 +542,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/data-backup',
         builder: (context, state) => const AppGlassPage(
           child: DrawerConfig(hasDrawer: true, child: DataBackupScreen()),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/import-export',
+        builder: (context, state) => const AppGlassPage(
+          child: DrawerConfig(hasDrawer: true, child: ImportExportScreen()),
         ),
       ),
       GoRoute(

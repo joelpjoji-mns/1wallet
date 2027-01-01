@@ -76,6 +76,7 @@ export const screens = [
   ['Personalization', 'Currencies', '/currencies', 'Currency preferences'],
   ['Privacy & data', 'Sync', '/sync', 'Offline-only status; Firebase is not initialized'],
   ['Privacy & data', 'Backup & restore', '/data-backup', 'Export or restore disposable sample data'],
+  ['Privacy & data', 'Import & export', '/settings/import-export', 'Import CSV, OFX or QIF with preview; export CSV'],
   ['Privacy & data', 'Device permissions', '/device-permissions', 'Platform-specific permission settings'],
   ['Privacy & data', 'Deleted accounts', '/settings/deleted-accounts', 'Restore accounts and loans deleted with history'],
   ['Privacy & data', 'MCP server', '/settings/mcp', 'Per-user expiring API tokens for AI MCP clients'],

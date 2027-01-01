@@ -445,8 +445,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
           // --- IMPORT / BACKUP SECTION ---
           SectionCard(
             title: 'Data & Imports',
-            subtitle:
-                'Queue SMS drafts, review captures, and import/export CSVs.',
+            subtitle: 'Queue SMS drafts, review captures, import CSV, OFX or QIF files and export CSV.',
             child: AppMetricRow(
               children: [
                 MetricTile(
@@ -480,6 +479,13 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
             title: 'Local File Backup',
             subtitle: 'Export or restore a checksum-protected ledger archive',
             onTap: () => context.push('/data-backup'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          PremiumRow(
+            icon: Icons.import_export_rounded,
+            title: 'Import & export',
+            subtitle: 'Import bank files or export transactions as CSV',
+            onTap: () => context.push('/settings/import-export'),
           ),
           const Gap(AppSpacing.lg),
           SectionCard(

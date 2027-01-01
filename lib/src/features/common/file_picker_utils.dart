@@ -8,6 +8,7 @@ import '../../imports/picked_text_file.dart';
 Future<PickedTextFile?> pickTextFile({
   required List<String> allowedExtensions,
   bool allowAnyFileType = false,
+  bool latin1Fallback = false,
 }) async {
   // On Android and mobile, FileType.custom with custom non-standard MIME
   // extensions like '.onewallet' causes Android's document picker to grey out
@@ -51,6 +52,7 @@ Future<PickedTextFile?> pickTextFile({
     name: file.name,
     bytes: bytes,
     allowedExtensions: allowedExtensions,
+    latin1Fallback: latin1Fallback,
   );
 }
 
