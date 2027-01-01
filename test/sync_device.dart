@@ -147,6 +147,18 @@ class SyncDevice {
     if (lab._running == this) lab._running = null;
   }
 
+  /// Damages both stored copies of the wallet while the app is closed, as a
+  /// bad write or a downgrade would.
+  Future<void> corruptStoredWallet() async {
+    expect(_container, isNull, reason: 'stop the app first');
+    SharedPreferencesStorePlatform.instance = _store;
+    SharedPreferences.resetStatic();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('one_wallet_flutter.ledger.v1', '{"broken":');
+    File.fromUri(_directory.uri.resolve('wallet.json'))
+        .writeAsStringSync('not a wallet');
+  }
+
   Future<void> signIn(String uid) async {
     auth!.signInUser = syntheticUser(uid);
     await container.read(authControllerProvider.notifier).signInWithGoogle();

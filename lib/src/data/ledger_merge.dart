@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import 'ledger_codec.dart';
 import 'ledger_models.dart';
@@ -8,6 +9,78 @@ import 'ledger_models.dart';
 /// Hash of every record and preference in a synced wallet. Comparing both
 /// sides against it tells which one changed since the last sync.
 typedef LedgerFingerprint = Map<String, String>;
+
+enum LedgerConflictResolution {
+  /// Both sides changed the record; this device's newer copy was kept.
+  keptThisDevice,
+
+  /// Both sides changed the record; the other device's newer copy was kept.
+  keptOtherDevice,
+
+  /// One side deleted the record while the other edited it; the newer
+  /// change (the edit) was kept.
+  keptEdit,
+
+  /// One side deleted the record while the other edited it; the newer
+  /// change (the deletion) was kept.
+  keptDeletion,
+
+  /// An account deleted on one side still had entries from the other side,
+  /// so it was restored as archived.
+  restoredArchivedAccount,
+
+  /// An entry points at an account that no longer exists anywhere.
+  orphanedEntry,
+}
+
+/// A record both sides changed since the last sync, and how it was resolved.
+@immutable
+class LedgerMergeConflict {
+  const LedgerMergeConflict(this.key, this.resolution);
+
+  /// Fingerprint key, e.g. `transaction:t1` or `pref:baseCurrency`.
+  final String key;
+  final LedgerConflictResolution resolution;
+
+  String get collection => key.substring(0, key.indexOf(':'));
+  String get id => key.substring(key.indexOf(':') + 1);
+
+  @override
+  bool operator ==(Object other) =>
+      other is LedgerMergeConflict &&
+      other.key == key &&
+      other.resolution == resolution;
+
+  @override
+  int get hashCode => Object.hash(key, resolution);
+
+  @override
+  String toString() => '$key (${resolution.name})';
+}
+
+/// Records removed by [current] relative to [base] that hold money:
+/// accounts and transactions. Used to stop an automatic upload that would
+/// wipe most of a wallet.
+({int deleted, int total}) countDeletedMoneyRecords(
+  LedgerFingerprint base,
+  LedgerFingerprint current,
+) {
+  var deleted = 0;
+  var total = 0;
+  for (final key in base.keys) {
+    if (!key.startsWith('transaction:') && !key.startsWith('account:')) {
+      continue;
+    }
+    total++;
+    if (!current.containsKey(key)) deleted++;
+  }
+  return (deleted: deleted, total: total);
+}
+
+/// Whether removing [deleted] of [total] money records at once is large
+/// enough to need the user's confirmation before it reaches the cloud.
+bool isMassDeletion({required int deleted, required int total}) =>
+    deleted >= 5 && deleted * 2 >= total;
 
 LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
   final result = <String, String>{};
