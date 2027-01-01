@@ -105,11 +105,12 @@ jobs:
         run: node --test scripts/validate-android-notification-resources.test.mjs scripts/android-apk-tools.test.mjs scripts/workflow-guards.test.mjs
 
       - name: Validate PWA TypeScript, lint, and tests
+        working-directory: pwa
         run: |
-          npm --prefix pwa ci
-          npx --prefix pwa tsc -b --noEmit
-          npm --prefix pwa test
-          npx --prefix pwa oxlint
+          npm ci
+          npx tsc -b --noEmit
+          npm test
+          npx oxlint
 
       - name: Build shrunk release and validate notification resources
         run: |
