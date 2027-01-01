@@ -9,6 +9,7 @@ import '../../widgets/app_kit.dart';
 import '../../widgets/privacy_text.dart';
 import '../common/route_scaffold.dart';
 import '../home/home_history_link.dart';
+import 'account_action_error.dart';
 
 /// Lists accounts (including loans) deleted while they still had history and
 /// lets the user restore them as active accounts or delete them permanently.
@@ -114,7 +115,18 @@ class _DeletedAccountTile extends ConsumerWidget {
       confirmKey: const ValueKey('confirm-purge-account'),
     );
     if (!confirmed) return;
-    await ref.read(ledgerProvider.notifier).purgeAccount(account.id);
+    try {
+      await ref.read(ledgerProvider.notifier).purgeAccount(account.id);
+    } catch (error) {
+      if (context.mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Account not deleted',
+          error: error,
+          fallback: 'Nothing was deleted. Try again.',
+        );
+      }
+    }
   }
 
   Future<void> _restore(BuildContext context, WidgetRef ref) async {
@@ -127,6 +139,17 @@ class _DeletedAccountTile extends ConsumerWidget {
       confirmLabel: 'Restore',
     );
     if (!confirmed) return;
-    await ref.read(ledgerProvider.notifier).restoreAccount(account.id);
+    try {
+      await ref.read(ledgerProvider.notifier).restoreAccount(account.id);
+    } catch (error) {
+      if (context.mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Account not restored',
+          error: error,
+          fallback: 'Nothing was changed. Try again.',
+        );
+      }
+    }
   }
 }

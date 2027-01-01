@@ -1,32 +1,7 @@
 import '../data/ledger_models.dart';
-import '../utils/currency_utils.dart';
-import '../utils/number_formatter.dart';
+import 'import_row.dart';
 
-class ParsedWalletCsvRow {
-  const ParsedWalletCsvRow({
-    required this.rowNumber,
-    required this.accountName,
-    required this.amount,
-    required this.type,
-    this.categoryName,
-    this.notes,
-    this.occurredAt,
-  });
-
-  final int rowNumber;
-  final String accountName;
-  final Money amount;
-  final String type;
-  final String? categoryName;
-  final String? notes;
-  final DateTime? occurredAt;
-}
-
-class ParsedWalletCsvResult {
-  const ParsedWalletCsvResult({required this.rows});
-
-  final List<ParsedWalletCsvRow> rows;
-}
+export 'import_row.dart';
 
 class WalletCsvColumnMapping {
   const WalletCsvColumnMapping({
@@ -38,6 +13,7 @@ class WalletCsvColumnMapping {
     this.notesColumn,
     this.typeColumn,
     this.currencyColumn,
+    this.payeeColumn,
   });
 
   final bool hasHeader;
@@ -48,43 +24,82 @@ class WalletCsvColumnMapping {
   final int? notesColumn;
   final int? typeColumn;
   final int? currencyColumn;
+  final int? payeeColumn;
 }
 
+/// Reads a wallet CSV into import rows.
+///
+/// The day/month order of numeric dates is decided once for the whole file
+/// (see [resolveImportDateOrder]); pass [dateOrder] to force it. Rows with a
+/// missing or impossible date, an unreadable amount or a bad currency are
+/// left out and listed in [ParsedWalletCsvResult.issues].
 ParsedWalletCsvResult parseWalletCsv(
   String rawCsv, {
   String fallbackCurrency = kDefaultCurrency,
   WalletCsvColumnMapping? mapping,
+  ImportDateOrder? dateOrder,
+  ImportDateOrder ambiguousDateOrder = ImportDateOrder.dayFirst,
 }) {
-  final lines = rawCsv
-      .split(RegExp(r'\r?\n'))
-      .map((line) => line.trim())
-      .where((line) => line.isNotEmpty)
-      .toList();
-  if (lines.isEmpty) {
+  final records = _csvRecords(rawCsv.replaceFirst('\uFEFF', ''));
+  if (records.isEmpty) {
     return const ParsedWalletCsvResult(rows: []);
   }
 
-  final header = _splitCsvLine(lines.first).map(_normalizeHeader).toList();
+  final delimiter = _detectDelimiter(records.first.text);
+  final header = _splitCsvLine(
+    records.first.text,
+    delimiter,
+  ).map(_normalizeHeader).toList();
   final hasHeader = mapping?.hasHeader ?? _hasKnownHeader(header);
   final startIndex = hasHeader ? 1 : 0;
   final indexes = mapping == null
       ? (hasHeader ? _headerIndexes(header) : _defaultIndexes())
       : _mappingIndexes(mapping);
-  final rows = <ParsedWalletCsvRow>[];
 
-  for (var index = startIndex; index < lines.length; index++) {
-    final values = _splitCsvLine(lines[index]);
-    final rowNumber = index + 1;
+  final lines = [
+    for (var index = startIndex; index < records.length; index++)
+      (
+        rowNumber: records[index].lineNumber,
+        values: _splitCsvLine(records[index].text, delimiter),
+      ),
+  ];
+  final resolved = resolveImportDateOrder(
+    lines.map((line) => _value(line.values, indexes['date'])),
+    forced: dateOrder,
+    fallback: ambiguousDateOrder,
+  );
+  final order = resolved.order ?? ambiguousDateOrder;
+
+  final rows = <ParsedWalletCsvRow>[];
+  final issues = <WalletImportIssue>[];
+  for (final line in lines) {
+    final values = line.values;
+    final rowNumber = line.rowNumber;
+    void reject(String message) =>
+        issues.add(WalletImportIssue(rowNumber: rowNumber, message: message));
+
     final rawCurrency = _value(values, indexes['currency']).toUpperCase();
-    final currency = RegExp(r'^[A-Z]{3}$').hasMatch(rawCurrency)
-        ? rawCurrency
-        : (rawCurrency.isEmpty ? fallbackCurrency.trim().toUpperCase() : '');
-    if (currency.isEmpty || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+    final currency = rawCurrency.isEmpty
+        ? fallbackCurrency.trim().toUpperCase()
+        : rawCurrency;
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+      reject('"$rawCurrency" is not a 3-letter currency code.');
       continue;
     }
     final rawAmount = _value(values, indexes['amount']);
-    final amountMinor = _parseAmountMinor(rawAmount, currency);
+    final amountMinor = parseImportAmountMinor(rawAmount, currency);
     if (amountMinor == null) {
+      reject(
+        rawAmount.isEmpty
+            ? 'The amount is missing.'
+            : '"$rawAmount" is not an amount.',
+      );
+      continue;
+    }
+    final rawDate = _value(values, indexes['date']);
+    final date = parseImportDate(rawDate, order: order);
+    if (date == null) {
+      reject(unreadableDateMessage(rawDate));
       continue;
     }
 
@@ -107,26 +122,30 @@ ParsedWalletCsvResult parseWalletCsv(
     } else {
       type = amountMinor > 0 ? 'income' : 'expense';
     }
-    final accountName = _value(values, indexes['account']);
-    final date = _parseDate(_value(values, indexes['date']));
 
     rows.add(
       ParsedWalletCsvRow(
         rowNumber: rowNumber,
-        accountName: accountName,
+        accountName: _value(values, indexes['account']),
         amount: Money(
           amountMinor: type == 'adjustment' ? amountMinor : amountMinor.abs(),
           currency: currency,
         ),
         type: type,
-        categoryName: _blankToNull(_value(values, indexes['category'])),
-        notes: _blankToNull(_value(values, indexes['notes'])),
+        categoryName: importTextOrNull(_value(values, indexes['category'])),
+        notes: importTextOrNull(_value(values, indexes['notes'])),
+        payee: importTextOrNull(_value(values, indexes['payee'])),
         occurredAt: date,
       ),
     );
   }
 
-  return ParsedWalletCsvResult(rows: rows);
+  return ParsedWalletCsvResult(
+    rows: rows,
+    issues: issues,
+    dateOrder: resolved.order,
+    dateOrderFromData: resolved.fromData,
+  );
 }
 
 bool _hasKnownHeader(List<String> header) {
@@ -152,6 +171,7 @@ Map<String, int> _headerIndexes(List<String> header) {
     'notes': firstOf(['notes', 'note', 'description', 'memo']),
     'type': firstOf(['type', 'kind']),
     'currency': firstOf(['currency', 'ccy']),
+    'payee': firstOf(['payee', 'merchant', 'name', 'counterparty']),
   };
 }
 
@@ -164,6 +184,7 @@ Map<String, int> _defaultIndexes() {
     'notes': 4,
     'type': 5,
     'currency': 6,
+    'payee': -1,
   };
 }
 
@@ -176,6 +197,7 @@ Map<String, int> _mappingIndexes(WalletCsvColumnMapping mapping) {
     'notes': _columnToIndex(mapping.notesColumn),
     'type': _columnToIndex(mapping.typeColumn),
     'currency': _columnToIndex(mapping.currencyColumn),
+    'payee': _columnToIndex(mapping.payeeColumn),
   };
 }
 
@@ -188,7 +210,54 @@ String _normalizeHeader(String value) {
   return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 }
 
-List<String> _splitCsvLine(String line) {
+/// Splits [raw] into CSV records, keeping line breaks inside quoted fields
+/// and remembering the line each record starts on. Blank lines are skipped.
+List<({int lineNumber, String text})> _csvRecords(String raw) {
+  final records = <({int lineNumber, String text})>[];
+  final buffer = StringBuffer();
+  var inQuotes = false;
+  var line = 1;
+  var startLine = 1;
+  void flush() {
+    final text = buffer.toString();
+    if (text.trim().isNotEmpty) {
+      records.add((lineNumber: startLine, text: text.trim()));
+    }
+    buffer.clear();
+  }
+
+  for (var index = 0; index < raw.length; index++) {
+    final char = raw[index];
+    if (char == '"') inQuotes = !inQuotes;
+    if ((char == '\n' || char == '\r') && !inQuotes) {
+      if (char == '\r' && index + 1 < raw.length && raw[index + 1] == '\n') {
+        index++;
+      }
+      flush();
+      line++;
+      startLine = line;
+      continue;
+    }
+    if (char == '\n') line++;
+    buffer.write(char);
+  }
+  flush();
+  return records;
+}
+
+/// Comma unless the first record clearly uses semicolons or tabs, as
+/// spreadsheets set to a decimal-comma locale do.
+String _detectDelimiter(String firstRecord) {
+  int count(String delimiter) => _splitCsvLine(firstRecord, delimiter).length;
+  final commas = count(',');
+  final semicolons = count(';');
+  final tabs = count('\t');
+  if (tabs > commas && tabs >= semicolons) return '\t';
+  if (semicolons > commas) return ';';
+  return ',';
+}
+
+List<String> _splitCsvLine(String line, String delimiter) {
   final values = <String>[];
   final buffer = StringBuffer();
   var inQuotes = false;
@@ -203,7 +272,7 @@ List<String> _splitCsvLine(String line) {
       }
       continue;
     }
-    if (char == ',' && !inQuotes) {
+    if (char == delimiter && !inQuotes) {
       values.add(buffer.toString().trim());
       buffer.clear();
       continue;
@@ -217,68 +286,4 @@ List<String> _splitCsvLine(String line) {
 String _value(List<String> values, int? index) {
   if (index == null || index < 0 || index >= values.length) return '';
   return values[index].trim();
-}
-
-int? _parseAmountMinor(String value, String currency) {
-  final trimmed = value.trim();
-  // Support accounting/trailing negative signs (e.g. "50.00-" or "(50.00)").
-  final isNegative =
-      RegExp(r'-\s*$').hasMatch(trimmed) ||
-      (trimmed.startsWith('(') && trimmed.endsWith(')'));
-  final cleaned = trimmed
-      .replaceAll(RegExp(r'[^0-9.,\-]'), '')
-      .replaceAll(RegExp(r'(?<!^)-'), '');
-  if (cleaned.isEmpty || cleaned == '-') return null;
-  final signed = isNegative && !cleaned.startsWith('-') ? '-$cleaned' : cleaned;
-  final digits = minorUnitsForCurrency(currency);
-  return parseDecimalMinorUnits(normalizeDotThousands(signed, digits), digits);
-}
-
-DateTime? _parseDate(String value) {
-  if (value.trim().isEmpty) return null;
-  final direct = DateTime.tryParse(value.trim());
-  if (direct != null) return direct;
-
-  // Replace slashes with dashes to help tryParse, or match manually
-  var cleaned = value.trim().replaceAll('/', '-');
-  final directCleaned = DateTime.tryParse(cleaned);
-  if (directCleaned != null) return directCleaned;
-
-  // Match DD-MM-YYYY or MM-DD-YYYY with optional time
-  final match = RegExp(r'^(\d{1,2})[-](\d{1,2})[-](\d{2,4})(?:\s+.*)?$')
-      .firstMatch(cleaned);
-
-  if (match == null) return null;
-  final part1 = int.tryParse(match.group(1)!);
-  final part2 = int.tryParse(match.group(2)!);
-  final yearValue = int.tryParse(match.group(3)!);
-  if (part1 == null || part2 == null || yearValue == null) return null;
-
-  final year = yearValue < 100 ? 2000 + yearValue : yearValue;
-
-  // Try to intelligently guess month vs day (if part2 > 12, it must be the day, so format is MM-DD)
-  // Default to DD-MM
-  var day = part1;
-  var month = part2;
-  if (part2 > 12) {
-    month = part1;
-    day = part2;
-  }
-
-  // Safe bounds check
-  if (month > 12 || month < 1) return null;
-  if (day > 31 || day < 1) return null;
-
-  final candidate = DateTime(year, month, day);
-  if (candidate.year != year ||
-      candidate.month != month ||
-      candidate.day != day) {
-    return null;
-  }
-  return candidate;
-}
-
-String? _blankToNull(String value) {
-  final trimmed = value.trim();
-  return trimmed.isEmpty ? null : trimmed;
 }

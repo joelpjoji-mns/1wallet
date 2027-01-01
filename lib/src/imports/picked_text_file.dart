@@ -12,6 +12,7 @@ PickedTextFile decodePickedTextFile({
   required String name,
   required Uint8List bytes,
   required List<String> allowedExtensions,
+  bool latin1Fallback = false,
 }) {
   final normalizedName = name.trim().isEmpty ? 'selected file' : name.trim();
   if (bytes.isEmpty) {
@@ -26,7 +27,14 @@ PickedTextFile decodePickedTextFile({
     }
   } on FormatException catch (error) {
     if (error.message.contains(normalizedName)) rethrow;
-    throw FormatException('$normalizedName is not valid UTF-8 text.');
+    // Some bank exports use Latin-1 rather than UTF-8.
+    if (!latin1Fallback) {
+      throw FormatException('$normalizedName is not valid UTF-8 text.');
+    }
+    text = latin1.decode(bytes);
+    if (text.trim().isEmpty) {
+      throw FormatException('$normalizedName does not contain readable text.');
+    }
   }
 
   final isAllowed = _hasAllowedExtension(normalizedName, allowedExtensions);

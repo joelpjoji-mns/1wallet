@@ -19,7 +19,6 @@ import 'package:one_wallet_flutter/src/widgets/app_kit.dart';
 import 'package:one_wallet_flutter/src/widgets/credit_card_view.dart';
 
 import 'fixtures/sample_ledger.dart';
-import 'known_issue.dart';
 import 'test_harness.dart';
 
 const _localAuth = MethodChannel('plugins.flutter.io/local_auth');
@@ -273,12 +272,91 @@ void main() {
     final container = await open(tester, ledger);
     final before = card(container).encryptedDetails;
     expect(textIn(tester, 'Card Number'), isEmpty);
+    expect(
+      find.byKey(const ValueKey('unreadable-secure-details')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('another device or before a'), findsOneWidget);
 
     await tester.enterText(field('CVV'), '987');
     await tester.tap(find.byType(HeaderSaveAction));
     await settle(tester);
+    expect(find.text('Replace unreadable details?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
 
+    expect(closed(), isFalse);
     expect(card(container).encryptedDetails, before);
+  });
+
+  secureTest('unreadable details can be replaced after confirming', (
+    tester,
+  ) async {
+    final ledger = (await tester.runAsync(wallet))!;
+    FlutterSecureStorage.setMockInitialValues({});
+    SecureKeyStore.clearMemoryCache();
+    final container = await open(tester, ledger);
+
+    await tester.enterText(field('Card Number'), '5555444433332222');
+    await tester.tap(find.byType(HeaderSaveAction));
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('confirm-replace-unreadable-details')),
+    );
+    await settle(tester, until: closed);
+
+    expect(card(container).encryptedDetails!.keys, ['number']);
+    expect(card(container).cardLast4, '2222');
+    String? number;
+    unawaited(decrypt(container, 'number').then((value) => number = value));
+    await settle(tester, until: () => number != null);
+    expect(number, '5555444433332222');
+  });
+
+  secureTest('Remove unreadable details keeps the readable ones', (
+    tester,
+  ) async {
+    final base = (await tester.runAsync(wallet))!;
+    final foreign = (await tester.runAsync(
+      () => SecureKeyStore.encrypt(
+        'High Street',
+        userId: base.userId,
+        context: SecureKeyStore.fieldContext('another-account', 'Branch'),
+      ),
+    ))!;
+    final ledger = base.copyWith(
+      accounts: [
+        for (final account in base.accounts)
+          account.id == _accountId
+              ? account.copyWith(
+                  encryptedDetails: {
+                    ...account.encryptedDetails!,
+                    'Branch': foreign,
+                    'lastStatementAmountMinor': '12500',
+                  },
+                )
+              : account,
+      ],
+    );
+    final container = await open(tester, ledger);
+    expect(textIn(tester, 'Card Number'), _cardNumber);
+    final stored = card(container).encryptedDetails!;
+
+    await tester.tap(find.text('Remove unreadable details'));
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('confirm-remove-unreadable-details')),
+    );
+    await settle(tester);
+
+    expect(card(container).encryptedDetails, {
+      'number': stored['number'],
+      'lastStatementAmountMinor': '12500',
+    });
+    expect(
+      find.byKey(const ValueKey('unreadable-secure-details')),
+      findsNothing,
+    );
   });
 
   secureTest('copied secrets come from the field without spaces', (
@@ -346,11 +424,7 @@ void main() {
     await tester.tap(find.byType(HeaderSaveAction));
     await settle(tester, until: closed);
 
-    await knownIssue(
-      'Clearing every secure field is ignored: the screen passes null, and '
-      'upsertAccount treats null as "keep", so the card number stays stored.',
-      () => expect(card(container).encryptedDetails ?? const {}, isEmpty),
-    );
+    expect(card(container).encryptedDetails ?? const {}, isEmpty);
   });
 
   secureTest('a failed save keeps what was typed', (tester) async {
@@ -365,15 +439,12 @@ void main() {
 
     expect(closed(), isFalse, reason: 'the typed details must stay on screen');
     expect(textIn(tester, 'CVV'), '987');
-    await knownIssue(
-      'A failed save only writes a debug log, so the user is not told that '
-      'the details were not stored.',
-      () => expect(
-        find.byType(SnackBar).evaluate().length +
-            find.byType(AlertDialog).evaluate().length,
-        1,
-      ),
+    expect(
+      find.byType(SnackBar).evaluate().length +
+          find.byType(AlertDialog).evaluate().length,
+      1,
     );
+    expect(find.text('Secure details not saved'), findsOneWidget);
   });
 
   /// The account page with its real route to the secure details.

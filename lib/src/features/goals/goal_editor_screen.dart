@@ -178,8 +178,9 @@ class _GoalEditorScreenState extends ConsumerState<GoalEditorScreen> {
         label: 'Goal save failed: ${error.runtimeType}',
         stackTrace: stack,
       );
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Could not save this goal. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

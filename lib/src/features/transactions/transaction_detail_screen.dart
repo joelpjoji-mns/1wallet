@@ -67,6 +67,12 @@ class _TransactionDetailScreenState
         ? transaction.amount.amountMinor
         : -transaction.amount.amountMinor.abs();
     final secondaryAmounts = _secondaryAmountLines(state, transaction);
+    // The record editor has no "adjustment" type, so opening one there would
+    // silently turn it into an expense or income. Delete undoes it instead.
+    final isAdjustment = transaction.type == 'adjustment';
+    VoidCallback? editAt(int tab) => isAdjustment
+        ? null
+        : () => context.push('/add?transactionId=${transaction.id}&tab=$tab');
     return RouteScaffold(
       title: 'Transaction detail',
       actions: [
@@ -75,16 +81,17 @@ class _TransactionDetailScreenState
           child: g1455.GlassButtonGroup(
             finish: ref.watch(toolbarsGlassFinishProvider),
             items: [
-              g1455.GlassToolbarItem(
-                icon: Icon(
-                  Icons.edit_outlined,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.onSurface,
+              if (!isAdjustment)
+                g1455.GlassToolbarItem(
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  label: 'Edit transaction',
+                  onPressed: () =>
+                      context.push('/add?transactionId=${transaction.id}'),
                 ),
-                label: 'Edit transaction',
-                onPressed: () =>
-                    context.push('/add?transactionId=${transaction.id}'),
-              ),
               g1455.GlassToolbarItem(
                 icon: Icon(
                   Icons.delete_outline_rounded,
@@ -104,8 +111,7 @@ class _TransactionDetailScreenState
           // Premium Hero Section
           _EditTapTarget(
             hint: 'Edit amount',
-            onTap: () =>
-                context.push('/add?transactionId=${transaction.id}&tab=0'),
+            onTap: editAt(0),
             child: Container(
               padding: const EdgeInsets.all(AppSpacing.xl),
               decoration: BoxDecoration(
@@ -130,6 +136,8 @@ class _TransactionDetailScreenState
                   Text(
                     hasActiveSplit(transaction)
                         ? 'Split · ${transaction.splits.length} categories'
+                        : isAdjustment
+                        ? 'Balance adjustment'
                         : category?.name ??
                               transactionTypeLabel(transaction.type),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -217,6 +225,22 @@ class _TransactionDetailScreenState
             ),
           ),
           const Gap(AppSpacing.lg),
+          if (isAdjustment) ...[
+            SectionCard(
+              key: const ValueKey('adjustment-explainer'),
+              title: 'About this adjustment',
+              child: Text(
+                'Added when the current balance of '
+                '${account?.name ?? 'this account'} was set, to cover the '
+                'difference from what 1Wallet had recorded. Past records and '
+                'the opening balance were not changed. Delete it to undo.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const Gap(AppSpacing.lg),
+          ],
           SectionCard(
             title: 'Movement',
             child: Column(
@@ -240,9 +264,7 @@ class _TransactionDetailScreenState
                         ),
                   iconColor: account?.color,
                   onTap: account == null
-                      ? () => context.push(
-                          '/add?transactionId=${transaction.id}&tab=0',
-                        )
+                      ? editAt(0)
                       : () =>
                             showInHistory(context, ref, accountId: account.id),
                 ),
@@ -294,9 +316,7 @@ class _TransactionDetailScreenState
               children: [
                 _EditTapTarget(
                   hint: 'Edit date',
-                  onTap: () => context.push(
-                    '/add?transactionId=${transaction.id}&tab=1',
-                  ),
+                  onTap: editAt(1),
                   child: InfoRow(
                     label: 'Date',
                     value: formatLedgerDate(
@@ -308,9 +328,7 @@ class _TransactionDetailScreenState
                 ),
                 _EditTapTarget(
                   hint: 'Edit time',
-                  onTap: () => context.push(
-                    '/add?transactionId=${transaction.id}&tab=1',
-                  ),
+                  onTap: editAt(1),
                   child: InfoRow(
                     label: 'Time',
                     value: DateFormat.jm(
@@ -342,9 +360,7 @@ class _TransactionDetailScreenState
               children: [
                 _EditTapTarget(
                   hint: 'Edit notes',
-                  onTap: () => context.push(
-                    '/add?transactionId=${transaction.id}&tab=1',
-                  ),
+                  onTap: editAt(1),
                   child: Text(
                     transaction.notes ?? 'No notes added.',
                     style: Theme.of(context).textTheme.bodyLarge,
@@ -590,7 +606,7 @@ extension _FirstWhereOrNull<T> on Iterable<T> {
 }
 
 /// Tap-to-edit area announced as a button with an "Edit …" hint and a
-/// 48dp minimum height.
+/// 48dp minimum height. Without [onTap] it is plain, read-only content.
 class _EditTapTarget extends StatelessWidget {
   const _EditTapTarget({
     required this.hint,
@@ -599,11 +615,12 @@ class _EditTapTarget extends StatelessWidget {
   });
 
   final String hint;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    if (onTap == null) return child;
     return Semantics(
       container: true,
       button: true,

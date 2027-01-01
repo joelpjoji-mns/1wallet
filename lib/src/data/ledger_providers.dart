@@ -17,6 +17,7 @@ import '../capture/message_parser.dart';
 import '../features/capture/capture_diagnostics.dart';
 import '../features/capture/capture_queue.dart';
 import '../imports/wallet_csv_parser.dart';
+import '../imports/wallet_import.dart';
 import '../ledger/ledger_selectors.dart';
 import '../services/notification_service.dart';
 import '../theme/theme_controller.dart';
@@ -3403,11 +3404,19 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _commit(state.copyWith(transactions: transactions));
       });
 
+  /// Creates an account, or patches an existing one.
+  ///
+  /// For an existing account only the fields passed here change: `null`
+  /// keeps the stored value (including fields this screen or app version
+  /// does not know), a blank string clears a text field, an empty
+  /// [encryptedDetails] map deletes the secure details, and the `clear*`
+  /// flags clear the rest. Other clients (the web companion, the loan editor)
+  /// own fields that one editor never shows, so a save must not wipe them.
   Future<Account> upsertAccount({
     String? id,
     required String name,
     required String type,
-    String currency = kDefaultCurrency,
+    String? currency,
     int? openingBalanceMinor,
     List<Money>? openingBalances,
     Color? color,
@@ -3427,13 +3436,15 @@ class LedgerController extends StateNotifier<LedgerState> {
     bool clearDueDay = false,
     bool clearNotifyDaysBeforeDue = false,
     bool clearLastPaidBillMonth = false,
-    bool includeInTotals = true,
-    bool includeInReports = true,
-    bool includeInNetWorth = true,
-    bool showOnHome = true,
-    bool isArchived = false,
+    bool? includeInTotals,
+    bool? includeInReports,
+    bool? includeInNetWorth,
+    bool? showOnHome,
+    bool? isArchived,
   }) => _runMutation(() async {
     final existing = accountById(state, id);
+    final requestedCurrency =
+        currency ?? existing?.currency ?? kDefaultCurrency;
     final isCash = type == 'cash';
     final resolvedOpeningBalances = isCash
         ? (openingBalances ??
@@ -3442,7 +3453,9 @@ class LedgerController extends StateNotifier<LedgerState> {
                       existing.openingBalances.isNotEmpty
                   ? (() {
                       final targetCode =
-                          (currency.isNotEmpty ? currency : existing.currency)
+                          (requestedCurrency.isNotEmpty
+                                  ? requestedCurrency
+                                  : existing.currency)
                               .toUpperCase();
                       var replaced = false;
                       final nextList = [
@@ -3474,11 +3487,11 @@ class LedgerController extends StateNotifier<LedgerState> {
     final effectiveCurrency = isCash
         ? (resolvedOpeningBalances.isNotEmpty
               ? resolvedOpeningBalances.first.currency
-              : (currency.isNotEmpty
-                    ? currency
+              : (requestedCurrency.isNotEmpty
+                    ? requestedCurrency
                     : existing?.currency ?? state.preferences.baseCurrency))
-        : (currency.isNotEmpty
-              ? currency
+        : (requestedCurrency.isNotEmpty
+              ? requestedCurrency
               : existing?.currency ?? state.preferences.baseCurrency);
     if (existing != null &&
         effectiveCurrency.toUpperCase() != existing.currency.toUpperCase() &&
@@ -3509,6 +3522,12 @@ class LedgerController extends StateNotifier<LedgerState> {
                   amountMinor: openingBalanceMinor,
                   currency: effectiveCurrency,
                 ));
+    String? patchText(String? value, String? stored) =>
+        value == null ? stored : _blankToNull(value);
+    // An empty map deletes the stored secure details.
+    final nextEncryptedDetails = encryptedDetails == null
+        ? existing?.encryptedDetails
+        : (encryptedDetails.isEmpty ? null : encryptedDetails);
     final account = Account(
       id: existing?.id ?? id ?? _newId('acc'),
       name: name.trim().isEmpty ? 'New account' : name.trim(),
@@ -3517,12 +3536,12 @@ class LedgerController extends StateNotifier<LedgerState> {
       openingBalance: effectiveOpeningBalance,
       openingBalances: resolvedOpeningBalances,
       color: color ?? existing?.color,
-      institution: _blankToNull(institution),
-      groupName: _blankToNull(groupName),
-      cardLast4: _blankToNull(cardLast4),
-      accountLast4: _blankToNull(accountLast4),
+      institution: patchText(institution, existing?.institution),
+      groupName: patchText(groupName, existing?.groupName),
+      cardLast4: patchText(cardLast4, existing?.cardLast4),
+      accountLast4: patchText(accountLast4, existing?.accountLast4),
       loanDetails: loanDetails ?? existing?.loanDetails,
-      encryptedDetails: encryptedDetails ?? existing?.encryptedDetails,
+      encryptedDetails: nextEncryptedDetails,
       creditLimit: clearCreditLimit
           ? null
           : (creditLimit ?? existing?.creditLimit),
@@ -3536,14 +3555,17 @@ class LedgerController extends StateNotifier<LedgerState> {
       lastPaidBillMonth: clearLastPaidBillMonth
           ? null
           : (lastPaidBillMonth ?? existing?.lastPaidBillMonth),
-      includeInTotals: includeInTotals,
-      includeInReports: includeInReports,
-      includeInNetWorth: includeInNetWorth,
-      showOnHome: showOnHome,
-      isArchived: isArchived,
+      includeInTotals: includeInTotals ?? existing?.includeInTotals ?? true,
+      includeInReports: includeInReports ?? existing?.includeInReports ?? true,
+      includeInNetWorth:
+          includeInNetWorth ?? existing?.includeInNetWorth ?? true,
+      showOnHome: showOnHome ?? existing?.showOnHome ?? true,
+      isArchived: isArchived ?? existing?.isArchived ?? false,
       // Editing must never undo a deletion (e.g. saving a deleted loan).
       isDeleted: existing?.isDeleted ?? false,
       sortOrder: existing?.sortOrder ?? state.accounts.length + 1,
+      reconciledAt: existing?.reconciledAt ?? const {},
+      extraFields: existing?.extraFields ?? const {},
     );
 
     final accounts = [...state.accounts];
@@ -3556,7 +3578,7 @@ class LedgerController extends StateNotifier<LedgerState> {
 
     // If the account is newly archived, pause any active scheduled transactions connected to it
     List<TransactionRecord> transactions = state.transactions;
-    if (isArchived && existing?.isArchived != true) {
+    if (account.isArchived && existing?.isArchived != true) {
       transactions = state.transactions.map((transaction) {
         if ((transaction.accountId == account.id ||
                 transaction.counterAccountId == account.id) &&
@@ -3586,6 +3608,78 @@ class LedgerController extends StateNotifier<LedgerState> {
         ];
         await _commit(state.copyWith(accounts: accounts));
       });
+
+  /// The balance [reconcileAccountBalance] compares against: the account
+  /// balance, or for a cash account the balance of one currency pocket.
+  static Money reconcileBaseline(
+    LedgerState state,
+    Account account,
+    String currency,
+  ) {
+    final code = currency.toUpperCase();
+    if (account.type != 'cash') return accountBalance(state, account);
+    for (final pocket in cashCurrencyBalancesForAccount(state, account)) {
+      if (pocket.currency.toUpperCase() == code) return pocket;
+    }
+    return Money(amountMinor: 0, currency: code);
+  }
+
+  /// Sets an account's balance (one currency pocket for cash) to what the
+  /// user actually has. The difference becomes a dated `adjustment`
+  /// transaction; the opening balance and history are never rewritten. A
+  /// zero difference only marks the account as reconciled. Returns the
+  /// adjustment, or null when none was needed.
+  Future<TransactionRecord?> reconcileAccountBalance({
+    required String accountId,
+    required Money actual,
+    DateTime? at,
+  }) => _runMutation(() async {
+    final account = accountById(state, accountId);
+    if (account == null || account.isDeleted) {
+      throw StateError('This account no longer exists.');
+    }
+    final currency = actual.currency.toUpperCase();
+    if (account.type != 'cash' && currency != account.currency.toUpperCase()) {
+      throw StateError('Enter the balance in ${account.currency}.');
+    }
+    final when = at ?? DateTime.now();
+    final difference =
+        actual.amountMinor -
+        reconcileBaseline(state, account, currency).amountMinor;
+    TransactionRecord? adjustment;
+    if (difference != 0) {
+      final amount = Money(amountMinor: difference, currency: currency);
+      adjustment = TransactionRecord(
+        id: _newId('tx'),
+        type: 'adjustment',
+        status: 'cleared',
+        source: 'manual',
+        accountId: account.id,
+        amount: amount,
+        baseAmount: convertMoneyForDisplay(
+          state,
+          amount,
+          state.preferences.baseCurrency.toUpperCase(),
+        ),
+        name: 'Balance reconciliation',
+        isExcludedFromReports: true,
+        occurredAt: when,
+      );
+    }
+    final updated = account.copyWith(
+      reconciledAt: {...account.reconciledAt, currency: when},
+    );
+    await _commit(
+      state.copyWith(
+        accounts: [
+          for (final item in state.accounts)
+            item.id == account.id ? updated : item,
+        ],
+        transactions: [...state.transactions, ?adjustment],
+      ),
+    );
+    return adjustment;
+  });
 
   ({Account account, List<TransactionRecord> addedTransactions})?
   _buildZeroOutOpeningBalance(LedgerState current, Account account) {
@@ -5392,31 +5486,82 @@ class LedgerController extends StateNotifier<LedgerState> {
         .toList();
   }
 
-  Future<int> importWalletCsvRows(
-    List<ParsedWalletCsvRow> rows,
-  ) => _runMutation(() async {
-    if (rows.isEmpty) return 0;
-    final fallbackAccount = state.accounts.firstWhereOrNull(
-      (account) => !account.isDeleted,
-    );
+  /// What importing [rows] would do, without changing anything. Rows with
+  /// the same fingerprint as a transaction already in the wallet are
+  /// duplicates; the note is not part of that check.
+  static WalletImportPreview previewWalletImport(
+    LedgerState state,
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    List<WalletImportIssue> parseIssues = const [],
+  }) {
+    final chosen = accountById(state, fallbackAccountId);
+    final fallbackAccount = chosen != null && !chosen.isDeleted
+        ? chosen
+        : state.accounts.firstWhereOrNull((account) => !account.isDeleted);
     if (fallbackAccount == null) {
       throw StateError('Create an account before importing CSV rows.');
     }
-    final batchId = _newId('import');
-    final imported = <TransactionRecord>[];
-    var duplicateCount = 0;
-    final seenSignatures = {
+    final knownRefs = {
       for (final transaction in state.transactions)
-        _transactionSignature(transaction),
+        if (transaction.externalRef != null) transaction.externalRef!,
     };
-    for (final row in rows) {
-      if (counterAccountTypes.contains(row.type)) {
-        throw StateError(
-          'Row ${row.rowNumber}: ${row.type.replaceAll('_', ' ')} rows need a destination account, which CSV import does not support. Mark the row as income or expense instead.',
+    // Rows imported before fingerprints existed are matched on what the
+    // importer stored, minus the note.
+    final legacy = <String, int>{};
+    for (final transaction in state.transactions) {
+      if (transaction.externalRef != null ||
+          (transaction.source != 'import' &&
+              transaction.importBatchId == null)) {
+        continue;
+      }
+      final key = _legacyImportKey(
+        transaction.accountId,
+        transaction.type,
+        transaction.amount,
+        transaction.occurredAt,
+        transaction.categoryId,
+      );
+      legacy[key] = (legacy[key] ?? 0) + 1;
+    }
+    final occurrences = <String, int>{};
+    final previewRows = <WalletImportPreviewRow>[];
+    WalletImportPreviewRow reject(ParsedWalletCsvRow row, String reason) =>
+        WalletImportPreviewRow(
+          row: row,
+          status: WalletImportRowStatus.rejected,
+          reason: reason,
         );
+    for (final row in rows) {
+      final occurredAt = row.occurredAt;
+      if (occurredAt == null) {
+        previewRows.add(reject(row, 'the date is missing or unreadable.'));
+        continue;
+      }
+      if (counterAccountTypes.contains(row.type)) {
+        previewRows.add(
+          reject(
+            row,
+            '${row.type.replaceAll('_', ' ')} rows need a destination account, which CSV import does not support. Mark the row as income or expense instead.',
+          ),
+        );
+        continue;
       }
       final account = _matchAccount(state, row.accountName) ?? fallbackAccount;
-      final category = _matchCategory(state, row.categoryName, row.type);
+      final categoryAllowed =
+          row.type != 'adjustment' && row.type != cardPaymentType;
+      final payeeSuggestion = _suggestCategory(
+        state,
+        row.payee,
+        row.type,
+        isMerchant: true,
+      );
+      final category = !categoryAllowed
+          ? null
+          : _matchCategory(state, row.categoryName, row.type) ??
+                (payeeSuggestion != null && payeeSuggestion.confidence >= 0.9
+                    ? payeeSuggestion.category
+                    : null);
       Money amount;
       Money? originalAmount;
       final rowCurrency = row.amount.currency.toUpperCase();
@@ -5424,57 +5569,116 @@ class LedgerController extends StateNotifier<LedgerState> {
       if (rowCurrency != accCurrency) {
         final converted = tryConvertMoney(state, row.amount, accCurrency);
         if (converted == null) {
-          throw StateError(
-            'Row ${row.rowNumber}: no exchange rate found from $rowCurrency to $accCurrency. Add a rate before importing.',
+          previewRows.add(
+            reject(
+              row,
+              'no exchange rate found from $rowCurrency to $accCurrency. Add a rate before importing.',
+            ),
           );
+          continue;
         }
         originalAmount = row.amount;
         amount = converted;
       } else {
         amount = row.amount.copyWith(currency: accCurrency);
       }
-      final signature = _rowSignature(
-        row,
-        account.id,
-        category?.id,
-        normalizedAmount: amount,
+      final rowKey = walletImportRowKey(row, account.id);
+      final occurrence = occurrences[rowKey] ?? 0;
+      occurrences[rowKey] = occurrence + 1;
+      final fingerprint = walletImportFingerprint(row, account.id, occurrence);
+      final record = TransactionRecord(
+        id: '',
+        type: row.type,
+        status: 'cleared',
+        source: 'import',
+        accountId: account.id,
+        counterAccountId: null,
+        amount: amount,
+        originalAmount: originalAmount,
+        baseAmount:
+            tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
+            amount,
+        categoryId: category?.id,
+        occurredAt: occurredAt,
+        name: _blankToNull(row.payee),
+        notes: _blankToNull(row.notes),
+        externalRef: fingerprint,
       );
-      if (seenSignatures.contains(signature)) {
-        duplicateCount++;
-        continue;
+      final legacyKey = _legacyImportKey(
+        account.id,
+        row.type,
+        amount,
+        occurredAt,
+        category?.id,
+      );
+      var duplicate = !knownRefs.add(fingerprint);
+      if (!duplicate && (legacy[legacyKey] ?? 0) > 0) {
+        legacy[legacyKey] = legacy[legacyKey]! - 1;
+        duplicate = true;
       }
-      seenSignatures.add(signature);
-      imported.add(
-        TransactionRecord(
-          id: _newId('csv'),
-          type: row.type,
-          status: 'cleared',
-          source: 'import',
-          accountId: account.id,
-          counterAccountId: null,
-          amount: amount,
-          originalAmount: originalAmount,
-          baseAmount:
-              tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
-              amount,
-          categoryId:
-              row.type == 'transfer' ||
-                  row.type == 'adjustment' ||
-                  row.type == cardPaymentType
-              ? null
-              : category?.id,
-          occurredAt: row.occurredAt ?? DateTime.now(),
-          notes: _blankToNull(row.notes) ?? 'Imported CSV row ${row.rowNumber}',
-          importBatchId: batchId,
+      previewRows.add(
+        WalletImportPreviewRow(
+          row: row,
+          status: duplicate
+              ? WalletImportRowStatus.duplicate
+              : WalletImportRowStatus.ready,
+          record: record,
         ),
       );
     }
+    return WalletImportPreview(rows: previewRows, parseIssues: parseIssues);
+  }
+
+  /// Imports every ready row of [rows] as one undoable batch, skipping
+  /// duplicates and rows that cannot be imported.
+  Future<WalletImportResult> importWalletRows(
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    String batchSource = 'wallet_csv',
+    List<WalletImportIssue> parseIssues = const [],
+  }) => _runMutation(
+    () => _importRows(
+      rows,
+      fallbackAccountId: fallbackAccountId,
+      batchSource: batchSource,
+      parseIssues: parseIssues,
+    ),
+  );
+
+  /// Imports [rows] only when every row can be imported; otherwise throws
+  /// the first problem as "Row N: ..." and changes nothing.
+  Future<int> importWalletCsvRows(List<ParsedWalletCsvRow> rows) =>
+      _runMutation(() async {
+        if (rows.isEmpty) return 0;
+        final rejected = previewWalletImport(state, rows).rejected;
+        if (rejected.isNotEmpty) throw StateError(rejected.first.toString());
+        return (await _importRows(rows)).importedCount;
+      });
+
+  Future<WalletImportResult> _importRows(
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    String batchSource = 'wallet_csv',
+    List<WalletImportIssue> parseIssues = const [],
+  }) async {
+    final preview = previewWalletImport(
+      state,
+      rows,
+      fallbackAccountId: fallbackAccountId,
+      parseIssues: parseIssues,
+    );
+    final batchId = _newId('import');
+    final imported = [
+      for (final row in preview.ready)
+        row.record!.copyWith(id: _newId('csv'), importBatchId: batchId),
+    ];
+    final duplicateCount = preview.duplicates.length;
     final batch = ImportBatch(
       id: batchId,
-      source: 'wallet_csv',
+      source: batchSource,
       status: 'posted',
       createdAt: DateTime.now(),
-      rowCount: rows.length,
+      rowCount: preview.totalRows,
       importedCount: imported.length,
       duplicateCount: duplicateCount,
     );
@@ -5484,8 +5688,13 @@ class LedgerController extends StateNotifier<LedgerState> {
         importBatches: [batch, ...state.importBatches],
       ),
     );
-    return imported.length;
-  });
+    return WalletImportResult(
+      batchId: batchId,
+      importedCount: imported.length,
+      duplicateCount: duplicateCount,
+      rejectedCount: preview.rejected.length,
+    );
+  }
 
   Future<int> rollbackImportBatch(String batchId) => _runMutation(() async {
     final batch = _importBatchById(state, batchId);
@@ -6916,6 +7125,16 @@ ImportBatch? _importBatchById(LedgerState state, String id) {
   return null;
 }
 
+String _legacyImportKey(
+  String accountId,
+  String type,
+  Money amount,
+  DateTime occurredAt,
+  String? categoryId,
+) =>
+    '$accountId|$type|${amount.amountMinor}|${amount.currency.toUpperCase()}|'
+    '${occurredAt.year}-${occurredAt.month}-${occurredAt.day}|'
+    '${categoryId ?? ''}';
 Account? _matchAccount(LedgerState state, String name) {
   final normalized = name.trim().toLowerCase();
   if (normalized.isEmpty) return null;
@@ -7416,41 +7635,6 @@ bool _digitsSuffixMatch(String? accountDigits, String smsDigits) {
   final s = smsDigits.toLowerCase();
   // Either one is a suffix of the other
   return a.endsWith(s) || s.endsWith(a);
-}
-
-String _rowSignature(
-  ParsedWalletCsvRow row,
-  String accountId,
-  String? categoryId, {
-  Money? normalizedAmount,
-}) {
-  final effectiveAmount = normalizedAmount ?? row.amount;
-  final date = row.occurredAt == null ? 'no-date' : _dateKey(row.occurredAt!);
-  return [
-    accountId,
-    row.type,
-    effectiveAmount.amountMinor,
-    effectiveAmount.currency,
-    categoryId ?? '',
-    date,
-    row.notes?.trim().toLowerCase() ?? '',
-  ].join('|');
-}
-
-String _transactionSignature(TransactionRecord transaction) {
-  return [
-    transaction.accountId,
-    transaction.type,
-    transaction.amount.amountMinor,
-    transaction.amount.currency,
-    transaction.categoryId ?? '',
-    _dateKey(transaction.occurredAt),
-    transaction.notes?.trim().toLowerCase() ?? '',
-  ].join('|');
-}
-
-String _dateKey(DateTime value) {
-  return '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 }
 
 extension _FirstOrNull<T> on Iterable<T> {

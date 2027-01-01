@@ -123,8 +123,9 @@ class _BudgetEditorScreenState extends ConsumerState<BudgetEditorScreen> {
         label: 'Budget save failed: ${error.runtimeType}',
         stackTrace: stack,
       );
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Could not save this budget. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

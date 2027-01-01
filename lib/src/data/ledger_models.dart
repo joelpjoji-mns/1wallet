@@ -1178,6 +1178,8 @@ class Account {
     this.dueDay,
     this.notifyDaysBeforeDue,
     this.lastPaidBillMonth,
+    this.reconciledAt = const {},
+    this.extraFields = const {},
   });
 
   final String id;
@@ -1186,6 +1188,14 @@ class Account {
   final String currency;
   final Money openingBalance;
   final List<Money> openingBalances;
+
+  /// When the user last confirmed the real balance, keyed by upper-case
+  /// currency code so each cash pocket keeps its own date.
+  final Map<String, DateTime> reconciledAt;
+
+  /// JSON fields this app version does not know (for example written by the
+  /// web companion or a newer app). They are kept so saving never drops them.
+  final Map<String, Object?> extraFields;
   final Color? color;
   final String? institution;
   final String? groupName;
@@ -1216,6 +1226,15 @@ class Account {
     if (openingBalances.isNotEmpty) return openingBalances;
     if (openingBalance.amountMinor != 0) return [openingBalance];
     return const [];
+  }
+
+  /// Latest reconciliation across all currencies, or `null` if never done.
+  DateTime? get lastReconciledAt {
+    DateTime? latest;
+    for (final value in reconciledAt.values) {
+      if (latest == null || value.isAfter(latest)) latest = value;
+    }
+    return latest;
   }
 
   String? get displayLast4 => cardLast4 ?? accountLast4;
@@ -1253,6 +1272,8 @@ class Account {
     int? notifyDaysBeforeDue,
     String? lastPaidBillMonth,
     bool clearLastPaidBillMonth = false,
+    Map<String, DateTime>? reconciledAt,
+    Map<String, Object?>? extraFields,
   }) {
     return Account(
       id: id ?? this.id,
@@ -1282,6 +1303,8 @@ class Account {
       lastPaidBillMonth: clearLastPaidBillMonth
           ? null
           : (lastPaidBillMonth ?? this.lastPaidBillMonth),
+      reconciledAt: reconciledAt ?? this.reconciledAt,
+      extraFields: extraFields ?? this.extraFields,
     );
   }
 }

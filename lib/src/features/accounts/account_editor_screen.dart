@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -22,7 +23,9 @@ import '../common/full_screen_picker.dart';
 import '../common/route_scaffold.dart';
 import '../onboarding/guided_editor_overlay.dart';
 import '../onboarding/feature_discovery_guide.dart';
+import 'account_action_error.dart';
 import 'account_delete_dialog.dart';
+import 'reconcile_balance_dialog.dart';
 import 'secure_details_access.dart';
 
 class AccountEditorScreen extends ConsumerStatefulWidget {
@@ -605,6 +608,34 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
                         ),
                   icon: Icons.account_balance_wallet_outlined,
                 ),
+                if (account != null && !account.isDeleted) ...[
+                  InfoRow(
+                    key: const ValueKey('last-reconciled'),
+                    label: 'Last reconciled',
+                    value:
+                        lastReconciledLabel(
+                          account,
+                          state.preferences.locale,
+                        ) ??
+                        'Never',
+                    icon: Icons.fact_check_outlined,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('set-current-balance'),
+                      onPressed: () =>
+                          showReconcileBalanceDialog(context, ref, account),
+                      icon: const Icon(Icons.balance_outlined, size: 18),
+                      label: const _OneLineLabel(
+                        'Set current balance',
+                        short: 'Set balance',
+                      ),
+                      style: AppButtonStyles.compact(context),
+                    ),
+                  ),
+                ],
                 AppSwitchListTile(
                   value: _includeInTotals,
                   onChanged: (value) =>
@@ -995,14 +1026,11 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
             openingBalances: openingBalancesList,
             color: _selectedColor,
             institution: _institutionController.text,
-            cardLast4: account?.cardLast4,
-            accountLast4: account?.accountLast4,
             includeInTotals: _includeInTotals,
             includeInReports: _includeInReports,
             includeInNetWorth: _includeInNetWorth,
             showOnHome: _showOnHome,
             isArchived: _isArchived,
-            encryptedDetails: account?.encryptedDetails,
             creditLimit: parsedCreditLimit,
             clearCreditLimit: isCardType && parsedCreditLimit == null,
             statementDay: statementDay,
@@ -1019,7 +1047,17 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         context.go('/');
       }
     } catch (error) {
-      debugPrint('Save account failed: $error');
+      debugPrint('Save account failed: ${error.runtimeType}');
+      // Not awaited so the Save button stops spinning behind the message.
+      if (mounted) {
+        unawaited(
+          showAccountActionError(
+            context,
+            title: 'Account not saved',
+            error: error,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1049,9 +1087,22 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final changed = await ref
-        .read(ledgerProvider.notifier)
-        .zeroOutAccountOpeningBalance(account.id);
+    final bool changed;
+    try {
+      changed = await ref
+          .read(ledgerProvider.notifier)
+          .zeroOutAccountOpeningBalance(account.id);
+    } catch (error) {
+      if (mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Opening balance not changed',
+          error: error,
+          fallback: 'Nothing was changed. Try again.',
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     if (changed) {
       setState(() {
@@ -1078,7 +1129,15 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         context.go('/');
       }
     } catch (error) {
-      debugPrint('Delete account failed: $error');
+      debugPrint('Delete account failed: ${error.runtimeType}');
+      if (mounted) {
+        await showAccountActionError(
+          context,
+          title: 'Account not deleted',
+          error: error,
+          fallback: 'Nothing was deleted. Try again.',
+        );
+      }
     }
   }
 
@@ -1295,26 +1354,7 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     try {
       await ref
           .read(ledgerProvider.notifier)
-          .upsertAccount(
-            id: account.id,
-            name: account.name,
-            type: account.type,
-            currency: account.currency,
-            openingBalanceMinor: account.openingBalance.amountMinor,
-            color: account.color,
-            institution: account.institution,
-            groupName: account.groupName,
-            cardLast4: account.cardLast4,
-            accountLast4: account.accountLast4,
-            loanDetails: account.loanDetails,
-            encryptedDetails: account.encryptedDetails,
-            creditLimit: account.creditLimit,
-            includeInTotals: account.includeInTotals,
-            includeInReports: account.includeInReports,
-            includeInNetWorth: account.includeInNetWorth,
-            showOnHome: account.showOnHome,
-            isArchived: isArchived,
-          );
+          .setAccountArchived(account.id, isArchived);
       if (!mounted) return;
       if (context.canPop()) {
         context.pop();
@@ -1322,7 +1362,15 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
         context.go('/');
       }
     } catch (error) {
-      debugPrint('Update archive state failed: $error');
+      debugPrint('Update archive state failed: ${error.runtimeType}');
+      if (mounted) {
+        await showAccountActionError(
+          context,
+          title: isArchived ? 'Account not archived' : 'Account not restored',
+          error: error,
+          fallback: 'Nothing was changed. Try again.',
+        );
+      }
     }
   }
 }
