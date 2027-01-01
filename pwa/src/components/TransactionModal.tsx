@@ -179,6 +179,9 @@ export function TransactionModal({
     let categoryId = categoryKind ? value.categoryId : '';
     if (categoryKind && newCategoryName.trim()) {
       categoryId = onCreateCategory(newCategoryName.trim(), categoryKind);
+      // Select it, so retrying a refused save does not create it again.
+      setNewCategoryName('');
+      setValue((prev) => ({ ...prev, categoryId }));
     }
     const parentError = onSubmit({
       ...value,

@@ -465,7 +465,7 @@ test('history: a one-sided transfer from an old wallet can still be edited', asy
   assert.deepEqual([edited!.notes, edited!.counterAccountId], ['edited', null]);
 });
 
-test('KNOWN ISSUE (low): retrying a refused form creates the new category twice', async () => {
+test('history: retrying a refused form creates the new category only once', async () => {
   const wallet = sampleWallet();
   wallet.transactions = [makeTx({
     id: 'emi', name: 'EMI', type: 'loan_repayment', accountId: 'bank', counterAccountId: 'euro', amount: usd(10_00), counterAmount: eur(9_00),
@@ -479,10 +479,10 @@ test('KNOWN ISSUE (low): retrying a refused form creates the new category twice'
   assert.match(app.alerts().join(), /enter the destination amount/);
   await app.type(app.field('Destination amount (EUR)'), '18');
   await save();
-  const created = (await synced()).categories.filter((c) => c.name === 'Car');
-  await knownIssue('the category is saved before the transaction is validated', () => {
-    assert.equal(created.length, 1);
-  });
+  const cloud = await synced();
+  const created = cloud.categories.filter((c) => c.name === 'Car');
+  assert.equal(created.length, 1);
+  assert.equal(cloud.transactions[0]!.categoryId, created[0]!.id);
 });
 
 test('KNOWN ISSUE (low): opening a dialog leaves keyboard focus on the page behind it', async () => {
