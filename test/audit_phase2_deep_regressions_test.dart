@@ -138,12 +138,12 @@ void main() {
 2026-03-03,Wallet,-50.00,,Adj,adjustment,USD
 31-02-2026,Wallet,10.00,Food,InvalidDate,expense,USD''';
       final parsed = parseWalletCsv(csv, fallbackCurrency: 'USD');
-      expect(parsed.rows.length, 4);
+      expect(parsed.rows.length, 3);
       expect(parsed.rows[0].amount.amountMinor, 1250);
       expect(parsed.rows[1].amount.amountMinor, 123456);
       expect(parsed.rows[2].type, 'adjustment');
       expect(parsed.rows[2].amount.amountMinor, -5000);
-      expect(parsed.rows[3].occurredAt, isNull);
+      expect(parsed.issues.single.rowNumber, 5);
     });
 
     test('formatCompactMoney never prints -0 (F-100)', () {

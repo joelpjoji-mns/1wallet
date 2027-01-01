@@ -16,6 +16,7 @@ import '../capture/message_parser.dart';
 import '../features/capture/capture_diagnostics.dart';
 import '../features/capture/capture_queue.dart';
 import '../imports/wallet_csv_parser.dart';
+import '../imports/wallet_import.dart';
 import '../ledger/ledger_selectors.dart';
 import '../services/notification_service.dart';
 import '../theme/theme_controller.dart';
@@ -5354,31 +5355,82 @@ class LedgerController extends StateNotifier<LedgerState> {
         .toList();
   }
 
-  Future<int> importWalletCsvRows(
-    List<ParsedWalletCsvRow> rows,
-  ) => _runMutation(() async {
-    if (rows.isEmpty) return 0;
-    final fallbackAccount = state.accounts.firstWhereOrNull(
-      (account) => !account.isDeleted,
-    );
+  /// What importing [rows] would do, without changing anything. Rows with
+  /// the same fingerprint as a transaction already in the wallet are
+  /// duplicates; the note is not part of that check.
+  static WalletImportPreview previewWalletImport(
+    LedgerState state,
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    List<WalletImportIssue> parseIssues = const [],
+  }) {
+    final chosen = accountById(state, fallbackAccountId);
+    final fallbackAccount = chosen != null && !chosen.isDeleted
+        ? chosen
+        : state.accounts.firstWhereOrNull((account) => !account.isDeleted);
     if (fallbackAccount == null) {
       throw StateError('Create an account before importing CSV rows.');
     }
-    final batchId = _newId('import');
-    final imported = <TransactionRecord>[];
-    var duplicateCount = 0;
-    final seenSignatures = {
+    final knownRefs = {
       for (final transaction in state.transactions)
-        _transactionSignature(transaction),
+        if (transaction.externalRef != null) transaction.externalRef!,
     };
-    for (final row in rows) {
-      if (counterAccountTypes.contains(row.type)) {
-        throw StateError(
-          'Row ${row.rowNumber}: ${row.type.replaceAll('_', ' ')} rows need a destination account, which CSV import does not support. Mark the row as income or expense instead.',
+    // Rows imported before fingerprints existed are matched on what the
+    // importer stored, minus the note.
+    final legacy = <String, int>{};
+    for (final transaction in state.transactions) {
+      if (transaction.externalRef != null ||
+          (transaction.source != 'import' &&
+              transaction.importBatchId == null)) {
+        continue;
+      }
+      final key = _legacyImportKey(
+        transaction.accountId,
+        transaction.type,
+        transaction.amount,
+        transaction.occurredAt,
+        transaction.categoryId,
+      );
+      legacy[key] = (legacy[key] ?? 0) + 1;
+    }
+    final occurrences = <String, int>{};
+    final previewRows = <WalletImportPreviewRow>[];
+    WalletImportPreviewRow reject(ParsedWalletCsvRow row, String reason) =>
+        WalletImportPreviewRow(
+          row: row,
+          status: WalletImportRowStatus.rejected,
+          reason: reason,
         );
+    for (final row in rows) {
+      final occurredAt = row.occurredAt;
+      if (occurredAt == null) {
+        previewRows.add(reject(row, 'the date is missing or unreadable.'));
+        continue;
+      }
+      if (counterAccountTypes.contains(row.type)) {
+        previewRows.add(
+          reject(
+            row,
+            '${row.type.replaceAll('_', ' ')} rows need a destination account, which CSV import does not support. Mark the row as income or expense instead.',
+          ),
+        );
+        continue;
       }
       final account = _matchAccount(state, row.accountName) ?? fallbackAccount;
-      final category = _matchCategory(state, row.categoryName, row.type);
+      final categoryAllowed =
+          row.type != 'adjustment' && row.type != cardPaymentType;
+      final payeeSuggestion = _suggestCategory(
+        state,
+        row.payee,
+        row.type,
+        isMerchant: true,
+      );
+      final category = !categoryAllowed
+          ? null
+          : _matchCategory(state, row.categoryName, row.type) ??
+                (payeeSuggestion != null && payeeSuggestion.confidence >= 0.9
+                    ? payeeSuggestion.category
+                    : null);
       Money amount;
       Money? originalAmount;
       final rowCurrency = row.amount.currency.toUpperCase();
@@ -5386,57 +5438,116 @@ class LedgerController extends StateNotifier<LedgerState> {
       if (rowCurrency != accCurrency) {
         final converted = tryConvertMoney(state, row.amount, accCurrency);
         if (converted == null) {
-          throw StateError(
-            'Row ${row.rowNumber}: no exchange rate found from $rowCurrency to $accCurrency. Add a rate before importing.',
+          previewRows.add(
+            reject(
+              row,
+              'no exchange rate found from $rowCurrency to $accCurrency. Add a rate before importing.',
+            ),
           );
+          continue;
         }
         originalAmount = row.amount;
         amount = converted;
       } else {
         amount = row.amount.copyWith(currency: accCurrency);
       }
-      final signature = _rowSignature(
-        row,
-        account.id,
-        category?.id,
-        normalizedAmount: amount,
+      final rowKey = walletImportRowKey(row, account.id);
+      final occurrence = occurrences[rowKey] ?? 0;
+      occurrences[rowKey] = occurrence + 1;
+      final fingerprint = walletImportFingerprint(row, account.id, occurrence);
+      final record = TransactionRecord(
+        id: '',
+        type: row.type,
+        status: 'cleared',
+        source: 'import',
+        accountId: account.id,
+        counterAccountId: null,
+        amount: amount,
+        originalAmount: originalAmount,
+        baseAmount:
+            tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
+            amount,
+        categoryId: category?.id,
+        occurredAt: occurredAt,
+        name: _blankToNull(row.payee),
+        notes: _blankToNull(row.notes),
+        externalRef: fingerprint,
       );
-      if (seenSignatures.contains(signature)) {
-        duplicateCount++;
-        continue;
+      final legacyKey = _legacyImportKey(
+        account.id,
+        row.type,
+        amount,
+        occurredAt,
+        category?.id,
+      );
+      var duplicate = !knownRefs.add(fingerprint);
+      if (!duplicate && (legacy[legacyKey] ?? 0) > 0) {
+        legacy[legacyKey] = legacy[legacyKey]! - 1;
+        duplicate = true;
       }
-      seenSignatures.add(signature);
-      imported.add(
-        TransactionRecord(
-          id: _newId('csv'),
-          type: row.type,
-          status: 'cleared',
-          source: 'import',
-          accountId: account.id,
-          counterAccountId: null,
-          amount: amount,
-          originalAmount: originalAmount,
-          baseAmount:
-              tryConvertMoney(state, amount, state.preferences.baseCurrency) ??
-              amount,
-          categoryId:
-              row.type == 'transfer' ||
-                  row.type == 'adjustment' ||
-                  row.type == cardPaymentType
-              ? null
-              : category?.id,
-          occurredAt: row.occurredAt ?? DateTime.now(),
-          notes: _blankToNull(row.notes) ?? 'Imported CSV row ${row.rowNumber}',
-          importBatchId: batchId,
+      previewRows.add(
+        WalletImportPreviewRow(
+          row: row,
+          status: duplicate
+              ? WalletImportRowStatus.duplicate
+              : WalletImportRowStatus.ready,
+          record: record,
         ),
       );
     }
+    return WalletImportPreview(rows: previewRows, parseIssues: parseIssues);
+  }
+
+  /// Imports every ready row of [rows] as one undoable batch, skipping
+  /// duplicates and rows that cannot be imported.
+  Future<WalletImportResult> importWalletRows(
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    String batchSource = 'wallet_csv',
+    List<WalletImportIssue> parseIssues = const [],
+  }) => _runMutation(
+    () => _importRows(
+      rows,
+      fallbackAccountId: fallbackAccountId,
+      batchSource: batchSource,
+      parseIssues: parseIssues,
+    ),
+  );
+
+  /// Imports [rows] only when every row can be imported; otherwise throws
+  /// the first problem as "Row N: ..." and changes nothing.
+  Future<int> importWalletCsvRows(List<ParsedWalletCsvRow> rows) =>
+      _runMutation(() async {
+        if (rows.isEmpty) return 0;
+        final rejected = previewWalletImport(state, rows).rejected;
+        if (rejected.isNotEmpty) throw StateError(rejected.first.toString());
+        return (await _importRows(rows)).importedCount;
+      });
+
+  Future<WalletImportResult> _importRows(
+    List<ParsedWalletCsvRow> rows, {
+    String? fallbackAccountId,
+    String batchSource = 'wallet_csv',
+    List<WalletImportIssue> parseIssues = const [],
+  }) async {
+    final preview = previewWalletImport(
+      state,
+      rows,
+      fallbackAccountId: fallbackAccountId,
+      parseIssues: parseIssues,
+    );
+    final batchId = _newId('import');
+    final imported = [
+      for (final row in preview.ready)
+        row.record!.copyWith(id: _newId('csv'), importBatchId: batchId),
+    ];
+    final duplicateCount = preview.duplicates.length;
     final batch = ImportBatch(
       id: batchId,
-      source: 'wallet_csv',
+      source: batchSource,
       status: 'posted',
       createdAt: DateTime.now(),
-      rowCount: rows.length,
+      rowCount: preview.totalRows,
       importedCount: imported.length,
       duplicateCount: duplicateCount,
     );
@@ -5446,8 +5557,13 @@ class LedgerController extends StateNotifier<LedgerState> {
         importBatches: [batch, ...state.importBatches],
       ),
     );
-    return imported.length;
-  });
+    return WalletImportResult(
+      batchId: batchId,
+      importedCount: imported.length,
+      duplicateCount: duplicateCount,
+      rejectedCount: preview.rejected.length,
+    );
+  }
 
   Future<int> rollbackImportBatch(String batchId) => _runMutation(() async {
     final batch = _importBatchById(state, batchId);
@@ -6518,6 +6634,16 @@ ImportBatch? _importBatchById(LedgerState state, String id) {
   return null;
 }
 
+String _legacyImportKey(
+  String accountId,
+  String type,
+  Money amount,
+  DateTime occurredAt,
+  String? categoryId,
+) =>
+    '$accountId|$type|${amount.amountMinor}|${amount.currency.toUpperCase()}|'
+    '${occurredAt.year}-${occurredAt.month}-${occurredAt.day}|'
+    '${categoryId ?? ''}';
 Account? _matchAccount(LedgerState state, String name) {
   final normalized = name.trim().toLowerCase();
   if (normalized.isEmpty) return null;
@@ -6989,41 +7115,6 @@ bool _digitsSuffixMatch(String? accountDigits, String smsDigits) {
   final s = smsDigits.toLowerCase();
   // Either one is a suffix of the other
   return a.endsWith(s) || s.endsWith(a);
-}
-
-String _rowSignature(
-  ParsedWalletCsvRow row,
-  String accountId,
-  String? categoryId, {
-  Money? normalizedAmount,
-}) {
-  final effectiveAmount = normalizedAmount ?? row.amount;
-  final date = row.occurredAt == null ? 'no-date' : _dateKey(row.occurredAt!);
-  return [
-    accountId,
-    row.type,
-    effectiveAmount.amountMinor,
-    effectiveAmount.currency,
-    categoryId ?? '',
-    date,
-    row.notes?.trim().toLowerCase() ?? '',
-  ].join('|');
-}
-
-String _transactionSignature(TransactionRecord transaction) {
-  return [
-    transaction.accountId,
-    transaction.type,
-    transaction.amount.amountMinor,
-    transaction.amount.currency,
-    transaction.categoryId ?? '',
-    _dateKey(transaction.occurredAt),
-    transaction.notes?.trim().toLowerCase() ?? '',
-  ].join('|');
-}
-
-String _dateKey(DateTime value) {
-  return '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 }
 
 extension _FirstOrNull<T> on Iterable<T> {

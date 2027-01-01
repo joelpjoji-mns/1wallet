@@ -297,28 +297,21 @@ void main() {
       expect(controller.state.importBatches.first.duplicateCount, 12);
     });
 
-    test('known issue: a file without notes is imported again in full', () {
-      return knownIssue(
-        'the importer stores "Imported CSV row N" as the note, so the '
-        'duplicate check never matches a row that had no note',
-        () async {
-          final controller = await _controller();
-          final file = parseWalletCsv(
-            'date,account,amount,currency,type\n'
-            '2025-02-01,Account a,12.50,USD,expense\n'
-            '2025-02-02,Account b,80.00,USD,income\n',
-          ).rows;
-          expect(await controller.importWalletCsvRows(file), 2);
-          final balances = _balances(controller.state);
-          expect(
-            await controller.importWalletCsvRows(file),
-            0,
-            reason: 'the second import must be recognised as duplicates',
-          );
-          expect(_balances(controller.state), balances);
-        },
-        failingWith: 'the second import must be recognised',
+    test('a file without notes is not imported twice', () async {
+      final controller = await _controller();
+      final file = parseWalletCsv(
+        'date,account,amount,currency,type\n'
+        '2025-02-01,Account a,12.50,USD,expense\n'
+        '2025-02-02,Account b,80.00,USD,income\n',
+      ).rows;
+      expect(await controller.importWalletCsvRows(file), 2);
+      final balances = _balances(controller.state);
+      expect(
+        await controller.importWalletCsvRows(file),
+        0,
+        reason: 'the second import must be recognised as duplicates',
       );
+      expect(_balances(controller.state), balances);
     });
   });
   group('money text', () {
