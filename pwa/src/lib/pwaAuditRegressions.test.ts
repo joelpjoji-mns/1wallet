@@ -29,7 +29,7 @@ import {
   normalizeLocale,
   sumMoney,
 } from './money.ts';
-import { buildTransactionPatch } from './transactionEdit.ts';
+import { buildTransactionPatch, transactionToFormValue } from './transactionEdit.ts';
 import { applyAccountPatch } from './accountPatch.ts';
 import { PendingSaveGuard } from './pendingSaveGuard.ts';
 import { resolveOverwriteBaseline } from './conflictBaseline.ts';
@@ -434,7 +434,8 @@ test('transactionEdit: preserves baseAmount, counterAccountId for transfer/card_
     baseCurrency: 'USD',
   });
   assert.ok('patch' in keepBase);
-  assert.deepEqual(keepBase.patch.baseAmount, { amountMinor: 1100, currency: 'USD' });
+  assert.equal('baseAmount' in keepBase.patch, false);
+  assert.deepEqual({ ...existingFx, ...keepBase.patch }.baseAmount, { amountMinor: 1100, currency: 'USD' });
   assert.equal(keepBase.notice, null);
 
   // Changing amount on FX expense recomputes baseAmount when FX rate exists.
@@ -462,7 +463,8 @@ test('transactionEdit: preserves baseAmount, counterAccountId for transfer/card_
   assert.ok('patch' in recomputed);
   assert.deepEqual(recomputed.patch.baseAmount, { amountMinor: 2300, currency: 'USD' });
 
-  // Changing amount with NO FX rate preserves existing baseAmount and warns via notice.
+  // Changing amount with no stored FX rate converts at the rate the record
+  // was saved at (JPY 1000 = USD 6.50), like Flutter.
   const noRate = buildTransactionPatch({
     input: {
       id: 'tx-jpy',
@@ -491,8 +493,26 @@ test('transactionEdit: preserves baseAmount, counterAccountId for transfer/card_
   });
   assert.ok('patch' in noRate);
   assert.deepEqual(noRate.patch.amount, { amountMinor: 2000, currency: 'JPY' });
-  assert.deepEqual(noRate.patch.baseAmount, { amountMinor: 650, currency: 'USD' });
-  assert.ok(noRate.notice);
+  assert.deepEqual(noRate.patch.baseAmount, { amountMinor: 1300, currency: 'USD' });
+  assert.equal(noRate.notice, null);
+
+  // With no rate at all, the existing baseAmount is kept and a notice warns.
+  const unrated = makeTx({
+    id: 'tx-jpy',
+    accountId: 'jpy',
+    amount: { amountMinor: 1000, currency: 'JPY' },
+    baseAmount: { amountMinor: 1000, currency: 'JPY' },
+  });
+  const noRateAtAll = buildTransactionPatch({
+    input: { ...transactionToFormValue(unrated), amountMajor: '2000' },
+    existing: unrated,
+    accounts,
+    exchangeRates: [],
+    baseCurrency: 'USD',
+  });
+  assert.ok('patch' in noRateAtAll);
+  assert.deepEqual(noRateAtAll.patch, { amount: { amountMinor: 2000, currency: 'JPY' } });
+  assert.ok(noRateAtAll.notice);
 
   // Same-currency card_payment and loan_repayment preserve counterAccountId & update counterAmount.
   for (const [txType, counterId] of [

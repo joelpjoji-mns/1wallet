@@ -1,6 +1,12 @@
 import { COUNTER_ACCOUNT_TYPES } from './ledgerSelectors.ts';
 import type { Account, ExchangeRateRecord, Money, TransactionRecord } from './ledgerTypes.ts';
-import { convertMinor, majorToMinor, minorUnitsForCurrency } from './money.ts';
+import {
+  convertMinor,
+  majorToMinor,
+  minorToMajorString,
+  minorUnitsForCurrency,
+  recordedRates,
+} from './money.ts';
 
 export interface TransactionEditInput {
   id?: string;
@@ -22,30 +28,116 @@ export type TransactionPatchResult =
   | { error: string }
   | { patch: Partial<TransactionRecord>; notice: string | null };
 
+function toDatetimeLocal(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The edit form's starting value for `t`, or a blank expense for a new record. */
+export function transactionToFormValue(
+  t?: TransactionRecord,
+  defaultAccountId = '',
+  defaultCurrency = 'USD',
+): TransactionEditInput {
+  if (!t) {
+    return {
+      type: 'expense',
+      status: 'cleared',
+      accountId: defaultAccountId,
+      counterAccountId: '',
+      categoryId: '',
+      amountMajor: '',
+      counterAmountMajor: '',
+      currency: (defaultCurrency || 'USD').toUpperCase(),
+      occurredAt: toDatetimeLocal(new Date().toISOString()),
+      name: '',
+      notes: '',
+      recurrenceFrequency: '',
+    };
+  }
+  const signedMinor = t.type === 'adjustment' ? t.amount.amountMinor : Math.abs(t.amount.amountMinor);
+  return {
+    id: t.id,
+    type: t.type,
+    status: t.status,
+    accountId: t.accountId,
+    counterAccountId: t.counterAccountId ?? '',
+    categoryId: t.categoryId ?? '',
+    amountMajor: minorToMajorString(signedMinor, t.amount.currency),
+    counterAmountMajor: t.counterAmount
+      ? minorToMajorString(Math.abs(t.counterAmount.amountMinor), t.counterAmount.currency)
+      : '',
+    currency: t.amount.currency.toUpperCase(),
+    occurredAt: toDatetimeLocal(t.occurredAt),
+    name: t.name ?? '',
+    notes: t.notes ?? '',
+    recurrenceFrequency: t.recurrenceFrequency ?? '',
+  };
+}
+
 /**
- * Pure validator/builder shared by `HistoryPage` and unit tests. Preserves
- * existing `baseAmount` when unchanged, recomputes `baseAmount` via synced FX
- * rates only when available, preserves `counterAccountId` for `transfer`,
- * `card_payment`, and `loan_repayment`, and updates/requires `counterAmount`
- * accurately across same-currency and cross-currency transfers.
+ * The currency of the form's amount. An edited record keeps the currency it
+ * was recorded in while it stays on its account, so a JPY payment on a USD
+ * account stays JPY; a new record, or one moved to another account, takes that
+ * account's currency.
+ */
+export function transactionFormCurrency(
+  value: Pick<TransactionEditInput, 'accountId' | 'currency'>,
+  initial: Pick<TransactionEditInput, 'id' | 'accountId' | 'currency'> | null | undefined,
+  account: Account | undefined,
+  fallback = 'USD',
+): string {
+  if (initial?.id && initial.currency && value.accountId === initial.accountId) {
+    return initial.currency.trim().toUpperCase();
+  }
+  return (account?.currency || value.currency || fallback).trim().toUpperCase();
+}
+
+function parsedMinor(major: string, currency: string): number | null {
+  const parsed = majorToMinor(major, currency);
+  return 'amountMinor' in parsed ? parsed.amountMinor : null;
+}
+
+/**
+ * Pure validator/builder shared by `HistoryPage` and unit tests.
+ *
+ * When editing, the patch holds only the fields the user changed, found by
+ * comparing `input` with `baseline` (the form as it was opened; by default
+ * the form for `existing`). Every other field of the stored record — its
+ * currency, exchange rates, date, links and fields this app does not know —
+ * is left exactly as it is, even if another device changed it meanwhile.
+ *
+ * A changed amount recomputes `baseAmount` from a stored FX rate, or the rate
+ * recorded on the wallet's transactions. A counter-type record (`transfer`,
+ * `card_payment`, `loan_repayment`) recomputes its destination leg when the
+ * type, accounts or amounts change, and requires an explicit destination
+ * amount across currencies.
  */
 export function buildTransactionPatch({
   input,
   existing,
+  baseline,
   accounts,
   exchangeRates,
   baseCurrency,
+  transactions,
 }: {
   input: TransactionEditInput;
   existing?: TransactionRecord;
+  baseline?: TransactionEditInput;
   accounts: Account[];
   exchangeRates: ExchangeRateRecord[];
   baseCurrency: string;
+  /** The wallet's transactions, for their recorded exchange rates. */
+  transactions?: readonly TransactionRecord[];
 }): TransactionPatchResult {
   const normalizedBase = (baseCurrency || 'USD').trim().toUpperCase();
   const accountById = new Map(accounts.map((a) => [a.id, a] as const));
-  const account = accountById.get(input.accountId);
-  const currency = (account?.currency ?? input.currency ?? normalizedBase).toUpperCase();
+  const before = existing ? (baseline ?? transactionToFormValue(existing)) : null;
+  const changed = (key: keyof TransactionEditInput) => before === null || input[key] !== before[key];
+  const currency = transactionFormCurrency(input, before, accountById.get(input.accountId), normalizedBase);
 
   const parsedAmount = majorToMinor(input.amountMajor, currency);
   if ('error' in parsedAmount) return { error: parsedAmount.error };
@@ -54,109 +146,144 @@ export function buildTransactionPatch({
     return { error: 'Amount cannot be negative for this transaction type.' };
   }
 
-  const occurredMs = Date.parse(input.occurredAt);
-  if (!input.occurredAt || Number.isNaN(occurredMs)) {
-    return { error: 'Please enter a valid date and time.' };
+  const patch: Partial<TransactionRecord> = {};
+  if (changed('occurredAt')) {
+    const occurredMs = Date.parse(input.occurredAt);
+    if (!input.occurredAt || Number.isNaN(occurredMs)) {
+      return { error: 'Please enter a valid date and time.' };
+    }
+    patch.occurredAt = new Date(occurredMs).toISOString();
   }
 
-  const isCounterType = COUNTER_ACCOUNT_TYPES.has(input.type);
-  const counterAccountId = isCounterType ? input.counterAccountId || null : null;
-  if (isCounterType && counterAccountId && counterAccountId === input.accountId) {
+  const typeChanged = changed('type');
+  if (typeChanged) patch.type = input.type;
+  if (changed('status')) patch.status = input.status;
+  if (changed('accountId')) patch.accountId = input.accountId;
+  if (typeChanged || changed('categoryId')) {
+    patch.categoryId =
+      input.type === 'transfer' || input.type === 'card_payment' || input.type === 'adjustment'
+        ? null
+        : input.categoryId || null;
+  }
+  if (changed('name')) patch.name = input.name || null;
+  if (changed('notes')) patch.notes = input.notes || null;
+  if (changed('recurrenceFrequency')) patch.recurrenceFrequency = input.recurrenceFrequency || null;
+
+  const amountChanged =
+    before === null ||
+    currency !== before.currency.trim().toUpperCase() ||
+    parsedMinor(before.amountMajor, before.currency) !== amountMinor;
+  let notice: string | null = null;
+  if (amountChanged) {
+    patch.amount = { amountMinor, currency };
+    const recorded = recordedRates(transactions ?? (existing ? [existing] : []));
+    const converted =
+      currency === normalizedBase
+        ? amountMinor
+        : convertMinor(amountMinor, currency, normalizedBase, exchangeRates, normalizedBase, recorded);
+    if (converted !== null) {
+      patch.baseAmount = { amountMinor: converted, currency: normalizedBase };
+    } else if (existing) {
+      notice = `Saved, but no ${currency}→${normalizedBase} FX rate was found to update the base-currency total.`;
+    } else {
+      patch.baseAmount = { amountMinor, currency };
+      notice = `Saved, but no ${currency}→${normalizedBase} FX rate was found to compute the base-currency amount.`;
+    }
+  }
+
+  if (COUNTER_ACCOUNT_TYPES.has(input.type)) {
+    const counterChanged =
+      before === null ||
+      typeChanged ||
+      amountChanged ||
+      changed('accountId') ||
+      changed('counterAccountId') ||
+      changed('counterAmountMajor');
+    if (counterChanged) {
+      const leg = counterLeg({ input, existing, accountById, currency, amountMinor, amountChanged });
+      if ('error' in leg) return leg;
+      Object.assign(patch, leg.fields);
+    }
+  } else if (
+    before === null ||
+    changed('counterAccountId') ||
+    (typeChanged && COUNTER_ACCOUNT_TYPES.has(before.type))
+  ) {
+    // Only a new record, a type that no longer moves money to a second
+    // account, or an explicitly cleared link drops the destination. A linked
+    // loan interest entry keeps its link and rate through other edits.
+    patch.counterAccountId = null;
+    patch.counterAmount = null;
+    patch.fxRate = null;
+  }
+
+  return { patch, notice };
+}
+
+function counterLeg({
+  input,
+  existing,
+  accountById,
+  currency,
+  amountMinor,
+  amountChanged,
+}: {
+  input: TransactionEditInput;
+  existing?: TransactionRecord;
+  accountById: Map<string, Account>;
+  currency: string;
+  amountMinor: number;
+  amountChanged: boolean;
+}): { error: string } | { fields: Partial<TransactionRecord> } {
+  const counterAccountId = input.counterAccountId || null;
+  if (counterAccountId && counterAccountId === input.accountId) {
     return { error: 'Source and destination accounts must be different.' };
   }
   const counterAccount = counterAccountId ? accountById.get(counterAccountId) : undefined;
   // Same rule as Flutter `_upsertTransaction`: a counter-type record must name
   // a destination, except legacy one-legged records that never had one.
-  if (
-    isCounterType &&
-    !counterAccount &&
-    (!existing || existing.type !== input.type || existing.counterAccountId)
+  const legacyOneLegged = existing && existing.type === input.type && !existing.counterAccountId;
+  if (!counterAccount) {
+    return counterAccountId || !legacyOneLegged
+      ? { error: 'Please select a destination account.' }
+      : { fields: {} };
+  }
+
+  const counterCurrency = counterAccount.currency.trim().toUpperCase();
+  let counterAmount: Money;
+  if (counterCurrency === currency) {
+    counterAmount = { amountMinor: Math.abs(amountMinor), currency: counterCurrency };
+  } else if (input.counterAmountMajor.trim() !== '') {
+    const parsedCounter = majorToMinor(input.counterAmountMajor, counterCurrency);
+    if ('error' in parsedCounter) return { error: `Destination amount: ${parsedCounter.error}` };
+    if (parsedCounter.amountMinor < 0) {
+      return { error: 'Destination amount cannot be negative.' };
+    }
+    if (parsedCounter.amountMinor === 0 && amountMinor !== 0) {
+      return { error: 'Destination amount must be greater than zero.' };
+    }
+    counterAmount = { amountMinor: parsedCounter.amountMinor, currency: counterCurrency };
+  } else if (
+    existing &&
+    !amountChanged &&
+    existing.counterAmount &&
+    existing.counterAmount.amountMinor > 0 &&
+    existing.counterAmount.currency.toUpperCase() === counterCurrency
   ) {
-    return { error: 'Please select a destination account.' };
-  }
-  const amountChanged =
-    !existing ||
-    existing.amount.amountMinor !== amountMinor ||
-    existing.amount.currency.toUpperCase() !== currency;
-
-  let baseAmount: Money;
-  let notice: string | null = null;
-  if (existing && !amountChanged) {
-    baseAmount = existing.baseAmount;
-  } else if (currency === normalizedBase) {
-    baseAmount = { amountMinor, currency };
+    counterAmount = existing.counterAmount;
   } else {
-    const converted = convertMinor(amountMinor, currency, normalizedBase, exchangeRates, normalizedBase);
-    if (converted !== null) {
-      baseAmount = { amountMinor: converted, currency: normalizedBase };
-    } else if (existing) {
-      baseAmount = existing.baseAmount;
-      notice = `Saved, but no ${currency}→${normalizedBase} FX rate was found to update the base-currency total.`;
-    } else {
-      baseAmount = { amountMinor, currency };
-      notice = `Saved, but no ${currency}→${normalizedBase} FX rate was found to compute the base-currency amount.`;
-    }
+    return {
+      error: `Please enter the destination amount (${counterCurrency}) for this cross-currency transaction.`,
+    };
   }
 
-  let counterAmount: Money | null = null;
-  if (isCounterType) {
-    const counterCurrency = (
-      counterAccount?.currency ??
-      existing?.counterAmount?.currency ??
-      currency
-    ).toUpperCase();
-    if (counterCurrency === currency) {
-      counterAmount = { amountMinor: Math.abs(amountMinor), currency: counterCurrency };
-    } else if (input.counterAmountMajor.trim() !== '') {
-      const parsedCounter = majorToMinor(input.counterAmountMajor, counterCurrency);
-      if ('error' in parsedCounter) return { error: `Destination amount: ${parsedCounter.error}` };
-      if (parsedCounter.amountMinor < 0) {
-        return { error: 'Destination amount cannot be negative.' };
-      }
-      counterAmount = { amountMinor: parsedCounter.amountMinor, currency: counterCurrency };
-    } else if (
-      existing &&
-      !amountChanged &&
-      existing.counterAmount &&
-      existing.counterAmount.currency.toUpperCase() === counterCurrency
-    ) {
-      counterAmount = existing.counterAmount;
-    } else {
-      return {
-        error: `Please enter the destination amount (${counterCurrency}) for this cross-currency transaction.`,
-      };
-    }
-  }
-
-  let fxRate: number | null | undefined = existing?.fxRate;
-  if (isCounterType && counterAmount && counterAmount.currency.toUpperCase() !== currency && amountMinor !== 0) {
-    fxRate = Math.abs(counterAmount.amountMinor) / 10 ** minorUnitsForCurrency(counterAmount.currency) /
+  const fields: Partial<TransactionRecord> = { counterAccountId: counterAccount.id, counterAmount };
+  if (counterCurrency === currency) {
+    fields.fxRate = null;
+  } else if (amountMinor !== 0) {
+    fields.fxRate =
+      Math.abs(counterAmount.amountMinor) / 10 ** minorUnitsForCurrency(counterCurrency) /
       (Math.abs(amountMinor) / 10 ** minorUnitsForCurrency(currency));
-  } else if (!isCounterType || (counterAmount && counterAmount.currency.toUpperCase() === currency)) {
-    fxRate = null;
   }
-
-  return {
-    patch: {
-      type: input.type,
-      status: input.status,
-      accountId: input.accountId,
-      counterAccountId,
-      counterAmount,
-      ...(fxRate !== undefined ? { fxRate } : {}),
-      categoryId:
-        input.type === 'transfer' ||
-        input.type === 'card_payment' ||
-        input.type === 'adjustment'
-          ? null
-          : input.categoryId || null,
-      amount: { amountMinor, currency },
-      baseAmount,
-      occurredAt: new Date(occurredMs).toISOString(),
-      name: input.name || null,
-      notes: input.notes || null,
-      recurrenceFrequency: input.recurrenceFrequency || null,
-    },
-    notice,
-  };
+  return { fields };
 }

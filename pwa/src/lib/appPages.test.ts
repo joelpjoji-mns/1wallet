@@ -324,7 +324,7 @@ test('settings: a failed deletion is announced, keeps the user signed in and can
   assert.ok(!fake.log.includes('signOut'));
 });
 
-test('KNOWN ISSUE (medium): saving an open form undoes a change the phone made meanwhile', async () => {
+test('history: saving an open form keeps a change the phone made meanwhile', async () => {
   await open('History');
   await openRow('Corner shop');
   const phone = sampleWallet();
@@ -334,21 +334,39 @@ test('KNOWN ISSUE (medium): saving an open form undoes a change the phone made m
   await app.type(app.field('Notes'), 'with receipt');
   await save();
   const [edited] = (await synced()).transactions;
-  await knownIssue('the form submits every field, including ones the user never touched', () => {
-    assert.deepEqual([edited!.notes, edited!.amount], ['with receipt', usd(99_00)]);
-  });
+  assert.deepEqual([edited!.notes, edited!.amount, edited!.baseAmount], ['with receipt', usd(99_00), usd(99_00)]);
 });
 
-test('KNOWN ISSUE (low): a one-sided transfer from an old wallet cannot be edited', async () => {
+test('history: a note edit keeps split lines and wallet data from a newer phone app', async () => {
+  const wallet = sampleWallet();
+  const splitLines = [
+    { id: 'l1', categoryId: 'food', amount: usd(10_00) },
+    { id: 'l2', categoryId: 'home', amount: usd(2_50), note: 'soap' },
+  ];
+  wallet.transactions[0] = { ...wallet.transactions[0]!, splitLines };
+  wallet.extraRootKeys = { budgets: [{ id: 'b1', limit: usd(300_00) }], goals: [{ id: 'g1' }] };
+  await open('History', wallet);
+  const before = (await readWallet('a')).transactions.find((t) => t.id === 't1')!;
+  assert.deepEqual(before.splitLines, splitLines);
+  await openRow('Corner shop');
+  await app.type(app.field('Notes'), 'split receipt');
+  await save();
+  const cloud = await synced();
+  const edited = cloud.transactions.find((t) => t.id === 't1')!;
+  assert.deepEqual(edited, { ...before, notes: 'split receipt' });
+  assert.deepEqual(cloud.extraRootKeys, wallet.extraRootKeys);
+});
+
+test('history: a one-sided transfer from an old wallet can still be edited', async () => {
   const wallet = sampleWallet();
   wallet.transactions = [makeTx({ id: 'old', accountId: 'bank', type: 'transfer', name: 'Old transfer', counterAccountId: null })];
   await open('History', wallet);
   await openRow('Old transfer');
   await app.type(app.field('Notes'), 'edited');
   await save();
-  await knownIssue('TransactionModal demands a destination that buildTransactionPatch allows to be missing', () => {
-    assert.deepEqual(app.alerts(), []);
-  });
+  assert.deepEqual(app.alerts(), []);
+  const [edited] = (await synced()).transactions;
+  assert.deepEqual([edited!.notes, edited!.counterAccountId], ['edited', null]);
 });
 
 test('KNOWN ISSUE (low): retrying a refused form creates the new category twice', async () => {

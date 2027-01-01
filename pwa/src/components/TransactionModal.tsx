@@ -7,36 +7,19 @@ import {
 import {
   VALID_TRANSACTION_STATUSES,
   type Account,
-  type TransactionRecord,
 } from '../lib/ledgerTypes.ts';
 import {
   currencyInputStep,
   majorToMinor,
   minorToMajorString,
 } from '../lib/money.ts';
+import {
+  transactionFormCurrency,
+  transactionToFormValue,
+  type TransactionEditInput,
+} from '../lib/transactionEdit.ts';
 
-export interface TransactionFormValue {
-  id?: string;
-  type: string;
-  status: string;
-  accountId: string;
-  counterAccountId: string;
-  categoryId: string;
-  amountMajor: string;
-  counterAmountMajor: string;
-  currency: string;
-  occurredAt: string;
-  name: string;
-  notes: string;
-  recurrenceFrequency: string;
-}
-
-function toDatetimeLocal(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+export type TransactionFormValue = TransactionEditInput;
 
 function categoryKindForType(type: string): 'income' | 'expense' | null {
   if (type === 'transfer' || type === 'card_payment') return null;
@@ -49,46 +32,7 @@ function formatLabel(raw: string): string {
 }
 
 // oxlint-disable-next-line react/only-export-components
-export function transactionToFormValue(
-  t?: TransactionRecord,
-  defaultAccountId = '',
-  defaultCurrency = 'USD',
-): TransactionFormValue {
-  if (!t) {
-    return {
-      type: 'expense',
-      status: 'cleared',
-      accountId: defaultAccountId,
-      counterAccountId: '',
-      categoryId: '',
-      amountMajor: '',
-      counterAmountMajor: '',
-      currency: (defaultCurrency || 'USD').toUpperCase(),
-      occurredAt: toDatetimeLocal(new Date().toISOString()),
-      name: '',
-      notes: '',
-      recurrenceFrequency: '',
-    };
-  }
-  const signedMinor = t.type === 'adjustment' ? t.amount.amountMinor : Math.abs(t.amount.amountMinor);
-  return {
-    id: t.id,
-    type: t.type,
-    status: t.status,
-    accountId: t.accountId,
-    counterAccountId: t.counterAccountId ?? '',
-    categoryId: t.categoryId ?? '',
-    amountMajor: minorToMajorString(signedMinor, t.amount.currency),
-    counterAmountMajor: t.counterAmount
-      ? minorToMajorString(Math.abs(t.counterAmount.amountMinor), t.counterAmount.currency)
-      : '',
-    currency: t.amount.currency.toUpperCase(),
-    occurredAt: toDatetimeLocal(t.occurredAt),
-    name: t.name ?? '',
-    notes: t.notes ?? '',
-    recurrenceFrequency: t.recurrenceFrequency ?? '',
-  };
-}
+export { transactionToFormValue };
 
 interface Props {
   accounts: Account[];
@@ -138,7 +82,7 @@ export function TransactionModal({
   const accountById = new Map(accounts.map((a) => [a.id, a] as const));
   const selectedAccount = accountById.get(value.accountId);
   const counterAccount = accountById.get(value.counterAccountId);
-  const effectiveCurrency = (selectedAccount?.currency ?? value.currency ?? 'USD').toUpperCase();
+  const effectiveCurrency = transactionFormCurrency(value, isEditing ? initial : null, selectedAccount);
   const isCounterType = COUNTER_ACCOUNT_TYPES.has(value.type);
   const counterCurrency = counterAccount?.currency.toUpperCase() ?? '';
   const isCrossCurrencyCounter =
@@ -197,7 +141,9 @@ export function TransactionModal({
       setFormError('Please select an account.');
       return;
     }
-    if (isCounterType && !value.counterAccountId) {
+    // Legacy one-legged records that never had a destination stay editable.
+    const legacyOneLegged = isEditing && initial.type === value.type && !initial.counterAccountId;
+    if (isCounterType && !value.counterAccountId && !legacyOneLegged) {
       setFormError('Please select a destination account.');
       return;
     }

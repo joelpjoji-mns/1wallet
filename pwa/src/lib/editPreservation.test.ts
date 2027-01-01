@@ -185,22 +185,56 @@ test('validation: a refused edit says why and changes nothing', () => {
   assert.deepEqual(transfer, before);
 });
 
-test('KNOWN ISSUE (medium): editing a note drops the seconds and rewrites a zone-less time', () =>
-  knownIssue('the form only holds minutes and the builder always writes UTC', () => {
-    for (const occurredAt of ['2026-03-10T12:34:56.789Z', '2026-03-10T12:34:56.789123']) {
-      assert.equal(saved(richTx({ occurredAt }), { notes: 'edited' }).occurredAt, occurredAt);
-    }
-  }));
+test('editing: a note edit keeps the seconds and a zone-less time exactly as stored', () => {
+  for (const occurredAt of ['2026-03-10T12:34:56.789Z', '2026-03-10T12:34:56.789123']) {
+    assert.equal(saved(richTx({ occurredAt }), { notes: 'edited' }).occurredAt, occurredAt);
+  }
+});
 
-test('KNOWN ISSUE (high): editing a note relabels an amount recorded in another currency', async () => {
-  // AccountsPage lets a cash account change currency while it has history.
+test('editing: a note edit keeps an amount recorded in another currency than its account', () => {
   const cash = makeAccount({ id: 'cash', type: 'cash', openingBalances: [usd(100_00), eur(80_00)] });
-  const spent = deepFreeze(makeTx({ id: 'tx', accountId: 'cash', amount: eur(25_00) }));
+  const spent = deepFreeze(makeTx({ id: 'tx', accountId: 'cash', amount: eur(25_00), baseAmount: usd(27_00) }));
   const pockets = (tx: TransactionRecord) => cashCurrencyBalancesForAccount(cash, [tx]);
   assert.deepEqual(pockets(spent), [usd(100_00), eur(55_00)]);
-  await knownIssue('the builder forces the amount into the account currency', () => {
-    assert.deepEqual(pockets(saved(spent, { notes: 'edited' }, { accounts: [cash] })), pockets(spent));
-  });
+  const edited = saved(spent, { notes: 'edited' }, { accounts: [cash] });
+  assert.deepEqual(edited, { ...spent, notes: 'edited' });
+  assert.deepEqual(pockets(edited), pockets(spent));
+});
+
+test('editing: a note edit on a yen payment from a dollar account changes nothing else', () => {
+  // PWA-04: the form used to relabel JPY 1,234 as USD 1,234.00.
+  const bank = makeAccount({ id: 'bank', type: 'cash', openingBalances: [usd(100_00)] });
+  const spent = deepFreeze(makeTx({
+    id: 'tx', accountId: 'bank', amount: { amountMinor: 1234, currency: 'JPY' }, baseAmount: usd(8_23),
+    originalAmount: { amountMinor: 1234, currency: 'JPY' }, originalFxRate: 0.00667, fxRate: 0.00667,
+    occurredAt: '2026-03-10T12:34:56.000Z', status: 'pending',
+  }));
+  const rates = [{ base: 'USD', quote: 'JPY', rate: 150 }];
+  const result = submit(spent, { notes: 'sushi' }, { accounts: [bank], rates });
+  assert.deepEqual(result, { patch: { notes: 'sushi' }, notice: null });
+  assert.deepEqual(
+    cashCurrencyBalancesForAccount(bank, [{ ...spent, notes: 'sushi' }]),
+    cashCurrencyBalancesForAccount(bank, [spent]),
+  );
+  // Changing the amount keeps the currency it was recorded in.
+  const corrected = saved(spent, { amountMajor: '1500' }, { accounts: [bank], rates });
+  assert.deepEqual([corrected.amount, corrected.baseAmount], [{ amountMinor: 1500, currency: 'JPY' }, usd(10_00)]);
+});
+
+test('editing: a loan interest entry keeps its loan link and rate through other edits', () => {
+  // PWA-08: interest_in/interest_out are not counter types, but Flutter links
+  // them to the loan with counterAccountId and may record an fxRate.
+  for (const type of ['interest_in', 'interest_out']) {
+    const interest = richTx({ type, counterAccountId: 'loan', counterAmount: usd(5_00), fxRate: 1.1 });
+    for (const changes of [{ notes: 'edited' }, { amountMajor: '7' }, { status: 'pending' }]) {
+      const edited = saved(interest, changes);
+      assert.deepEqual(
+        [edited.counterAccountId, edited.counterAmount, edited.fxRate],
+        ['loan', usd(5_00), 1.1],
+        `${type} ${JSON.stringify(changes)}`,
+      );
+    }
+  }
 });
 
 test('KNOWN ISSUE (medium): correcting a foreign cash amount leaves the cash pocket unchanged', async () => {
@@ -215,10 +249,11 @@ test('KNOWN ISSUE (medium): correcting a foreign cash amount leaves the cash poc
   });
 });
 
-test('KNOWN ISSUE (medium): a cross-currency transfer can arrive as zero', () =>
-  knownIssue('Flutter refuses a destination of 0; the web accepts it and the money vanishes', () => {
-    assert.ok('error' in submit(RECORDS[7]!, { counterAmountMajor: '0' }));
-  }));
+test('validation: a cross-currency transfer cannot arrive as zero', () => {
+  assert.deepEqual(submit(RECORDS[7]!, { counterAmountMajor: '0' }), {
+    error: 'Destination amount must be greater than zero.',
+  });
+});
 
 test('accounts: a patch touches one account and can never change its id or encrypted details', () => {
   const secret = { iv: 'synthetic-iv', data: 'synthetic-ciphertext' };

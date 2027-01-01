@@ -60,9 +60,13 @@ export function HistoryPage() {
     const result = buildTransactionPatch({
       input: value,
       existing,
+      // Compare with the form as it was opened, so only fields changed in
+      // this dialog are written, even if another device edited the record.
+      baseline: editing && editing.id === value.id ? transactionToFormValue(editing) : undefined,
       accounts,
       exchangeRates,
       baseCurrency,
+      transactions,
     });
     if ('error' in result) return result.error;
     const { patch, notice: fxNotice } = result;
