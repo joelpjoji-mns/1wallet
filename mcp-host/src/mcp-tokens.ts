@@ -411,10 +411,15 @@ export class SlidingWindowRateLimiter {
           this.buckets.delete(bucketKey);
         }
       }
-      while (this.buckets.size >= this.maxBuckets) {
-        const oldestKey = this.buckets.keys().next().value;
-        if (oldestKey === undefined) break;
-        this.buckets.delete(oldestKey);
+      // Evict the oldest keys that still have headroom. A key at its limit is
+      // never evicted, or flooding the map with new keys would unblock it; if
+      // every key is blocked the map may briefly exceed maxBuckets.
+      for (const [bucketKey, list] of this.buckets.entries()) {
+        if (this.buckets.size < this.maxBuckets) break;
+        const weight = list.reduce((sum, e) => (e.ts > cutoff ? sum + e.weight : sum), 0);
+        if (weight < this.maxRequests) {
+          this.buckets.delete(bucketKey);
+        }
       }
     }
 

@@ -27,7 +27,12 @@ import {
   applyRecordPlannedPaymentOccurrence,
   applyUpdateAccount,
   applyUpdateTransaction,
+  addMinorChecked,
   computeNetWorth,
+  isDateOnlyInput,
+  isRealCalendarDate,
+  skippedRecordsOf,
+  wallClockMs,
   tryConvertMoneyMinor,
   existingLoanEmi,
   formatMoney,
@@ -76,8 +81,8 @@ let cachedServerVersion: string | null = null;
 
 /**
  * The version of the package this module ships in, read from the nearest
- * package.json above it (mcp-host/lib/src, mcp-host/src on Vercel and
- * firebase/functions/lib all resolve to their own package.json), so
+ * package.json above it (mcp-host/lib/src and mcp-host/src on Vercel both
+ * resolve to mcp-host/package.json), so
  * serverInfo.version can never drift from the released package version.
  */
 export function mcpServerVersion(): string {
@@ -159,7 +164,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "list_transactions",
     description:
-      "Query and filter transactions in the user's wallet. Amounts are integer minor units (e.g., 1250 = $12.50) alongside formattedAmount strings.",
+      "Query and filter transactions in the user's wallet. Amounts are integer minor units (e.g., 1250 = $12.50) alongside formattedAmount strings. By default only posted records (cleared and pending) are returned; pass status or includeInactive=true to see planned (scheduled, paused, finished) and void records.",
     scope: "read",
     inputSchema: {
       type: "object",
@@ -167,9 +172,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         accountId: { type: "string", description: "Matches either source accountId or counterAccountId." },
         categoryId: { type: "string" },
         type: { type: "string", description: "expense, income, transfer, loan_repayment, card_payment, adjustment, etc." },
-        status: { type: "string", description: "cleared, pending, scheduled, paused, void, finished." },
-        startDate: { type: "string", description: "Inclusive ISO-8601 date/time filter." },
-        endDate: { type: "string", description: "Inclusive ISO-8601 date/time filter." },
+        status: { type: "string", description: "cleared, pending, scheduled, paused, void, finished. Overrides the default of posted records only." },
+        includeInactive: { type: "boolean", description: "Include planned (scheduled, paused, finished) and void records (default false)." },
+        startDate: { type: "string", description: "Inclusive ISO-8601 date/time filter. A date-only value starts at the beginning of that day." },
+        endDate: { type: "string", description: "Inclusive ISO-8601 date/time filter. A date-only value includes the whole day." },
         search: { type: "string", description: "Case-insensitive substring match across name, notes, locationLabel, tags." },
         minAmountMinor: { type: "integer" },
         maxAmountMinor: { type: "integer" },
@@ -263,7 +269,11 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         counterAmountMinor: {
           type: "integer",
-          description: "Optional, allowed only for transfer and card_payment. Destination amount in counter account currency minor units. Auto-computed from stored FX rates when omitted; supply explicitly if no stored FX rate exists.",
+          description: "Optional, allowed only for transfer and card_payment. Destination amount in counter account currency minor units. Auto-computed from stored FX rates when omitted; supply explicitly if no stored FX rate exists. Must equal amountMinor when both sides use the same currency.",
+        },
+        counterCurrency: {
+          type: "string",
+          description: "Optional, allowed only for transfer and card_payment. 3-letter currency the destination receives (defaults to the destination account currency). Only cash accounts accept another currency, credited to that currency pocket.",
         },
         currency: {
           type: "string",
@@ -275,7 +285,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         occurredAt: {
           type: "string",
-          description: "Optional ISO-8601 date/time string (e.g. '2026-12-24T12:00:00Z'). Defaults to current server time.",
+          description: "Optional ISO-8601 date/time string (e.g. '2026-12-24T12:00:00Z'). A date-only value (e.g. '2026-12-24') is stored as local midnight on that day. Defaults to current server time.",
         },
         idempotencyKey: {
           type: "string",
@@ -365,7 +375,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "list_capture_candidates",
     description:
-      "List open captured SMS / notification review items synced in the wallet snapshot so AI clients can inspect pending alerts and match them against accounts and transactions.",
+      "List open captured SMS / notification review items synced in the wallet snapshot so AI clients can inspect pending alerts and match them against accounts and transactions. Returns the parsed amount, merchant and suggestions only; the original message text is never shared (hasRawText says whether one exists).",
     scope: "read",
     inputSchema: {
       type: "object",
@@ -504,9 +514,9 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         amountMinor: { type: "integer" },
         categoryId: { type: "string" },
         occurredAt: { type: "string", description: "Next due ISO-8601 date/time." },
-        recurrenceFrequency: { type: "string", enum: ["daily", "weekly", "monthly", "yearly"] },
+        recurrenceFrequency: { type: "string", enum: ["once", "daily", "weekly", "monthly", "yearly"] },
         recurrenceInterval: { type: "integer", minimum: 1 },
-        recurrenceEndDate: { type: "string", description: "Optional ISO-8601 end date." },
+        recurrenceEndDate: { type: "string", description: "Optional ISO-8601 end date. A payment due on that calendar day is still part of the plan." },
         recurrenceLimit: { type: "integer", minimum: 1, description: "Optional max occurrences." },
         name: { type: "string" },
         notes: { type: "string" },
@@ -688,19 +698,29 @@ function parseStrictOptionalInt(
   return value;
 }
 
-function parseStrictOptionalDateMs(value: unknown, field: string): number {
+/**
+ * Wall-clock milliseconds, so results never depend on the server's time
+ * zone. A date-only end bound covers the whole day.
+ */
+function parseStrictOptionalDateMs(
+  value: unknown,
+  field: string,
+  bound: "start" | "end" = "start",
+): number {
   if (value === undefined) return NaN;
   if (
     typeof value !== "string" ||
     !ISO_DATE_PREFIX_RE.test(value.trim()) ||
-    Number.isNaN(Date.parse(value))
+    !isRealCalendarDate(value) ||
+    Number.isNaN(wallClockMs(value))
   ) {
     throw new WalletValidationError(
       "invalid_date",
-      `${field} must be a valid ISO-8601 date/time string.`,
+      `${field} must be a real calendar date in ISO-8601 form.`,
     );
   }
-  return Date.parse(value);
+  const ms = wallClockMs(value);
+  return bound === "end" && isDateOnlyInput(value) ? ms + 86_399_999 : ms;
 }
 
 function parseOptionalQueryString(raw: unknown, field: string): string | undefined {
@@ -775,15 +795,15 @@ export function buildWalletSummary(
     if (account && (account.isDeleted || !account.includeInReports)) {
       continue;
     }
-    const ts = Date.parse(tx.occurredAt);
+    const ts = wallClockMs(tx.occurredAt);
     if (!Number.isFinite(ts) || ts < cutoffMs) continue;
     const convertedMoney = tryConvertMoneyMinor(snapshot, tx.amount, displayCurrency);
     if (convertedMoney == null) continue;
     const converted = convertedMoney.amountMinor;
     if (INCOME_TYPES.has(tx.type)) {
-      incomeMinor += converted;
+      incomeMinor = addMinorChecked(incomeMinor, converted, "income total");
     } else if (EXPENSE_TYPES.has(tx.type)) {
-      expenseMinor += Math.abs(converted);
+      expenseMinor = addMinorChecked(expenseMinor, Math.abs(converted), "expense total");
     }
   }
 
@@ -897,6 +917,9 @@ export function buildSingleAccount(
   };
 }
 
+/** Planned and void records, hidden from list_transactions unless asked for. */
+const INACTIVE_LIST_STATUSES = new Set(["scheduled", "paused", "finished", "void"]);
+
 export function buildTransactionsList(
   read: WalletReadResult,
   args: Record<string, unknown> = {},
@@ -907,8 +930,13 @@ export function buildTransactionsList(
   const categoryId = parseStrictOptionalString(args.categoryId, "categoryId");
   const type = parseStrictOptionalString(args.type, "type");
   const status = parseStrictOptionalString(args.status, "status");
+  const includeInactive = parseStrictOptionalBoolean(
+    args.includeInactive,
+    "includeInactive",
+    false,
+  );
   const startMs = parseStrictOptionalDateMs(args.startDate, "startDate");
-  const endMs = parseStrictOptionalDateMs(args.endDate, "endDate");
+  const endMs = parseStrictOptionalDateMs(args.endDate, "endDate", "end");
   const rawSearch = parseStrictOptionalString(args.search, "search");
   const search = rawSearch && rawSearch.trim() ? rawSearch.trim().toLowerCase() : null;
   const minMinor = parseStrictOptionalInt(args.minAmountMinor, "minAmountMinor", undefined, {
@@ -929,8 +957,12 @@ export function buildTransactionsList(
       }
       if (categoryId && tx.categoryId !== categoryId) return false;
       if (type && tx.type !== type) return false;
-      if (status && tx.status !== status) return false;
-      const ts = Date.parse(tx.occurredAt);
+      if (status) {
+        if (tx.status !== status) return false;
+      } else if (!includeInactive && INACTIVE_LIST_STATUSES.has(tx.status)) {
+        return false;
+      }
+      const ts = wallClockMs(tx.occurredAt);
       if (Number.isFinite(startMs) && ts < startMs) return false;
       if (Number.isFinite(endMs) && ts > endMs) return false;
       const absMinor = Math.abs(tx.amount.amountMinor);
@@ -1127,7 +1159,7 @@ export function buildTransactionExistsCheck(
   const rawType = parseStrictOptionalString(args.type, "type");
   const typeFilter = rawType ? rawType.trim() : null;
   let startMs = parseStrictOptionalDateMs(args.startDate, "startDate");
-  let endMs = parseStrictOptionalDateMs(args.endDate, "endDate");
+  let endMs = parseStrictOptionalDateMs(args.endDate, "endDate", "end");
   const occurredCenterMs = parseStrictOptionalDateMs(args.occurredAt, "occurredAt");
   const windowHours = parseStrictOptionalInt(args.windowHours, "windowHours", 24, {
     min: 1,
@@ -1157,7 +1189,7 @@ export function buildTransactionExistsCheck(
       const counterMatch =
         onCounter && Math.abs(counterAmount.amountMinor) === amountMinor;
       if (!sourceMatch && !counterMatch) return false;
-      const ts = Date.parse(tx.occurredAt);
+      const ts = wallClockMs(tx.occurredAt);
       if (Number.isFinite(startMs) && ts < startMs) return false;
       if (Number.isFinite(endMs) && ts > endMs) return false;
       return true;
@@ -1295,18 +1327,17 @@ export function buildCaptureCandidatesList(
       const transactionType = c.transactionType ?? c.type ?? null;
       const suggestedAccountId = c.suggestedAccountId ?? c.accountId ?? null;
       const createdAt = c.createdAt ?? c.occurredAt ?? c.receivedAt ?? null;
-      const rawText =
-        typeof c.rawText === "string"
-          ? c.rawText.slice(0, 1000)
-          : typeof c.body === "string"
-            ? c.body.slice(0, 1000)
-            : null;
+      // The captured SMS/notification text can hold balances, OTPs and other
+      // private details, so it never leaves the wallet over MCP.
+      const hasRawText =
+        (typeof c.rawText === "string" && c.rawText.length > 0) ||
+        (typeof c.body === "string" && c.body.length > 0);
       return {
         id: c.id ?? null,
         source: c.source ?? null,
         status: c.status ?? "pending",
         createdAt,
-        rawText,
+        hasRawText,
         parsedAmount,
         merchant: c.merchant ?? null,
         transactionType,
@@ -1331,7 +1362,6 @@ export function buildCaptureCandidatesList(
         accountId: suggestedAccountId,
         accountHint: c.accountHint ?? c.last4 ?? null,
         occurredAt: createdAt,
-        rawPreview: rawText ? rawText.slice(0, 240) : null,
       };
     });
 
@@ -1341,6 +1371,20 @@ export function buildCaptureCandidatesList(
     count: candidates.length,
     captureCandidates: candidates,
   };
+}
+
+/** Names the stored records the codec could not read, without their contents. */
+function skippedRecordsPayload(snapshot: LedgerSnapshot | null | undefined) {
+  const skipped = snapshot ? skippedRecordsOf(snapshot) : [];
+  return skipped.length > 0
+    ? {
+        skippedRecords: skipped.map(({ collection, id, reason }) => ({
+          collection,
+          id,
+          reason,
+        })),
+      }
+    : {};
 }
 
 export async function executeToolCall(
@@ -1432,13 +1476,15 @@ export async function executeToolCall(
             throw new McpHttpError(404, "unknown_tool", `Unknown tool "${toolName}".`);
         }
       })();
-      return { payload };
+      return { payload: { ...payload, ...skippedRecordsPayload(read.snapshot) } };
     }
 
     // Mutating tools — execute inside optimistic cloudRevision transaction.
+    let skippedOnWrite: Record<string, unknown> = {};
     const writeResult = await gateway.mutateWallet<Record<string, unknown>>(
       auth.token.uid,
       (snapshot) => {
+      skippedOnWrite = skippedRecordsPayload(snapshot);
       switch (toolName) {
         case "create_transaction": {
           const { nextSnapshot, created, duplicate } = applyCreateTransaction(
@@ -1590,6 +1636,7 @@ export async function executeToolCall(
       payload: {
         ...writeResult.result,
         cloudRevision: writeResult.meta.cloudRevision,
+        ...skippedOnWrite,
       },
     };
   } catch (error) {
@@ -1820,16 +1867,7 @@ export async function handleRestApiRequest(
   ): Promise<{ status: number; body: Record<string, unknown> }> => {
     const res = await executeToolCall(gateway, auth, name, args);
     if (res.isError) {
-      const errCode = res.payload.error;
-      const status =
-        errCode === "insufficient_scope"
-          ? 403
-          : errCode === "sync_conflict" || errCode === "idempotency_conflict"
-            ? 409
-            : String(errCode).endsWith("_not_found")
-              ? 404
-              : 400;
-      return { status, body: res.payload };
+      return { status: restStatusForError(res.payload.error), body: res.payload };
     }
     return { status: successStatus, body: res.payload };
   };
@@ -1887,9 +1925,12 @@ export async function handleRestApiRequest(
         categoryId: parseOptionalQueryString(req.query.categoryId, "categoryId"),
         type: parseOptionalQueryString(req.query.type, "type"),
         status: parseOptionalQueryString(req.query.status, "status"),
+        includeInactive: parseOptionalQueryBool(req.query.includeInactive, "includeInactive"),
         startDate: parseOptionalQueryString(req.query.startDate, "startDate"),
         endDate: parseOptionalQueryString(req.query.endDate, "endDate"),
         search: parseOptionalQueryString(req.query.search, "search"),
+        minAmountMinor: parseOptionalQueryInt(req.query.minAmountMinor, "minAmountMinor"),
+        maxAmountMinor: parseOptionalQueryInt(req.query.maxAmountMinor, "maxAmountMinor"),
         limit: parseOptionalQueryInt(req.query.limit, "limit"),
         offset: parseOptionalQueryInt(req.query.offset, "offset"),
       });
@@ -1985,7 +2026,7 @@ export async function handleRestApiRequest(
   } catch (error) {
     if (error instanceof WalletValidationError) {
       return {
-        status: 400,
+        status: restStatusForError(error.code),
         body: { error: error.code, message: error.message },
       };
     }
@@ -1997,6 +2038,21 @@ export async function handleRestApiRequest(
     }
     throw error;
   }
+}
+
+/** REST status for a tool error: missing things are 404, clashes are 409. */
+function restStatusForError(code: unknown): number {
+  const errCode = String(code);
+  if (errCode === "insufficient_scope") return 403;
+  if (
+    errCode === "sync_conflict" ||
+    errCode === "idempotency_conflict" ||
+    errCode === "account_deletion_in_progress"
+  ) {
+    return 409;
+  }
+  if (errCode === "no_cloud_backup" || errCode.endsWith("_not_found")) return 404;
+  return 400;
 }
 
 function isPlainObjectRecord(value: unknown): Record<string, unknown> {

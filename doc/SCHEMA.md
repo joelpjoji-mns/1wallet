@@ -193,11 +193,11 @@ Cloud payload compression is likewise not end-to-end encryption.
 `accountDeletionJobs/{uid}` is a server-only immutable-owner job/tombstone outside
 the erased wallet subtree. It records processing/lease state and a hash of the
 client's scoped status receipt, not ledger contents. Wallet rules fence access
-while it exists, including for old clients with cached tokens. Server workers
+while it exists, including for old clients with cached tokens. The server
 delete nested Firestore data and Auth last. Client success additionally requires
 verified owner-specific local cleanup.
 
-See the [backend deployment and recovery guide](../firebase/functions/README.md)
+See the [backend deployment and recovery guide](../mcp-host/ACCOUNT_DELETION.md)
 for receipt recovery, retention constraints, emulator verification, and the
 separate production activation checklist.
 

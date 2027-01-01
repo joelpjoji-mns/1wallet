@@ -1,20 +1,58 @@
-import { test, after } from 'node:test';
+import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { Timestamp, getFirestore } from 'firebase-admin/firestore';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-  throw new Error('Deletion integration tests require isolated Auth and Firestore emulators.');
+  throw new Error('Emulator integration tests require isolated Auth and Firestore emulators.');
 }
 const projectId = 'demo-1wallet-rules';
 const app = initializeApp({ projectId }, 'deletion-tests');
 const db = getFirestore(app);
 const auth = getAuth(app);
-const base = `http://127.0.0.1:5001/${projectId}/us-central1`;
-after(() => deleteApp(app));
+
+// Runs the same HTTP entry point as `npm run start:http` against the emulators.
+const freePort = () => new Promise((resolve, reject) => {
+  const probe = createServer();
+  probe.once('error', reject);
+  probe.listen(0, '127.0.0.1', () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
+let base = '';
+let host;
+before(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  host = spawn(process.execPath, ['lib/src/cli.js', 'http'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      PATH: process.env.PATH,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      FIREBASE_PROJECT_ID: projectId,
+      FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST,
+      FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise((resolve, reject) => {
+    host.once('exit', (code) => reject(new Error(`mcp-host exited early with ${code}`)));
+    host.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('listening')) resolve();
+    });
+  });
+});
+after(async () => {
+  host?.kill();
+  await deleteApp(app);
+});
 const post = (name, body, token) => fetch(`${base}/${name}`, {
   method: 'POST', headers: { 'content-type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -59,8 +97,8 @@ test('verified owner deletion removes nested data and auth, with post-auth recei
   assert.equal((await db.doc(`users/${uid}/unknown/nested/children/deep`).get()).exists, false);
   assert.equal((await db.doc(`users/${other}`).get()).exists, true);
   await assert.rejects(auth.getUser(uid), error => error.code === 'auth/user-not-found');
-  const duplicate = await post('deleteAccountWorker', { data: { uid } });
-  assert.equal(duplicate.status, 204);
+  const again = await post('accountDeletionStatus', { receipt });
+  assert.deepEqual(await again.json(), { status: 'complete', remoteComplete: true });
   const wrong = await post('accountDeletionStatus', { receipt: randomBytes(32).toString('base64url') });
   assert.equal(wrong.status, 404);
   const job = await db.doc(`accountDeletionJobs/${uid}`).get();

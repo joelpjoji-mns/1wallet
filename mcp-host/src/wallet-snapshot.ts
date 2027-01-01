@@ -138,6 +138,20 @@ export interface LedgerPreferences extends Extra {
   hideSkippedInHistory: boolean;
 }
 
+/** A stored record the MCP server could not decode; written back unchanged. */
+export interface SkippedRecord {
+  collection: "accounts" | "categories" | "transactions";
+  id: string | null;
+  reason: string;
+  raw: unknown;
+}
+
+/**
+ * Symbol-keyed so it survives `{ ...snapshot }` copies but never reaches
+ * `extraKeys` or JSON output.
+ */
+export const SKIPPED_RECORDS: unique symbol = Symbol("skippedRecords");
+
 export interface LedgerSnapshot {
   syncSettings: Extra | null;
   preferences: LedgerPreferences;
@@ -147,6 +161,7 @@ export interface LedgerSnapshot {
   captureCandidates: Extra[];
   importBatches: Extra[];
   exchangeRates: ExchangeRateRecord[];
+  [SKIPPED_RECORDS]?: SkippedRecord[];
 }
 
 export interface CloudMeta {
@@ -204,6 +219,32 @@ export function minorUnitsForCurrency(currency: string): number {
     default:
       return 2;
   }
+}
+
+/** Currency codes the app supports; mirrors `currencyDetails` in lib/src/utils/currency_utils.dart. */
+export const SUPPORTED_CURRENCIES: ReadonlySet<string> = new Set(
+  (
+    "USD,EUR,GBP,INR,JPY,CAD,AUD,SGD,CHF,CNY,NZD,ZAR,AED,AFN,ALL,AMD,ANG,AOA,ARS,AWG," +
+    "AZN,BAM,BBD,BDT,BGN,BHD,BIF,BMD,BND,BOB,BRL,BSD,BTN,BWP,BYN,BZD,CDF,CLP,COP,CRC," +
+    "CUP,CVE,CZK,DJF,DKK,DOP,DZD,EGP,ERN,ETB,FJD,FKP,FOK,GEL,GGP,GHS,GIP,GMD,GNF,GTQ," +
+    "GYD,HKD,HNL,HRK,HTG,HUF,IDR,ILS,IMP,IQD,IRR,ISK,JEP,JMD,JOD,KES,KGS,KHR,KID,KMF," +
+    "KRW,KWD,KYD,KZT,LAK,LBP,LKR,LRD,LSL,LYD,MAD,MDL,MGA,MKD,MMK,MNT,MOP,MRU,MUR,MVR," +
+    "MWK,MXN,MYR,MZN,NAD,NGN,NIO,NOK,NPR,OMR,PAB,PEN,PGK,PHP,PKR,PLN,PYG,QAR,RON,RSD," +
+    "RUB,RWF,SAR,SBD,SCR,SDG,SEK,SHP,SLL,SOS,SRD,SSP,STN,SYP,SZL,THB,TJS,TMT,TND,TOP," +
+    "TRY,TTD,TVD,TWD,TZS,UAH,UGX,UYU,UZS,VES,VND,VUV,WST,XAF,XCD,XDR,XOF,XPF,YER,ZMW,ZWL"
+  ).split(","),
+);
+
+/** Adds integer minor units, refusing to continue once the sum stops being exact. */
+export function addMinorChecked(a: number, b: number, what = "balance"): number {
+  const sum = a + b;
+  if (!Number.isSafeInteger(sum)) {
+    throw new WalletValidationError(
+      "balance_overflow",
+      `The ${what} exceeds the largest amount that can be computed exactly.`,
+    );
+  }
+  return sum;
 }
 
 export function formatMoney(money: Money): string {
@@ -428,18 +469,77 @@ function strList(value: unknown, fallback: string[] = []): string[] {
 // Flutter stores local wall-clock times with no zone. Converting them to UTC
 // here would shift every record by the user's offset, so keep them verbatim.
 const ZONELESS_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SPACE_SEPARATED_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/;
+const CALENDAR_PARTS_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?/;
+
+/**
+ * A date-only value means local midnight (what Flutter's `DateTime.parse`
+ * does), and "YYYY-MM-DD HH:MM" is the same wall clock as the "T" form.
+ */
+function normalizeDateInput(value: string): string {
+  const trimmed = value.trim();
+  if (DATE_ONLY_RE.test(trimmed)) return `${trimmed}T00:00:00.000`;
+  if (SPACE_SEPARATED_RE.test(trimmed)) {
+    return `${trimmed.slice(0, 10)}T${trimmed.slice(11)}`;
+  }
+  return trimmed;
+}
+
+/** True for a bare YYYY-MM-DD value (no time part). */
+export function isDateOnlyInput(value: string): boolean {
+  return DATE_ONLY_RE.test(value.trim());
+}
+
+/** Rejects dates JavaScript would silently roll over, such as 2026-02-31 or 25:00. */
+export function isRealCalendarDate(value: string): boolean {
+  const match = CALENDAR_PARTS_RE.exec(value.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day > daysInMonth[month - 1]) return false;
+  if (match[4] !== undefined) {
+    if (Number(match[4]) > 23 || Number(match[5]) > 59) return false;
+    if (match[6] !== undefined && Number(match[6]) > 59) return false;
+  }
+  return true;
+}
 
 /** Reads a zone-less time as UTC so calendar arithmetic keeps its wall clock. */
 function wallClockDate(iso: string): Date {
-  return new Date(ZONELESS_DATE_TIME_RE.test(iso) ? `${iso}Z` : iso);
+  const normalized = normalizeDateInput(iso);
+  return new Date(
+    ZONELESS_DATE_TIME_RE.test(normalized) ? `${normalized}Z` : normalized,
+  );
+}
+
+/**
+ * Milliseconds for ordering and filtering: wall-clock times are read as UTC,
+ * so results never depend on the server's time zone.
+ */
+export function wallClockMs(iso: string): number {
+  return wallClockDate(iso).getTime();
+}
+
+function wallClockDayKey(iso: string): string {
+  return wallClockDate(iso).toISOString().slice(0, 10);
 }
 
 function isoDate(value: unknown, fallback?: string): string {
   if (typeof value === "string") {
-    if (ZONELESS_DATE_TIME_RE.test(value) && !Number.isNaN(Date.parse(value))) {
-      return value;
+    const normalized = normalizeDateInput(value);
+    if (
+      ZONELESS_DATE_TIME_RE.test(normalized) &&
+      !Number.isNaN(Date.parse(`${normalized}Z`))
+    ) {
+      return normalized;
     }
-    const parsed = Date.parse(value);
+    const parsed = Date.parse(normalized);
     if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
   }
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -492,6 +592,7 @@ function moneyFromJson(json: unknown, fallbackCurrency = "USD"): Money {
     );
   }
   return {
+    ...extraKeys(json, ["amountMinor", "currency"]),
     amountMinor,
     currency: str(json.currency, fallbackCurrency).toUpperCase(),
   };
@@ -774,6 +875,26 @@ export function preferencesFromJson(json: unknown): LedgerPreferences {
   };
 }
 
+function decodeRecords<T>(
+  raw: unknown,
+  collection: SkippedRecord["collection"],
+  decode: (json: unknown) => T,
+  skipped: SkippedRecord[],
+): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  for (const item of raw) {
+    try {
+      out.push(decode(item));
+    } catch (error) {
+      if (!(error instanceof WalletValidationError)) throw error;
+      const id = isPlainObject(item) && typeof item.id === "string" ? item.id : null;
+      skipped.push({ collection, id, reason: error.code, raw: item });
+    }
+  }
+  return out;
+}
+
 export function decodeSnapshot(json: unknown): LedgerSnapshot {
   const value = isPlainObject(json) ? json : {};
   const known = [
@@ -786,17 +907,19 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
     "importBatches",
     "exchangeRates",
   ];
-  return {
+  const skipped: SkippedRecord[] = [];
+  const snapshot: LedgerSnapshot = {
     ...extraKeys(value, known),
     syncSettings: isPlainObject(value.syncSettings) ? (value.syncSettings as Extra) : null,
     preferences: preferencesFromJson(value.preferences),
-    accounts: Array.isArray(value.accounts) ? value.accounts.map(accountFromJson) : [],
-    categories: Array.isArray(value.categories)
-      ? value.categories.map(categoryFromJson)
-      : [],
-    transactions: Array.isArray(value.transactions)
-      ? value.transactions.map(transactionFromJson)
-      : [],
+    accounts: decodeRecords(value.accounts, "accounts", accountFromJson, skipped),
+    categories: decodeRecords(value.categories, "categories", categoryFromJson, skipped),
+    transactions: decodeRecords(
+      value.transactions,
+      "transactions",
+      transactionFromJson,
+      skipped,
+    ),
     captureCandidates: Array.isArray(value.captureCandidates)
       ? (value.captureCandidates as Extra[])
       : [],
@@ -807,6 +930,13 @@ export function decodeSnapshot(json: unknown): LedgerSnapshot {
       ? (value.exchangeRates as ExchangeRateRecord[])
       : [],
   };
+  if (skipped.length > 0) snapshot[SKIPPED_RECORDS] = skipped;
+  return snapshot;
+}
+
+/** Records left out of the snapshot because they could not be decoded. */
+export function skippedRecordsOf(snapshot: LedgerSnapshot): SkippedRecord[] {
+  return snapshot[SKIPPED_RECORDS] ?? [];
 }
 
 export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown> {
@@ -820,13 +950,18 @@ export function encodeSnapshot(snapshot: LedgerSnapshot): Record<string, unknown
     "importBatches",
     "exchangeRates",
   ];
+  const skipped = skippedRecordsOf(snapshot);
+  const withSkipped = <T>(records: T[], collection: SkippedRecord["collection"]) => {
+    const raw = skipped.filter((s) => s.collection === collection).map((s) => s.raw);
+    return raw.length > 0 ? [...records, ...raw] : records;
+  };
   return {
     ...extraKeys(snapshot as unknown as Record<string, unknown>, known),
     syncSettings: snapshot.syncSettings,
     preferences: snapshot.preferences,
-    accounts: snapshot.accounts,
-    categories: snapshot.categories,
-    transactions: snapshot.transactions,
+    accounts: withSkipped(snapshot.accounts, "accounts"),
+    categories: withSkipped(snapshot.categories, "categories"),
+    transactions: withSkipped(snapshot.transactions, "transactions"),
     captureCandidates: snapshot.captureCandidates,
     importBatches: snapshot.importBatches,
     exchangeRates: snapshot.exchangeRates,
@@ -952,8 +1087,17 @@ export function latestExchangeRate(
     );
   });
   if (matches.length === 0) return null;
-  matches.sort((a, b) => exchangeRateTimestampMs(b) - exchangeRateTimestampMs(a));
+  matches.sort((a, b) => {
+    const aManual = isManualExchangeRate(a);
+    if (aManual !== isManualExchangeRate(b)) return aManual ? -1 : 1;
+    return exchangeRateTimestampMs(b) - exchangeRateTimestampMs(a);
+  });
   return matches[0];
+}
+
+/** A rate the user typed (no provider) wins over fetched rates, like Flutter. */
+function isManualExchangeRate(rate: ExchangeRateRecord): boolean {
+  return rate.provider == null || String(rate.provider).trim() === "";
 }
 
 function rateFromMoneyPair(
@@ -1020,11 +1164,12 @@ function directOrInverseRate(
     typeof inverse.rate === "number" &&
     inverse.rate > 0
   ) {
-    const directMs = exchangeRateTimestampMs(direct);
-    const inverseMs = exchangeRateTimestampMs(inverse);
+    const directManual = isManualExchangeRate(direct);
+    const inverseManual = isManualExchangeRate(inverse);
     const useInverse =
-      inverseMs > directMs ||
-      (directMs <= inverseMs && inverse.provider == null && direct.provider != null);
+      directManual !== inverseManual
+        ? inverseManual
+        : exchangeRateTimestampMs(inverse) > exchangeRateTimestampMs(direct);
     return useInverse ? 1 / inverse.rate : direct.rate;
   }
   if (direct != null && typeof direct.rate === "number" && direct.rate > 0) {
@@ -1170,7 +1315,7 @@ export function cashCurrencyBalancesForAccount(
     const delta = preserveSign
       ? money.amountMinor * direction
       : Math.abs(money.amountMinor) * direction;
-    totals.set(code, (totals.get(code) ?? 0) + delta);
+    totals.set(code, addMinorChecked(totals.get(code) ?? 0, delta, "cash balance"));
   };
 
   const baseCurrency = account.currency.toUpperCase();
@@ -1235,7 +1380,7 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
           : tryConvertMoneyMinor(snapshot, deltaMoney, src.currency);
       if (converted != null) {
         balances.set(tx.accountId, {
-          amountMinor: src.amountMinor + converted.amountMinor,
+          amountMinor: addMinorChecked(src.amountMinor, converted.amountMinor),
           currency: src.currency,
         });
       }
@@ -1253,7 +1398,7 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
             : tryConvertMoneyMinor(snapshot, counterMoney, dst.currency);
         if (converted != null) {
           balances.set(tx.counterAccountId, {
-            amountMinor: dst.amountMinor + converted.amountMinor,
+            amountMinor: addMinorChecked(dst.amountMinor, converted.amountMinor),
             currency: dst.currency,
           });
         }
@@ -1268,7 +1413,7 @@ export function accountBalanceMap(snapshot: LedgerSnapshot): Map<string, Money> 
       for (const b of breakdown) {
         const converted = tryConvertMoneyMinor(snapshot, b, acc.currency);
         if (converted != null) {
-          convertedTotal += converted.amountMinor;
+          convertedTotal = addMinorChecked(convertedTotal, converted.amountMinor);
         }
       }
       balances.set(acc.id, {
@@ -1360,7 +1505,7 @@ export function loanRepaidMinor(snapshot: LedgerSnapshot, loan: Account): number
         ? money
         : tryConvertMoneyMinor(snapshot, money, loan.currency);
     if (converted != null) {
-      total += converted.amountMinor;
+      total = addMinorChecked(total, converted.amountMinor, "loan repaid total");
     }
   }
   return total;
@@ -1433,11 +1578,14 @@ export function computeNetWorth(snapshot: LedgerSnapshot): {
     const convertedMoney = tryConvertMoneyMinor(snapshot, raw, displayCurrency);
     if (convertedMoney == null) continue;
     const converted = convertedMoney.amountMinor;
-    if (converted < 0) liabilities += converted;
-    else assets += converted;
+    if (converted < 0) liabilities = addMinorChecked(liabilities, converted, "net worth");
+    else assets = addMinorChecked(assets, converted, "net worth");
   }
   return {
-    total: { amountMinor: assets + liabilities, currency: displayCurrency },
+    total: {
+      amountMinor: addMinorChecked(assets, liabilities, "net worth"),
+      currency: displayCurrency,
+    },
     assets: { amountMinor: assets, currency: displayCurrency },
     liabilities: { amountMinor: liabilities, currency: displayCurrency },
   };
@@ -1549,6 +1697,12 @@ const ALLOWED_TX_STATUSES = new Set([
   "void",
   "finished",
 ]);
+/** Statuses that mark a record as a plan rather than money that moved. */
+const PLAN_STATUSES = new Set(["scheduled", "paused", "finished"]);
+
+function isPlanRecord(tx: TransactionRecord): boolean {
+  return PLAN_STATUSES.has(tx.status);
+}
 const ALLOWED_CREATE_TX_TYPES = new Set([
   "expense",
   "income",
@@ -1566,6 +1720,7 @@ const ALLOWED_ACCOUNT_TYPES = new Set([
   "other",
 ]);
 const ALLOWED_RECURRENCE_FREQUENCIES = new Set([
+  "once",
   "daily",
   "weekly",
   "monthly",
@@ -1590,6 +1745,7 @@ const ALLOWED_CREATE_TX_FIELDS = new Set([
   "counterAccountId",
   "amountMinor",
   "counterAmountMinor",
+  "counterCurrency",
   "currency",
   "categoryId",
   "occurredAt",
@@ -1671,6 +1827,12 @@ function assertCurrencyCode(value: unknown, field = "currency"): string {
     throw new WalletValidationError(
       "invalid_currency",
       `${field} "${value}" is invalid. Expected a 3-letter ISO-4217 currency code (e.g. USD, INR, GBP).`,
+    );
+  }
+  if (!SUPPORTED_CURRENCIES.has(code)) {
+    throw new WalletValidationError(
+      "invalid_currency",
+      `${field} "${code}" is not a currency 1Wallet supports.`,
     );
   }
   return code;
@@ -1755,11 +1917,12 @@ function assertIsoDate(
   if (
     typeof value !== "string" ||
     !ISO_DATE_PREFIX_RE.test(value.trim()) ||
-    Number.isNaN(Date.parse(value))
+    !isRealCalendarDate(value) ||
+    Number.isNaN(wallClockMs(value))
   ) {
     throw new WalletValidationError(
       "invalid_date",
-      `${field} must be a valid ISO-8601 date/time string (e.g. "2026-12-24T12:00:00Z").`,
+      `${field} must be a real calendar date in ISO-8601 form (e.g. "2026-12-24" or "2026-12-24T12:00:00Z").`,
     );
   }
   return isoDate(value.trim());
@@ -1841,6 +2004,63 @@ function computeFxRate(
   return Math.round(raw * 1e12) / 1e12;
 }
 
+/** Flutter's originalFxRate: account-currency units per unit of the original currency. */
+function computeOriginalFxRate(amount: Money, original: Money | null): number | null {
+  if (!original) return null;
+  if (original.currency.toUpperCase() === amount.currency.toUpperCase()) return null;
+  if (original.amountMinor === 0) return null;
+  const amountMajor = amount.amountMinor / 10 ** minorUnitsForCurrency(amount.currency);
+  const originalMajor =
+    original.amountMinor / 10 ** minorUnitsForCurrency(original.currency);
+  const raw = amountMajor / originalMajor;
+  return Number.isFinite(raw) ? raw : null;
+}
+
+/** Rounds value * numerator / denominator half away from zero, exactly. */
+function scaleMinorExact(value: number, numerator: number, denominator: number): number {
+  const negative = value < 0 !== numerator < 0 !== denominator < 0;
+  const n = BigInt(Math.abs(value)) * BigInt(Math.abs(numerator));
+  const d = BigInt(Math.abs(denominator));
+  const scaled = Number((n * 2n + d) / (2n * d));
+  if (!Number.isSafeInteger(scaled)) {
+    throw new WalletValidationError(
+      "amount_overflow",
+      "Rescaled original amount exceeds safe integer range.",
+    );
+  }
+  return negative && scaled !== 0 ? -scaled : scaled;
+}
+
+/**
+ * Keeps a record's foreign original amount in step with a new amount, so
+ * a cash pocket debited in that currency moves by the same proportion.
+ */
+function rescaleOriginalAmount(
+  tx: TransactionRecord,
+  nextAmount: Money,
+): Pick<TransactionRecord, "originalAmount" | "originalFxRate"> {
+  const original = tx.originalAmount ?? null;
+  if (
+    !original ||
+    original.currency.toUpperCase() === tx.amount.currency.toUpperCase() ||
+    tx.amount.amountMinor === 0
+  ) {
+    return { originalAmount: original, originalFxRate: tx.originalFxRate ?? null };
+  }
+  const originalAmount: Money = {
+    amountMinor: scaleMinorExact(
+      original.amountMinor,
+      nextAmount.amountMinor,
+      tx.amount.amountMinor,
+    ),
+    currency: original.currency.toUpperCase(),
+  };
+  return {
+    originalAmount,
+    originalFxRate: computeOriginalFxRate(nextAmount, originalAmount),
+  };
+}
+
 function assertCategoryForType(
   snapshot: LedgerSnapshot,
   categoryIdInput: unknown,
@@ -1916,11 +2136,18 @@ function resolveCounterAmountMinor(
   counterCurrency: string,
   explicitCounterMinor: unknown,
 ): number {
-  if (explicitCounterMinor !== undefined && explicitCounterMinor !== null) {
-    return assertPositiveInt(explicitCounterMinor, "counterAmountMinor");
-  }
   const src = sourceCurrency.toUpperCase();
   const dst = counterCurrency.toUpperCase();
+  if (explicitCounterMinor !== undefined && explicitCounterMinor !== null) {
+    const explicit = assertPositiveInt(explicitCounterMinor, "counterAmountMinor");
+    if (src === dst && explicit !== amountMinor) {
+      throw new WalletValidationError(
+        "counter_amount_mismatch",
+        `Both sides of this transfer are in ${src}, so counterAmountMinor must equal amountMinor (${amountMinor}). Omit counterAmountMinor.`,
+      );
+    }
+    return explicit;
+  }
   if (src === dst) {
     return amountMinor;
   }
@@ -2018,8 +2245,10 @@ export function applyCreateTransaction(
       : account.currency.toUpperCase();
 
   if (idempotencyKey) {
+    // A plan's externalRef names the plan, not a posted record, so it must not
+    // swallow a new transaction that happens to reuse the key.
     const existing = snapshot.transactions.find(
-      (tx) => tx.externalRef === idempotencyKey && tx.status !== "void",
+      (tx) => tx.externalRef === idempotencyKey && tx.status !== "void" && !isPlanRecord(tx),
     );
     if (existing) {
       if (
@@ -2069,16 +2298,31 @@ export function applyCreateTransaction(
       );
     }
     counterAccountId = counter.id;
+    let counterCurrency = counter.currency.toUpperCase();
+    if (
+      input.counterCurrency !== undefined &&
+      input.counterCurrency !== null &&
+      input.counterCurrency !== ""
+    ) {
+      const requested = assertCurrencyCode(input.counterCurrency, "counterCurrency");
+      if (requested !== counterCurrency && counter.type !== "cash") {
+        throw new WalletValidationError(
+          "currency_mismatch",
+          `counterCurrency "${requested}" does not match account "${counter.name}" currency "${counterCurrency}". Only cash accounts hold other currencies.`,
+        );
+      }
+      counterCurrency = requested;
+    }
     const resolvedCounterMinor = resolveCounterAmountMinor(
       snapshot,
       amountMinor,
       currency,
-      counter.currency,
+      counterCurrency,
       input.counterAmountMinor,
     );
     counterAmount = {
       amountMinor: resolvedCounterMinor,
-      currency: counter.currency.toUpperCase(),
+      currency: counterCurrency,
     };
   } else if (
     input.counterAccountId !== undefined &&
@@ -2099,6 +2343,18 @@ export function applyCreateTransaction(
     throw new WalletValidationError(
       "counter_amount_not_allowed",
       `counterAmountMinor is only allowed for "transfer" and "card_payment" transactions, not "${type}".`,
+    );
+  }
+  if (
+    type !== "transfer" &&
+    type !== "card_payment" &&
+    input.counterCurrency !== undefined &&
+    input.counterCurrency !== null &&
+    input.counterCurrency !== ""
+  ) {
+    throw new WalletValidationError(
+      "counter_currency_not_allowed",
+      `counterCurrency is only allowed for "transfer" and "card_payment" transactions, not "${type}".`,
     );
   }
 
@@ -2250,9 +2506,17 @@ export function applyUpdateTransaction(
       existing.type === "adjustment"
         ? assertNonZeroInt(input.amountMinor, "amountMinor")
         : assertPositiveInt(input.amountMinor, "amountMinor");
-    amount = { amountMinor: minor, currency: existing.amount.currency.toUpperCase() };
+    amount = { ...existing.amount, amountMinor: minor, currency: existing.amount.currency.toUpperCase() };
     amountChanged = minor !== existing.amount.amountMinor;
   }
+  // A foreign cash pocket is debited by originalAmount, so it has to follow
+  // an edited amount or the pocket balance would not move.
+  const original = amountChanged
+    ? rescaleOriginalAmount(existing, amount)
+    : {
+        originalAmount: existing.originalAmount ?? null,
+        originalFxRate: existing.originalFxRate ?? null,
+      };
 
   let counterAmount = existing.counterAmount ?? null;
   if (!isTwoLegged && input.counterAmountMinor !== undefined && input.counterAmountMinor !== null) {
@@ -2261,18 +2525,20 @@ export function applyUpdateTransaction(
       `counterAmountMinor is only allowed for two-legged transactions (transfer, card_payment, loan_repayment), not "${existing.type}".`,
     );
   }
+  const counterTouched =
+    input.counterAmountMinor !== undefined || amountChanged || counterAccountChanged;
   if (isTwoLegged && counterAccountId) {
     const counter = snapshot.accounts.find((a) => a.id === counterAccountId);
+    // A cash account keeps one pocket per currency; stay in the pocket the
+    // transfer already credits unless the destination account changes.
+    const keepCashPocket =
+      !counterAccountChanged && counter?.type === "cash" && existing.counterAmount != null;
     const counterCurrency = (
-      counter?.currency ??
+      (keepCashPocket ? existing.counterAmount?.currency : counter?.currency) ??
       existing.counterAmount?.currency ??
       amount.currency
     ).toUpperCase();
-    if (
-      input.counterAmountMinor !== undefined ||
-      amountChanged ||
-      counterAccountChanged
-    ) {
+    if (counterTouched) {
       const resolvedCounterMinor = resolveCounterAmountMinor(
         snapshot,
         Math.abs(amount.amountMinor),
@@ -2303,6 +2569,18 @@ export function applyUpdateTransaction(
         "Voided transactions cannot be reopened or changed to another status.",
       );
     }
+    if (
+      input.status !== "void" &&
+      input.status !== existing.status &&
+      isPlanRecord(existing) !== PLAN_STATUSES.has(input.status)
+    ) {
+      throw new WalletValidationError(
+        "invalid_status_transition",
+        isPlanRecord(existing)
+          ? `Planned payment "${existing.id}" can only become scheduled, paused, finished or void. Use record_planned_payment_occurrence to post a payment.`
+          : `Transaction "${existing.id}" can only become cleared, pending or void. Use create_planned_payment for plans.`,
+      );
+    }
     nextStatus = input.status;
   }
 
@@ -2321,9 +2599,12 @@ export function applyUpdateTransaction(
     amount,
     baseAmount,
     counterAmount,
-    fxRate: isTwoLegged
-      ? computeFxRate(amount, counterAmount)
-      : existing.fxRate ?? null,
+    originalAmount: original.originalAmount,
+    originalFxRate: original.originalFxRate,
+    fxRate:
+      isTwoLegged && counterTouched
+        ? computeFxRate(amount, counterAmount)
+        : existing.fxRate ?? null,
     categoryId,
     status: nextStatus,
     occurredAt:
@@ -2467,6 +2748,48 @@ export function applyDismissCaptureCandidates(
     dismissedCount: results.filter((r) => r.status === "dismissed").length,
     alreadyDismissedCount: results.filter((r) => r.status === "already_dismissed").length,
   };
+}
+
+/**
+ * Sums the foreign originals of merged records so a cash pocket paid in
+ * another currency keeps the same balance after the merge.
+ */
+function mergeOriginalAmounts(
+  targets: TransactionRecord[],
+  netDeltaMinor: number,
+  keepSign: boolean,
+): Money | null {
+  const hasForeignOriginal = (t: TransactionRecord) =>
+    t.originalAmount != null &&
+    t.originalAmount.currency.toUpperCase() !== t.amount.currency.toUpperCase();
+  const withOriginal = targets.filter(hasForeignOriginal);
+  if (withOriginal.length === 0) return null;
+  const originalCurrency = withOriginal[0].originalAmount!.currency.toUpperCase();
+  if (
+    withOriginal.length !== targets.length ||
+    withOriginal.some((t) => t.originalAmount!.currency.toUpperCase() !== originalCurrency)
+  ) {
+    throw new WalletValidationError(
+      "merge_original_currency_mismatch",
+      "These transactions were paid in different currencies. Only merge records paid in the same currency.",
+    );
+  }
+  let signed = 0;
+  for (const t of targets) {
+    const magnitude = Math.abs(t.originalAmount!.amountMinor);
+    signed = addMinorChecked(
+      signed,
+      sourceDelta(t) >= 0 ? magnitude : -magnitude,
+      "merged original amount",
+    );
+  }
+  if (signed === 0 || Math.sign(signed) !== Math.sign(netDeltaMinor)) {
+    throw new WalletValidationError(
+      "merge_original_currency_mismatch",
+      `The merged ${originalCurrency} amounts do not net in the same direction as the merged total. Merge these records in the app instead.`,
+    );
+  }
+  return { amountMinor: keepSign ? signed : Math.abs(signed), currency: originalCurrency };
 }
 
 export function applyMergeTransactions(
@@ -2626,6 +2949,11 @@ export function applyMergeTransactions(
   }
 
   let effectiveCategoryId: string | null = null;
+  const mergedOriginal = mergeOriginalAmounts(
+    targets,
+    netDeltaMinor,
+    mergedType === "adjustment",
+  );
   if (input.categoryId !== undefined) {
     effectiveCategoryId = assertCategoryForType(snapshot, input.categoryId, mergedType);
   } else {
@@ -2699,9 +3027,12 @@ export function applyMergeTransactions(
       currency: latestTx.baseAmount.currency.toUpperCase(),
     },
     counterAmount: null,
-    originalAmount: null,
+    originalAmount: mergedOriginal,
     fxRate: null,
-    originalFxRate: null,
+    originalFxRate: computeOriginalFxRate(
+      { amountMinor: totalAmountMinor, currency: firstCurrency },
+      mergedOriginal,
+    ),
     categoryId: effectiveCategoryId,
     occurredAt: latestTx.occurredAt,
     locationLabel: latestTx.locationLabel ?? null,
@@ -2742,20 +3073,23 @@ export function applyCreatePlannedPayment(
   input: Record<string, unknown>,
   now: Date = new Date(),
 ): { nextSnapshot: LedgerSnapshot; created: TransactionRecord } {
-  if (input.recurrenceFrequency !== undefined && typeof input.recurrenceFrequency !== "string") {
+  if (typeof input.recurrenceFrequency !== "string") {
     throw new WalletValidationError(
       "invalid_frequency",
-      'recurrenceFrequency must be "daily", "weekly", "monthly", or "yearly".',
+      'recurrenceFrequency is required: "once", "daily", "weekly", "monthly", or "yearly".',
     );
   }
-  const frequency =
-    typeof input.recurrenceFrequency === "string"
-      ? input.recurrenceFrequency.trim()
-      : "monthly";
+  const frequency = input.recurrenceFrequency.trim();
   if (!ALLOWED_RECURRENCE_FREQUENCIES.has(frequency)) {
     throw new WalletValidationError(
       "invalid_frequency",
-      'recurrenceFrequency must be "daily", "weekly", "monthly", or "yearly".',
+      'recurrenceFrequency must be "once", "daily", "weekly", "monthly", or "yearly".',
+    );
+  }
+  if (input.type === "adjustment") {
+    throw new WalletValidationError(
+      "invalid_type",
+      'Planned payments cannot be "adjustment" records. Use expense, income, transfer or card_payment.',
     );
   }
   const interval =
@@ -2783,6 +3117,16 @@ export function applyCreatePlannedPayment(
     );
   }
   const status = input.status === "paused" ? "paused" : "scheduled";
+  const planKey = normalizeIdempotencyKey(input);
+  if (
+    planKey &&
+    snapshot.transactions.some((tx) => tx.externalRef === planKey && tx.status !== "void")
+  ) {
+    throw new WalletValidationError(
+      "duplicate_idempotency_key",
+      "idempotencyKey/externalRef already matches an existing transaction and cannot be used to clone a planned payment.",
+    );
+  }
   const baseResult = applyCreateTransaction(
     snapshot,
     { ...input, status: "cleared" },
@@ -3158,51 +3502,112 @@ function anchoredRecurrenceDaysOfMonth(plan: TransactionRecord): number[] | null
   return days;
 }
 
-function advanceRecurrenceIsoDate(
-  iso: string,
-  frequency: string | null | undefined,
-  interval: number,
-  anchorDay?: number,
-): string {
+function daysInUtcMonth(year: number, monthIndex: number): number {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+function utcDateWithTime(year: number, monthIndex: number, day: number, time: Date): Date {
+  return new Date(
+    Date.UTC(
+      year,
+      monthIndex,
+      day,
+      time.getUTCHours(),
+      time.getUTCMinutes(),
+      time.getUTCSeconds(),
+      time.getUTCMilliseconds(),
+    ),
+  );
+}
+
+/** Mirrors Flutter `_addMonths`: whole months, with the day clamped to the target month. */
+function addMonthsUtc(date: Date, months: number, anchorDay?: number): Date {
+  const total = date.getUTCFullYear() * 12 + date.getUTCMonth() + months;
+  const year = Math.floor(total / 12);
+  const month = total - year * 12;
+  const day = Math.min(anchorDay ?? date.getUTCDate(), daysInUtcMonth(year, month));
+  return utcDateWithTime(year, month, day, date);
+}
+
+interface RecurrenceRule {
+  frequency: string | null | undefined;
+  interval: number;
+  daysOfWeek?: number[] | null;
+  daysOfMonth?: number[] | null;
+  anchorDay?: number;
+}
+
+/**
+ * Mirrors Flutter `advanceRecurrenceCursor`, including chosen weekdays and
+ * days of month. Returns null for a one-off plan, which has no next date.
+ */
+function advanceRecurrenceIsoDate(iso: string, rule: RecurrenceRule): string | null {
+  const frequency = (rule.frequency ?? "monthly").toLowerCase();
+  if (frequency === "once") return null;
   const base = wallClockDate(iso);
   if (!Number.isFinite(base.getTime())) {
     return new Date().toISOString();
   }
-  const step = Math.max(1, Math.trunc(interval || 1));
-  const next = new Date(base.getTime());
-  switch (frequency) {
-    case "daily":
-      next.setUTCDate(next.getUTCDate() + step);
-      break;
-    case "weekly":
-      next.setUTCDate(next.getUTCDate() + 7 * step);
-      break;
-    case "yearly": {
-      const targetDay = anchorDay ?? next.getUTCDate();
-      next.setUTCDate(1);
-      next.setUTCFullYear(next.getUTCFullYear() + step);
-      const lastDay = new Date(
-        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
-      ).getUTCDate();
-      next.setUTCDate(Math.min(targetDay, lastDay));
-      break;
+  const step = Math.max(1, Math.trunc(rule.interval || 1));
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const day = base.getUTCDate();
+  const plusDays = (days: number) => utcDateWithTime(year, month, day + days, base);
+
+  let next: Date;
+  if (frequency === "daily") {
+    next = plusDays(step);
+  } else if (frequency === "weekly") {
+    const days = [
+      ...new Set((rule.daysOfWeek ?? []).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)),
+    ].sort((a, b) => a - b);
+    if (days.length === 0) {
+      next = plusDays(7 * step);
+    } else {
+      const weekday = base.getUTCDay() || 7;
+      const later = days.find((d) => d > weekday);
+      next =
+        later !== undefined
+          ? plusDays(later - weekday)
+          : plusDays(8 - weekday + (step - 1) * 7 + (days[0] - 1));
     }
-    case "monthly":
-    default: {
-      const targetDay = anchorDay ?? next.getUTCDate();
-      next.setUTCDate(1);
-      next.setUTCMonth(next.getUTCMonth() + step);
-      const lastDay = new Date(
-        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
-      ).getUTCDate();
-      next.setUTCDate(Math.min(targetDay, lastDay));
-      break;
+  } else if (frequency === "monthly" && (rule.daysOfMonth?.length ?? 0) > 0) {
+    const rank = (d: number) => (d === -1 || d >= 32 ? 32 : d);
+    const days = [
+      ...new Set(
+        (rule.daysOfMonth ?? []).filter((d) => Number.isInteger(d) && (d === -1 || d >= 1)),
+      ),
+    ].sort((a, b) => rank(a) - rank(b));
+    const clampDay = (d: number, y: number, m: number) => {
+      const max = daysInUtcMonth(y, m);
+      return d === -1 || d >= 32 ? max : Math.min(d, max);
+    };
+    if (days.length === 0) {
+      next = addMonthsUtc(base, step, rule.anchorDay);
+    } else {
+      const sameMonth = days.map((d) => clampDay(d, year, month)).find((d) => d > day);
+      if (sameMonth !== undefined) {
+        next = utcDateWithTime(year, month, sameMonth, base);
+      } else {
+        const moved = addMonthsUtc(base, step);
+        const targetYear = moved.getUTCFullYear();
+        const targetMonth = moved.getUTCMonth();
+        next = utcDateWithTime(
+          targetYear,
+          targetMonth,
+          clampDay(days[0], targetYear, targetMonth),
+          base,
+        );
+      }
     }
+  } else if (frequency === "yearly") {
+    next = addMonthsUtc(base, 12 * step, rule.anchorDay);
+  } else {
+    next = addMonthsUtc(base, step, rule.anchorDay);
   }
   const result = next.toISOString();
-  return ZONELESS_DATE_TIME_RE.test(iso) ? result.slice(0, -1) : result;
+  return ZONELESS_DATE_TIME_RE.test(normalizeDateInput(iso)) ? result.slice(0, -1) : result;
 }
-
 export function applyRecordPlannedPaymentOccurrence(
   snapshot: LedgerSnapshot,
   input: Record<string, unknown>,
@@ -3228,6 +3633,12 @@ export function applyRecordPlannedPaymentOccurrence(
       `Transaction "${planId}" has status "${plan.status}" and is not an active planned payment.`,
     );
   }
+  if (plan.status === "paused") {
+    throw new WalletValidationError(
+      "plan_paused",
+      `Planned payment "${planId}" is paused. Resume it (status "scheduled") before recording a payment.`,
+    );
+  }
 
   const occurredAt = assertIsoDate(
     input.occurredAt,
@@ -3244,7 +3655,7 @@ export function applyRecordPlannedPaymentOccurrence(
       : plan.amount.amountMinor;
 
   const existing = snapshot.transactions.find(
-    (tx) => tx.externalRef === idempotencyKey && tx.status !== "void",
+    (tx) => tx.externalRef === idempotencyKey && tx.status !== "void" && !isPlanRecord(tx),
   );
   if (existing) {
     if (
@@ -3315,6 +3726,14 @@ export function applyRecordPlannedPaymentOccurrence(
   }
 
   const amount: Money = { amountMinor, currency: plan.amount.currency };
+  // Copy the plan's foreign original so a cash pocket is debited in its own
+  // currency, exactly as Flutter's auto-post does.
+  const original = amountOverridden
+    ? rescaleOriginalAmount(plan, amount)
+    : {
+        originalAmount: plan.originalAmount ?? null,
+        originalFxRate: plan.originalFxRate ?? null,
+      };
   let counterAmount: Money | null = null;
   if (isTwoLegged && counterAccount) {
     if (hasCounterOverride) {
@@ -3352,9 +3771,9 @@ export function applyRecordPlannedPaymentOccurrence(
       snapshot.preferences.baseCurrency,
     ),
     counterAmount,
-    originalAmount: null,
+    originalAmount: original.originalAmount,
     fxRate: computeFxRate(amount, counterAmount),
-    originalFxRate: null,
+    originalFxRate: original.originalFxRate,
     categoryId: plan.categoryId ?? null,
     occurredAt,
     locationLabel: plan.locationLabel ?? null,
@@ -3392,15 +3811,18 @@ export function applyRecordPlannedPaymentOccurrence(
   );
   let updatedPlan = plan;
   if (advanceSchedule) {
-    const nextDue = advanceRecurrenceIsoDate(
-      plan.occurredAt,
-      plan.recurrenceFrequency,
-      plan.recurrenceInterval,
-      recurrenceAnchorDay(plan),
-    );
+    const nextDue = advanceRecurrenceIsoDate(plan.occurredAt, {
+      frequency: plan.recurrenceFrequency,
+      interval: plan.recurrenceInterval,
+      daysOfWeek: plan.recurrenceDaysOfWeek,
+      daysOfMonth: plan.recurrenceDaysOfMonth,
+      anchorDay: recurrenceAnchorDay(plan),
+    });
+    // The end date is a calendar day: a payment due on it still belongs to the plan.
     const pastEndDate =
-      plan.recurrenceEndDate != null &&
-      Date.parse(nextDue) > Date.parse(plan.recurrenceEndDate);
+      nextDue === null ||
+      (plan.recurrenceEndDate != null &&
+        wallClockDayKey(nextDue) > wallClockDayKey(plan.recurrenceEndDate));
     const priorOccurrences =
       snapshot.transactions.filter(
         (tx) =>
@@ -3412,7 +3834,7 @@ export function applyRecordPlannedPaymentOccurrence(
 
     updatedPlan = {
       ...plan,
-      occurredAt: pastEndDate || hitLimit ? plan.occurredAt : nextDue,
+      occurredAt: pastEndDate || hitLimit || nextDue === null ? plan.occurredAt : nextDue,
       status: pastEndDate || hitLimit ? "finished" : plan.status,
       ...(pastEndDate || hitLimit ||
       anchoredRecurrenceDaysOfMonth(plan) === plan.recurrenceDaysOfMonth

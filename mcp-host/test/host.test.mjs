@@ -57,22 +57,11 @@ function assertSecurityHeaders(headers) {
   assert.equal(headers["referrer-policy"], "no-referrer");
 }
 
-test("shared MCP core modules match firebase/functions/src identically", () => {
-  const shared = [
-    "mcp-tokens.ts",
-    "wallet-snapshot.ts",
-    "mcp-server.ts",
-    "mcp-firestore.ts",
-    "deletion-job.ts",
-  ];
-  for (const name of shared) {
-    const fnBuf = readFileSync(resolve("..", "firebase", "functions", "src", name));
-    const hostBuf = readFileSync(resolve("src", name));
-    assert.ok(
-      hostBuf.equals(fnBuf),
-      `${name} drifted from firebase/functions/src/${name}`,
-    );
-  }
+test("the MCP server has a single home: firebase/functions stays retired", () => {
+  assert.equal(existsSync(resolve("..", "firebase", "functions")), false);
+  const firebaseJson = JSON.parse(readFileSync(resolve("..", "firebase.json"), "utf8"));
+  assert.equal(firebaseJson.functions, undefined, "firebase.json must not deploy Cloud Functions");
+  assert.equal(firebaseJson.emulators?.functions, undefined, "firebase.json must not start a Functions emulator");
 });
 
 test("health handler responds with 200 JSON, CORS headers, and security headers", async () => {
@@ -419,10 +408,9 @@ test("balance math matches Dart ledger_selectors for fee, interest, cashback, ar
   assert.ok(summary.recentFlow.expenseMinor > 100000);
 });
 
-test("BDD: mcp-host and firebase/functions require Node 24+, functions pin an exact Firebase runtime major, CJS-safe jose (<6), jwks-rsa@3.2.2, and valid main/start targets", () => {
+test("BDD: mcp-host requires Node 24+, CJS-safe jose (<6), jwks-rsa@3.2.2, and valid main/start targets", () => {
   const packages = [
     { label: "mcp-host", dir: resolve(".") },
-    { label: "firebase/functions", dir: resolve("..", "firebase", "functions") },
   ];
   for (const { label, dir } of packages) {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -433,20 +421,8 @@ test("BDD: mcp-host and firebase/functions require Node 24+, functions pin an ex
     const major = Number(match[1]);
     assert.ok(major >= 24, `${label} engines.node '${engine}' must be >=24`);
     assert.ok(!/^22(\.|$|x)/i.test(engine), `${label} engines.node must not pin Node 22.x`);
-    if (label === "firebase/functions") {
-      // firebase-tools maps engines.node straight to a runtime id
-      // (`nodejs${engines.node}`), so a range such as ">=24" fails deploy and
-      // the emulator with "not a supported version". Only a bare major works.
-      assert.match(engine, /^\d+$/, `${label} engines.node '${engine}' must be a bare major such as "24"`);
-      const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8"));
-      assert.equal(lock.packages?.[""]?.engines?.node, engine, `${label}/package-lock.json engines.node must match package.json`);
-    }
     assert.equal(pkg.overrides?.["jwks-rsa"], "3.2.2", `${label} must pin jwks-rsa override to 3.2.2`);
-    // lib/ is gitignored build output. mcp-host builds itself before its
-    // tests, but firebase/functions may not be built yet when this runs
-    // (CI runs this suite first), so accept the TypeScript source that
-    // compiles to the main target: lib/index.js <- src/index.ts,
-    // lib/src/cli.js <- src/cli.ts.
+    // lib/ is gitignored build output; accept the TypeScript source too.
     const mainSource = pkg.main
       .replace(/^lib\//, "src/")
       .replace(/^src\/src\//, "src/")
@@ -766,21 +742,14 @@ test("BDD: POST /mcpTokens returns 400 on malformed JSON and invalid path params
   assert.equal(child.status, 0, `Subprocess failed:\n${child.stdout}\n${child.stderr}`);
 });
 
-test("BDD: firebase/functions/src/index.ts trims APP_ORIGINS, falls back cleanly, uses optional rawBody, sequential batches, and rate limiters", () => {
-  const indexSrc = readFileSync(resolve("..", "firebase", "functions", "src", "index.ts"), "utf8");
-  assert.ok(indexSrc.includes(".map((o) => o.trim())"), "APP_ORIGINS entries must be trimmed");
-  assert.ok(indexSrc.includes("DEFAULT_ALLOWED_ORIGINS"), "APP_ORIGINS must fall back to defaults");
-  assert.ok(!/request\.rawBody\.length/.test(indexSrc), "must use optional chaining request.rawBody?.length ?? 0");
-  assert.ok(indexSrc.includes("extractBearerToken(request.headers.authorization)"), "requestAccountDeletion must use case-insensitive extractBearerToken");
-  assert.ok(indexSrc.includes("SlidingWindowRateLimiter"), "firebase/functions must apply rate limiters");
-  assert.ok(indexSrc.includes("ipRateLimiter.consume"), "firebase/functions must apply pre-auth IP rate limiting");
-  assert.ok(indexSrc.includes("tokenRateLimiter.consume(tokenRecord.id, payload.length - 1)"), "batch requests must be charged by batch.length");
-  assert.ok(!/Promise\.all\(\s*payload\.map/.test(indexSrc), "JSON-RPC batches must execute sequentially");
-  assert.ok(indexSrc.includes("decodeSafePathId"), "firebase/functions must safely decode path IDs");
-  assert.ok(indexSrc.includes("applySecurityHeaders"), "firebase/functions must set security headers");
-  assert.ok(indexSrc.includes("Retry-After"), "firebase/functions must set Retry-After on 429");
-
+test("BDD: handlers.ts trims APP_ORIGINS, falls back cleanly, runs batches sequentially, and rate limits", () => {
   const handlersSrc = readFileSync(resolve("src", "handlers.ts"), "utf8");
+  assert.ok(handlersSrc.includes(".map((o) => o.trim())"), "APP_ORIGINS entries must be trimmed");
+  assert.ok(handlersSrc.includes("DEFAULT_ALLOWED_ORIGINS"), "APP_ORIGINS must fall back to defaults");
+  assert.ok(handlersSrc.includes("extractBearerToken(req.headers.authorization)"), "handlers must use case-insensitive extractBearerToken");
+  assert.ok(handlersSrc.includes("ipRateLimiter.consume"), "handlers must apply pre-auth IP rate limiting");
+  assert.ok(handlersSrc.includes("decodeSafePathId"), "handlers must safely decode path IDs");
+  assert.ok(handlersSrc.includes("Retry-After"), "handlers must set Retry-After on 429");
   assert.ok(!/Promise\.all\(\s*payload\.map/.test(handlersSrc), "handlers.ts batches must execute sequentially");
   assert.ok(!/error instanceof Error \? error\.message/.test(handlersSrc), "handlers.ts must not log raw error.message");
   assert.ok(handlersSrc.includes("tokenRateLimiter.consume(tokenRecord.id, payload.length - 1)"));
@@ -827,18 +796,11 @@ test("BDD: firebase-app validates GOOGLE_APPLICATION_CREDENTIALS JSON safely", (
   }
 });
 
-test("BDD: firebase/functions/src/index.ts sanitizes query keys, rejects array body on mcpTokens POST, and guards stage('failed')", () => {
-  const fnIndex = readFileSync(
-    resolve("../firebase/functions/src/index.ts"),
-    "utf8",
-  );
-  assert.ok(fnIndex.includes("DANGEROUS_QUERY_KEYS"));
-  assert.ok(fnIndex.includes('"__proto__"'));
-  assert.ok(fnIndex.includes('"constructor"'));
-  assert.ok(fnIndex.includes('"prototype"'));
-  assert.ok(fnIndex.includes('"__path"'));
-  assert.ok(fnIndex.includes("!Array.isArray(request.body)"));
-  assert.match(fnIndex, /try\s*\{\s*await stage\("failed"\);\s*\}\s*catch/);
+test("BDD: handlers.ts sanitizes query keys, ignores array bodies on mcpTokens POST, and guards stage('failed')", () => {
+  const handlersSrc = readFileSync(resolve("src", "handlers.ts"), "utf8");
+  assert.ok(handlersSrc.includes('if (k === "__path" || DANGEROUS_KEYS.has(k)) continue;'));
+  assert.ok(handlersSrc.includes("!Array.isArray(bodyRaw)"));
+  assert.match(handlersSrc, /try\s*\{\s*await stageFn\("failed"\);\s*\}\s*catch/);
 });
 
 test("BDD: Spark-compatible account deletion endpoints enforce method, CORS, auth, receipt validation, size limits, rate limits, and vercel rewrites", async () => {

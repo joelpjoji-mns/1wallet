@@ -104,11 +104,10 @@ void main() {
     });
 
     test('Repo-wide Phase 4 security, gating, release script, and deprecation guards', () {
-      final fnIndex = File('firebase/functions/src/index.ts')
-          .readAsStringSync();
-      expect(fnIndex, contains('deletionRateLimiter'));
-      expect(fnIndex, contains('del-req:'));
-      expect(fnIndex, contains('del-status:'));
+      final handlers = File('mcp-host/src/handlers.ts').readAsStringSync();
+      expect(handlers, contains('deletionRateLimiter'));
+      expect(handlers, contains('del-req:'));
+      expect(handlers, contains('del-status:'));
 
       final releaseScript = File('scripts/mobile-release-notes.mjs')
           .readAsStringSync();

@@ -134,7 +134,6 @@ void main() {
         'FIREBASE_PROJECT_ID',
         'FIREBASE_APP_ID',
         'FIREBASE_MESSAGING_SENDER_ID',
-        'FUNCTIONS_BASE_URL',
         'MCP_BASE_URL',
         'ACCOUNT_DELETION_BASE_URL',
       ]) {
@@ -235,20 +234,6 @@ void main() {
       expect(pwaLock['version'], versionName);
       expect(
         (pwaLock['packages'] as Map<String, dynamic>)['']['version'],
-        versionName,
-      );
-
-      final fnPkg = jsonDecode(
-        File('firebase/functions/package.json').readAsStringSync(),
-      ) as Map<String, dynamic>;
-      expect(fnPkg['version'], versionName);
-
-      final fnLock = jsonDecode(
-        File('firebase/functions/package-lock.json').readAsStringSync(),
-      ) as Map<String, dynamic>;
-      expect(fnLock['version'], versionName);
-      expect(
-        (fnLock['packages'] as Map<String, dynamic>)['']['version'],
         versionName,
       );
 

@@ -198,7 +198,7 @@ class HttpMcpTokensApi implements McpTokensApi {
     final configured = baseUrlOverride ?? FirebaseEnv.mcpBaseUrl;
     if (configured == null || configured.trim().isEmpty) {
       throw const McpApiException(
-        'The MCP backend URL is not configured. Set MCP_BASE_URL or FUNCTIONS_BASE_URL in config.env.',
+        'The MCP backend URL is not configured. Set MCP_BASE_URL in config.env.',
         code: 'not_configured',
       );
     }
@@ -387,8 +387,7 @@ class HttpMcpTokensApi implements McpTokensApi {
 class PrototypeMcpTokensApi implements McpTokensApi {
   PrototypeMcpTokensApi({
     List<McpTokenRecord>? initialTokens,
-    this.simulatedServerUrl =
-        'https://us-central1-onewallet-demo.cloudfunctions.net/mcp',
+    this.simulatedServerUrl = 'https://onewallet-mcp.vercel.app/mcp',
   }) : _tokens = List<McpTokenRecord>.from(initialTokens ?? _defaultTokens());
 
   final String simulatedServerUrl;

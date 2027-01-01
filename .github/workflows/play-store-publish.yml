@@ -212,19 +212,13 @@ jobs:
         working-directory: mcp-host
         run: npm ci && npm test
 
-      - name: Test Firebase Functions
-        working-directory: firebase/functions
-        run: npm ci && npm test
-
       - name: Test release and workflow scripts
         run: node --test scripts/*.test.mjs
 
-      - name: Run deletion and rules integration tests
-        env:
-          FUNCTIONS_REGION: us-central1
+      - name: Run MCP host emulator and rules integration tests
         run: |
           npm ci --prefix firebase
-          npx --yes firebase-tools@15.19.0 emulators:exec --only auth,firestore,functions --project demo-1wallet-rules "npm --prefix firebase/functions run test:emulator && npm --prefix firebase test"
+          npx --yes firebase-tools@15.19.0 emulators:exec --only auth,firestore --project demo-1wallet-rules "npm --prefix mcp-host run test:emulator && npm --prefix firebase test"
 
   build:
     name: "3 · Build · Signed Release AAB & Mapping"
@@ -265,7 +259,6 @@ jobs:
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
-          FUNCTIONS_BASE_URL: ${{ secrets.FUNCTIONS_BASE_URL }}
           MCP_BASE_URL: ${{ secrets.MCP_BASE_URL }}
           ACCOUNT_DELETION_BASE_URL: ${{ secrets.ACCOUNT_DELETION_BASE_URL }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -279,7 +272,6 @@ jobs:
             printf 'FIREBASE_APP_ID=%s\n' "$FIREBASE_APP_ID"
             printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
             printf 'GOOGLE_ANDROID_CLIENT_ID=%s\n' "$GOOGLE_ANDROID_CLIENT_ID"
-            printf 'FUNCTIONS_BASE_URL=%s\n' "$FUNCTIONS_BASE_URL"
             printf 'MCP_BASE_URL=%s\n' "$MCP_BASE_URL"
             printf 'ACCOUNT_DELETION_BASE_URL=%s\n' "$ACCOUNT_DELETION_BASE_URL"
           } > config.env

@@ -7,7 +7,7 @@ Accepted
 1Wallet consists of:
 1. The primary Flutter mobile and desktop application (`lib/`).
 2. The companion Progressive Web App (`pwa/`), built with React, TypeScript, and Vite.
-3. Backend Firebase rules, cloud functions, and emulator integration tests (`firebase/`).
+3. Firestore security rules and emulator integration tests (`firebase/`); the serverless backend is the Vercel MCP host (`mcp-host/`).
 4. In-app update and release scripts (`scripts/`).
 
 Currently, core domain concepts (such as integer money formatting and currency arithmetic) and design components (such as glassmorphism cards and tokens) reside within the Flutter app's `lib/src/` directory. Extracting these into standalone, reusable packages will improve modularity, simplify independent unit testing, and enable code reuse across platforms.

@@ -75,15 +75,15 @@ void main() {
       );
     });
 
-    test('P1-10: MCP/Functions wallet-snapshot strictly validates integer amountMinor', () {
-      final mcp = File('mcp-host/src/wallet-snapshot.ts').readAsStringSync();
-      final fn = File('firebase/functions/src/wallet-snapshot.ts')
-          .readAsStringSync();
-      expect(mcp, fn);
-      expect(mcp, contains('Number.isSafeInteger(rawMinor)'));
-      expect(mcp, contains('WalletValidationError('));
-      expect(mcp, isNot(contains('new McpError(')));
-    });
+    test(
+      'P1-10: MCP wallet-snapshot strictly validates integer amountMinor',
+      () {
+        final mcp = File('mcp-host/src/wallet-snapshot.ts').readAsStringSync();
+        expect(mcp, contains('Number.isSafeInteger(rawMinor)'));
+        expect(mcp, contains('WalletValidationError('));
+        expect(mcp, isNot(contains('new McpError(')));
+      },
+    );
 
     test('P2-04: signOut(rethrowOnError: true) preserves signed-in state when repository throws', () async {
       SharedPreferences.setMockInitialValues({});

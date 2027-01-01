@@ -95,7 +95,6 @@ jobs:
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID || secrets.FIREBASE_APP_ID || secrets.EXPO_PUBLIC_FIREBASE_APP_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID || secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID || secrets.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
-          FUNCTIONS_BASE_URL: ${{ secrets.FUNCTIONS_BASE_URL }}
           MCP_BASE_URL: ${{ secrets.MCP_BASE_URL }}
           ACCOUNT_DELETION_BASE_URL: ${{ secrets.ACCOUNT_DELETION_BASE_URL }}
         run: |
@@ -108,7 +107,6 @@ jobs:
             echo "FIREBASE_APP_ID=${FIREBASE_APP_ID}"
             echo "GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID}"
             echo "GOOGLE_IOS_CLIENT_ID=${GOOGLE_IOS_CLIENT_ID}"
-            echo "FUNCTIONS_BASE_URL=${FUNCTIONS_BASE_URL}"
             echo "MCP_BASE_URL=${MCP_BASE_URL}"
             echo "ACCOUNT_DELETION_BASE_URL=${ACCOUNT_DELETION_BASE_URL}"
             echo "FIREBASE_USE_EMULATOR=false"

@@ -3,7 +3,7 @@ import {
   decodeChunkedSnapshot,
   decodeSnapshot,
   encodeChunkedSnapshot,
-} from "../../lib/wallet-snapshot.js";
+} from "../../lib/src/wallet-snapshot.js";
 
 // Every private or unmodelled value carries this marker. No MCP or REST
 // response may contain it.

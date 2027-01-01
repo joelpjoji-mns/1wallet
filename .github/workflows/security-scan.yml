@@ -95,8 +95,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Audit mcp-host, firebase/functions, and pwa
+      - name: Audit mcp-host and pwa
         run: |
           npm --prefix mcp-host audit --omit=dev --audit-level=high
-          npm --prefix firebase/functions audit --omit=dev --audit-level=high
           npm --prefix pwa audit --omit=dev --audit-level=high
