@@ -215,30 +215,43 @@ class _BudgetSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     int count(BudgetHealth health) =>
         statuses.where((status) => status.health == health).length;
-    return AppMetricRow(
-      children: [
-        MetricTile(
-          label: 'On track',
-          value: '${count(BudgetHealth.onTrack)}',
-          icon: Icons.check_circle_outline_rounded,
-          tone: MetricTone.positive,
-          compact: true,
-        ),
-        MetricTile(
-          label: 'Near limit',
-          value: '${count(BudgetHealth.nearLimit)}',
-          icon: Icons.warning_amber_rounded,
-          tone: MetricTone.warning,
-          compact: true,
-        ),
-        MetricTile(
-          label: 'Over',
-          value: '${count(BudgetHealth.over)}',
-          icon: Icons.error_outline_rounded,
-          tone: MetricTone.danger,
-          compact: true,
-        ),
-      ],
+    final tiles = <Widget>[
+      MetricTile(
+        label: 'On track',
+        value: '${count(BudgetHealth.onTrack)}',
+        icon: Icons.check_circle_outline_rounded,
+        tone: MetricTone.positive,
+        compact: true,
+      ),
+      MetricTile(
+        label: 'Near limit',
+        value: '${count(BudgetHealth.nearLimit)}',
+        icon: Icons.warning_amber_rounded,
+        tone: MetricTone.warning,
+        compact: true,
+      ),
+      MetricTile(
+        label: 'Over',
+        value: '${count(BudgetHealth.over)}',
+        icon: Icons.error_outline_rounded,
+        tone: MetricTone.danger,
+        compact: true,
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 384) {
+          return AppMetricRow(children: tiles);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppMetricRow(children: tiles.take(2).toList()),
+            const SizedBox(height: AppSpacing.sm),
+            AppMetricRow(children: tiles.skip(2).toList()),
+          ],
+        );
+      },
     );
   }
 }
