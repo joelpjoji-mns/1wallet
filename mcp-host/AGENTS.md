@@ -36,9 +36,11 @@ It is the only server-side code. 1Wallet stays on the free Firebase Spark plan, 
 ## Security & Validation Invariants
 
 - **Bearer tokens**: 256-bit random secrets stored as SHA-256 hashes, verified in constant time.
-- **Rate limiting**: Per-token sliding window (`120 req/min`, HTTP `429` + `Retry-After: 60`) in `src/handlers.ts`.
+- **Rate limiting**: Per-token sliding window (`120 req/min`, HTTP `429` + `Retry-After: 60`) in `src/handlers.ts`. The limiter is in memory, so each Vercel serverless instance counts on its own: a client spread across cold starts or parallel instances can exceed the nominal limit, and a restart resets the counts. When the bucket map is full, only keys below their limit are evicted, so a blocked key stays blocked.
 - **On-device secrets**: `encryptedDetails` are always redacted and preserved untouched by MCP reads/writes.
-- **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense` and `income`, optional for `adjustment`, and forbidden for `transfer` / `card_payment`; `counterAmountMinor` is only allowed on transfers; unknown fields are rejected.
+- **Validation**: `amountMinor` must be an integer; `categoryId` is mandatory for `expense` and `income`, optional for `adjustment`, and forbidden for `transfer` / `card_payment`; `counterAmountMinor` is only allowed on transfers and must equal `amountMinor` when both sides share a currency; currencies must be ones the app supports; dates must be real calendar dates (a date-only value is local midnight, like Flutter); unknown fields are rejected.
+- **Privacy**: capture candidates never return the raw SMS/notification text (`hasRawText` only).
+- **Forward compatibility**: unknown top-level keys, unknown per-record fields and records the codec cannot read are preserved through read-modify-write, and unreadable records are reported as `skippedRecords` instead of failing every tool.
 - **Regression test invariant**: Every MCP or Vercel bug fix must add a BDD test in `mcp-host/test/` (`host.test.mjs`, `mcp.test.mjs` or a `*.suite.mjs`) covering the entire bug class (e.g., all write tools reject read-only tokens; lockfile `jose` entries stay `<6`).
 - **Env vars on Vercel**: `FIREBASE_SERVICE_ACCOUNT_JSON` and `APP_ORIGINS` (scoped to Production). Never print or commit secret values.
 
