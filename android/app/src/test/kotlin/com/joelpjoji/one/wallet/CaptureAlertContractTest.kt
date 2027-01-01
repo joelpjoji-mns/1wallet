@@ -164,10 +164,21 @@ class CaptureAlertContractTest {
 
     @Test
     fun captureChannelIsPrivateOnTheLockScreen() {
-        show("entry-1")
+        val alert = show("entry-1")
         val channel = manager.getNotificationChannel(CaptureNotificationHelper.CHANNEL_ID)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
         assertEquals(Notification.VISIBILITY_PRIVATE, channel.lockscreenVisibility)
+        assertEquals("the private alert shows details once unlocked", "Transaction detected: USD 12.34", alert.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+
+        assertNotNull("a locked screen gets a redacted copy", alert.publicVersion)
+        val public = alert.publicVersion!!
+        val shown = listOf(
+            public.extras.getCharSequence(Notification.EXTRA_TITLE),
+            public.extras.getCharSequence(Notification.EXTRA_TEXT),
+        ).joinToString(" ")
+        assertEquals("Transaction detected Tap to review and save.", shown)
+        assertFalse(shown.contains("12.34"))
+        assertFalse(shown.contains("1234"))
     }
 
     @Test
@@ -294,9 +305,6 @@ class CaptureAlertContractTest {
         }
     }
 
-    // KNOWN ISSUE: NotificationReceiver marks a notification as seen before it is saved, so after a
-    // failed write the same notification re-posted within a minute is dropped as a duplicate;
-    // when fixed, this fails: unwrap it
     @Test
     fun aNotificationWhoseSaveFailedIsCapturedWhenItIsPostedAgain() {
         failWrites("entries")
@@ -304,8 +312,10 @@ class CaptureAlertContractTest {
         repairWrites()
 
         post(body)
-        assertThrows(AssertionError::class.java) {
-            assertEquals(listOf(body), pendingBodies("notification"))
-        }
+        assertEquals(listOf(body), pendingBodies("notification"))
+        assertEquals(1, shadowOf(manager).allNotifications.size)
+
+        post(body)
+        assertEquals("a repost after a successful save is still one capture", listOf(body), pendingBodies("notification"))
     }
 }

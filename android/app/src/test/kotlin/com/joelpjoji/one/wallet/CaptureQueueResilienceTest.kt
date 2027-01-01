@@ -159,6 +159,32 @@ class CaptureQueueResilienceTest {
     }
 
     @Test
+    fun handledRowsKeepNoMessageTextAndExpireWithinAWeek() {
+        val now = System.currentTimeMillis()
+        seed(listOf("one", "two", "three")) { now }
+        seed(listOf("handled-before-scrubbing"), state = "dismissed") { now }
+        seed(listOf("handled-last-month"), state = "dismissed") { now - 8L * 24 * 60 * 60 * 1000 }
+
+        CaptureQueue.dismiss(context, "owner-a", "one", "cap_one")
+        CaptureQueue.quarantine(context, "owner-a", "two", "invalid body")
+
+        val payloads = rawDatabase { db ->
+            db.rawQuery("SELECT id,payload FROM entries", null).use { cursor ->
+                buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) }
+            }
+        }
+        assertEquals(
+            mapOf(
+                "one" to "{}",
+                "two" to "{}",
+                "three" to """{"body":"three"}""",
+                "handled-before-scrubbing" to "{}",
+            ),
+            payloads,
+        )
+    }
+
+    @Test
     fun purgingOneOwnerKeepsTheOthersCapturesAndDismissals() {
         val now = System.currentTimeMillis()
         seed(listOf("a-1")) { now }

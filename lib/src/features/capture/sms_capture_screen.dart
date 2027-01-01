@@ -170,7 +170,10 @@ class _SmsCaptureScreenState extends ConsumerState<SmsCaptureScreen>
           if (_isAndroid) ...[
             SectionCard(
               title: 'Permission',
-              subtitle: 'Reading SMS requires the Android SMS permission. It never leaves your device.',
+              subtitle:
+                  'Reading SMS requires the Android SMS permission. Messages are read on this device; '
+                  'only bank alerts are kept, in Review until you act on them (30 days at most) '
+                  'and in the notes of transactions you confirm.',
               child: Column(
                 children: [
                   InfoRow(

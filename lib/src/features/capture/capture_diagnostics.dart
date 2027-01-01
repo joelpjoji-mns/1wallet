@@ -7,6 +7,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../capture/capture_pipeline.dart';
 import '../../data/ledger_models.dart';
 
+final _diagnosticDigitRun = RegExp(r'\d{3,}');
+final _diagnosticWhitespace = RegExp(r'\s+');
+const _diagnosticTextLimit = 160;
+
+/// A short excerpt of a captured message that is safe to keep in plaintext
+/// diagnostics: every run of 3+ digits (OTPs, card, account and reference
+/// numbers) is masked and the text is cut to [_diagnosticTextLimit]
+/// characters. Mirrors `redactDiagnosticText` in CaptureNotificationHelper.kt.
+String? redactCaptureDiagnosticText(String? text) {
+  if (text == null) return null;
+  final collapsed = text.replaceAll(_diagnosticWhitespace, ' ').trim();
+  if (collapsed.isEmpty) return null;
+  final masked = collapsed.replaceAll(_diagnosticDigitRun, '•••');
+  final runes = masked.runes;
+  if (runes.length <= _diagnosticTextLimit) return masked;
+  return '${String.fromCharCodes(runes.take(_diagnosticTextLimit))}…';
+}
+
 class CaptureDiagnosticEvent {
   const CaptureDiagnosticEvent({
     required this.id,
@@ -114,6 +132,8 @@ class CaptureDiagnosticEvent {
 
 class CaptureDiagnostics {
   static const _key = 'one_wallet_flutter.capture_diagnostics';
+  static const _devicePrivacyModeKey = 'one_wallet.device.privacy_mode.v1';
+  static const _deviceAppLockKey = 'one_wallet.device.app_lock.enabled.v1';
   static const _retentionKey =
       'one_wallet_flutter.capture_diagnostics_retention_days';
   static const _maxEvents = 150;
@@ -195,7 +215,17 @@ class CaptureDiagnostics {
     required String stage,
     required CaptureImportResult result,
     String ownerId = 'local-user',
-  }) {
+    bool privacyMode = false,
+  }) async {
+    // Diagnostics live in plaintext SharedPreferences: ignored messages (OTPs,
+    // private mail) keep no content at all, and privacy mode or an app lock
+    // keeps everything except the decision itself.
+    final prefs = await SharedPreferences.getInstance();
+    final hideDetails =
+        privacyMode ||
+        (prefs.getBool(_devicePrivacyModeKey) ?? false) ||
+        (prefs.getBool(_deviceAppLockKey) ?? false);
+    final keepContent = !hideDetails && !result.ignored;
     return recordEvent(
       CaptureDiagnosticEvent(
         id: 'diag-${DateTime.now().microsecondsSinceEpoch}',
@@ -204,9 +234,11 @@ class CaptureDiagnostics {
         stage: stage,
         decision: result.decisionLabel,
         reason: result.reasonLabel,
-        rawText: result.parsed.rawText,
-        merchant: result.parsed.merchant,
-        amount: result.parsed.amount,
+        rawText: keepContent
+            ? redactCaptureDiagnosticText(result.parsed.rawText)
+            : null,
+        merchant: keepContent ? result.parsed.merchant : null,
+        amount: keepContent ? result.parsed.amount : null,
         matchedTriggerWord: result.parsed.matchedTriggerWord,
         matchedIgnoreWord: result.parsed.matchedIgnoreWord,
         categoryId: result.categoryId,

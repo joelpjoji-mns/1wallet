@@ -57,9 +57,10 @@ ParsedTransactionMessage parseTransactionMessage(
   String? sender,
   String? packageName,
   String? appName,
+  DateTime? receivedAt,
 }) {
-  final text = rawText.trim();
-  if (text.isEmpty) {
+  final rawTrimmed = rawText.trim();
+  if (rawTrimmed.isEmpty) {
     return ParsedTransactionMessage(
       rawText: '',
       ignored: true,
@@ -68,6 +69,10 @@ ParsedTransactionMessage parseTransactionMessage(
       appName: appName,
     );
   }
+  // Parse a copy with Unicode spaces (NBSP, narrow NBSP, thin space) turned
+  // into plain spaces so "1 234,56" groups read the same as "1 234,56";
+  // rawText keeps the message exactly as received.
+  final text = normalizeCaptureSpaces(rawTrimmed);
 
   final normalized = text.toLowerCase();
   final extractedAmount = _extractAmount(
@@ -75,7 +80,7 @@ ParsedTransactionMessage parseTransactionMessage(
     fallbackCurrency: fallbackCurrency,
   );
   final amountMinor = extractedAmount?.minor;
-  final matchedTrigger = _findMatchingWord(normalized, triggerWords);
+  final matchedTrigger = findMatchingTriggerWord(normalized, triggerWords);
   final parsedAmount = extractedAmount == null
       ? null
       : Money(
@@ -95,7 +100,7 @@ ParsedTransactionMessage parseTransactionMessage(
     institutionName: institutionName,
   );
   final last4 = _extractLast4(text);
-  final txDate = extractTransactionDateTime(text);
+  final txDate = extractTransactionDateTime(text, fallbackNow: receivedAt);
   final transferCues = _extractTransferClauses(text);
 
   // 1. Reject anything matching an ignore word (OTP, promo, reminder,
@@ -103,7 +108,7 @@ ParsedTransactionMessage parseTransactionMessage(
   final matchedIgnore = findMatchingIgnoreWord(normalized, ignoreWords);
   if (matchedIgnore != null) {
     return ParsedTransactionMessage(
-      rawText: text,
+      rawText: rawTrimmed,
       ignored: true,
       hasAmount: amountMinor != null,
       hasTriggerWord: matchedTrigger != null,
@@ -130,7 +135,7 @@ ParsedTransactionMessage parseTransactionMessage(
   //    notification is raised if and only if a review candidate is created.
   if (amountMinor == null || matchedTrigger == null) {
     return ParsedTransactionMessage(
-      rawText: text,
+      rawText: rawTrimmed,
       ignored: true,
       hasAmount: amountMinor != null,
       hasTriggerWord: matchedTrigger != null,
@@ -152,7 +157,7 @@ ParsedTransactionMessage parseTransactionMessage(
   }
 
   return ParsedTransactionMessage(
-    rawText: text,
+    rawText: rawTrimmed,
     ignored: false,
     hasAmount: true,
     hasTriggerWord: true,
@@ -201,6 +206,79 @@ String? _findMatchingWord(String normalizedText, List<String> words) {
   return null;
 }
 
+final RegExp _unicodeSpaceRegex = RegExp(
+  '[\u00A0\u2007\u2008\u2009\u200A\u202F\u205F\u3000]',
+);
+
+/// Turns the Unicode spaces banks and apps use inside grouped amounts
+/// ("1 234,56", "1 234,56") into plain spaces. Keep identical to
+/// `normalizeCaptureSpaces` in CaptureNotificationHelper.kt.
+String normalizeCaptureSpaces(String text) =>
+    text.replaceAll(_unicodeSpaceRegex, ' ');
+
+final RegExp _referenceIdRegex = RegExp(
+  r'(?<![A-Za-z])(?:(?:upi\s*)?(?:ref(?:erence)?|utr|rrn)(?![A-Za-z])\.?\s*(?:no|num|number|id)?\.?|(?:txn|trxn|tran|transaction)\s*(?:id|no|number|ref(?:erence)?(?:\s*no)?)(?![A-Za-z])\.?)\s*[:#\-]?\s*([A-Za-z0-9]*[0-9][A-Za-z0-9]*)',
+  caseSensitive: false,
+);
+
+/// The bank or UPI reference of a transaction message ("UPI Ref 4123",
+/// "UTR: N123456", "Txn ID AB12CD"), upper-cased, or `null`. Two captures
+/// with different references are always different transactions.
+String? extractTransactionReference(String? text) {
+  if (text == null || text.isEmpty) return null;
+  for (final match in _referenceIdRegex.allMatches(text)) {
+    final value = match.group(1)!;
+    if (value.length >= 3) return value.toUpperCase();
+  }
+  return null;
+}
+
+/// Card-use wording that confirms a completed spend without any of the
+/// user-editable trigger words ("Thank you for using your HDFC Bank Card",
+/// "your card has been used"). Always active so existing saved word lists
+/// also accept them. Keep identical to `BUILT_IN_TRIGGER_PHRASES` in
+/// CaptureNotificationHelper.kt.
+const List<String> kBuiltInCaptureTriggerPhrases = [
+  'thank you for using',
+  'has been used',
+  'was used',
+];
+
+/// Wording of promotions, money requests and scheduled-payment reminders
+/// that also contain trigger words and an amount. Always active, in addition
+/// to the user's ignore words. Keep identical to `BUILT_IN_IGNORE_PHRASES` in
+/// CaptureNotificationHelper.kt.
+const List<String> kBuiltInCaptureIgnorePhrases = [
+  'get cashback',
+  'earn cashback',
+  'win cashback',
+  'assured cashback',
+  'cashback of up to',
+  'cashback up to',
+  'cashback upto',
+  'has requested money',
+  'has requested',
+  'is requesting',
+  'requesting money',
+  'money request',
+  'collect request',
+  'is scheduled',
+  'scheduled for',
+  'will be auto-debited',
+  'will be auto debited',
+  'upcoming emi',
+  'emi due',
+];
+
+/// The trigger word (or built-in card-use phrase) in [normalizedText].
+/// Kept identical to the Android receivers' `findMatchingTriggerWord`.
+String? findMatchingTriggerWord(
+  String normalizedText,
+  List<String> triggerWords,
+) =>
+    _findMatchingWord(normalizedText, triggerWords) ??
+    _findMatchingWord(normalizedText, kBuiltInCaptureTriggerPhrases);
+
 /// Transaction phrases that contain a promo ignore word ("sale"). They are
 /// blanked before ignore matching so a "point of sale" debit is not dropped
 /// as a promotion. Keep identical to `IGNORE_WORD_EXCEPTION` in
@@ -211,15 +289,17 @@ final _ignoreWordException = RegExp(
   caseSensitive: false,
 );
 
-/// The ignore word in [normalizedText], if any. Used by the parser and kept
+/// The ignore word in [normalizedText], if any (the user's ignore words first,
+/// then [kBuiltInCaptureIgnorePhrases]). Used by the parser and kept
 /// identical to the Android receivers' `findMatchingIgnoreWord`.
 String? findMatchingIgnoreWord(
   String normalizedText,
   List<String> ignoreWords,
-) => _findMatchingWord(
-  normalizedText.replaceAll(_ignoreWordException, ' '),
-  ignoreWords,
-);
+) {
+  final text = normalizedText.replaceAll(_ignoreWordException, ' ');
+  return _findMatchingWord(text, ignoreWords) ??
+      _findMatchingWord(text, kBuiltInCaptureIgnorePhrases);
+}
 
 const Map<String, String> _packageToInstitution = {
   'co.uk.getmondo': 'Monzo',
@@ -430,7 +510,10 @@ final Map<String, RegExp> _currencyPatterns = {
   'JOD': RegExp(r'\bJOD\b', caseSensitive: false),
   'LYD': RegExp(r'\bLYD\b', caseSensitive: false),
   'KRW': RegExp(r'\bKRW\b|₩', caseSensitive: false),
-  'VND': RegExp(r'\bVND\b', caseSensitive: false),
+  'VND': RegExp(
+    r'\bVND\b|₫|(?<=[0-9] ?)đ(?![A-Za-z\u00C0-\u1EF9])|đ(?= ?[0-9])',
+    caseSensitive: false,
+  ),
   'CLP': RegExp(r'\bCLP\b', caseSensitive: false),
   'ISK': RegExp(r'\bISK\b', caseSensitive: false),
   // Upper-case only so the English word "try" is never read as Turkish lira.
@@ -494,10 +577,10 @@ int _minorDigits(String currency) => switch (currency.toUpperCase()) {
 // Keep identical to CaptureNotificationHelper.kt; the shared corpus
 // test/fixtures/capture_parity_corpus.json is asserted on both sides.
 const String _amountCurrencyPrefix =
-    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|\b(?:MYR|RM|IDR|Rp\.?|ZAR|PHP|THB|NGN|KES|KSh\.?|BDT|PKR|LKR|NPR|kr\.?)';
+    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|₫|đ|\b(?:MYR|RM|IDR|Rp\.?|ZAR|PHP|THB|NGN|KES|KSh\.?|BDT|PKR|LKR|NPR|kr\.?)';
 // Currency markers that may follow an amount ("45,00 zł", "250 kr").
 const String _amountCurrencySuffix =
-    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|(?:MYR|RM|IDR|Rp|ZAR|PHP|THB|NGN|KES|KSh|BDT|PKR|LKR|NPR|kr)\b';
+    r'INR|\bRs\.?|₹|USD|\$|GBP|£|AED|EUR|€|AUD|A\$|CAD|C\$|SGD|S\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|₫|đ(?![A-Za-z\u00C0-\u1EF9])|(?:MYR|RM|IDR|Rp|ZAR|PHP|THB|NGN|KES|KSh|BDT|PKR|LKR|NPR|kr)\b';
 const String _amountNumber =
     r'([0-9]{1,3}(?:\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)';
 
@@ -520,17 +603,48 @@ final List<RegExp> _amountPatterns = [
   RegExp(_randAmountPattern),
 ];
 final RegExp _europeanDecimalCommaRegex = RegExp(r',[0-9]{1,3}$');
+// Balance, available-limit and credit-limit clauses ("Avl. Bal. INR 12,345",
+// "Avl Lmt: Rs 45,000", "Bal-Rs.200") are removed before the amount is read.
+// Every keyword sits on word boundaries so names such as "IQBAL" keep their
+// amount. Keep identical to BALANCE_AND_LIMIT_CLAUSE_REGEX in
+// CaptureNotificationHelper.kt.
 final RegExp _balanceAndLimitClauseRegex = RegExp(
-  '(?:avl\\.?\\s*bal(?:ance)?|available\\s+bal(?:ance)?|new\\s+bal(?:ance)?|curr(?:ent)?\\s+bal(?:ance)?|closing\\s+bal(?:ance)?|total\\s+bal(?:ance)?|bal(?:ance)?|available\\s+limit|credit\\s+limit|limit\\s+left)\\s*(?:is|:)?\\s*(?:$_amountCurrencyPrefix)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*',
+  '(?<![A-Za-z0-9])(?:(?:avl|avail(?:able)?|new|curr(?:ent)?|closing|total|ledger|a/c)\\.?\\s*bal(?:ance)?|bal(?:ance)?|(?:avl|avail(?:able)?)\\.?\\s*(?:cr(?:edit)?\\.?\\s*)?(?:lmt|limit)|(?:credit|cr)\\.?\\s*(?:lmt|limit)|limit\\s+left|lmt)(?![A-Za-z0-9])\\.?\\s*(?:is|:|-|=|of)?\\s*[:\\-]?\\s*(?:$_amountCurrencyPrefix)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*',
   caseSensitive: false,
 );
 
-int? _parseNormalizedMinorUnits(
-  String raw,
-  String currency, {
-  required int maxMajor,
-}) {
-  var value = raw.replaceAll(' ', '');
+/// Largest accepted amount in major units. High-denomination currencies
+/// ("Rp 15.000.000", "₫ 2.500.000") get more room; anything at or above the
+/// limit (phone or reference numbers) is not an amount. Every limit stays far
+/// inside the 2^53 safe-integer range in minor units. Keep identical to
+/// `maxCaptureMajor` in CaptureNotificationTracker.kt.
+int _maxCaptureMajor(String currency) => switch (currency.toUpperCase()) {
+  'IDR' ||
+  'VND' ||
+  'KRW' ||
+  'IRR' ||
+  'LAK' ||
+  'UZS' ||
+  'PYG' ||
+  'GNF' ||
+  'LBP' ||
+  'COP' ||
+  'UGX' ||
+  'MGA' ||
+  'KHR' ||
+  'MMK' ||
+  'TZS' ||
+  'SLL' ||
+  'CLP' ||
+  'HUF' ||
+  'ISK' => 1000000000000,
+  _ => 1000000000,
+};
+
+final RegExp _groupingSpaceRegex = RegExp(r'\s');
+
+int? _parseNormalizedMinorUnits(String raw, String currency) {
+  var value = raw.replaceAll(_groupingSpaceRegex, '');
   final digits = _minorDigits(currency);
   final hasDot = value.contains('.');
   final hasComma = value.contains(',');
@@ -557,14 +671,17 @@ int? _parseNormalizedMinorUnits(
       // "1.500.000" groups thousands with dots in every currency.
       if (!parts.skip(1).every((p) => p.length == 3)) return null;
       value = value.replaceAll('.', '');
-    } else if (digits == 0 && parts[1].length == 3) {
+    } else if (parts[1].length == 3 && digits != 3) {
+      // A lone dot before exactly three digits can only be a thousands
+      // separator ("Rp 125.000", "EUR 1.234") unless the currency itself has
+      // three decimals ("KWD 1.234").
       value = value.replaceAll('.', '');
     }
   }
   final parsedMinor = parseDecimalMinorUnits(value, digits);
   if (parsedMinor == null || parsedMinor <= 0) return null;
-  final scale = math.pow(10, digits).toInt();
-  final effectiveMax = digits == 0 ? maxMajor * 100 : maxMajor * scale;
+  final effectiveMax =
+      _maxCaptureMajor(currency) * math.pow(10, digits).toInt();
   if (parsedMinor >= effectiveMax) return null;
   return parsedMinor;
 }
@@ -573,10 +690,11 @@ int? _parseNormalizedMinorUnits(
 /// comes from the marker next to the matched amount, then the rest of the
 /// message, then [fallbackCurrency]; [forcedCurrency] skips detection.
 ({int minor, String currency})? _extractAmount(
-  String text, {
+  String rawText, {
   required String fallbackCurrency,
   String? forcedCurrency,
 }) {
+  final text = normalizeCaptureSpaces(rawText);
   final sanitized = text.replaceAll(_balanceAndLimitClauseRegex, ' ');
   final messageCurrency =
       forcedCurrency ??
@@ -589,11 +707,7 @@ int? _parseNormalizedMinorUnits(
     final currency =
         forcedCurrency ??
         _currencyNextToAmount(match.group(0)!, messageCurrency);
-    final minor = _parseNormalizedMinorUnits(
-      match.group(1)!,
-      currency,
-      maxMajor: 10000000,
-    );
+    final minor = _parseNormalizedMinorUnits(match.group(1)!, currency);
     if (minor != null) return (minor: minor, currency: currency);
   }
   return null;
@@ -633,8 +747,14 @@ final RegExp _emojiStripRegex = RegExp(
 );
 final RegExp _whitespaceRegex = RegExp(r'\s+');
 const String _merchantChars = r"A-Za-z0-9 &._'\/+-";
+// Words that end a merchant name. Each sits on a word boundary so names such
+// as "ONLINE STORE" or "HASSAN" are not cut at "on"/"has".
 const String _merchantStops =
-    r"(?:from|on|using|via|ref|bal|avl|available|was|has|is|effectu|effectué|you(?:'ve|\s+have)\s+spent|your\s+new\s+balance|₹|\$|€|£|Rs)";
+    r"(?:(?:from|on|using|via|ref|bal|avl|available|was|has|is|you(?:'ve|\s+have)\s+spent|your\s+new\s+balance|with(?:\s+your)?\s+(?:card|debit\s+card|credit\s+card|a/c|acct|account))(?![A-Za-z])|effectu|₹|\$|€|£|Rs(?![A-Za-z]))";
+// A currency amount right after "at/to/for" ("for Rs 500.00 at AMAZON") is
+// the amount, not the merchant.
+const String _amountStart =
+    r'(?:Rs\.?|INR|USD|EUR|GBP|AED|SGD|AUD|CAD|Rp\.?|IDR|VND|₹|\$|€|£|¥|₫)\s*\d';
 final List<RegExp> _merchantPatterns = [
   // 0. Explicit Refunds
   RegExp(
@@ -650,7 +770,7 @@ final List<RegExp> _merchantPatterns = [
   RegExp(r'\b(?:vpa|upi|info)[:\s-]+([A-Za-z0-9&@._-]+)', caseSensitive: false),
   // 3. "paid <merchant>" or "transfer to <merchant>" or "spent at <merchant>"
   RegExp(
-    '\\b(?:paid to|paid|transfer to|spent at)\\s+([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
+    '\\b(?:paid to|paid at|paid|transfer to|spent at)\\s+(?!$_amountStart)([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 4. Indian explicit "debited from ... to <merchant>"
@@ -665,7 +785,7 @@ final List<RegExp> _merchantPatterns = [
   ),
   // 5. "at <merchant>" or "to <merchant>" (avoiding common false positives)
   RegExp(
-    '\\b(?:at|to|towards|favouring|for)\\s+(?!your\\s+(?:card|account|a\\/c|bank)\\b|card\\b|a\\/c\\b|acct\\b|account\\b|the\\s+rate\\b|more\\s+(?:details|info|information)\\b)([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
+    '\\b(?:at|to|towards|favouring|for)\\s+(?!your\\s+(?:card|account|a\\/c|bank)\\b|card\\b|a\\/c\\b|acct\\b|account\\b|using\\b|the\\s+rate\\b|more\\s+(?:details|info|information)\\b|$_amountStart)([$_merchantChars]+?)(?=\\s+$_merchantStops|[:;\\(\\[\\r\\n]|[\\.,]\\s|[\\.,]?\$)',
     caseSensitive: false,
   ),
   // 6. "credited by <merchant>" or "from <merchant>"
@@ -728,6 +848,18 @@ const Set<String> _merchantNoiseWords = {
   'auto-renew',
   'renew',
   'unknown',
+  'upi',
+  'user',
+  'ref',
+  'ref no',
+  'reference',
+  'vpa',
+  'imps',
+  'neft',
+  'rtgs',
+  'customer',
+  'dear customer',
+  'dear user',
 };
 
 const Set<String> _nonMerchantPhrases = {
@@ -803,6 +935,8 @@ bool _isNonMerchantPhrase(String candidate) {
       .where((w) => w.isNotEmpty)
       .toList();
   if (words.isEmpty) return true;
+  // "UPI user", "Ref No": every word is noise.
+  if (words.every(_merchantNoiseWords.contains)) return true;
   if (words.length >= 2 &&
       _nonMerchantInfinitiveStarters.contains(words.first) &&
       candidate.trim() == candidate.trim().toLowerCase()) {
@@ -931,11 +1065,13 @@ String? _extractMerchant(
 // detectDirection in CaptureNotificationTracker.kt. A bare "dr" is not a debit
 // cue: it also appears in names ("Dr. Mehta", "DR REDDYS").
 final RegExp _explicitCreditRegex = RegExp(
-  r'\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\s+of|received|deposited|inward\s+clearing|added\s+to|sent\s+you|paid\s+you|transferred\s+you)\b',
+  r'\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\s+of|received|deposited|inward\s+clearing|added\s+to|sent\s+you|paid\s+you|transferred\s+you|transferred\s+to\s+your\s+(?:a/c|ac|acct|account|bank\s+account|wallet))\b',
   caseSensitive: false,
 );
+// "Thank you for using your HDFC Bank Card" and "your card has been used"
+// confirm a card spend without any other debit word.
 final RegExp _explicitDebitRegex = RegExp(
-  r'\b(?:debited|spent|paid|withdrawn|cash\s+withdrawal|charged|charge\s+of|deducted|remitted|remittance|direct\s+debit|standing\s+order|payment\s+of|paiement|transfer\s+to|sent|purchase(?:d)?|fee)\b',
+  r'\b(?:debited|spent|paid|withdrawn|cash\s+withdrawal|charged|charge\s+of|deducted|remitted|remittance|direct\s+debit|standing\s+order|payment\s+of|paiement|transfer\s+to|sent|purchase(?:d)?|fee|thank\s+you\s+for\s+using\s+your\s+(?:[A-Za-z]+\s+){0,4}?card|has\s+been\s+used|was\s+used)\b',
   caseSensitive: false,
 );
 
@@ -966,20 +1102,26 @@ String? _detectTransactionType(String text) =>
       _ => null,
     };
 
+// Keywords sit on letter boundaries so "ac" inside "Transaction" or
+// "Contactless" never reads the amount as the card digits, and a card/account
+// keyword never reaches across a currency marker to the amount. Keep
+// identical to LAST4_PATTERNS in CaptureNotificationHelper.kt.
+const String _last4Gap =
+    r'(?:(?!(?<![A-Za-z])(?:Rs|INR|USD|EUR|GBP|AED|SGD|AUD|CAD|Rp|IDR)(?![A-Za-z])|[₹$€£¥₫])[^\d])*';
 final List<RegExp> _last4Patterns = [
   // 1. Explicit keywords followed by digits (most reliable)
   RegExp(
-    r'(?:card|acct|account|a\/c|ac|ending|ending in|ending with)[^\d]*(\d{3,6})\b',
+    '(?<![A-Za-z])(?:card|acct|account|a/c|ac|ending|ending in|ending with)(?![A-Za-z])$_last4Gap(\\d{3,6})\\b',
     caseSensitive: false,
   ),
   // 2. "a/c no" / "account no" / "card no" variants
   RegExp(
-    r'(?:a\/c\s*no|ac\s*no|account\s*no|card\s*no)[.\s]*[xX*]*(\d{3,6})\b',
+    r'(?<![A-Za-z])(?:a\/c\s*no|ac\s*no|account\s*no|card\s*no)[.\s]*[xX*]*(\d{3,6})\b',
     caseSensitive: false,
   ),
   // 3. "card no ending" / "card number ending" patterns
   RegExp(
-    r'(?:card|account|a\/c)\s*(?:no|number|num)?\s*(?:ending|end)\s*(?:in|with)?\s*[^\d]*(\d{3,6})\b',
+    '(?<![A-Za-z])(?:card|account|a/c)\\s*(?:no|number|num)?\\s*(?:ending|end)\\s*(?:in|with)?\\s*$_last4Gap(\\d{3,6})\\b',
     caseSensitive: false,
   ),
   // 4. Masking with X/x/*/• followed by digits: XX1234, xxxx1234, **1234, ••1234
@@ -990,12 +1132,12 @@ final List<RegExp> _last4Patterns = [
   RegExp(r'(?<![.,])\b(\d{3,4})\s*(?:debited|credited)', caseSensitive: false),
   // 7. "from a/c 1234" / "to a/c 1234" / "in a/c 1234"
   RegExp(
-    r'(?:from|to|in|on|for)\s+(?:a\/c|ac|acct|account)\s*[^\d]*(\d{3,6})\b',
+    '\\b(?:from|to|in|on|for)\\s+(?:a/c|ac|acct|account)(?![A-Za-z])\\s*$_last4Gap(\\d{3,6})\\b',
     caseSensitive: false,
   ),
   // 8. "your 1234 account" or "ur 1234 card"
   RegExp(
-    r'(?:your|ur)\s+[^\d]*(\d{3,4})\s+(?:account|card|a\/c)',
+    r'\b(?:your|ur)\s+[^\d]*(\d{3,4})\s+(?:account|card|a\/c)',
     caseSensitive: false,
   ),
 ];
@@ -1017,7 +1159,7 @@ String? _extractLast4(String text) {
 
 final RegExp _maskedFragmentPattern = RegExp(r'[xX*•.…]{1,12}(\d{3,6})\b');
 final RegExp _keywordFragmentPattern = RegExp(
-  r'(?:card|acct|account|a\/c|ac|ending)\s*(?:in|with|no|number|num)?[^\d]{0,6}(\d{3,6})\b',
+  r'(?<![A-Za-z])(?:card|acct|account|a\/c|ac|ending)(?![A-Za-z])\s*(?:in|with|no|number|num)?[^\d]{0,6}(\d{3,6})\b',
   caseSensitive: false,
 );
 final RegExp _bareFragmentPattern = RegExp(r'(?<!\d)(\d{3,4})(?!\d)');
@@ -1282,11 +1424,13 @@ DateTime? _buildDateTime({
   String? secondStr,
   String? amPm,
   DateTime? fallbackNow,
+  bool dayMonthOrderKnown = false,
 }) {
   var day = int.tryParse(dayStr);
   if (day == null) return null;
 
-  int? month = int.tryParse(monthStr);
+  final numericMonth = int.tryParse(monthStr);
+  int? month = numericMonth;
   month ??= _statementMonthMap[monthStr.toLowerCase().trim()];
   if (month == null) return null;
 
@@ -1321,8 +1465,41 @@ DateTime? _buildDateTime({
   }
   if (hour < 0 || hour > 23) return null;
 
-  final maxDay = DateTime(year, month + 1, 0).day;
-  return DateTime(year, month, day.clamp(1, maxDay), hour, minute, second);
+  final resolvedYear = year;
+  final resolvedHour = hour;
+  DateTime build(int d, int m) {
+    final maxDay = DateTime(resolvedYear, m + 1, 0).day;
+    return DateTime(
+      resolvedYear,
+      m,
+      d.clamp(1, maxDay),
+      resolvedHour,
+      minute,
+      second,
+    );
+  }
+
+  // A transaction alert never describes the future: drop any reading more
+  // than a day after the message arrived. "03/11/26" is read as 3 Nov (DD/MM)
+  // unless that is in the future or the US reading (11 Mar) is clearly
+  // closer to when the message arrived.
+  final reference = fallbackNow ?? DateTime.now();
+  final latest = reference.add(const Duration(days: 1));
+  final primary = build(day, month);
+  final readings = [
+    primary,
+    if (!dayMonthOrderKnown &&
+        numericMonth != null &&
+        day <= 12 &&
+        month <= 12 &&
+        day != month)
+      build(month, day),
+  ].where((dt) => !dt.isAfter(latest)).toList();
+  if (readings.isEmpty) return null;
+  if (readings.length == 1) return readings.single;
+  final primaryGap = reference.difference(readings[0]).abs();
+  final alternativeGap = reference.difference(readings[1]).abs();
+  return alternativeGap < primaryGap ? readings[1] : readings[0];
 }
 
 /// Parses an explicit transaction date and time from raw message text if present.
@@ -1365,6 +1542,7 @@ DateTime? extractTransactionDateTime(String text, {DateTime? fallbackNow}) {
       secondStr: match.group(6),
       amPm: match.group(7),
       fallbackNow: fallbackNow,
+      dayMonthOrderKnown: true,
     );
     if (dt != null) return dt;
   }
@@ -1385,6 +1563,7 @@ DateTime? extractTransactionDateTime(String text, {DateTime? fallbackNow}) {
       secondStr: match.group(3),
       amPm: match.group(4),
       fallbackNow: fallbackNow,
+      dayMonthOrderKnown: true,
     );
     if (dt != null) return dt;
   }
@@ -1426,6 +1605,7 @@ DateTime? extractTransactionDateTime(String text, {DateTime? fallbackNow}) {
       minuteStr: '${now.minute}',
       secondStr: '${now.second}',
       fallbackNow: fallbackNow,
+      dayMonthOrderKnown: isIso,
     );
     if (dt != null) return dt;
   }
@@ -1488,7 +1668,7 @@ BillStatementNotice? parseBillStatementNotice(
   String fallbackCurrency = kDefaultCurrency,
   DateTime? receivedAt,
 }) {
-  final text = rawText.trim();
+  final text = normalizeCaptureSpaces(rawText.trim());
   if (text.isEmpty) return null;
 
   final currency = _detectCurrency(text) ?? fallbackCurrency;
@@ -1498,11 +1678,7 @@ BillStatementNotice? parseBillStatementNotice(
   for (final pattern in _statementAmountPatterns) {
     final match = pattern.firstMatch(text);
     if (match != null) {
-      final parsedMinor = _parseNormalizedMinorUnits(
-        match.group(1)!,
-        currency,
-        maxMajor: 100000000,
-      );
+      final parsedMinor = _parseNormalizedMinorUnits(match.group(1)!, currency);
       if (parsedMinor != null) {
         amountMinor = parsedMinor;
         break;
@@ -1524,11 +1700,7 @@ BillStatementNotice? parseBillStatementNotice(
   Money? minAmountDue;
   final minMatch = _minAmountPattern.firstMatch(text);
   if (minMatch != null) {
-    final minMinor = _parseNormalizedMinorUnits(
-      minMatch.group(1)!,
-      currency,
-      maxMajor: 100000000,
-    );
+    final minMinor = _parseNormalizedMinorUnits(minMatch.group(1)!, currency);
     if (minMinor != null) {
       minAmountDue = Money(amountMinor: minMinor, currency: currency);
     }

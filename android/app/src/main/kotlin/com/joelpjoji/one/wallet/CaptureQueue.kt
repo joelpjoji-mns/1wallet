@@ -14,6 +14,10 @@ object CaptureQueue {
     internal const val MAX_ENTRIES = 2000
     internal const val PENDING_CEILING_FACTOR = 5
     internal const val HANDLED_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    /** Handled rows keep no message text, only their state, for this long. */
+    internal const val HANDLED_ENTRY_RETENTION_MS = 7L * 24L * 60L * 60L * 1000L
+    /** What a handled row keeps instead of the raw message (PRIV-5). */
+    internal const val SCRUBBED_PAYLOAD = "{}"
     internal const val NOTIFICATION_ID_BASE = 1_000_000
     private const val CREATE_NOTIFICATION_IDS =
         "CREATE TABLE IF NOT EXISTS capture_notifications (notification_id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"
@@ -192,11 +196,18 @@ object CaptureQueue {
 
     /** Drops dismissed/quarantined rows past retention; pending and unassigned rows are kept. */
     private fun pruneHandledLocked(db: SQLiteDatabase) {
-        val cutoff = System.currentTimeMillis() - HANDLED_RETENTION_MS
+        val cutoff = System.currentTimeMillis() - HANDLED_ENTRY_RETENTION_MS
         db.delete(
             "entries",
             "state NOT IN ('pending','unassigned') AND created < ?",
             arrayOf(cutoff.toString()),
+        )
+        // Rows written before raw bodies were scrubbed on dismissal.
+        db.update(
+            "entries",
+            ContentValues().apply { put("payload", SCRUBBED_PAYLOAD) },
+            "state NOT IN ('pending','unassigned') AND payload != ?",
+            arrayOf(SCRUBBED_PAYLOAD),
         )
     }
 
@@ -242,7 +253,7 @@ object CaptureQueue {
             val currentOwner = this.owner(context)
             if (currentOwner != owner) return false
             db.update("entries", ContentValues().apply {
-                put("state", "dismissed")
+                put("state", "dismissed"); put("payload", SCRUBBED_PAYLOAD)
             }, "owner=? AND id=? AND state='pending'", arrayOf(owner, entryId))
             pruneHandledLocked(db)
             val cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
@@ -323,7 +334,7 @@ object CaptureQueue {
     }
     fun quarantine(context: Context, owner: String, id: String, reason: String) {
         database(context).update("entries", ContentValues().apply {
-            put("state", "quarantine"); put("error", reason.take(512))
+            put("state", "quarantine"); put("error", reason.take(512)); put("payload", SCRUBBED_PAYLOAD)
         }, "owner=? AND id=?", arrayOf(owner,id))
     }
     fun unassigned(context: Context): Int {

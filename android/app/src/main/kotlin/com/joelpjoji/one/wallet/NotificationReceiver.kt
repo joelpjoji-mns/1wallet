@@ -289,7 +289,7 @@ class NotificationReceiver : NotificationListenerService() {
         if (combinedText.isEmpty()) return
 
         val sbnKey = "${sbn.packageName}:${sbn.user?.hashCode() ?: 0}:${sbn.id}:${sbn.tag ?: ""}"
-        if (CaptureNotificationTracker.isDuplicateStatusBarNotification(sbnKey, combinedText)) {
+        if (CaptureNotificationTracker.isRecentStatusBarNotification(sbnKey, combinedText)) {
             return
         }
 
@@ -298,6 +298,7 @@ class NotificationReceiver : NotificationListenerService() {
         val lowerText = combinedText.lowercase(java.util.Locale.ROOT)
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
+        val hideDetails = CaptureNotificationHelper.shouldHideCaptureDetails(context, privacyMode)
         val matchedBillNotice = CaptureNotificationHelper.findBillStatementMatch(lowerText)
         if (matchedBillNotice != null) {
             val amount = CaptureNotificationHelper.extractAmount(combinedText)
@@ -308,7 +309,6 @@ class NotificationReceiver : NotificationListenerService() {
                 context,
                 title.ifEmpty { "Statement Notice" },
                 combinedText,
-                amount,
                 matchedBillNotice,
                 isBillStatement = true,
                 expectedOwner = captureOwner,
@@ -318,6 +318,7 @@ class NotificationReceiver : NotificationListenerService() {
                 packageName = packageName,
                 appName = appName
             )
+            if (entryId != null) CaptureNotificationTracker.markStatusBarNotificationSeen(sbnKey, combinedText)
             val notificationShown = if (entryId != null && shouldNotify) {
                 val shown = CaptureNotificationHelper.showCaptureNotification(
                     context, CaptureNotificationHelper.CaptureAlertKind.BILL_STATEMENT,
@@ -334,7 +335,6 @@ class NotificationReceiver : NotificationListenerService() {
                 decision = "bill-statement-notice",
                 reason = "detected card bill/statement notice and spooled for card account update",
                 rawText = null,
-                amount = amount,
                 matchedIgnoreWord = matchedBillNotice,
                 notificationShown = notificationShown,
                 nativeAccepted = entryId != null
@@ -343,7 +343,7 @@ class NotificationReceiver : NotificationListenerService() {
         }
 
         val amount = CaptureNotificationHelper.extractAmount(combinedText)
-        val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerText, triggers)
+        val matchedTrigger = CaptureNotificationHelper.findMatchingTriggerWord(lowerText, triggers)
         val matchedIgnore = CaptureNotificationHelper.findMatchingIgnoreWord(lowerText, ignores)
 
         // 4. Accept only real transactions (same rules as SMS)
@@ -353,13 +353,15 @@ class NotificationReceiver : NotificationListenerService() {
             val last4 = CaptureNotificationHelper.extractLast4(combinedText)
             val shouldNotify = CaptureNotificationHelper.canPostCaptureNotifications(context) && CaptureNotificationTracker.canShowNotification(context, amount, combinedText, last4)
             val entryId = spoolMessage(
-                context, title.ifEmpty { "Notification" }, combinedText, amount, matchedTrigger,
+                context, title.ifEmpty { "Notification" }, combinedText, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
                 notificationShown = shouldNotify,
                 postTime = sbn.postTime,
                 packageName = packageName,
                 appName = appName
             )
+            // Marked only after a successful save: a repost after a failed write is captured.
+            if (entryId != null) CaptureNotificationTracker.markStatusBarNotificationSeen(sbnKey, combinedText)
             val notificationShown = if (entryId != null && shouldNotify) {
                 val shown = CaptureNotificationHelper.showCaptureNotification(
                     context, CaptureNotificationHelper.CaptureAlertKind.TRANSACTION,
@@ -375,13 +377,15 @@ class NotificationReceiver : NotificationListenerService() {
                 stage = "native-notification",
                 decision = if (entryId != null) "accepted" else "error",
                 reason = if (entryId != null) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
-                rawText = if (privacyMode) null else combinedText,
-                amount = amount,
+                rawText = if (hideDetails) null else combinedText,
                 matchedTriggerWord = matchedTrigger,
                 notificationShown = notificationShown,
                 nativeAccepted = entryId != null
             )
-        } else if (amount != null || matchedTrigger != null || matchedIgnore != null) {
+        } else {
+            CaptureNotificationTracker.markStatusBarNotificationSeen(sbnKey, combinedText)
+        }
+        if (!accept && (amount != null || matchedTrigger != null || matchedIgnore != null)) {
             // Never persist rawText for ignored notifications so OTPs and private messages
             // are not written to plaintext SharedPreferences diagnostics.
             appendDiagnostic(
@@ -391,7 +395,6 @@ class NotificationReceiver : NotificationListenerService() {
                 decision = "ignored",
                 reason = nativeIgnoreReason(amount, matchedTrigger, matchedIgnore),
                 rawText = null,
-                amount = if (matchedIgnore != null) null else amount,
                 matchedTriggerWord = matchedTrigger,
                 matchedIgnoreWord = matchedIgnore
             )
@@ -399,7 +402,7 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun spoolMessage(
-        context: Context, sender: String, body: String, amount: String?,
+        context: Context, sender: String, body: String,
         matchedTrigger: String?, isBillStatement: Boolean = false, expectedOwner: String, expectedRevision: Long,
         notificationShown: Boolean = true, postTime: Long = 0,
         packageName: String = "", appName: String = ""
@@ -419,7 +422,6 @@ class NotificationReceiver : NotificationListenerService() {
         }
         payload.put("timestamp", isoTimestamp)
         if (isBillStatement) payload.put("isBillStatement", true)
-        if (amount != null) payload.put("nativeMatchedAmount", amount)
         if (matchedTrigger != null) payload.put("nativeMatchedTriggerWord", matchedTrigger)
         return CaptureQueue.appendReturningId(context, "notification", payload, expectedOwner, expectedRevision)
     }
@@ -438,7 +440,6 @@ class NotificationReceiver : NotificationListenerService() {
         decision: String,
         reason: String? = null,
         rawText: String? = null,
-        amount: String? = null,
         matchedTriggerWord: String? = null,
         matchedIgnoreWord: String? = null,
         notificationShown: Boolean = false,
@@ -451,7 +452,6 @@ class NotificationReceiver : NotificationListenerService() {
             decision = decision,
             reason = reason,
             rawText = rawText,
-            amount = amount,
             matchedTriggerWord = matchedTriggerWord,
             matchedIgnoreWord = matchedIgnoreWord,
             notificationShown = notificationShown,

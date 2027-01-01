@@ -57,18 +57,31 @@ object CaptureNotificationHelper {
     // lib/src/capture/message_parser.dart. CaptureParityCorpusTest and
     // test/capture_parity_corpus_test.dart assert the same corpus on both sides.
     private const val AMOUNT_CURRENCY_PREFIX =
-        "INR|\\bRs\\.?|₹|USD|\\$|GBP|£|AED|EUR|€|AUD|A\\$|CAD|C\\$|SGD|S\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|\\b(?:MYR|RM|IDR|Rp\\.?|ZAR|PHP|THB|NGN|KES|KSh\\.?|BDT|PKR|LKR|NPR|kr\\.?)"
+        "INR|\\bRs\\.?|₹|USD|\\$|GBP|£|AED|EUR|€|AUD|A\\$|CAD|C\\$|SGD|S\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|₫|đ|\\b(?:MYR|RM|IDR|Rp\\.?|ZAR|PHP|THB|NGN|KES|KSh\\.?|BDT|PKR|LKR|NPR|kr\\.?)"
     private const val AMOUNT_CURRENCY_SUFFIX =
-        "INR|\\bRs\\.?|₹|USD|\\$|GBP|£|AED|EUR|€|AUD|A\\$|CAD|C\\$|SGD|S\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|(?:MYR|RM|IDR|Rp|ZAR|PHP|THB|NGN|KES|KSh|BDT|PKR|LKR|NPR|kr)\\b"
+        "INR|\\bRs\\.?|₹|USD|\\$|GBP|£|AED|EUR|€|AUD|A\\$|CAD|C\\$|SGD|S\\$|CNY|JPY|¥|CHF|₣|KWD|BHD|OMR|TND|IQD|JOD|LYD|KRW|VND|CLP|ISK|SAR|QAR|TRY|SEK|NOK|DKK|PLN|HKD|NZD|₩|₺|zł|₱|฿|₦|৳|₫|đ(?![A-Za-z\u00C0-\u1EF9])|(?:MYR|RM|IDR|Rp|ZAR|PHP|THB|NGN|KES|KSh|BDT|PKR|LKR|NPR|kr)\\b"
     private const val AMOUNT_NUMBER =
         "([0-9]{1,3}(?:\\s[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]+)*)"
     private const val RAND_AMOUNT_PATTERN =
         "(?<![A-Za-z0-9])R\\s?([0-9]{1,3}(?:[ ,][0-9]{3})*\\.[0-9]{2})(?![0-9])"
 
+    // Keep identical to `_balanceAndLimitClauseRegex` in message_parser.dart:
+    // keywords sit on word boundaries so "IQBAL" keeps its amount.
     private val BALANCE_AND_LIMIT_CLAUSE_REGEX = Regex(
-        "(?:avl\\.?\\s*bal(?:ance)?|available\\s+bal(?:ance)?|new\\s+bal(?:ance)?|curr(?:ent)?\\s+bal(?:ance)?|closing\\s+bal(?:ance)?|total\\s+bal(?:ance)?|bal(?:ance)?|available\\s+limit|credit\\s+limit|limit\\s+left)\\s*(?:is|:)?\\s*(?:$AMOUNT_CURRENCY_PREFIX)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*",
+        "(?<![A-Za-z0-9])(?:(?:avl|avail(?:able)?|new|curr(?:ent)?|closing|total|ledger|a/c)\\.?\\s*bal(?:ance)?|bal(?:ance)?|(?:avl|avail(?:able)?)\\.?\\s*(?:cr(?:edit)?\\.?\\s*)?(?:lmt|limit)|(?:credit|cr)\\.?\\s*(?:lmt|limit)|limit\\s+left|lmt)(?![A-Za-z0-9])\\.?\\s*(?:is|:|-|=|of)?\\s*[:\\-]?\\s*(?:$AMOUNT_CURRENCY_PREFIX)?\\s*[0-9]+(?:[.,][0-9]+|\\s[0-9]{3})*",
         RegexOption.IGNORE_CASE,
     )
+
+    // Any currency marker; an amount that carries its own marker keeps it.
+    private val AMOUNT_MARKER_REGEX = Regex(
+        "(?:$AMOUNT_CURRENCY_PREFIX)|(?:$AMOUNT_CURRENCY_SUFFIX)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val UNICODE_SPACE_REGEX = Regex("[\\u00A0\\u2007\\u2008\\u2009\\u200A\\u202F\\u205F\\u3000]")
+
+    /** Mirrors Dart's `normalizeCaptureSpaces`: NBSP/narrow NBSP/thin space groupings become plain spaces. */
+    fun normalizeCaptureSpaces(text: String): String = UNICODE_SPACE_REGEX.replace(text, " ")
 
     private val AMOUNT_PATTERNS = listOf(
         Regex(
@@ -114,6 +127,23 @@ object CaptureNotificationHelper {
         return if (findMatchingWord(text, BILL_STATEMENT_CONTEXT) != null) marker else null
     }
 
+    private val DIAGNOSTIC_DIGIT_RUN = Regex("\\d{3,}")
+    private const val DIAGNOSTIC_TEXT_LIMIT = 160
+
+    /**
+     * Mirrors Dart `redactCaptureDiagnosticText`. Diagnostics sit in plaintext
+     * SharedPreferences, so only a short excerpt with every run of 3+ digits
+     * (OTPs, card, account and reference numbers) masked is kept.
+     */
+    fun redactDiagnosticText(text: String?): String? {
+        if (text == null) return null
+        val collapsed = text.replace(WHITESPACE_RUN, " ").trim()
+        if (collapsed.isEmpty()) return null
+        val masked = DIAGNOSTIC_DIGIT_RUN.replace(collapsed, "•••")
+        if (masked.codePointCount(0, masked.length) <= DIAGNOSTIC_TEXT_LIMIT) return masked
+        return masked.substring(0, masked.offsetByCodePoints(0, DIAGNOSTIC_TEXT_LIMIT)) + "…"
+    }
+
     fun appendDiagnostic(
         context: Context,
         source: String,
@@ -121,7 +151,6 @@ object CaptureNotificationHelper {
         decision: String,
         reason: String? = null,
         rawText: String? = null,
-        amount: String? = null,
         matchedTriggerWord: String? = null,
         matchedIgnoreWord: String? = null,
         notificationShown: Boolean = false,
@@ -150,8 +179,9 @@ object CaptureNotificationHelper {
                 payload.put("stage", stage)
                 payload.put("decision", decision)
                 if (reason != null) payload.put("reason", reason)
-                if (rawText != null) payload.put("rawText", rawText)
-                if (amount != null) payload.put("nativeMatchedAmount", amount)
+                // Ignored messages (OTPs, private mail) never keep any text.
+                val storedText = if (decision == "ignored") null else redactDiagnosticText(rawText)
+                if (storedText != null) payload.put("rawText", storedText)
                 if (matchedTriggerWord != null) payload.put("matchedTriggerWord", matchedTriggerWord)
                 if (matchedIgnoreWord != null) payload.put("matchedIgnoreWord", matchedIgnoreWord)
                 payload.put("notificationShown", notificationShown)
@@ -169,28 +199,39 @@ object CaptureNotificationHelper {
     }
 
     // Same patterns, same order as `_last4Patterns` in message_parser.dart.
+    private const val LAST4_GAP =
+        "(?:(?!(?<![A-Za-z])(?:Rs|INR|USD|EUR|GBP|AED|SGD|AUD|CAD|Rp|IDR)(?![A-Za-z])|[₹\$€£¥₫])[^\\d])*"
     private val LAST4_PATTERNS = listOf(
-        Regex("(?:card|acct|account|a/c|ac|ending|ending in|ending with)[^\\d]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
-        Regex("(?:a/c\\s*no|ac\\s*no|account\\s*no|card\\s*no)[.\\s]*[xX*]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
-        Regex("(?:card|account|a/c)\\s*(?:no|number|num)?\\s*(?:ending|end)\\s*(?:in|with)?\\s*[^\\d]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
+        Regex("(?<![A-Za-z])(?:card|acct|account|a/c|ac|ending|ending in|ending with)(?![A-Za-z])$LAST4_GAP(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
+        Regex("(?<![A-Za-z])(?:a/c\\s*no|ac\\s*no|account\\s*no|card\\s*no)[.\\s]*[xX*]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
+        Regex("(?<![A-Za-z])(?:card|account|a/c)\\s*(?:no|number|num)?\\s*(?:ending|end)\\s*(?:in|with)?\\s*$LAST4_GAP(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
         Regex("[xX*•]{2,12}(\\d{3,6})\\b"),
         Regex("[.…]{2,6}(\\d{3,6})\\b"),
         Regex("(?<![.,])\\b(\\d{3,4})\\s*(?:debited|credited)", RegexOption.IGNORE_CASE),
-        Regex("(?:from|to|in|on|for)\\s+(?:a/c|ac|acct|account)\\s*[^\\d]*(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
-        Regex("(?:your|ur)\\s+[^\\d]*(\\d{3,4})\\s+(?:account|card|a/c)", RegexOption.IGNORE_CASE),
+        Regex("\\b(?:from|to|in|on|for)\\s+(?:a/c|ac|acct|account)(?![A-Za-z])\\s*$LAST4_GAP(\\d{3,6})\\b", RegexOption.IGNORE_CASE),
+        Regex("\\b(?:your|ur)\\s+[^\\d]*(\\d{3,4})\\s+(?:account|card|a/c)", RegexOption.IGNORE_CASE),
     )
 
+    /**
+     * Preview of the transaction amount for the capture alert and the alert
+     * dedupe only. The saved amount always comes from the Dart parser
+     * (`parseTransactionMessage`), which reads the spooled raw text.
+     */
     fun extractAmount(rawText: String): String? {
-        val sanitized = BALANCE_AND_LIMIT_CLAUSE_REGEX.replace(rawText, " ")
+        val text = normalizeCaptureSpaces(rawText)
+        val sanitized = BALANCE_AND_LIMIT_CLAUSE_REGEX.replace(text, " ")
         val fullHint = CaptureNotificationTracker.currencyHint(sanitized)
         for (pattern in AMOUNT_PATTERNS) {
             val match = pattern.find(sanitized) ?: continue
             val value = match.value.trim()
             val valueHint = CaptureNotificationTracker.currencyHint(value)
-            val currencyHint = if (fullHint == "CNY" && valueHint == "JPY") {
-                "CNY"
-            } else {
-                valueHint ?: fullHint
+            val ownMarker = valueHint != null || AMOUNT_MARKER_REGEX.containsMatchIn(value)
+            // Dart `_currencyNextToAmount`: a marker next to the amount wins over the
+            // rest of the message, except a bare ¥ in a CNY message.
+            val currencyHint = when {
+                fullHint == "CNY" && valueHint == "JPY" -> "CNY"
+                ownMarker -> valueHint
+                else -> fullHint
             }
             val candidate = if (currencyHint != null && valueHint != currencyHint) {
                 "$currencyHint $value"
@@ -198,9 +239,11 @@ object CaptureNotificationHelper {
                 value
             }
             val normalized = CaptureNotificationTracker.normalizeAmount(candidate) ?: continue
-            val minorDigits = CaptureNotificationTracker.minorUnitsForRaw(currencyHint ?: value)
-            val scale = if (minorDigits == 0) 100L else Math.pow(10.0, minorDigits.toDouble()).toLong()
-            if (normalized > 0L && normalized < 10_000_000L * scale) {
+            val limit = CaptureNotificationTracker.maxCaptureMinor(
+                candidate,
+                highDenominationSource = if (ownMarker) value else sanitized,
+            )
+            if (normalized > 0L && normalized < limit) {
                 return candidate
             }
         }
@@ -240,8 +283,30 @@ object CaptureNotificationHelper {
     )
 
     /** Mirrors Dart's `findMatchingIgnoreWord`; every receiver must use it. */
-    fun findMatchingIgnoreWord(lowerText: String, ignoreWords: List<String>): String? =
-        findMatchingWord(IGNORE_WORD_EXCEPTION.replace(lowerText, " "), ignoreWords)
+    fun findMatchingIgnoreWord(lowerText: String, ignoreWords: List<String>): String? {
+        val text = IGNORE_WORD_EXCEPTION.replace(lowerText, " ")
+        return findMatchingWord(text, ignoreWords) ?: findMatchingWord(text, BUILT_IN_IGNORE_PHRASES)
+    }
+
+    /** Mirrors Dart's `findMatchingTriggerWord`; every receiver must use it. */
+    fun findMatchingTriggerWord(lowerText: String, triggerWords: List<String>): String? =
+        findMatchingWord(lowerText, triggerWords) ?: findMatchingWord(lowerText, BUILT_IN_TRIGGER_PHRASES)
+
+    // Keep identical to `kBuiltInCaptureTriggerPhrases` in message_parser.dart.
+    val BUILT_IN_TRIGGER_PHRASES = listOf(
+        "thank you for using", "has been used", "was used",
+    )
+
+    // Keep identical to `kBuiltInCaptureIgnorePhrases` in message_parser.dart:
+    // promotions, money requests and scheduled-payment reminders.
+    val BUILT_IN_IGNORE_PHRASES = listOf(
+        "get cashback", "earn cashback", "win cashback", "assured cashback",
+        "cashback of up to", "cashback up to", "cashback upto",
+        "has requested money", "has requested", "is requesting", "requesting money",
+        "money request", "collect request",
+        "is scheduled", "scheduled for", "will be auto-debited", "will be auto debited",
+        "upcoming emi", "emi due",
+    )
 
     /** Escapes that only Java understands; Dart reads them as the plain letter. */
     private val JAVA_ONLY_ESCAPES = "QEAzZGhHRXaepP"
@@ -363,12 +428,8 @@ otify() would then
         candidateId: String,
     ): Boolean {
         return try {
-            val (title, text) = captureAlertContent(
-                kind,
-                amount,
-                last4,
-                shouldHideCaptureDetails(context, privacyMode),
-            )
+            val hideDetails = shouldHideCaptureDetails(context, privacyMode)
+            val (title, text) = captureAlertContent(kind, amount, last4, hideDetails)
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -452,6 +513,24 @@ otify() would then
                 .setContentText(text)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
+
+            // What a locked screen shows instead: never the amount or card digits.
+            // When details are hidden the alert itself is already generic.
+            if (!hideDetails) {
+                val (publicTitle, publicText) = captureAlertContent(kind, null, null, hideDetails = true)
+                val publicBuilder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Notification.Builder(context, CHANNEL_ID)
+                } else {
+                    @Suppress("DEPRECATION")
+                    Notification.Builder(context)
+                }
+                NotificationReceiver.applyNotificationIcons(context, publicBuilder)
+                builder.setPublicVersion(
+                    publicBuilder.setContentTitle(publicTitle)
+                        .setContentText(publicText)
+                        .build(),
+                )
+            }
 
             builder.setContentIntent(reviewPendingIntent)
 

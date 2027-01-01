@@ -209,6 +209,9 @@ class MemoryCaptureQueue implements CaptureQueueClient {
     _entries['capture-${_next++}'] = (owner, source, Map.of(payload));
   }
 
+  /// Like the native spool, returns at most this many entries per call.
+  int? pageSize;
+
   @override
   Future<List<QueuedCapture>> pending(String owner, String source) async => [
     for (final entry in _entries.entries)
@@ -216,7 +219,7 @@ class MemoryCaptureQueue implements CaptureQueueClient {
           entry.value.$2 == source &&
           !quarantined.containsKey(entry.key))
         QueuedCapture(entry.key, Map.of(entry.value.$3)),
-  ];
+  ].take(pageSize ?? _entries.length).toList();
   @override
   Future<void> acknowledge(String owner, List<String> ids) async {
     for (final id in ids) {

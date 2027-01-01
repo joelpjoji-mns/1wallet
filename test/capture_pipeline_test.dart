@@ -127,7 +127,7 @@ void main() {
     expect(result.candidate?.suggestedCategoryReason, contains('Learned'));
   });
 
-  test('matches already posted transaction as duplicate and populates duplicateOfId', () async {
+  test('flags, but keeps, a capture matching a posted transaction; drops the one saved from the same message', () async {
     final controller = await controllerWithAccount();
     addTearDown(controller.dispose);
 
@@ -145,10 +145,25 @@ void main() {
         'HDFC Bank: INR 890.00 debited from card XX1234 at SWIGGY on today.';
     final preview = controller.previewSmsMessage(sms);
 
-    expect(preview.status, CaptureImportStatus.duplicate);
-    expect(preview.reason, CaptureBlockReason.duplicatePosted);
-    expect(preview.duplicateOfId, tx.id);
-    expect(preview.duplicateOfType, 'transaction');
+    // Same amount and merchant is not proof: a repeat purchase is real.
+    expect(preview.status, CaptureImportStatus.queued);
+    expect(preview.candidate?.possibleDuplicateOfId, tx.id);
+    expect(preview.candidate?.possibleDuplicateOfType, 'transaction');
+
+    await controller.upsertTransaction(
+      id: tx.id,
+      type: 'expense',
+      accountId: 'acc-main',
+      amountMinor: 89000,
+      name: 'SWIGGY',
+      notes: sms,
+      occurredAt: DateTime.now(),
+    );
+    final saved = controller.previewSmsMessage(sms);
+    expect(saved.status, CaptureImportStatus.duplicate);
+    expect(saved.reason, CaptureBlockReason.duplicatePosted);
+    expect(saved.duplicateOfId, tx.id);
+    expect(saved.duplicateOfType, 'transaction');
   });
 
   test('importNotificationsBatchDetailed scans multiple notifications and queues valid ones with source notification', () async {

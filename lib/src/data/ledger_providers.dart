@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth/auth_controller.dart';
 import '../capture/capture_pipeline.dart';
+import '../capture/category_learner.dart';
 import '../capture/message_parser.dart';
 import '../features/capture/capture_diagnostics.dart';
 import '../features/capture/capture_queue.dart';
@@ -1671,7 +1672,24 @@ class LedgerController extends StateNotifier<LedgerState> {
       await _processQueuedCaptures('notification');
     } catch (error) {
       if (error is StaleLedgerSessionException) rethrow;
-      debugPrint('Ignoring capture drain error during offline upgrade: $error');
+      // The upgrade still completes (the entries stay queued for the next
+      // drain), but the failure is surfaced in capture diagnostics.
+      debugPrint(
+        'Capture drain failed during offline upgrade: ${error.runtimeType}',
+      );
+      try {
+        await CaptureDiagnostics.recordEvent(
+          ownerId: owner.userId,
+          CaptureDiagnosticEvent(
+            id: 'diag-${DateTime.now().microsecondsSinceEpoch}',
+            timestamp: DateTime.now(),
+            source: 'capture',
+            stage: 'offline-upgrade',
+            decision: 'error',
+            errorMessage: '${error.runtimeType}',
+          ),
+        );
+      } catch (_) {}
     }
     _checkSession();
     final previousActiveUser = _activeUser;
@@ -1971,15 +1989,40 @@ class LedgerController extends StateNotifier<LedgerState> {
     );
   }
 
+  /// Drains every queued capture of [source], one native page (at most 100
+  /// entries) at a time, so nothing waits for the next app launch.
   Future<void> _processQueuedCaptures(String source) async {
     try {
-      final owner = state.userId;
-      final entries = await CaptureQueue.client.pending(owner, source);
-      _checkSession();
-      if (entries.isEmpty) {
-        await _drainPendingCaptureDismissals(owner);
-        return;
+      final seen = <String>{};
+      while (true) {
+        final owner = state.userId;
+        final entries = await CaptureQueue.client.pending(owner, source);
+        _checkSession();
+        if (entries.isEmpty) break;
+        var progressed = false;
+        for (final entry in entries) {
+          if (seen.add(entry.id)) progressed = true;
+        }
+        if (!progressed) {
+          throw StateError('Queued $source captures were not acknowledged.');
+        }
+        await _processQueuedCapturePage(owner, source, entries);
       }
+      await _drainPendingCaptureDismissals(state.userId);
+    } catch (error) {
+      debugPrint(
+        'Error processing queued $source captures: ${error.runtimeType}',
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> _processQueuedCapturePage(
+    String owner,
+    String source,
+    List<QueuedCapture> entries,
+  ) async {
+    {
       final receivedIds = <String>[];
       final newReceipts = <String>{};
       final newCandidates = <CaptureCandidate>[];
@@ -2045,7 +2088,6 @@ class LedgerController extends StateNotifier<LedgerState> {
           notificationShown: payload['notificationShown'] == true,
           forceQueue: true,
           additionalCandidates: newCandidates,
-          nativeMatchedAmount: payload['nativeMatchedAmount'] as String?,
           nativeMatchedTriggerWord:
               payload['nativeMatchedTriggerWord'] as String?,
           sender: payload['sender'] as String?,
@@ -2065,6 +2107,7 @@ class LedgerController extends StateNotifier<LedgerState> {
           ownerId: owner,
           stage: 'spool-$source',
           result: result,
+          privacyMode: preferences.privacyModeEnabled,
         );
       }
 
@@ -2094,10 +2137,6 @@ class LedgerController extends StateNotifier<LedgerState> {
         await _repository.save(state);
         _checkSession();
       }
-      await _drainPendingCaptureDismissals(owner);
-    } catch (error) {
-      debugPrint('Error processing queued $source captures: $error');
-      rethrow;
     }
   }
 
@@ -4454,6 +4493,8 @@ class LedgerController extends StateNotifier<LedgerState> {
                         candidate.suggestedCategoryId
                     ? candidate.suggestedCategoryReason
                     : 'Chosen during review',
+                possibleDuplicateOfId: candidate.possibleDuplicateOfId,
+                possibleDuplicateOfType: candidate.possibleDuplicateOfType,
               )
             : candidate,
     ];
@@ -4473,192 +4514,219 @@ class LedgerController extends StateNotifier<LedgerState> {
     await _commit(state.copyWith(preferences: preferences));
   });
 
-  ({_CaptureDuplicateKind kind, String? matchedId, String? matchedType})?
-  _captureDuplicateKind({
+  /// Decides whether a captured message is already known.
+  ///
+  /// A message is dropped only on strong evidence: the same bank reference,
+  /// the same message text moments apart, the SMS + app notification pair of
+  /// one payment, the credit leg of a transfer already captured, or a posted
+  /// transaction saved from this very message. Different references are never
+  /// duplicates. Anything weaker (same amount and merchant a few minutes or
+  /// hours apart) is kept and returned with `possible: true`, so Review can
+  /// flag it instead of silently losing a real repeat purchase.
+  _CaptureDuplicateMatch? _captureDuplicateKind({
     required LedgerState state,
     required ParsedTransactionMessage parsed,
+    required String source,
     required DateTime receivedAt,
     required String? matchedAccountId,
     Iterable<CaptureCandidate> additionalCandidates = const [],
     bool skipReviewed = false,
   }) {
-    bool sameRawText(CaptureCandidate c) =>
-        c.rawText == parsed.rawText &&
-        c.createdAt.difference(receivedAt).abs().inHours < 24;
+    final rawText = parsed.rawText.trim();
+    final reference = extractTransactionReference(rawText);
+    final amount = parsed.amount;
+    final incomingType = parsed.transactionType;
 
-    // 1. Exact raw-text match against pending candidates.
-    for (final c in state.captureCandidates) {
-      if (c.status == 'pending' && sameRawText(c)) {
-        return (
-          kind: _CaptureDuplicateKind.pendingText,
-          matchedId: c.id,
-          matchedType: 'candidate',
-        );
+    bool sameAmount(Money? other) =>
+        amount != null &&
+        other != null &&
+        other.amountMinor == amount.amountMinor &&
+        other.currency.toUpperCase() == amount.currency.toUpperCase();
+
+    // Opposite flows (income vs expense) are distinct, e.g. a refund of a
+    // purchase; a transfer may cover either leg.
+    bool compatibleType(String? other) =>
+        incomingType == null ||
+        other == null ||
+        other == 'transfer' ||
+        other == incomingType;
+
+    bool sameAccountOrUnknown(String? other) =>
+        matchedAccountId == null || other == null || other == matchedAccountId;
+
+    _CaptureDuplicateMatch? match(
+      _CaptureDuplicateKind kind,
+      String id,
+      String type, {
+      bool possible = false,
+    }) => (kind: kind, matchedId: id, matchedType: type, possible: possible);
+
+    _CaptureDuplicateMatch? possibleMatch;
+
+    _CaptureDuplicateMatch? checkCandidate(
+      CaptureCandidate c,
+      _CaptureDuplicateKind textKind,
+      _CaptureDuplicateKind amountKind,
+    ) {
+      final gap = c.createdAt.difference(receivedAt).abs();
+      final otherText = c.rawText?.trim();
+      final otherReference = extractTransactionReference(otherText);
+      if (reference != null && otherReference != null) {
+        if (reference != otherReference) return null;
+        if (sameAmount(c.parsedAmount) && compatibleType(c.transactionType)) {
+          return match(amountKind, c.id, 'candidate');
+        }
+        return null;
       }
+      if (otherText != null && otherText.isNotEmpty && otherText == rawText) {
+        if (gap <= _sameMessageWindow) {
+          return match(textKind, c.id, 'candidate');
+        }
+        if (c.status == 'pending' && gap < const Duration(hours: 24)) {
+          possibleMatch ??= match(textKind, c.id, 'candidate', possible: true);
+        }
+        return null;
+      }
+      if (!sameAmount(c.parsedAmount) || c.status != 'pending') return null;
+      if (c.transactionType == 'transfer' &&
+          c.suggestedCounterAccountId != null &&
+          matchedAccountId == c.suggestedCounterAccountId &&
+          incomingType == 'income' &&
+          gap <= _possibleDuplicateCaptureWindow) {
+        return match(amountKind, c.id, 'candidate');
+      }
+      if (!compatibleType(c.transactionType) ||
+          !sameAccountOrUnknown(c.suggestedAccountId) ||
+          _merchantsClearlyDiffer(c.merchant, parsed.merchant)) {
+        return null;
+      }
+      final pairedChannel =
+          c.source != source &&
+          _captureChannels.contains(c.source) &&
+          _captureChannels.contains(source);
+      if (pairedChannel && gap <= _captureChannelPairWindow) {
+        return match(amountKind, c.id, 'candidate');
+      }
+      if (gap <= _possibleDuplicateCaptureWindow) {
+        possibleMatch ??= match(amountKind, c.id, 'candidate', possible: true);
+      }
+      return null;
+    }
+
+    for (final c in state.captureCandidates) {
+      if (c.status != 'pending') continue;
+      final found = checkCandidate(
+        c,
+        _CaptureDuplicateKind.pendingText,
+        _CaptureDuplicateKind.pendingAmount,
+      );
+      if (found != null) return found;
     }
     for (final c in additionalCandidates) {
-      if (sameRawText(c)) {
-        return (
-          kind: _CaptureDuplicateKind.batch,
-          matchedId: c.id,
-          matchedType: 'candidate',
-        );
-      }
+      final found = checkCandidate(
+        c,
+        _CaptureDuplicateKind.batch,
+        _CaptureDuplicateKind.batch,
+      );
+      if (found != null) return found;
     }
     // Rescans of messages that were already confirmed or dismissed must not
-    // bring them back into Review.
+    // bring them back into Review. Reviewed captures no longer keep their
+    // text, so the same amount from the same channel at the same moment is
+    // what identifies the message then.
     if (skipReviewed) {
       for (final c in state.captureCandidates) {
-        if (c.status != 'pending' && sameRawText(c)) {
-          return (
-            kind: _CaptureDuplicateKind.reviewedText,
-            matchedId: c.id,
-            matchedType: 'candidate',
-          );
+        if (c.status == 'pending') continue;
+        final otherText = c.rawText?.trim();
+        final sameMessage = otherText == null || otherText.isEmpty
+            ? c.source == source &&
+                  sameAmount(c.parsedAmount) &&
+                  c.createdAt.difference(receivedAt).abs() <
+                      const Duration(seconds: 1)
+            : otherText == rawText &&
+                  c.createdAt.difference(receivedAt).abs() <=
+                      _sameMessageWindow;
+        if (sameMessage) {
+          return match(_CaptureDuplicateKind.reviewedText, c.id, 'candidate');
         }
       }
     }
 
-    final amount = parsed.amount;
     if (amount != null) {
-      bool isDuplicateCandidate(CaptureCandidate c) {
-        if (c.status != 'pending') return false;
-        final timeDiff = c.createdAt.difference(receivedAt).abs().inMinutes;
-        if (timeDiff > 15) return false;
-
-        if (c.parsedAmount?.amountMinor != amount.amountMinor ||
-            c.parsedAmount?.currency.toUpperCase() !=
-                amount.currency.toUpperCase()) {
-          return false;
-        }
-
-        // If an already-queued transfer candidate covers both legs (From -> To)
-        // and this incoming credit matches its destination account, treat it as
-        // already represented by that transfer candidate.
-        if (c.transactionType == 'transfer' &&
-            c.suggestedCounterAccountId != null &&
-            matchedAccountId == c.suggestedCounterAccountId &&
-            parsed.transactionType == 'income') {
-          return true;
-        }
-
-        // Opposite flow directions (income vs expense) are distinct legs of a
-        // transfer or separate cash flows, never duplicates—check this BEFORE
-        // rawText/last4/merchant heuristics so a transfer mentioning both
-        // accounts never swallows the second leg.
-        if (c.transactionType != null &&
-            parsed.transactionType != null &&
-            c.transactionType != 'transfer' &&
-            c.transactionType != parsed.transactionType) {
-          return false;
-        }
-
-        // Known different accounts are distinct flows (e.g. transfer pair).
-        if (matchedAccountId != null &&
-            c.suggestedAccountId != null &&
-            matchedAccountId != c.suggestedAccountId) {
-          return false;
-        }
-
-        if (matchedAccountId != null &&
-            c.suggestedAccountId == matchedAccountId) {
-          return true;
-        }
-        if (parsed.last4 != null) {
-          final acc = state.accounts.firstWhereOrNull(
-            (a) => a.id == c.suggestedAccountId,
-          );
-          if (acc != null &&
-              (acc.cardLast4 == parsed.last4 ||
-                  acc.accountLast4 == parsed.last4)) {
-            return true;
-          }
-          if (c.rawText != null && c.rawText!.contains(parsed.last4!)) {
-            return true;
-          }
-        }
-
-        if (c.merchant != null && parsed.merchant != null) {
-          final cMerch = c.merchant!.trim().toLowerCase();
-          final pMerch = parsed.merchant!.trim().toLowerCase();
-          if (cMerch.isNotEmpty && pMerch.isNotEmpty) {
-            final isSimilar =
-                cMerch == pMerch ||
-                (cMerch.length > 3 && pMerch.contains(cMerch)) ||
-                (pMerch.length > 3 && cMerch.contains(pMerch));
-            if (isSimilar) {
-              return true;
-            } else {
-              // Known different merchants: not a duplicate
-              return false;
-            }
-          }
-        }
-
-        if (matchedAccountId == null ||
-            c.suggestedAccountId == null ||
-            timeDiff <= 5) {
-          return true;
-        }
-        return false;
-      }
-
-      // 2. Amount-based match against pending candidates.
-      for (final c in state.captureCandidates) {
-        if (isDuplicateCandidate(c)) {
-          return (
-            kind: _CaptureDuplicateKind.pendingAmount,
-            matchedId: c.id,
-            matchedType: 'candidate',
-          );
-        }
-      }
-      for (final c in additionalCandidates) {
-        if (isDuplicateCandidate(c)) {
-          return (
-            kind: _CaptureDuplicateKind.batch,
-            matchedId: c.id,
-            matchedType: 'candidate',
-          );
-        }
-      }
-
-      // 3. Check against already-posted transactions.
-      final matchedTx = _findDuplicateTransaction(
+      final posted = _findDuplicateTransaction(
         state: state,
         parsed: parsed,
+        rawText: rawText,
+        reference: reference,
         amount: amount,
         receivedAt: receivedAt,
         matchedAccountId: matchedAccountId,
       );
-      if (matchedTx != null) {
-        return (
-          kind: _CaptureDuplicateKind.postedTransaction,
-          matchedId: matchedTx.id,
-          matchedType: 'transaction',
+      if (posted != null) {
+        final found = match(
+          _CaptureDuplicateKind.postedTransaction,
+          posted.transaction.id,
+          'transaction',
+          possible: posted.possible,
         );
+        if (!posted.possible) return found;
+        possibleMatch ??= found;
       }
     }
 
-    return null;
+    return possibleMatch;
   }
 
-  /// Searches posted transactions for one that matches the parsed SMS.
-  /// Looks at amount, account, date proximity, and merchant similarity.
-  TransactionRecord? _findDuplicateTransaction({
+  /// Searches posted transactions for the one this message describes. Only a
+  /// transaction saved from this very message (same text moments apart, or
+  /// the same reference) or the posted transfer this credit is the second
+  /// leg of is a definite match; same amount, account and merchant within a
+  /// day is only a possible duplicate.
+  ({TransactionRecord transaction, bool possible})? _findDuplicateTransaction({
     required LedgerState state,
     required ParsedTransactionMessage parsed,
+    required String rawText,
+    required String? reference,
     required Money amount,
     required DateTime receivedAt,
     required String? matchedAccountId,
   }) {
+    ({TransactionRecord transaction, bool possible})? possible;
     for (final tx in state.transactions) {
       if (!isPostedRecord(tx)) continue;
 
-      // Amount must match.
       if (tx.amount.amountMinor != amount.amountMinor ||
           tx.amount.currency.toUpperCase() != amount.currency.toUpperCase()) {
         continue;
+      }
+      final gap = tx.occurredAt.difference(receivedAt).abs();
+      final notes = tx.notes?.trim();
+      final txReference = extractTransactionReference(notes);
+      if (reference != null && txReference != null) {
+        if (reference != txReference) continue;
+        if (tx.type == 'transfer' ||
+            parsed.transactionType == null ||
+            tx.type == parsed.transactionType) {
+          return (transaction: tx, possible: false);
+        }
+        continue;
+      }
+      if (notes != null && notes.isNotEmpty && notes == rawText) {
+        if (gap <= _sameMessageWindow) {
+          return (transaction: tx, possible: false);
+        }
+        if (gap < const Duration(hours: 24)) {
+          possible ??= (transaction: tx, possible: true);
+        }
+        continue;
+      }
+
+      if (tx.type == 'transfer' &&
+          matchedAccountId != null &&
+          tx.counterAccountId == matchedAccountId &&
+          parsed.transactionType == 'income' &&
+          gap < const Duration(hours: 24)) {
+        return (transaction: tx, possible: false);
       }
 
       // Skip clearly opposite directions (e.g., income vs expense).
@@ -4667,54 +4735,15 @@ class LedgerController extends StateNotifier<LedgerState> {
           tx.type != parsed.transactionType) {
         continue;
       }
-
-      // Must be within 7 days of each other.
-      final daysDiff = tx.occurredAt.difference(receivedAt).abs().inDays;
-      if (daysDiff > 7) continue;
-
-      // If we know the account, it must match (or match the destination leg of
-      // an already-posted transfer when this message is the incoming leg).
-      final matchesTransferDestination =
-          tx.type == 'transfer' &&
-          matchedAccountId != null &&
-          tx.counterAccountId == matchedAccountId &&
-          parsed.transactionType == 'income';
-      if (matchedAccountId != null &&
-          tx.accountId != matchedAccountId &&
-          !matchesTransferDestination) {
+      if (matchedAccountId != null && tx.accountId != matchedAccountId) {
         continue;
       }
-
-      // Merchant similarity check (if both have one).
-      if (parsed.merchant != null && tx.name != null) {
-        final txName = tx.name!.trim().toLowerCase();
-        final smsMerchant = parsed.merchant!.trim().toLowerCase();
-        if (txName.isNotEmpty && smsMerchant.isNotEmpty) {
-          final isSimilar =
-              txName == smsMerchant ||
-              (txName.length > 3 && smsMerchant.contains(txName)) ||
-              (smsMerchant.length > 3 && txName.contains(smsMerchant));
-          if (isSimilar) {
-            return tx;
-          } else {
-            // Clearly different merchants: not a duplicate
-            continue;
-          }
-        }
-      }
-
-      // Same account + same amount + within 24 hours is a strong signal.
-      if (matchedAccountId != null && daysDiff <= 1) {
-        return tx;
-      }
-
-      // Same amount within 24 hours without account info is still a likely
-      // match (e.g. user manually entered it).
-      if (daysDiff == 0) {
-        return tx;
+      if (_merchantsClearlyDiffer(tx.name, parsed.merchant)) continue;
+      if (gap < const Duration(hours: 24)) {
+        possible ??= (transaction: tx, possible: true);
       }
     }
-    return null;
+    return possible;
   }
 
   CaptureImportResult previewSmsMessage(
@@ -4851,6 +4880,7 @@ class LedgerController extends StateNotifier<LedgerState> {
       stage: stage,
       result: result,
       ownerId: state.userId,
+      privacyMode: state.preferences.privacyModeEnabled,
     );
     return result;
   });
@@ -4865,7 +4895,6 @@ class LedgerController extends StateNotifier<LedgerState> {
     bool notificationShown = false,
     bool forceQueue = false,
     Iterable<CaptureCandidate> additionalCandidates = const [],
-    String? nativeMatchedAmount,
     String? nativeMatchedTriggerWord,
     bool skipReviewed = false,
     String? sender,
@@ -4873,9 +4902,14 @@ class LedgerController extends StateNotifier<LedgerState> {
     String? appName,
     String? preferredCandidateId,
   }) {
-    final rawTxDate = extractTransactionDateTime(rawText);
-    final actualReceivedAt = (rawTxDate ?? receivedAt ?? DateTime.now())
-        .toLocal();
+    // A date-only message takes its time of day from when it arrived, so the
+    // SMS and the app notification of one payment land on the same moment.
+    final arrivedAt = (receivedAt ?? DateTime.now()).toLocal();
+    final rawTxDate = extractTransactionDateTime(
+      rawText,
+      fallbackNow: arrivedAt,
+    );
+    final actualReceivedAt = (rawTxDate ?? arrivedAt).toLocal();
 
     if (source == 'sms') {
       for (final rawPattern in state.preferences.smsBlockPatterns) {
@@ -4950,18 +4984,9 @@ class LedgerController extends StateNotifier<LedgerState> {
       );
     }
 
-    Money? parsedAmount = statementNotice?.amount ?? parsed.amount;
-    if (parsedAmount == null &&
-        nativeMatchedAmount != null &&
-        nativeMatchedAmount.trim().isNotEmpty) {
-      final fallbackParsed = parseTransactionMessage(
-        nativeMatchedAmount.trim(),
-        fallbackCurrency: state.preferences.baseCurrency,
-        triggerWords: triggerWords,
-        ignoreWords: ignoreWords,
-      );
-      parsedAmount = fallbackParsed.amount;
-    }
+    // The app is the only parser: the native capture's preview amount is
+    // never used, so a value it misread can't become the saved amount.
+    final parsedAmount = statementNotice?.amount ?? parsed.amount;
 
     String? statementMerchant;
     String? matchedAccountId;
@@ -5019,12 +5044,13 @@ class LedgerController extends StateNotifier<LedgerState> {
     final duplicateMatch = _captureDuplicateKind(
       state: state,
       parsed: effectiveParsed,
+      source: source,
       receivedAt: actualReceivedAt,
       matchedAccountId: matchedAccountId,
       additionalCandidates: additionalCandidates,
       skipReviewed: skipReviewed,
     );
-    if (duplicateMatch != null) {
+    if (duplicateMatch != null && !duplicateMatch.possible) {
       return CaptureImportResult(
         source: source,
         status: CaptureImportStatus.duplicate,
@@ -5050,6 +5076,7 @@ class LedgerController extends StateNotifier<LedgerState> {
             isMerchant:
                 effectiveParsed.merchant != null &&
                 effectiveParsed.merchant!.isNotEmpty,
+            useHistoryModel: true,
           );
     final trimmedPreferredId = preferredCandidateId?.trim();
     final candidateId =
@@ -5075,6 +5102,8 @@ class LedgerController extends StateNotifier<LedgerState> {
       suggestedCategoryId: category?.category.id,
       suggestedCategoryConfidence: category?.confidence,
       suggestedCategoryReason: category?.reason,
+      possibleDuplicateOfId: duplicateMatch?.matchedId,
+      possibleDuplicateOfType: duplicateMatch?.matchedType,
     );
     return CaptureImportResult(
       source: source,
@@ -5228,6 +5257,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         ownerId: state.userId,
         stage: 'scan-notification',
         result: result,
+        privacyMode: state.preferences.privacyModeEnabled,
       );
     }
 
@@ -6462,6 +6492,7 @@ _CategorySuggestion? _suggestCategory(
   String? name,
   String kind, {
   bool isMerchant = false,
+  bool useHistoryModel = false,
 }) {
   final active = state.categories
       .where((category) => !category.isArchived)
@@ -6527,6 +6558,34 @@ _CategorySuggestion? _suggestCategory(
           category: category,
           confidence: 0.85,
           reason: 'Matched category name',
+        );
+      }
+    }
+
+    // 3b. On-device model learned from the user's own categorised history.
+    if (useHistoryModel) {
+      final learned = suggestCategoryFromHistory(
+        text: normalized,
+        history: [
+          for (final tx in state.transactions)
+            if (tx.type == kind &&
+                tx.categoryId != null &&
+                isPostedRecord(tx) &&
+                (tx.name?.trim().isNotEmpty ?? false))
+              (text: tx.name!, categoryId: tx.categoryId!),
+        ],
+      );
+      final learnedCategory = learned == null
+          ? null
+          : categoryById(state, learned.categoryId);
+      if (learned != null &&
+          learnedCategory != null &&
+          !learnedCategory.isArchived &&
+          learnedCategory.kind == kind) {
+        return _CategorySuggestion(
+          category: learnedCategory,
+          confidence: math.min(learned.confidence, 0.8),
+          reason: 'Learned from your history',
         );
       }
     }
@@ -6955,6 +7014,36 @@ enum _CaptureDuplicateKind {
   postedTransaction,
   batch,
   reviewedText,
+}
+
+typedef _CaptureDuplicateMatch = ({
+  _CaptureDuplicateKind kind,
+  String? matchedId,
+  String? matchedType,
+  bool possible,
+});
+
+/// The same message text this close together is one message delivered or
+/// posted twice, not two payments.
+const _sameMessageWindow = Duration(minutes: 2);
+
+/// A bank SMS and the app notification for one payment arrive this close.
+const _captureChannelPairWindow = Duration(minutes: 10);
+
+/// Same amount, account and merchant this close is flagged for review.
+const _possibleDuplicateCaptureWindow = Duration(minutes: 15);
+
+const _captureChannels = {'sms', 'notification'};
+
+bool _merchantsClearlyDiffer(String? a, String? b) {
+  final left = a?.trim().toLowerCase() ?? '';
+  final right = b?.trim().toLowerCase() ?? '';
+  if (left.isEmpty || right.isEmpty) return false;
+  final similar =
+      left == right ||
+      (left.length > 3 && right.contains(left)) ||
+      (right.length > 3 && left.contains(right));
+  return !similar;
 }
 
 CaptureBlockReason _reasonForDuplicate(_CaptureDuplicateKind kind) {

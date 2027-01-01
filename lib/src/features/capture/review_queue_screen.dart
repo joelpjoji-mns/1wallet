@@ -344,6 +344,20 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen>
                   ),
           ),
 
+          if (candidate.possibleDuplicateOfId != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _ReviewQueueChip(
+                label: candidate.possibleDuplicateOfType == 'transaction'
+                    ? 'Possible duplicate of a saved transaction'
+                    : 'Possible duplicate of another capture',
+                icon: const Icon(Icons.content_copy_rounded),
+                iconColor: scheme.error,
+              ),
+            ),
+          ],
+
           // ── Suggestion chips ────────────────────────────────────────
           if (isTransfer) ...[
             const SizedBox(height: AppSpacing.sm),
