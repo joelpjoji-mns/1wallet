@@ -11,6 +11,7 @@ import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
 import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
+import 'package:one_wallet_flutter/src/data/ledger_merge.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 
@@ -206,9 +207,60 @@ void main() {
       expect(phone.status.cloudVerificationStatus, contains('failed'));
       expect(phone.status.isVerifyingCloud, isFalse);
     });
+
+    scenario(
+      'verification rejects equal counts with different amounts',
+      () async {
+        final (phone, account) = await syncedPhone();
+        await phone.spend(account.id, 1300, id: 'first');
+        await phone.sync.verifyCloudBackup();
+        expect(
+          phone.status.cloudVerificationStatus,
+          contains('content differs'),
+        );
+        expect(phone.status.cloudVerificationStatus, contains('Device has 1'));
+        expect(
+          cloud.walletOf(_uid).transactions.single.amount.amountMinor,
+          1200,
+        );
+      },
+    );
   });
 
   group('two phones', () {
+    scenario('concurrent edits are reported until dismissed', () async {
+      final (phone, account) = await syncedPhone();
+      await phone.stop();
+      final other = cloud.walletOf(_uid);
+      cloud.writeWalletFromOtherDevice(
+        _uid,
+        other.copyWith(
+          transactions: [
+            other.transactions.single.copyWith(notes: 'cloud edit'),
+          ],
+        ),
+      );
+      cloud.goOffline();
+      await phone.start(uid: _uid);
+      await phone.spend(account.id, 1400, id: 'first');
+      await phone.stop();
+      cloud.goOnline();
+      await phone.start(uid: _uid);
+      await phone.connected();
+      await phone.synced();
+      expect(phone.entries['first'], 1400);
+      expect(
+        phone.status.conflicts,
+        contains(
+          const LedgerMergeConflict(
+            'transaction:first',
+            LedgerConflictResolution.keptThisDevice,
+          ),
+        ),
+      );
+      phone.sync.dismissConflicts();
+      expect(phone.status.conflicts, isEmpty);
+    });
     scenario('an open phone picks up edits and deletions live', () async {
       final (phone, account) = await syncedPhone();
       await phone.spend(account.id, 300, id: 'second');

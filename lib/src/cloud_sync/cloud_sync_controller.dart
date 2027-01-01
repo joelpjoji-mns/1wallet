@@ -1161,6 +1161,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       _pauseForNewerSchema();
       return false;
     }
+    var mergeConflicts = <LedgerMergeConflict>[];
     for (var attempt = 0; attempt < 3; attempt++) {
       final localLedger = _ref.read(ledgerProvider);
       final localRevision = attempt == 0 && expectedLocalRevision != null
@@ -1177,26 +1178,19 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           ? cloudLedger
           : cloudLedger.copyWith(userId: userId);
 
-      final differing = detectLedgerMergeConflicts(
-        cloud: alignedCloud,
-        local: alignedLocal,
-      );
-      if (differing.isNotEmpty) {
-        debugPrint('Merging ${differing.length} differing record(s).');
-      }
-
       final base = await CloudSyncMetadata.loadBase(userId);
       _ensureCurrent(userId, epoch);
       if (_localWalletUnreadable) {
         throw StateError(localWalletUnreadableSyncMessage);
       }
+      final report = mergeLedgerStatesWithReport(
+        cloud: alignedCloud,
+        local: alignedLocal,
+        base: base,
+        preferLocal: true,
+      );
       final mergedLedger = normalizeLedgerState(
-        mergeLedgerStates(
-          cloud: alignedCloud,
-          local: alignedLocal,
-          base: base,
-          preferLocal: true,
-        ),
+        report.ledger,
         forceFullCategoryReferenceScan: true,
       );
       _ensureCurrent(userId, epoch);
@@ -1208,6 +1202,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           expectedLocalRevision: localRevision,
           allowUnsyncedMerge: true,
         );
+        mergeConflicts = report.conflicts;
         break;
       } on StateError catch (e) {
         if (attempt == 2 || !e.message.contains('local wallet changed')) {
@@ -1267,6 +1262,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       cloudTransactionCount: cloudLedger.transactions.length,
       cloudAccountCount: cloudLedger.accounts.length,
       cloudLatestTransactionAt: getLatestTransactionDate(cloudLedger),
+      conflicts: List.unmodifiable(
+        {
+          for (final conflict in [...state.conflicts, ...mergeConflicts])
+            conflict.key: conflict,
+        }.values,
+      ),
     );
     return true;
   }
@@ -1321,7 +1322,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }
 
   /// Queries Google Cloud Firestore directly from the server (bypassing local cache)
-  /// to verify the live backup status, cloud revision, chunk count, and transaction count.
+  /// to verify the live backup status and canonical wallet content.
   Future<void> verifyCloudBackup() async {
     final user = _ref.read(authControllerProvider).user;
     if (user == null) {
@@ -1421,10 +1422,22 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       final localLedger = _ref.read(ledgerProvider);
       final localTxCount = localLedger.transactions.length;
 
-      final isMatched = (cloudTxCount == localTxCount);
+      final cloudHash = await compute(canonicalSnapshotContentHash, data);
+      final localHash = await compute(canonicalLedgerContentHash, localLedger);
+      _ensureCurrent(user.id, epoch);
+      if (_ref.read(ledgerProvider).localRevision !=
+          localLedger.localRevision) {
+        state = state.copyWith(
+          isVerifyingCloud: false,
+          cloudVerificationStatus:
+              'Device wallet changed while verifying. Please verify again.',
+        );
+        return;
+      }
+      final isMatched = cloudHash == localHash;
       final status = isMatched
-          ? 'Verified on Firebase: $cloudTxCount transactions and $cloudAccCount accounts matched.'
-          : 'Verified on Firebase: $cloudTxCount transactions (Device has $localTxCount).';
+          ? 'Verified on Firebase: wallet content matched ($cloudTxCount transactions and $cloudAccCount accounts).'
+          : 'Cloud wallet content differs: $cloudTxCount transactions (Device has $localTxCount).';
 
       state = state.copyWith(
         isVerifyingCloud: false,

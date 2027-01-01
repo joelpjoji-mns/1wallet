@@ -16,8 +16,10 @@ This directory houses the offline-first synchronization engine connecting local 
 - **`cloud_sync_controller.dart`**:
   - `CloudSyncController`: A `StateNotifier<CloudSyncState>` that coordinates syncing phases:
     `disabled`, `idle`, `checking`, `restoring`, `uploading`, `error`.
-  - Serializes `LedgerState` into Firestore document `users/{uid}`.
-  - Monitors connectivity and automatically pushes dirty (`unsyncedChanges == true`) local states.
+  - Writes compressed snapshots as chunks under `users/{uid}/wallet_backups`; the owner document holds sync metadata and revision.
+  - Monitors connectivity and uploads local edits tracked by the persisted `has_unsynced_changes` flag.
+  - Pauses uploads when local loading failed, the cloud schema is newer, or deletion/empty-wallet guards require attention. Missing chunks are an error, never a fallback to legacy collections.
+  - Verifies canonical serialized wallet content rather than record counts alone; merge conflicts stay in state until dismissed.
   - In offline mode it stays `CloudSyncPhase.disabled` with `offlineModeSyncDisabledReason`. This holds even when Firebase is not configured, and `uploadSnapshot` refuses up front.
   - Offline → Google upgrade helpers (used only via `OfflineUpgradeCloudGateway` in `lib/src/offline_mode/`):
     - `probeCloudWallet`: server-only presence check mirroring `_bootstrap`.
