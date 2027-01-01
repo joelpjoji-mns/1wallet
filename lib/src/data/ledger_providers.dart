@@ -3190,6 +3190,46 @@ class LedgerController extends StateNotifier<LedgerState> {
         ? notes.trim()
         : 'Merged from ${targetList.length} transactions:\n${targetList.map((t) => '• ${t.name ?? "Transaction"}: ${formatMoney(t.amount, state.preferences.locale)} (${t.occurredAt.toLocal().toString().split(" ").first})').join('\n')}';
 
+    // Keep the foreign original (cash pocket currency) so pocket balances
+    // don't move when records paid in another currency are merged.
+    bool hasForeignOriginal(TransactionRecord t) =>
+        t.originalAmount != null &&
+        t.originalAmount!.currency.toUpperCase() !=
+            t.amount.currency.toUpperCase();
+    Money? mergedOriginal;
+    if (targetList.any(hasForeignOriginal)) {
+      final originalCurrency = targetList
+          .firstWhere(hasForeignOriginal)
+          .originalAmount!
+          .currency
+          .toUpperCase();
+      if (!targetList.every(
+        (t) =>
+            hasForeignOriginal(t) &&
+            t.originalAmount!.currency.toUpperCase() == originalCurrency,
+      )) {
+        throw ArgumentError(
+          'These transactions were paid in different currencies. Only merge records paid in the same currency.',
+        );
+      }
+      var signedOriginal = 0;
+      for (final t in targetList) {
+        final magnitude = t.originalAmount!.amountMinor.abs();
+        signedOriginal += sourceDelta(t) >= 0 ? magnitude : -magnitude;
+      }
+      if (signedOriginal == 0 || signedOriginal.sign != netDeltaMinor.sign) {
+        throw ArgumentError(
+          'The merged $originalCurrency amounts do not net in the same direction as the merged total.',
+        );
+      }
+      mergedOriginal = Money(
+        amountMinor: allSameType && firstType == 'adjustment'
+            ? signedOriginal
+            : signedOriginal.abs(),
+        currency: originalCurrency,
+      );
+    }
+
     final mergedTags = <String>{for (final t in targetList) ...t.tags}.toList();
     final sharedLocation =
         targetList.every((t) => t.locationLabel == latestTx.locationLabel)
@@ -3216,6 +3256,7 @@ class LedgerController extends StateNotifier<LedgerState> {
         amountMinor: totalBaseAmountMinor,
         currency: latestTx.baseAmount.currency,
       ),
+      originalAmount: mergedOriginal,
       categoryId: effectiveCategoryId,
       locationLabel: sharedLocation,
       paymentMethod: sharedPaymentMethod,

@@ -574,6 +574,56 @@ void main() {
       expect(automationRuleMatches(foreign, usdRecord, ledger: state), isFalse);
     });
 
+    test(
+      'merging keeps the summed foreign original of cash-pocket records',
+      () async {
+        TransactionRecord pocketSpend(String id, int usd, int eur, int day) =>
+            expense(
+              id,
+              Money(amountMinor: usd, currency: 'USD'),
+              Money(amountMinor: usd, currency: 'USD'),
+              at: DateTime(2026, 5, day),
+            ).copyWith(
+              originalAmount: Money(amountMinor: eur, currency: 'EUR'),
+            );
+        final controller = _controllerFor(
+          walletWith([
+            pocketSpend('p1', 1100, 1000, 10),
+            pocketSpend('p2', 2200, 2000, 9),
+          ]),
+        );
+        addTearDown(controller.dispose);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        final merged = await controller.mergeTransactions(
+          transactionIds: {'p1', 'p2'},
+        );
+
+        expect(merged.amount, const Money(amountMinor: 3300, currency: 'USD'));
+        expect(
+          merged.originalAmount,
+          const Money(amountMinor: 3000, currency: 'EUR'),
+        );
+
+        final mixed = _controllerFor(
+          walletWith([
+            pocketSpend('q1', 1100, 1000, 10),
+            expense(
+              'q2',
+              const Money(amountMinor: 500, currency: 'USD'),
+              const Money(amountMinor: 500, currency: 'USD'),
+            ),
+          ]),
+        );
+        addTearDown(mixed.dispose);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await expectLater(
+          mixed.mergeTransactions(transactionIds: {'q1', 'q2'}),
+          throwsArgumentError,
+        );
+      },
+    );
+
     test('merging converts an old-base baseAmount via the amount', () async {
       const eur = Money(amountMinor: 1000, currency: 'EUR');
       final latest = expense(
