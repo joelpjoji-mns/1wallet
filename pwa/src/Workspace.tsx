@@ -7,7 +7,7 @@
 // no use for any of it yet.
 import type { LucideIcon } from 'lucide-react';
 import { Calendar, LayoutDashboard, LineChart, LogOut, Receipt, RefreshCw, Settings, Wallet } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { useAuth } from './context/AuthContext';
 import { WalletDataProvider, useWalletData } from './context/WalletDataContext';
 
@@ -193,6 +193,22 @@ function ConflictBanner() {
   );
 }
 
+/** Signs out only after any unsaved edit has been uploaded, or the user agreed to lose it. */
+function useSignOutAfterSaving() {
+  const { signOutUser } = useAuth();
+  const { flushPendingSave } = useWalletData();
+  return useCallback(async () => {
+    const saved = await flushPendingSave();
+    if (
+      !saved &&
+      !window.confirm('Some changes have not been saved to the cloud and will be lost if you sign out. Sign out anyway?')
+    ) {
+      return;
+    }
+    await signOutUser();
+  }, [flushPendingSave, signOutUser]);
+}
+
 function Sidebar({
   activeSection,
   onSectionChange,
@@ -200,7 +216,8 @@ function Sidebar({
   activeSection: SectionId;
   onSectionChange: (section: SectionId) => void;
 }) {
-  const { user, signOutUser } = useAuth();
+  const { user } = useAuth();
+  const signOut = useSignOutAfterSaving();
 
   return (
     <div className="sidebar">
@@ -241,7 +258,7 @@ function Sidebar({
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>My Wallet</div>
           </div>
-          <button className="icon-btn" onClick={() => void signOutUser()} aria-label="Sign out" title="Sign out">
+          <button className="icon-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
             <LogOut size={18} />
           </button>
         </div>
@@ -257,7 +274,7 @@ function MobileTopBar({
   activeSection: SectionId;
   onSectionChange: (section: SectionId) => void;
 }) {
-  const { signOutUser } = useAuth();
+  const signOut = useSignOutAfterSaving();
   const { phase, isOnline, hasUnsyncedChanges, error, refresh } = useWalletData();
   const isWorking = phase === 'loading' || phase === 'saving';
   const isFailed = phase === 'error' || phase === 'conflict' || !isOnline;
@@ -314,7 +331,7 @@ function MobileTopBar({
           type="button"
           className="icon-btn"
           style={{ width: 32, height: 32 }}
-          onClick={() => void signOutUser()}
+          onClick={() => void signOut()}
           aria-label="Sign out"
           title="Sign out"
         >

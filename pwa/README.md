@@ -77,7 +77,14 @@ security rules in `../firebase/firestore.rules`):
   users (sign-out / sign-in as someone else) while a save is still pending
   drops it instead of uploading it to the wrong account; see
   `src/lib/pendingSaveGuard.test.ts` for the regression coverage
-  (`npm test`). On *any* uid change — sign-out **and** a direct switch from
+  (`npm test`). The Sign out buttons first upload a waiting edit
+  (`flushPendingSave()`) and ask before signing out if it cannot be saved;
+  hiding or closing the tab (`visibilitychange` → hidden, `pagehide`) uploads
+  it at once too. An edit made while a save is running waits for that save
+  and then goes up against the new cloud revision, so a tab never conflicts
+  with itself. Edits are refused until this user's wallet has loaded once,
+  so a failed first load can never upload a wallet holding only the edit.
+  On *any* uid change — sign-out **and** a direct switch from
   one signed-in user straight to another — the provider's own
   `useLayoutEffect` synchronously resets `snapshot` to
   `emptyLedgerSnapshot()` and clears the cloud-metadata baseline, before

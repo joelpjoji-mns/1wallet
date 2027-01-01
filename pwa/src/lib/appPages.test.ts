@@ -382,6 +382,44 @@ test('settings: a failed deletion is announced, keeps the user signed in and can
   assert.ok(!fake.log.includes('signOut'));
 });
 
+const signOutButtons = () => [...app.window.document.querySelectorAll<HTMLButtonElement>('button[aria-label="Sign out"]')];
+
+test('sign-out: a record added just before signing out reaches the cloud first', async () => {
+  for (const button of [0, 1]) {
+    await app.reset();
+    await open('History');
+    await app.click(app.button('Add transaction'));
+    await app.type(app.field('Amount (USD)'), '7.25');
+    await app.type(app.field('Name / payee'), 'Coffee');
+    await save();
+    await app.click(signOutButtons()[button]!);
+    assert.ok(app.hasButton('Continue with Google'), 'signed out');
+    assert.deepEqual(app.confirmMessages, []);
+    assert.equal((await readWallet('a')).transactions.at(-1)!.name, 'Coffee');
+  }
+});
+
+test('sign-out: when the last edit cannot be saved the user is asked before it is lost', async () => {
+  await open('History');
+  const before = storedDocs('a');
+  fake.before = (op) => {
+    if (op === 'commit') throw new Error('permission-denied');
+  };
+  await app.click(app.button('Add transaction'));
+  await app.type(app.field('Amount (USD)'), '7.25');
+  await app.type(app.field('Name / payee'), 'Coffee');
+  await save();
+  await app.click(signOutButtons()[0]!);
+  assert.match(app.confirmMessages.join(), /have not been saved to the cloud/);
+  assert.ok(!app.hasButton('Continue with Google'), 'declining keeps the user signed in');
+  assert.match(rows()[0]!, /^Coffee/);
+  assert.deepEqual(storedDocs('a'), before);
+
+  app.answerConfirm(true);
+  await app.click(signOutButtons()[0]!);
+  assert.ok(app.hasButton('Continue with Google'));
+});
+
 test('history: saving an open form keeps a change the phone made meanwhile', async () => {
   await open('History');
   await openRow('Corner shop');

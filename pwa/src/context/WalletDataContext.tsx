@@ -70,6 +70,11 @@ interface WalletDataContextValue {
    * this tab's memory) and loads the verified current cloud snapshot.
    */
   discardConflictAndReload: () => Promise<void>;
+  /**
+   * Uploads any edit still waiting for the debounce (and waits for a save in
+   * flight). Resolves `true` when nothing unsaved is left in this tab.
+   */
+  flushPendingSave: () => Promise<boolean>;
   addAccount: (account: Account) => Promise<void>;
   /** Never accepts `encryptedDetails` edits — those stay device-encrypted only. */
   updateAccount: (id: string, patch: Partial<Omit<Account, 'id' | 'encryptedDetails'>>) => Promise<void>;
@@ -132,6 +137,10 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     ) => Promise<void>
   >(async () => {});
   const savingSelfRef = useRef(false);
+  const inFlightSaveRef = useRef<Promise<void> | null>(null);
+  // Edits are only allowed once this user's full wallet has been loaded, so a
+  // failed first load can never lead to uploading a wallet with only the edit.
+  const walletLoadedRef = useRef(false);
   const deletionPendingRef = useRef(false);
   const conflictGenerationRef = useRef(0);
   const lastVisibilityReloadRef = useRef(0);
@@ -181,6 +190,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
           return;
         }
         commitSnapshot(incoming);
+        walletLoadedRef.current = true;
         baseSnapshotRef.current = incoming;
         lastKnownMetaRef.current = downloaded.meta;
         conflictGenerationRef.current += 1;
@@ -214,6 +224,8 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     conflictGenerationRef.current += 1;
     activeUidRef.current = user?.uid ?? null;
     savingSelfRef.current = false;
+    inFlightSaveRef.current = null;
+    walletLoadedRef.current = false;
     clearTimers();
     saveGuardRef.current.setActiveUid(user?.uid ?? null);
 
@@ -313,17 +325,17 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     };
   }, [user, startLoad, clearTimers, commitSnapshot]);
 
-  const persist = useCallback(
+  const persistOnce = useCallback(
     async (
       uid: string,
       next: LedgerSnapshot,
       profile: PendingSavePayload['profile'],
       options?: PersistOptions,
-    ) => {
+    ): Promise<boolean> => {
       if (deletionPendingRef.current) {
         setError('Account deletion is in progress. Wallet writes are disabled.');
         if (options?.lockAlreadyHeld) savingSelfRef.current = false;
-        return;
+        return false;
       }
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
@@ -346,8 +358,9 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
           phaseRef.current = 'idle';
           setPhase('idle');
         }
+        return true;
       } catch (e) {
-        if (activeUidRef.current !== uid) return;
+        if (activeUidRef.current !== uid) return false;
         if (e instanceof WalletSyncConflictError) {
           // Never overwrite a newer edit queued while this persist() was in flight.
           saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
@@ -372,7 +385,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
             .catch(() => {
               // Keep conflict banner usable even if preview fetch fails offline.
             });
-          return;
+          return false;
         }
         saveGuardRef.current.requeueIfIdle(uid, { snapshot: next, profile });
         setHasUnsyncedChanges(true);
@@ -380,7 +393,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
           phaseRef.current = 'error';
           setPhase('error');
           setError(e.message);
-          return;
+          return false;
         }
         setError(friendlyWebSyncError(e));
         phaseRef.current = 'error';
@@ -395,11 +408,37 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
             void persistRef.current(pending.uid, pending.payload.snapshot, pending.payload.profile);
           }, 15_000);
         }
+        return false;
       } finally {
         savingSelfRef.current = false;
       }
     },
     [],
+  );
+
+  const persist = useCallback(
+    (
+      uid: string,
+      next: LedgerSnapshot,
+      profile: PendingSavePayload['profile'],
+      options?: PersistOptions,
+    ): Promise<void> => {
+      const run = (async () => {
+        let saved = await persistOnce(uid, next, profile, options);
+        // An edit made while this save was running was held back so it could
+        // not race this save; upload it now against the new cloud revision.
+        while (saved && activeUidRef.current === uid && !saveTimerRef.current) {
+          const pending = saveGuardRef.current.take();
+          if (!pending) break;
+          saved = await persistOnce(pending.uid, pending.payload.snapshot, pending.payload.profile);
+        }
+      })();
+      inFlightSaveRef.current = run;
+      return run.finally(() => {
+        if (inFlightSaveRef.current === run) inFlightSaveRef.current = null;
+      });
+    },
+    [persistOnce],
   );
 
   useEffect(() => {
@@ -472,6 +511,10 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
         setError('Wallet is still loading from the cloud. Please wait a moment before making changes.');
         return false;
       }
+      if (!walletLoadedRef.current) {
+        setError('Your wallet could not be loaded from the cloud yet. Sync again before making changes.');
+        return false;
+      }
       commitSnapshot(next);
       setHasUnsyncedChanges(true);
       saveGuardRef.current.schedule(user.uid, {
@@ -491,6 +534,8 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
         if (phaseRef.current === 'conflict' || phaseRef.current === 'loading') return;
+        // The running save uploads this edit as soon as it has finished.
+        if (savingSelfRef.current) return;
         const pending = saveGuardRef.current.take();
         if (!pending) return;
         void persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
@@ -605,6 +650,44 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     }
   }, [user, persist, startLoad]);
 
+  const flushPendingSave = useCallback(async (): Promise<boolean> => {
+    if (!user || activeUidRef.current !== user.uid) return true;
+    if (deletionPendingRef.current) return true;
+    for (;;) {
+      if (inFlightSaveRef.current) {
+        await inFlightSaveRef.current;
+        continue;
+      }
+      if (savingSelfRef.current || phaseRef.current === 'conflict') break;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = saveGuardRef.current.take();
+      if (!pending) break;
+      await persist(pending.uid, pending.payload.snapshot, pending.payload.profile);
+      if (saveGuardRef.current.hasPending()) break;
+    }
+    return !saveGuardRef.current.hasPending() && !savingSelfRef.current && phaseRef.current !== 'conflict';
+  }, [user, persist]);
+
+  // Upload a waiting edit straight away when the tab is hidden or closed
+  // instead of leaving it to a debounce timer that may never fire.
+  useEffect(() => {
+    const flushNow = () => {
+      if (saveGuardRef.current.hasPending()) void flushPendingSave();
+    };
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+    };
+  }, [flushPendingSave]);
+
   const resolveByUpload = useCallback(async (mode: 'overwrite' | 'merge') => {
     if (!user || activeUidRef.current !== user.uid) return;
     if (savingSelfRef.current) return;
@@ -686,6 +769,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       keepLocalAndOverwriteCloud,
       mergeAndUpload,
       discardConflictAndReload,
+      flushPendingSave,
       addAccount,
       updateAccount,
       archiveAccount,
@@ -708,6 +792,7 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
       keepLocalAndOverwriteCloud,
       mergeAndUpload,
       discardConflictAndReload,
+      flushPendingSave,
       addAccount,
       updateAccount,
       archiveAccount,
