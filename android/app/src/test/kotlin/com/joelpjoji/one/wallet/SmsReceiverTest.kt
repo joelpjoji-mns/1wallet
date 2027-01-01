@@ -92,7 +92,7 @@ class SmsReceiverTest {
         assertEquals(body, payload.getString("body"))
         assertEquals("+15551234567", payload.getString("sender"))
         assertEquals("2026-03-01T10:00:00Z", java.time.Instant.parse(payload.getString("timestamp")).toString())
-        assertEquals("USD 12.34", payload.getString("nativeMatchedAmount"))
+        assertFalse("the app parses the amount itself", payload.has("nativeMatchedAmount"))
         assertEquals(1, alerts().size)
     }
 
@@ -149,6 +149,16 @@ class SmsReceiverTest {
         assertTrue(entries().isEmpty())
         assertTrue(alerts().isEmpty())
         assertFalse(savedPreferences().contains("Caf\u00E9"))
+    }
+
+    @Test
+    fun diagnosticsKeepOnlyAMaskedExcerptOfACapturedMessage() {
+        receive(pdu("INR 4,250.00 debited from A/c XX987654 at Fixture Mart. Ref 123456789012"))
+        assertEquals(1, entries().size)
+        val saved = savedPreferences()
+        assertTrue(saved.contains("Fixture Mart"))
+        assertFalse(saved.contains("987654"))
+        assertFalse(saved.contains("123456789012"))
     }
 
     @Test

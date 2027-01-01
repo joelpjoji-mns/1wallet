@@ -103,6 +103,8 @@ LedgerState normalizeLedgerState(
           ? null
           : candidate.suggestedCategoryReason,
       pairedCandidateId: candidate.pairedCandidateId,
+      possibleDuplicateOfId: candidate.possibleDuplicateOfId,
+      possibleDuplicateOfType: candidate.possibleDuplicateOfType,
     );
   }
 
@@ -987,13 +989,28 @@ ExchangeRateRecord _exchangeRateFromJson(Map<String, dynamic> json) {
   );
 }
 
+/// How long a capture keeps the message it came from. The text is only needed
+/// while the capture waits in Review; afterwards it is pruned (PRIV-7).
+const captureRawTextRetention = Duration(days: 30);
+
+/// The raw message text a capture may keep: none once it has been reviewed
+/// (approved or dismissed) or once it is older than [captureRawTextRetention].
+/// Applied on every encode and decode, so neither local storage nor the
+/// synced wallet keeps the text of reviewed or stale captures.
+String? retainedCaptureRawText(CaptureCandidate candidate, {DateTime? now}) {
+  final text = candidate.rawText;
+  if (text == null || candidate.status != 'pending') return null;
+  final cutoff = (now ?? DateTime.now()).subtract(captureRawTextRetention);
+  return candidate.createdAt.isBefore(cutoff) ? null : text;
+}
+
 Map<String, Object?> _captureCandidateToJson(CaptureCandidate candidate) {
   return {
     'id': candidate.id,
     'source': candidate.source,
     'status': candidate.status,
     'createdAt': candidate.createdAt.toIso8601String(),
-    'rawText': candidate.rawText,
+    'rawText': retainedCaptureRawText(candidate),
     'parsedAmount': candidate.parsedAmount == null
         ? null
         : _moneyToJson(candidate.parsedAmount!),
@@ -1005,11 +1022,15 @@ Map<String, Object?> _captureCandidateToJson(CaptureCandidate candidate) {
     'suggestedCategoryId': candidate.suggestedCategoryId,
     'suggestedCategoryConfidence': candidate.suggestedCategoryConfidence,
     'suggestedCategoryReason': candidate.suggestedCategoryReason,
+    if (candidate.possibleDuplicateOfId != null)
+      'possibleDuplicateOfId': candidate.possibleDuplicateOfId,
+    if (candidate.possibleDuplicateOfType != null)
+      'possibleDuplicateOfType': candidate.possibleDuplicateOfType,
   };
 }
 
 CaptureCandidate _captureCandidateFromJson(Map<String, dynamic> json) {
-  return CaptureCandidate(
+  final candidate = CaptureCandidate(
     id: _string(json['id'], fallback: _generatedId('cap')),
     source: _string(json['source'], fallback: 'manual'),
     status: _string(json['status'], fallback: 'pending'),
@@ -1030,6 +1051,27 @@ CaptureCandidate _captureCandidateFromJson(Map<String, dynamic> json) {
       json['suggestedCategoryConfidence'],
     ),
     suggestedCategoryReason: _nullableString(json['suggestedCategoryReason']),
+    possibleDuplicateOfId: _nullableString(json['possibleDuplicateOfId']),
+    possibleDuplicateOfType: _nullableString(json['possibleDuplicateOfType']),
+  );
+  final rawText = retainedCaptureRawText(candidate);
+  if (rawText == candidate.rawText) return candidate;
+  return CaptureCandidate(
+    id: candidate.id,
+    source: candidate.source,
+    status: candidate.status,
+    createdAt: candidate.createdAt,
+    parsedAmount: candidate.parsedAmount,
+    merchant: candidate.merchant,
+    transactionType: candidate.transactionType,
+    suggestedAccountId: candidate.suggestedAccountId,
+    suggestedCounterAccountId: candidate.suggestedCounterAccountId,
+    pairedCandidateId: candidate.pairedCandidateId,
+    suggestedCategoryId: candidate.suggestedCategoryId,
+    suggestedCategoryConfidence: candidate.suggestedCategoryConfidence,
+    suggestedCategoryReason: candidate.suggestedCategoryReason,
+    possibleDuplicateOfId: candidate.possibleDuplicateOfId,
+    possibleDuplicateOfType: candidate.possibleDuplicateOfType,
   );
 }
 

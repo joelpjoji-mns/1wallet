@@ -95,4 +95,90 @@ void main() {
     expect(notificationResult.queued, isFalse);
     expect(controller.state.captureCandidates.length, 1);
   });
+
+  group('repeat purchases are kept (CAP-05/06)', () {
+    late LedgerController controller;
+    final now = DateTime.now();
+    setUp(() async {
+      final seed = emptyLedgerState().copyWith(
+        accounts: const [
+          Account(
+            id: 'acc-card',
+            name: 'Card',
+            type: 'bank',
+            currency: 'INR',
+            accountLast4: '1234',
+            color: Colors.blue,
+            openingBalance: Money(amountMinor: 100000, currency: 'INR'),
+          ),
+        ],
+      );
+      controller = LedgerController(
+        StaticLedgerRepository(seed),
+        setLoadState: (_) {},
+        initialState: seed,
+      );
+    });
+    tearDown(() => controller.dispose());
+
+    Future<CaptureImportResult> sms(String text, Duration after) =>
+        controller.importSmsMessageDetailed(
+          text,
+          receivedAt: now.add(after),
+          forceQueue: true,
+        );
+
+    test('two chai purchases minutes apart are both queued; the second is '
+        'flagged as a possible duplicate', () async {
+      const chai = 'Rs 20.00 debited from A/c XX1234 at CHAI POINT';
+      final first = await sms(chai, Duration.zero);
+      final second = await sms(
+        'INR 20.00 debited from A/c XX1234 at CHAI POINT',
+        const Duration(minutes: 4),
+      );
+      expect((first.queued, second.queued), (true, true));
+      expect(second.candidate?.possibleDuplicateOfId, first.candidate?.id);
+      expect(second.candidate?.possibleDuplicateOfType, 'candidate');
+    });
+
+    test(
+      'different references are never duplicates; the same reference is',
+      () async {
+        final first = await sms(
+          'Rs 250.00 debited from A/c XX1234 UPI Ref 111',
+          Duration.zero,
+        );
+        final second = await sms(
+          'Rs 250.00 debited from A/c XX1234 UPI Ref 222',
+          const Duration(minutes: 10),
+        );
+        expect((first.queued, second.queued), (true, true));
+        expect(second.candidate?.possibleDuplicateOfId, isNull);
+
+        final repeat = await controller.importNotificationMessageDetailed(
+          'Paid Rs 250.00 to SHOP. UPI Ref No 222',
+          receivedAt: now.add(const Duration(hours: 2)),
+          forceQueue: true,
+        );
+        expect(repeat.status, CaptureImportStatus.duplicate);
+        expect(repeat.duplicateOfId, second.candidate?.id);
+      },
+    );
+
+    test('a repeat purchase days after a posted one is queued', () async {
+      await controller.upsertTransaction(
+        type: 'expense',
+        accountId: 'acc-card',
+        amountMinor: 25000,
+        name: 'STARBUCKS',
+        occurredAt: now.subtract(const Duration(days: 3)),
+      );
+      final result = await sms(
+        'Rs 250.00 debited from A/c XX1234 at STARBUCKS',
+        Duration.zero,
+      );
+      expect(result.queued, isTrue);
+      expect(result.candidate?.possibleDuplicateOfId, isNull);
+    });
+  });
 }

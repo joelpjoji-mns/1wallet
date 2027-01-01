@@ -397,14 +397,7 @@
       "amountMinor": 1250,
       "currency": "USD",
       "direction": "debit",
-      "last4": "1234",
-      "knownIssue": {
-        "field": "amountMinor",
-        "sides": [
-          "android"
-        ],
-        "reason": "the alert borrows JPY from elsewhere in the message and reads USD 12.50 as 13 yen"
-      }
+      "last4": "1234"
     },
     {
       "id": "space-grouped-euro",
@@ -521,15 +514,7 @@
       "amountMinor": 90000,
       "currency": "INR",
       "direction": "unknown",
-      "last4": "1234",
-      "knownIssue": {
-        "field": "last4",
-        "sides": [
-          "dart",
-          "android"
-        ],
-        "reason": "the unanchored 'ac' in the first last-4 pattern matches inside a word, so the amount becomes the card digits"
-      }
+      "last4": "1234"
     },
     {
       "id": "last4-not-read-after-cashback",
@@ -538,15 +523,7 @@
       "amountMinor": 50000,
       "currency": "INR",
       "direction": "credit",
-      "last4": "1234",
-      "knownIssue": {
-        "field": "last4",
-        "sides": [
-          "dart",
-          "android"
-        ],
-        "reason": "the unanchored 'ac' in the first last-4 pattern matches inside a word, so the amount becomes the card digits"
-      }
+      "last4": "1234"
     },
     {
       "id": "declined-card",
@@ -647,6 +624,168 @@
       "direction": "debit",
       "last4": "1234",
       "fillerRepeats": 600
+    },
+    {
+      "id": "balance-after-debit-is-not-the-amount",
+      "text": "A/c XX1234 debited for 750.00. Avl. Bal. INR 12,345.00",
+      "accept": true,
+      "amountMinor": 75000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "available-limit-is-not-the-amount",
+      "text": "INR 750.00 spent on card XX1234 at ZOMATO. Avl Lmt: INR 45,000.00",
+      "accept": true,
+      "amountMinor": 75000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "nbsp-thousands-separator",
+      "text": "Rs 1 234.56 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 123456,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "narrow-nbsp-thousands-comma-decimal",
+      "text": "1 234,56 EUR spent at ALDI",
+      "accept": true,
+      "amountMinor": 123456,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "idr-dot-thousands",
+      "text": "Rp 125.000 paid at INDOMARET",
+      "accept": true,
+      "amountMinor": 12500000,
+      "currency": "IDR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "eur-dot-thousands",
+      "text": "EUR 1.234 spent at MEDIAMARKT",
+      "accept": true,
+      "amountMinor": 123400,
+      "currency": "EUR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "idr-large-amount-within-limit",
+      "text": "Rp 15.000.000 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 1500000000,
+      "currency": "IDR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "inr-crore-lakh-grouping",
+      "text": "Rs 1,50,00,000.00 debited from A/c XX1234",
+      "accept": true,
+      "amountMinor": 1500000000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "transferred-to-your-account-is-income",
+      "text": "Rs 2,000 transferred to your account from RAHUL",
+      "accept": true,
+      "amountMinor": 200000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": null
+    },
+    {
+      "id": "name-containing-bal-is-not-a-balance",
+      "text": "Paid to IQBAL Rs 500.00",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "card-ending-after-merchant",
+      "text": "Contactless payment of GBP 12.50 at TESCO with card ending 4821",
+      "accept": true,
+      "amountMinor": 1250,
+      "currency": "GBP",
+      "direction": "debit",
+      "last4": "4821"
+    },
+    {
+      "id": "transaction-of-amount-on-card",
+      "text": "Transaction of Rs 5678 on card XX1234",
+      "accept": true,
+      "amountMinor": 567800,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": "1234"
+    },
+    {
+      "id": "hdfc-thank-you-for-using-card",
+      "text": "Thank you for using your HDFC Bank Card XX1234 for Rs 500.00 at AMAZON",
+      "accept": true,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "card-has-been-used",
+      "text": "Your HDFC Bank Card XX1234 has been used for Rs 820.00 at SWIGGY",
+      "accept": true,
+      "amountMinor": 82000,
+      "currency": "INR",
+      "direction": "debit",
+      "last4": "1234"
+    },
+    {
+      "id": "vnd-dong-symbol",
+      "text": "150.000₫ paid at PHO 24",
+      "accept": true,
+      "amountMinor": 150000,
+      "currency": "VND",
+      "direction": "debit",
+      "last4": null
+    },
+    {
+      "id": "cashback-promotion-ignored",
+      "text": "Get cashback of up to Rs 500 on your next UPI payment",
+      "accept": false,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "credit",
+      "last4": null
+    },
+    {
+      "id": "upi-collect-request-ignored",
+      "text": "RAHUL has requested money Rs 500 from you on Google Pay",
+      "accept": false,
+      "amountMinor": 50000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": null
+    },
+    {
+      "id": "scheduled-emi-reminder-ignored",
+      "text": "Your EMI of Rs 5,000 is scheduled for auto-debit on 05-03-2026",
+      "accept": false,
+      "amountMinor": 500000,
+      "currency": "INR",
+      "direction": "unknown",
+      "last4": null
     }
   ],
   "billRows": [

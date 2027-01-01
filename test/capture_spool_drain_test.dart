@@ -9,7 +9,6 @@ import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/capture/capture_queue.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'known_issue.dart';
 import 'offline_mode_fakes.dart';
 import 'test_harness.dart';
 
@@ -274,12 +273,8 @@ void main() {
     );
     await ledger.processSpooledNotifications();
     expect(candidate('cap_txn')?.parsedAmount?.amountMinor, 567800);
-    await knownIssue(
-      'the "ac" in "Transaction" makes the parser read the amount as the '
-      'last 4 digits, so the card ending in that amount is suggested',
-      () => expect(candidate('cap_txn')?.suggestedAccountId, 'acc-card'),
-      failingWith: 'acc-other',
-    );
+    // The "ac" inside "Transaction" is not an account hint (CAP-08).
+    expect(candidate('cap_txn')?.suggestedAccountId, 'acc-card');
   });
 
   test('amounts grouped with non-breaking spaces are read', () async {
@@ -290,15 +285,28 @@ void main() {
       ).amount?.amountMinor,
       123456,
     );
-    await knownIssue(
-      'only ordinary spaces are stripped from grouped amounts',
-      () => expect(
+    for (final space in ['\u00A0', '\u202F', '\u2009']) {
+      expect(
         parseTransactionMessage(
-          '1\u00A0234,56 € debited at Cafe',
+          '1${space}234,56 € debited at Cafe',
           fallbackCurrency: 'EUR',
         ).amount?.amountMinor,
         123456,
-      ),
+      );
+    }
+  });
+
+  test('drains every spooled capture, one native page at a time', () async {
+    queue.pageSize = 100;
+    for (var i = 0; i < 250; i++) {
+      await spool('cap_bulk_$i', 'Rs ${100 + i}.00 debited at Shop', minute: i);
+    }
+    await ledger.processSpooledNotifications();
+
+    expect(await queue.pending(_owner, 'notification'), isEmpty);
+    expect(
+      state().captureCandidates.where((c) => c.id.startsWith('cap_bulk_')),
+      hasLength(250),
     );
   });
 }

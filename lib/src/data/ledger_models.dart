@@ -1568,6 +1568,8 @@ class CaptureCandidate {
     this.suggestedCategoryId,
     this.suggestedCategoryConfidence,
     this.suggestedCategoryReason,
+    this.possibleDuplicateOfId,
+    this.possibleDuplicateOfType,
   });
 
   final String id;
@@ -1585,6 +1587,14 @@ class CaptureCandidate {
   final double? suggestedCategoryConfidence;
   final String? suggestedCategoryReason;
 
+  /// A capture or posted transaction this one looks like, without the strong
+  /// evidence (same reference, same message, SMS + notification pair) needed
+  /// to drop it. Review shows it as a possible duplicate for the user to decide.
+  final String? possibleDuplicateOfId;
+
+  /// Either `'candidate'` or `'transaction'`.
+  final String? possibleDuplicateOfType;
+
   CaptureCandidate copyWith({
     String? id,
     String? source,
@@ -1600,6 +1610,8 @@ class CaptureCandidate {
     String? suggestedCategoryId,
     double? suggestedCategoryConfidence,
     String? suggestedCategoryReason,
+    String? possibleDuplicateOfId,
+    String? possibleDuplicateOfType,
   }) {
     return CaptureCandidate(
       id: id ?? this.id,
@@ -1619,6 +1631,10 @@ class CaptureCandidate {
           suggestedCategoryConfidence ?? this.suggestedCategoryConfidence,
       suggestedCategoryReason:
           suggestedCategoryReason ?? this.suggestedCategoryReason,
+      possibleDuplicateOfId:
+          possibleDuplicateOfId ?? this.possibleDuplicateOfId,
+      possibleDuplicateOfType:
+          possibleDuplicateOfType ?? this.possibleDuplicateOfType,
     );
   }
 }

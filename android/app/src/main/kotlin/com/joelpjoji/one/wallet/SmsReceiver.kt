@@ -63,6 +63,7 @@ class SmsReceiver : BroadcastReceiver() {
         val lowerBody = body.lowercase(java.util.Locale.ROOT)
 
         val privacyMode = captureConfiguration.settings.optBoolean("privacyModeEnabled", false)
+        val hideDetails = CaptureNotificationHelper.shouldHideCaptureDetails(context, privacyMode)
         val blockPatterns = CaptureQueue.words(captureConfiguration.settings, "smsBlockPatterns", emptyList(), lowercase = false)
         val matchedBlockPattern = CaptureNotificationHelper.findMatchingBlockPattern(body, blockPatterns)
         if (matchedBlockPattern != null) {
@@ -88,7 +89,6 @@ class SmsReceiver : BroadcastReceiver() {
                 context,
                 sender,
                 body,
-                amount,
                 matchedBillNotice,
                 isBillStatement = true,
                 expectedOwner = captureOwner,
@@ -112,7 +112,6 @@ class SmsReceiver : BroadcastReceiver() {
                 decision = "bill-statement-notice",
                 reason = "detected card bill/statement notice and spooled for card account update",
                 rawText = null,
-                amount = amount,
                 matchedIgnoreWord = matchedBillNotice,
                 notificationShown = notificationShown,
                 nativeAccepted = entryId != null
@@ -121,7 +120,7 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         val amount = CaptureNotificationHelper.extractAmount(body)
-        val matchedTrigger = CaptureNotificationHelper.findMatchingWord(lowerBody, triggers)
+        val matchedTrigger = CaptureNotificationHelper.findMatchingTriggerWord(lowerBody, triggers)
         val matchedIgnore = CaptureNotificationHelper.findMatchingIgnoreWord(lowerBody, ignores)
 
         // Accept only real, completed transactions: an amount AND a trigger word
@@ -133,7 +132,7 @@ class SmsReceiver : BroadcastReceiver() {
             val last4 = CaptureNotificationHelper.extractLast4(body)
             val shouldNotify = CaptureNotificationHelper.canPostCaptureNotifications(context) && CaptureNotificationTracker.canShowNotification(context, amount, body, last4)
             val entryId = spoolMessage(
-                context, sender, body, amount, matchedTrigger,
+                context, sender, body, matchedTrigger,
                 expectedOwner = captureOwner, expectedRevision = captureConfiguration.revision,
                 notificationShown = shouldNotify,
                 smsTimestamp = smsTimestamp
@@ -153,8 +152,7 @@ class SmsReceiver : BroadcastReceiver() {
                 stage = "native-sms",
                 decision = if (entryId != null) "accepted" else "error",
                 reason = if (entryId != null) (if (shouldNotify) "spooled before notification" else "suppressed duplicate notification") else "spool failed",
-                rawText = if (privacyMode) null else body,
-                amount = amount,
+                rawText = if (hideDetails) null else body,
                 matchedTriggerWord = matchedTrigger,
                 notificationShown = notificationShown,
                 nativeAccepted = entryId != null
@@ -169,7 +167,6 @@ class SmsReceiver : BroadcastReceiver() {
                 decision = "ignored",
                 reason = nativeIgnoreReason(amount, matchedTrigger, matchedIgnore),
                 rawText = null,
-                amount = if (matchedIgnore != null) null else amount,
                 matchedTriggerWord = matchedTrigger,
                 matchedIgnoreWord = matchedIgnore
             )
@@ -177,7 +174,7 @@ class SmsReceiver : BroadcastReceiver() {
     }
 
     private fun spoolMessage(
-        context: Context, sender: String, body: String, amount: String?,
+        context: Context, sender: String, body: String,
         matchedTrigger: String?, isBillStatement: Boolean = false, expectedOwner: String, expectedRevision: Long,
         notificationShown: Boolean = true, smsTimestamp: Long? = null
     ): String? {
@@ -194,7 +191,6 @@ class SmsReceiver : BroadcastReceiver() {
         }
         payload.put("timestamp", isoTimestamp)
         if (isBillStatement) payload.put("isBillStatement", true)
-        if (amount != null) payload.put("nativeMatchedAmount", amount)
         if (matchedTrigger != null) payload.put("nativeMatchedTriggerWord", matchedTrigger)
         return CaptureQueue.appendReturningId(context, "sms", payload, expectedOwner, expectedRevision)
     }
@@ -213,7 +209,6 @@ class SmsReceiver : BroadcastReceiver() {
         decision: String,
         reason: String? = null,
         rawText: String? = null,
-        amount: String? = null,
         matchedTriggerWord: String? = null,
         matchedIgnoreWord: String? = null,
         notificationShown: Boolean = false,
@@ -226,7 +221,6 @@ class SmsReceiver : BroadcastReceiver() {
             decision = decision,
             reason = reason,
             rawText = rawText,
-            amount = amount,
             matchedTriggerWord = matchedTriggerWord,
             matchedIgnoreWord = matchedIgnoreWord,
             notificationShown = notificationShown,

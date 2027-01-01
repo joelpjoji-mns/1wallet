@@ -30,6 +30,12 @@ object CaptureNotificationTracker {
         RegexOption.IGNORE_CASE,
     )
     private val CNY_REGEX = Regex("\\bCNY\\b", RegexOption.IGNORE_CASE)
+    // Vietnamese dong symbols: ₫, or đ written next to the number.
+    private val VND_SYMBOL_REGEX = Regex("₫|(?<=[0-9] ?)đ(?![A-Za-z\\u00C0-\\u1EF9])|đ(?= ?[0-9])")
+    // Mirrors the high-denomination list of Dart `_maxCaptureMajor`.
+    private val HIGH_DENOMINATION_REGEX = Regex(
+        "(?i:\\b(?:IDR|VND|KRW|IRR|LAK|UZS|PYG|GNF|LBP|COP|UGX|MGA|KHR|MMK|TZS|SLL|CLP|HUF|ISK)\\b)|\\bRp\\.?(?=\\s?[0-9])|₩|₫|(?<=[0-9] ?)đ(?![A-Za-z\\u00C0-\\u1EF9])|đ(?= ?[0-9])",
+    )
 
     data class NotificationRecord(
         val normalizedAmount: Long,
@@ -135,10 +141,15 @@ object CaptureNotificationTracker {
         return true
     }
 
+    /**
+     * True when the same status-bar notification (key + text) was already
+     * captured within the last minute. Only checks: call
+     * [markStatusBarNotificationSeen] once the notification has been handled
+     * (spooled or ignored), so a repost after a failed save is still captured.
+     */
     @Synchronized
-    fun isDuplicateStatusBarNotification(sbnKey: String, text: String): Boolean {
+    fun isRecentStatusBarNotification(sbnKey: String, text: String): Boolean {
         val now = System.currentTimeMillis()
-        // Clean old sbn events
         val it = recentSbnEvents.entries.iterator()
         while (it.hasNext()) {
             val entry = it.next()
@@ -146,15 +157,16 @@ object CaptureNotificationTracker {
                 it.remove()
             }
         }
-
-        val eventKey = "$sbnKey:${text.hashCode()}"
-        val lastSeen = recentSbnEvents[eventKey]
-        if (lastSeen != null && (now - lastSeen) <= SBN_DEDUPE_WINDOW_MS) {
-            return true
-        }
-        recentSbnEvents[eventKey] = now
-        return false
+        val lastSeen = recentSbnEvents[statusBarEventKey(sbnKey, text)]
+        return lastSeen != null && (now - lastSeen) <= SBN_DEDUPE_WINDOW_MS
     }
+
+    @Synchronized
+    fun markStatusBarNotificationSeen(sbnKey: String, text: String) {
+        recentSbnEvents[statusBarEventKey(sbnKey, text)] = System.currentTimeMillis()
+    }
+
+    private fun statusBarEventKey(sbnKey: String, text: String): String = "$sbnKey:${text.hashCode()}"
 
     /** Pre-v4 hashed id; only used to cancel alerts posted before ids came from [CaptureQueue]. */
     fun legacyNotificationIdForEntry(entryId: String): Int =
@@ -170,7 +182,21 @@ object CaptureNotificationTracker {
         }
     }
 
-    internal fun minorUnitsForRaw(raw: String): Int = detectMinorUnits(raw)
+    /**
+     * Mirrors Dart `_maxCaptureMajor`: amounts at or above this many minor units
+     * (phone or reference numbers) are not amounts. [highDenominationSource] is the
+     * text whose currency decides the limit.
+     */
+    internal fun maxCaptureMinor(candidate: String, highDenominationSource: String): Long {
+        val maxMajor = if (HIGH_DENOMINATION_REGEX.containsMatchIn(highDenominationSource)) {
+            1_000_000_000_000L
+        } else {
+            1_000_000_000L
+        }
+        var limit = maxMajor
+        repeat(detectMinorUnits(candidate)) { limit *= 10L }
+        return limit
+    }
 
     internal fun currencyHint(raw: String): String? {
         val three = THREE_DECIMAL_CURRENCY_REGEX.find(raw)
@@ -179,6 +205,7 @@ object CaptureNotificationTracker {
         val zero = ZERO_DECIMAL_CURRENCY_REGEX.find(raw)
         if (zero != null) return zero.value.uppercase(java.util.Locale.ROOT)
         if (raw.contains("₩")) return "KRW"
+        if (VND_SYMBOL_REGEX.containsMatchIn(raw)) return "VND"
         if (raw.contains("¥")) return "JPY"
         return null
     }
@@ -186,16 +213,18 @@ object CaptureNotificationTracker {
     private fun detectMinorUnits(raw: String): Int = when {
         THREE_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) -> 3
         CNY_REGEX.containsMatchIn(raw) -> 2
-        ZERO_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) || raw.contains("¥") || raw.contains("₩") -> 0
+        ZERO_DECIMAL_CURRENCY_REGEX.containsMatchIn(raw) || raw.contains("¥") || raw.contains("₩") ||
+            VND_SYMBOL_REGEX.containsMatchIn(raw) -> 0
         else -> 2
     }
 
     fun normalizeAmount(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
-        val token = NUMERIC_TOKEN_REGEX.find(raw)?.value?.replace(" ", "")?.trimEnd('.', ',') ?: return null
+        val text = CaptureNotificationHelper.normalizeCaptureSpaces(raw)
+        val token = NUMERIC_TOKEN_REGEX.find(text)?.value?.replace(" ", "")?.trimEnd('.', ',') ?: return null
         if (token.isEmpty()) return null
 
-        val minorDigits = detectMinorUnits(raw)
+        val minorDigits = detectMinorUnits(text)
         val hasDot = token.contains('.')
         val hasComma = token.contains(',')
         val normalized = when {
@@ -217,7 +246,9 @@ object CaptureNotificationTracker {
             hasDot -> {
                 val parts = token.split('.')
                 when {
-                    parts.size == 2 && parts[1].length == 3 && minorDigits == 0 ->
+                    // "Rp 125.000", "EUR 1.234": a lone dot before three digits groups
+                    // thousands unless the currency has three decimals ("KWD 1.234").
+                    parts.size == 2 && parts[1].length == 3 && minorDigits != 3 ->
                         token.replace(".", "")
                     parts.size > 2 -> {
                         if (parts.drop(1).all { it.length == 3 }) token.replace(".", "")
@@ -240,11 +271,11 @@ object CaptureNotificationTracker {
     }
 
     private val EXPLICIT_CREDIT_REGEX = Regex(
-        "\\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\\s+of|received|deposited|inward\\s+clearing|added\\s+to|sent\\s+you|paid\\s+you|transferred\\s+you)\\b",
+        "\\b(?:refund(?:ed)?|reversal|reversed|cashback|salary|credited|credit\\s+of|received|deposited|inward\\s+clearing|added\\s+to|sent\\s+you|paid\\s+you|transferred\\s+you|transferred\\s+to\\s+your\\s+(?:a/c|ac|acct|account|bank\\s+account|wallet))\\b",
         RegexOption.IGNORE_CASE,
     )
     private val EXPLICIT_DEBIT_REGEX = Regex(
-        "\\b(?:debited|spent|paid|withdrawn|cash\\s+withdrawal|charged|charge\\s+of|deducted|remitted|remittance|direct\\s+debit|standing\\s+order|payment\\s+of|paiement|transfer\\s+to|sent|purchase(?:d)?|fee)\\b",
+        "\\b(?:debited|spent|paid|withdrawn|cash\\s+withdrawal|charged|charge\\s+of|deducted|remitted|remittance|direct\\s+debit|standing\\s+order|payment\\s+of|paiement|transfer\\s+to|sent|purchase(?:d)?|fee|thank\\s+you\\s+for\\s+using\\s+your\\s+(?:[A-Za-z]+\\s+){0,4}?card|has\\s+been\\s+used|was\\s+used)\\b",
         RegexOption.IGNORE_CASE,
     )
 
