@@ -510,9 +510,7 @@ class SplitLinesSummary extends ConsumerWidget {
             // light theme; the on-container tone keeps the accent hue at
             // readable contrast in both themes.
             style: AppButtonStyles.compact(context).merge(
-              TextButton.styleFrom(
-                foregroundColor: scheme.onPrimaryContainer,
-              ),
+              TextButton.styleFrom(foregroundColor: scheme.onPrimaryContainer),
             ),
             onPressed: onEdit,
             child: AppButtonLabel(
