@@ -227,7 +227,9 @@ Map<String, Object?> encodeLedgerCollections(LedgerState state) {
 
   return {
     'preferences': {
-      ...unknown.preferences,
+      for (final entry in unknown.preferences.entries)
+        if (!retiredLedgerPreferenceKeys.contains(entry.key))
+          entry.key: entry.value,
       ..._preferencesToJson(state.preferences),
     },
     'accounts': records(

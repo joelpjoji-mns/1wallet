@@ -224,8 +224,20 @@ mergeLedgerStatesWithReport({
     [local, cloud],
     conflicts,
   );
+  final localAccounts = {for (final a in local.accounts) a.id: a};
+  final cloudAccounts = {for (final a in cloud.accounts) a.id: a};
   return (
     ledger: merged.copyWith(
+      accounts: [
+        for (final account in merged.accounts)
+          account.copyWith(
+            extraFields: Map.unmodifiable({
+              ...?localAccounts[account.id]?.extraFields,
+              ...?cloudAccounts[account.id]?.extraFields,
+              ...account.extraFields,
+            }),
+          ),
+      ],
       unknownFields: local.unknownFields.overlaidWith(cloud.unknownFields),
     ),
     conflicts: conflicts,

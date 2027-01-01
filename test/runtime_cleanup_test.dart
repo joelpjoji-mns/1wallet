@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_metadata.dart';
+import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
@@ -157,6 +158,44 @@ void main() {
     expect(lock.state.enabled, isTrue);
     expect(lock.state.locked, isTrue);
   });
+
+  test(
+    'retired preferences are dropped but future fields survive every codec',
+    () {
+      final initial = sampleLedgerState().copyWith(
+        unknownFields: const LedgerUnknownFields(
+          preferences: {
+            'quietHoursEnabled': true,
+            'biometricLockEnabled': true,
+            'futurePreference': {'value': 1},
+          },
+        ),
+      );
+      void check(Map<String, dynamic> encoded) {
+        final preferences = encoded['preferences'] as Map;
+        expect(preferences.containsKey('quietHoursEnabled'), isFalse);
+        expect(preferences.containsKey('biometricLockEnabled'), isFalse);
+        expect(preferences['futurePreference'], {'value': 1});
+      }
+
+      check(jsonDecode(encodeLedgerState(initial)) as Map<String, dynamic>);
+      final cloud = encodeCloudSnapshotDataForTesting(initial);
+      check(cloud);
+      final decoded = parseCloudRestoreDataForTesting({
+        ...cloud,
+        'userId': initial.userId,
+        'preferences': <String, dynamic>{
+          ...cloud['preferences'] as Map<String, dynamic>,
+          'quietHoursEnabled': true,
+          'biometricLockEnabled': true,
+        },
+      });
+      expect(decoded.unknownFields.preferences, {
+        'futurePreference': {'value': 1},
+      });
+      check(encodeCloudSnapshotDataForTesting(decoded));
+    },
+  );
 
   test('capture configuration uses the owned queue without legacy preference mirrors', () async {
     final controller = await ledger();

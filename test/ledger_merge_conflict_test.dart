@@ -170,6 +170,36 @@ void main() {
       );
     });
 
+    test('account extension fields survive both merge modes', () {
+      final local = wallet([
+        account(
+          'a',
+          name: 'Local',
+        ).copyWith(extraFields: const {'localOnly': 1, 'shared': 'local'}),
+      ]);
+      final cloud = wallet([
+        account(
+          'a',
+          name: 'Cloud',
+        ).copyWith(extraFields: const {'cloudOnly': 2, 'shared': 'cloud'}),
+      ]);
+      for (final preferLocal in [false, true]) {
+        final merged = mergeLedgerStates(
+          cloud: cloud,
+          local: local,
+          base: preferLocal ? fingerprint : null,
+          preferLocal: preferLocal,
+        );
+        final account = merged.accounts.single;
+        expect(account.name, preferLocal ? 'Local' : 'Cloud');
+        expect(account.extraFields, {
+          'localOnly': 1,
+          'cloudOnly': 2,
+          'shared': preferLocal ? 'local' : 'cloud',
+        });
+      }
+    });
+
     test('reports only divergent edits when a baseline is known', () {
       final result = mergeLedgerStatesWithReport(
         cloud: wallet([account('a'), account('b', name: 'Cloud')]),

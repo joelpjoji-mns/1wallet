@@ -2,6 +2,12 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+/// Obsolete settings that must not be reintroduced as extension data.
+const retiredLedgerPreferenceKeys = {
+  'quietHoursEnabled',
+  'biometricLockEnabled',
+};
+
 /// Wallet fields this app version does not understand.
 ///
 /// A newer app, the PWA or the MCP host may write top-level sections or
@@ -104,7 +110,7 @@ class LedgerUnknownFieldsCollector {
   ) {
     final tracked = _ReadTrackingMap(json);
     final value = decode(tracked);
-    _preferences.addAll(tracked.unread());
+    _preferences.addAll(tracked.unread(retiredLedgerPreferenceKeys));
     return value;
   }
 
