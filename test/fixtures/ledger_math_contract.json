@@ -234,7 +234,6 @@
     {
       "name": "a conversion that cannot be stored exactly is skipped on every client",
       "why": "90,071,992,547,409.91 USD at 150 is above the largest integer JSON and web clients can hold, so no client may use a rounded figure.",
-      "knownIssues": { "flutter": "Dart tryConvertMoney has no safe-integer limit, so the phone shows a balance the web and MCP clients cannot represent." },
       "snapshot": {
         "userId": "fixture-owner",
         "preferences": { "baseCurrency": "USD", "displayCurrency": "JPY" },

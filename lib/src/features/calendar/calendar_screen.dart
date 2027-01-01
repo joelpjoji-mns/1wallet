@@ -22,6 +22,11 @@ import 'calendar_forecast.dart';
 
 final calendarVisibleMonthProvider = StateProvider<DateTime?>((ref) => null);
 
+/// [tx]'s amount in [currency] for calendar totals, using the value recorded
+/// with the transaction (its stored base amount) rather than today's rate.
+int _recordedMinor(LedgerState state, TransactionRecord tx, String currency) =>
+    recordedTransactionValue(state, tx, tx.amount, currency)?.amountMinor ?? 0;
+
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({required this.onMenuPressed, super.key});
 
@@ -106,15 +111,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           .where((tx) => incomeTypes.contains(tx.type))
           .fold<int>(
             0,
-            (sum, tx) =>
-                sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+            (sum, tx) => sum + _recordedMinor(state, tx, baseCurrency),
           );
       final expense = monthTransactions
           .where((tx) => expenseTypes.contains(tx.type))
           .fold<int>(
             0,
-            (sum, tx) =>
-                sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+            (sum, tx) => sum + _recordedMinor(state, tx, baseCurrency),
           );
 
       final net = _projectedNetThroughMonthEnd(
@@ -1054,15 +1057,13 @@ class _DayCell extends StatelessWidget {
         .where((tx) => incomeTypes.contains(tx.type))
         .fold<int>(
           0,
-          (sum, tx) =>
-              sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+          (sum, tx) => sum + _recordedMinor(state, tx, baseCurrency),
         );
     final expense = records
         .where((tx) => expenseTypes.contains(tx.type))
         .fold<int>(
           0,
-          (sum, tx) =>
-              sum + convertedMinorOrZero(state, tx.amount, baseCurrency),
+          (sum, tx) => sum + _recordedMinor(state, tx, baseCurrency),
         );
     final today = DateTime.now();
     final isToday =

@@ -396,12 +396,11 @@ void main() {
       }
     });
 
-    test('known issue: the largest allowed amounts are displayed wrongly', () {
-      return knownIssue(
-        'formatMoney goes through a double, which cannot hold 16 digits',
-        () => expectEveryDigit(_maxSafeMinor - 1, 'USD'),
-        failingWith: 'was shown as',
-      );
+    test('the largest allowed amounts show every digit', () {
+      for (final currency in ['JPY', 'USD', 'KWD']) {
+        expectEveryDigit(_maxSafeMinor - 1, currency);
+        expectEveryDigit(_maxSafeMinor, currency);
+      }
     });
   });
   group('recurrence', () {
