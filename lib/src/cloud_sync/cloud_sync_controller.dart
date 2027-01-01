@@ -16,7 +16,6 @@ import '../data/ledger_codec.dart';
 import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
-import '../data/ledger_defaults.dart';
 import '../features/settings/account_deletion_controller.dart';
 import 'cloud_backup_chunks.dart';
 import 'cloud_sync_metadata.dart';
@@ -255,6 +254,14 @@ const emptyLocalWalletSyncMessage =
     'Sync is paused because this device has an empty wallet while your cloud '
     'wallet has data. Add your data or choose "Use cloud copy" to continue.';
 
+const newerSchemaSyncMessage =
+    'Your cloud wallet was saved by a newer version of 1Wallet. Update the '
+    'app to keep syncing. Nothing from this device was uploaded.';
+
+class _NewerCloudSchemaException implements Exception {
+  const _NewerCloudSchemaException();
+}
+
 enum CloudWriteOutcome { uploaded, deferred, unavailable, failed }
 
 class CloudWriteResult {
@@ -440,6 +447,26 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
     }
     return true;
+  }
+
+  /// Stops uploads of a wallet written by a newer app version: this version
+  /// could misread parts of it, so only downloads stay allowed.
+  CloudWriteResult _pauseForNewerSchema() {
+    _cancelTimers();
+    state = state.copyWith(
+      phase: CloudSyncPhase.idle,
+      pendingUpload: true,
+      progress: null,
+      progressMessage: null,
+      block: const CloudSyncBlock(
+        CloudSyncBlockKind.newerSchema,
+        newerSchemaSyncMessage,
+      ),
+    );
+    return const CloudWriteResult(
+      CloudWriteOutcome.deferred,
+      message: newerSchemaSyncMessage,
+    );
   }
 
   /// Uploads the local wallet after the user confirmed a paused upload (for
@@ -1096,6 +1123,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         restoreData: restoreData,
       );
       if (!merged) {
+        if (state.block?.kind == CloudSyncBlockKind.newerSchema) {
+          return const CloudWriteResult(
+            CloudWriteOutcome.deferred,
+            message: newerSchemaSyncMessage,
+          );
+        }
         return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
       }
       return await uploadSnapshot(reason: 'auto-merge');
@@ -1124,6 +1157,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }) async {
     // Retry up to 3 times if a background notification/SMS capture updates
     // the local wallet while we are merging with the cloud snapshot.
+    if (cloudLedger.unknownFields.isNewerThan(currentLedgerStateVersion)) {
+      _pauseForNewerSchema();
+      return false;
+    }
     for (var attempt = 0; attempt < 3; attempt++) {
       final localLedger = _ref.read(ledgerProvider);
       final localRevision = attempt == 0 && expectedLocalRevision != null
@@ -1925,6 +1962,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         currentLedger,
       );
       _ensureCurrent(user.id, epoch);
+      if (currentLedger.unknownFields.isNewerThan(currentLedgerStateVersion)) {
+        return _pauseForNewerSchema();
+      }
       if (reason != 'user-overwrite' && reason != 'user-confirmed-deletions') {
         final base = await CloudSyncMetadata.loadBase(user.id);
         _ensureCurrent(user.id, epoch);
@@ -2047,6 +2087,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             final liveSnap = await transaction.get(userRef);
             _ensureCurrent(user.id, epoch);
             final liveState = _cloudWriteStateFromDocData(liveSnap.data());
+            final liveLedgerVersion = liveSnap.data()?['ledgerVersion'];
+            if (liveLedgerVersion is int &&
+                liveLedgerVersion > currentLedgerStateVersion) {
+              throw const _NewerCloudSchemaException();
+            }
 
             if (hasCloudSyncConflict(
               expected: expectedState,
@@ -2171,6 +2216,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         unawaited(_resolveUploadConflict(user.id));
         return CloudWriteResult(CloudWriteOutcome.failed, message: e.message);
       }
+    } on _NewerCloudSchemaException {
+      if (!_isCurrent(user.id, epoch)) {
+        return const CloudWriteResult(CloudWriteOutcome.deferred);
+      }
+      return _pauseForNewerSchema();
     } on CloudSyncOversizeException catch (e) {
       if (!_isCurrent(user.id, epoch)) {
         return const CloudWriteResult(CloudWriteOutcome.deferred);
@@ -2694,45 +2744,25 @@ CloudWriteState _cloudWriteStateFromDocData(Map<String, dynamic>? data) {
 
 LedgerState _parseCloudRestoreData(Map<String, dynamic> data) {
   final userId = data['userId'] as String;
-  final prefsData = data['preferences'] as Map<String, dynamic>?;
-  final accountsData = data['accounts'] as List;
-  final categoriesData = data['categories'] as List;
-  final transactionsData = data['transactions'] as List;
-  final captureData = data['captureCandidates'] as List?;
-  final importsData = data['importBatches'] as List?;
-  final exchangeRatesData = data['exchangeRates'] as List?;
+  data['preferences'] as Map<String, dynamic>?;
+  data['accounts'] as List;
+  data['categories'] as List;
+  data['transactions'] as List;
+  data['captureCandidates'] as List?;
+  data['importBatches'] as List?;
+  data['exchangeRates'] as List?;
 
+  final collector = LedgerUnknownFieldsCollector();
+  final schemaVersion = data['schemaVersion'];
+  if (schemaVersion is int) collector.sourceVersion = schemaVersion;
+  final decoded = collector.root(
+    data,
+    (tracked) =>
+        decodeLedgerCollections(tracked, userId: userId, collector: collector),
+    alsoKnown: const {'userId', 'schemaVersion', 'syncSettings'},
+  );
   return normalizeLedgerState(
-    emptyLedgerState(userId: userId).copyWith(
-      preferences: prefsData != null
-          ? preferencesFromJson(prefsData)
-          : const LedgerPreferences(),
-      accounts: accountsData
-          .map((d) => accountFromJson(d as Map<String, dynamic>))
-          .toList(),
-      categories: categoriesData
-          .map((d) => categoryFromJson(d as Map<String, dynamic>))
-          .toList(),
-      transactions: transactionsData
-          .map((d) => transactionFromJson(d as Map<String, dynamic>))
-          .toList(),
-
-      captureCandidates:
-          captureData
-              ?.map((d) => captureCandidateFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-      importBatches:
-          importsData
-              ?.map((d) => importBatchFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-      exchangeRates:
-          exchangeRatesData
-              ?.map((d) => exchangeRateFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-    ),
+    decoded.copyWith(unknownFields: collector.build()),
     // Cloud snapshots can arrive from a peer (another device, or the PWA)
     // whose own local state has since diverged — e.g. a category deleted on
     // one device after this snapshot's transactions last referenced it — so
@@ -2766,29 +2796,14 @@ Map<String, dynamic> _encodeCloudSnapshotData(
 ) {
   final ledger = input.$1;
   final syncSettings = input.$2;
-  return {
+  final unknown = ledger.unknownFields;
+  return <String, dynamic>{
+    ...unknown.root,
+    'schemaVersion': unknown.isNewerThan(currentLedgerStateVersion)
+        ? unknown.sourceVersion
+        : currentLedgerStateVersion,
     'syncSettings': syncSettings,
-    'preferences': preferencesToJson(ledger.preferences)
-        .cast<String, dynamic>(),
-    'accounts': ledger.accounts
-        .map((a) => accountToJson(a).cast<String, dynamic>())
-        .toList(),
-    'categories': ledger.categories
-        .map((c) => categoryToJson(c).cast<String, dynamic>())
-        .toList(),
-    'transactions': ledger.transactions
-        .map((t) => transactionToJson(t).cast<String, dynamic>())
-        .toList(),
-
-    'captureCandidates': ledger.captureCandidates
-        .map((c) => captureCandidateToJson(c).cast<String, dynamic>())
-        .toList(),
-    'importBatches': ledger.importBatches
-        .map((i) => importBatchToJson(i).cast<String, dynamic>())
-        .toList(),
-    'exchangeRates': ledger.exchangeRates
-        .map((r) => exchangeRateToJson(r).cast<String, dynamic>())
-        .toList(),
+    ...encodeLedgerCollections(ledger),
   };
 }
 

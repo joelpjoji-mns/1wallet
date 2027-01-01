@@ -172,42 +172,122 @@ LedgerState decodeLedgerState(String source) {
 }
 
 Map<String, Object?> _ledgerToJson(LedgerState state) {
+  final unknown = state.unknownFields;
   return {
-    'version': state.version,
+    ...unknown.root,
+    'version': unknown.isNewerThan(state.version)
+        ? unknown.sourceVersion
+        : state.version,
     'userId': state.userId,
-    'preferences': _preferencesToJson(state.preferences),
-    'accounts': state.accounts.map(_accountToJson).toList(),
-    'categories': state.categories.map(_categoryToJson).toList(),
-    'transactions': state.transactions.map(_transactionToJson).toList(),
-    'captureCandidates': state.captureCandidates
-        .map(_captureCandidateToJson)
-        .toList(),
-    'importBatches': state.importBatches.map(_importBatchToJson).toList(),
-    'exchangeRates': state.exchangeRates.map(_exchangeRateToJson).toList(),
+    ...encodeLedgerCollections(state),
   };
 }
 
 LedgerState _ledgerFromJson(Map<String, dynamic> json) {
-  final decodedCategories = _list(json['categories'])
-      .map(_categoryFromJson)
-      .toList();
+  final collector = LedgerUnknownFieldsCollector();
+  final version = json['version'];
+  if (version is int) collector.sourceVersion = version;
+  final decoded = collector.root(
+    json,
+    (tracked) => decodeLedgerCollections(
+      tracked,
+      userId: _string(tracked['userId'], fallback: 'local-user'),
+      collector: collector,
+    ),
+    alsoKnown: const {'version'},
+  );
+  final categories = decoded.categories.isEmpty
+      ? lifeCategoryTaxonomy()
+      : decoded.categories;
+  return decoded.copyWith(
+    categories: categories,
+    unknownFields: collector.build(),
+  );
+}
+
+/// Preferences and record collections of [state], with the fields this
+/// version does not know written back unchanged.
+Map<String, Object?> encodeLedgerCollections(LedgerState state) {
+  final unknown = state.unknownFields;
+  List<Map<String, Object?>> records<T>(
+    String collection,
+    List<T> items,
+    String? Function(T) idOf,
+    Map<String, Object?> Function(T) toJson,
+  ) => [
+    for (final item in items)
+      switch (idOf(item)) {
+        final String id => unknown.recordJson(collection, id, toJson(item)),
+        null => toJson(item),
+      },
+  ];
+
+  return {
+    'preferences': {
+      ...unknown.preferences,
+      ..._preferencesToJson(state.preferences),
+    },
+    'accounts': records(
+      'accounts',
+      state.accounts,
+      (a) => a.id,
+      _accountToJson,
+    ),
+    'categories': records(
+      'categories',
+      state.categories,
+      (c) => c.id,
+      _categoryToJson,
+    ),
+    'transactions': records(
+      'transactions',
+      state.transactions,
+      (t) => t.id,
+      _transactionToJson,
+    ),
+    'captureCandidates': records(
+      'captureCandidates',
+      state.captureCandidates,
+      (c) => c.id,
+      _captureCandidateToJson,
+    ),
+    'importBatches': records(
+      'importBatches',
+      state.importBatches,
+      (i) => i.id,
+      _importBatchToJson,
+    ),
+    'exchangeRates': state.exchangeRates.map(_exchangeRateToJson).toList(),
+  };
+}
+
+/// Decodes the preferences and record collections of a wallet document,
+/// recording every field the decoders skip in [collector].
+LedgerState decodeLedgerCollections(
+  Map<String, dynamic> json, {
+  required String userId,
+  required LedgerUnknownFieldsCollector collector,
+}) {
+  List<T> records<T>(
+    String collection,
+    T Function(Map<String, dynamic>) fromJson,
+  ) => [
+    for (final item in _list(json[collection]))
+      collector.record(collection, item, fromJson),
+  ];
+
   return LedgerState(
     version: currentLedgerStateVersion,
-    userId: _string(json['userId'], fallback: 'local-user'),
-    preferences: _preferencesFromJson(_map(json['preferences'])),
-    accounts: _list(json['accounts']).map(_accountFromJson).toList(),
-    categories: decodedCategories.isEmpty
-        ? lifeCategoryTaxonomy()
-        : decodedCategories,
-    transactions: _list(json['transactions'])
-        .map(_transactionFromJson)
-        .toList(),
-    captureCandidates: _list(json['captureCandidates'])
-        .map(_captureCandidateFromJson)
-        .toList(),
-    importBatches: _list(json['importBatches'])
-        .map(_importBatchFromJson)
-        .toList(),
+    userId: userId,
+    preferences: collector.preferences(
+      _map(json['preferences']),
+      _preferencesFromJson,
+    ),
+    accounts: records('accounts', _accountFromJson),
+    categories: records('categories', _categoryFromJson),
+    transactions: records('transactions', _transactionFromJson),
+    captureCandidates: records('captureCandidates', _captureCandidateFromJson),
+    importBatches: records('importBatches', _importBatchFromJson),
     exchangeRates: _list(json['exchangeRates'])
         .map(_exchangeRateFromJson)
         .toList(),

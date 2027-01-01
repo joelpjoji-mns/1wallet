@@ -81,6 +81,40 @@ void main() {
   );
 
   group('backup and restore', () {
+    scenario('a newer downloaded snapshot cannot be uploaded', () async {
+      await syncedPhone();
+      final futureWallet = cloud
+          .walletOf(_uid)
+          .copyWith(
+            unknownFields: const LedgerUnknownFields(
+              sourceVersion: currentLedgerStateVersion + 1,
+            ),
+          );
+      cloud.writeWalletFromOtherDevice(_uid, futureWallet);
+      final revision = cloud.revisionOf(_uid);
+      final phone = lab.device();
+      await phone.start(uid: _uid);
+      await phone.connected();
+      final result = await phone.sync.uploadSnapshot(reason: 'user-overwrite');
+      expect(result.outcome, CloudWriteOutcome.deferred);
+      expect(phone.status.block?.kind, CloudSyncBlockKind.newerSchema);
+      expect(cloud.revisionOf(_uid), revision);
+    });
+
+    scenario('newer cloud schema blocks even explicit overwrite', () async {
+      final (phone, account) = await syncedPhone();
+      await phone.spend(account.id, 9, id: 'local-change');
+      cloud.documents['users/$_uid']!['ledgerVersion'] =
+          currentLedgerStateVersion + 1;
+      final revision = cloud.revisionOf(_uid);
+      final result = await phone.sync.uploadSnapshot(reason: 'user-overwrite');
+      expect(result.outcome, CloudWriteOutcome.deferred);
+      expect(phone.status.block?.kind, CloudSyncBlockKind.newerSchema);
+      expect(cloud.revisionOf(_uid), revision);
+      expect(entriesOf(cloud.walletOf(_uid)), {'first': 1200});
+      expect(await phone.hasUnsyncedFlag, isTrue);
+    });
+
     scenario('a wallet made on one phone opens unchanged on another', () async {
       final (phone, account) = await syncedPhone();
       await phone.spend(

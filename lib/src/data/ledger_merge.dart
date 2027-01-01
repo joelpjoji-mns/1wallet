@@ -28,9 +28,6 @@ enum LedgerConflictResolution {
   /// An account deleted on one side still had entries from the other side,
   /// so it was restored as archived.
   restoredArchivedAccount,
-
-  /// An entry points at an account that no longer exists anywhere.
-  orphanedEntry,
 }
 
 /// A record both sides changed since the last sync, and how it was resolved.
@@ -128,6 +125,83 @@ LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
 /// Both wallets must already belong to the same owner; secure account fields
 /// are expected to be wrapped for that owner (see `rekeyLedgerForOwner`).
 LedgerState mergeLedgerStates({
+  required LedgerState cloud,
+  required LedgerState local,
+  LedgerFingerprint? base,
+  bool preferLocal = false,
+}) => mergeLedgerStatesWithReport(
+  cloud: cloud,
+  local: local,
+  base: base,
+  preferLocal: preferLocal,
+).ledger;
+
+/// [mergeLedgerStates], plus the records that needed a decision.
+///
+/// Fields this version does not know are kept from both sides, and an
+/// account deleted on one side while the other side still has entries in it
+/// comes back archived instead of leaving those entries without an account.
+({LedgerState ledger, List<LedgerMergeConflict> conflicts})
+mergeLedgerStatesWithReport({
+  required LedgerState cloud,
+  required LedgerState local,
+  LedgerFingerprint? base,
+  bool preferLocal = false,
+}) {
+  final conflicts = <LedgerMergeConflict>[];
+  final merged = _restoreReferencedAccounts(
+    _mergeCollections(
+      cloud: cloud,
+      local: local,
+      base: base,
+      preferLocal: preferLocal,
+    ),
+    [local, cloud],
+    conflicts,
+  );
+  return (
+    ledger: merged.copyWith(
+      unknownFields: local.unknownFields.overlaidWith(cloud.unknownFields),
+    ),
+    conflicts: conflicts,
+  );
+}
+
+LedgerState _restoreReferencedAccounts(
+  LedgerState merged,
+  List<LedgerState> sources,
+  List<LedgerMergeConflict> conflicts,
+) {
+  final present = {for (final account in merged.accounts) account.id};
+  final missing = <String>{
+    for (final entry in merged.transactions) ...[
+      if (!present.contains(entry.accountId)) entry.accountId,
+      if (entry.counterAccountId case final counter?
+          when counter.isNotEmpty && !present.contains(counter))
+        counter,
+    ],
+  };
+  if (missing.isEmpty) return merged;
+  final restored = <Account>[];
+  for (final id in missing) {
+    for (final source in sources) {
+      final account = source.accounts.where((a) => a.id == id).firstOrNull;
+      if (account == null) continue;
+      restored.add(account.copyWith(isArchived: true));
+      conflicts.add(
+        LedgerMergeConflict(
+          'account:$id',
+          LedgerConflictResolution.restoredArchivedAccount,
+        ),
+      );
+      break;
+    }
+  }
+  if (restored.isEmpty) return merged;
+  return merged.copyWith(accounts: [...merged.accounts, ...restored]);
+}
+
+LedgerState _mergeCollections({
   required LedgerState cloud,
   required LedgerState local,
   LedgerFingerprint? base,

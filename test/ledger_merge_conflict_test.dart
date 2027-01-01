@@ -89,6 +89,39 @@ void main() {
     final base = wallet([account('a'), account('b'), account('c')]);
     final fingerprint = ledgerFingerprint(base);
 
+    test('an entry added elsewhere restores its purged account archived', () {
+      final entry = TransactionRecord(
+        id: 'late',
+        type: 'expense',
+        status: 'cleared',
+        source: 'manual',
+        accountId: 'a',
+        amount: const Money(amountMinor: 125, currency: 'USD'),
+        baseAmount: const Money(amountMinor: 125, currency: 'USD'),
+        occurredAt: DateTime(2026, 1, 1),
+      );
+      final result = mergeLedgerStatesWithReport(
+        local: wallet([account('b'), account('c')]),
+        cloud: _baseState(accounts: base.accounts, transactions: [entry]),
+        base: fingerprint,
+        preferLocal: true,
+      );
+      expect(result.ledger.transactions.single.id, 'late');
+      expect(
+        result.ledger.accounts.singleWhere((a) => a.id == 'a').isArchived,
+        isTrue,
+      );
+      expect(
+        result.conflicts,
+        contains(
+          const LedgerMergeConflict(
+            'account:a',
+            LedgerConflictResolution.restoredArchivedAccount,
+          ),
+        ),
+      );
+    });
+
     test('keeps each side\'s own edits, deletions and additions', () {
       final local = wallet([
         account('a', name: 'Local edit'),
