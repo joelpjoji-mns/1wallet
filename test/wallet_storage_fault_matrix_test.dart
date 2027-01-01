@@ -40,6 +40,7 @@ class _FaultyStore extends InMemorySharedPreferencesStore {
   int? failAt;
   bool failEveryLaterWrite = false;
   _FaultKind kind = _FaultKind.returnsFalse;
+  void Function()? beforeWalletWrite;
 
   void arm({int? at, _FaultKind? kind, bool persistent = false}) {
     writes.clear();
@@ -65,8 +66,10 @@ class _FaultyStore extends InMemorySharedPreferencesStore {
   }
 
   @override
-  Future<bool> setValue(String type, String key, Object value) async =>
-      _accepts(key) ? super.setValue(type, key, value) : false;
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.$_walletKey') beforeWalletWrite?.call();
+    return _accepts(key) ? super.setValue(type, key, value) : false;
+  }
 
   @override
   Future<bool> remove(String key) async =>
@@ -439,6 +442,26 @@ void main() {
       }
     });
   }
+
+  test(
+    'the startup-preferred cache commits before a new mirror is published',
+    () async {
+      final device = await _Device.create(LedgerUserIdentity.localOwner);
+      final before = device.mirror.readAsStringSync();
+      String? mirrorAtCacheWrite;
+      device.store.beforeWalletWrite = () {
+        mirrorAtCacheWrite = device.mirror.readAsStringSync();
+      };
+      final next = _incoming('local-user').copyWith(localRevision: 42);
+      await device.repository.save(next);
+      expect(mirrorAtCacheWrite, before);
+      expect(
+        device.mirror.readAsStringSync(),
+        device.prefs.getString(_walletKey),
+      );
+      expect((await device.repository.load())!.localRevision, 42);
+    },
+  );
 
   test('an unwritable mirror file is reported and keeps the cached '
       'wallet', () async {

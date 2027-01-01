@@ -27,6 +27,7 @@ This directory is the foundational domain layer of 1Wallet. It defines the core 
 1. **Integer Minor Units**:
    - `Money.amountMinor` is an `int`. Decimal fractions of standard currencies must never be stored as floating point numbers.
 2. **Immutability & Pure Reducers**:
+   - Persistence stages the mirror, commits the startup-preferred preference copy, then atomically publishes the mirror. A failed mirror publish rolls back the cache. Never publish the mirror first and leave startup choosing stale data after a crash.
    - `LedgerState` is strictly immutable. Every mutation in `LedgerController` (`addRecord`, `deleteAccount`, `updateRule`) creates a new instance via `.copyWith(...)` and marks `unsyncedChanges = true`.
 3. **Double-Entry Consistency**:
    - For transfer transactions (`type == 'transfer'`), both `accountId` and `counterAccountId` must be present and distinct.

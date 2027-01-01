@@ -155,7 +155,7 @@ class _GoalEditorScreenState extends ConsumerState<GoalEditorScreen> {
     });
     final controller = ref.read(ledgerProvider.notifier);
     try {
-      final goal = await controller.upsertGoal(
+      await controller.upsertGoal(
         id: widget.goalId,
         name: _name.text,
         targetMinor: target!,
@@ -163,20 +163,23 @@ class _GoalEditorScreenState extends ConsumerState<GoalEditorScreen> {
         targetDate: _targetDate,
         linkedAccountId: _linkedAccountId,
         notes: _notes.text,
+        initialContributionMinor: _isNew && _linkedAccountId == null
+            ? starting!
+            : 0,
       );
-      if (_isNew && _linkedAccountId == null && starting! > 0) {
-        await controller.addGoalContribution(
-          goal.id,
-          amountMinor: starting,
-          note: 'Already saved',
-        );
-      }
       if (!mounted) return;
       context.pop();
     } on StateError catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on ArgumentError catch (error) {
       if (mounted) setState(() => _error = '${error.message}');
+    } catch (error, stack) {
+      debugPrintStack(
+        label: 'Goal save failed: ${error.runtimeType}',
+        stackTrace: stack,
+      );
+      if (mounted)
+        setState(() => _error = 'Could not save this goal. Try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

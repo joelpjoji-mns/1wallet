@@ -573,16 +573,24 @@ class LedgerRepository {
 
   Future<void> save(LedgerState state) async {
     final payload = await foundation.compute(encodeLocalLedgerSnapshot, state);
-
-    // Keep a rollback copy of the existing mirror file so if SharedPreferences
-    // rejects or throws, the mirror file is restored instead of drifting ahead.
+    final preferences = await SharedPreferences.getInstance();
+    final previousPayload = preferences.getString(_ledgerStorageKey);
     final file = await (localFile?.call() ?? _getLocalLedgerFile());
+    final tempFile = file == null ? null : File('${file.path}.tmp');
+    if (tempFile != null) {
+      await tempFile.writeAsString(payload, flush: true);
+    }
+
+    // Startup prefers preferences: commit them before publishing the mirror.
+    // A crash between these writes must not make startup choose an older copy.
     File? backupFile;
-    var wroteMirror = false;
-    if (file != null) {
-      try {
-        final tempFile = File('${file.path}.tmp');
-        await tempFile.writeAsString(payload, flush: true);
+    var committedPreferences = false;
+    try {
+      if (!await preferences.setString(_ledgerStorageKey, payload)) {
+        throw StateError('Could not persist the local wallet.');
+      }
+      committedPreferences = true;
+      if (file != null && tempFile != null) {
         if (await file.exists()) {
           backupFile = File('${file.path}.bak');
           if (await backupFile.exists()) {
@@ -591,42 +599,41 @@ class LedgerRepository {
           await file.rename(backupFile.path);
         }
         await tempFile.rename(file.path);
-        wroteMirror = true;
-      } catch (e) {
-        if (backupFile != null &&
-            !await file.exists() &&
-            await backupFile.exists()) {
-          try {
-            await backupFile.rename(file.path);
-          } catch (restoreError) {
-            debugPrint(
-              'Failed to restore backup ledger file: ${restoreError.runtimeType}',
-            );
-          }
-        }
-        debugPrint('Failed to write atomic local ledger file: $e');
-        rethrow;
       }
-    }
-
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      if (!await preferences.setString(_ledgerStorageKey, payload)) {
-        throw StateError('Could not persist the local wallet.');
-      }
-    } catch (_) {
-      if (file != null && wroteMirror) {
+    } catch (error) {
+      if (committedPreferences) {
         try {
-          if (backupFile != null && await backupFile.exists()) {
+          final restored = previousPayload == null
+              ? await preferences.remove(_ledgerStorageKey)
+              : await preferences.setString(_ledgerStorageKey, previousPayload);
+          if (!restored) {
+            throw StateError('Could not roll back the local wallet cache.');
+          }
+        } catch (rollbackError) {
+          debugPrint('Failed to roll back local wallet cache: $rollbackError');
+          rethrow;
+        }
+      }
+      if (file != null && backupFile != null) {
+        try {
+          if (await backupFile.exists()) {
             await backupFile.rename(file.path);
-          } else if (await file.exists()) {
-            await file.delete();
           }
         } catch (rollbackError) {
           debugPrint('Failed to roll back local ledger mirror: $rollbackError');
+          rethrow;
         }
       }
+      debugPrint('Failed to save local wallet: $error');
       rethrow;
+    } finally {
+      if (tempFile != null && await tempFile.exists()) {
+        try {
+          await tempFile.delete();
+        } catch (cleanupError) {
+          debugPrint('Failed to clean up temporary wallet file: $cleanupError');
+        }
+      }
     }
 
     if (backupFile != null && await backupFile.exists()) {
@@ -6596,6 +6603,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     DateTime? targetDate,
     String? linkedAccountId,
     String? notes,
+    int initialContributionMinor = 0,
   }) => _runMutation(() async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('Enter a goal name.');
@@ -6610,6 +6618,13 @@ class LedgerController extends StateNotifier<LedgerState> {
         ? -1
         : state.goals.indexWhere((goal) => goal.id == id);
     final existing = index == -1 ? null : state.goals[index];
+    if (initialContributionMinor < 0 ||
+        (initialContributionMinor != 0 &&
+            (existing != null || linkedAccountId != null))) {
+      throw ArgumentError(
+        'An initial contribution is only for a new manual goal.',
+      );
+    }
     if (existing != null &&
         existing.contributions.isNotEmpty &&
         existing.currency.toUpperCase() != currency.toUpperCase()) {
@@ -6628,6 +6643,16 @@ class LedgerController extends StateNotifier<LedgerState> {
             linkedAccountId: linkedAccountId,
             notes: _blankToNull(notes),
             createdAt: DateTime.now(),
+            contributions: initialContributionMinor == 0
+                ? const []
+                : [
+                    GoalContribution(
+                      id: _newId('contribution'),
+                      amountMinor: initialContributionMinor,
+                      date: DateTime.now(),
+                      note: 'Already saved',
+                    ),
+                  ],
           )
         : existing.copyWith(
             name: cleanName,

@@ -15,6 +15,19 @@ import 'package:one_wallet_flutter/src/ledger/split_selectors.dart';
 import 'fixtures/sample_ledger.dart';
 import 'test_harness.dart';
 
+class _GoalRepository extends StaticLedgerRepository {
+  _GoalRepository(super.seed);
+  final saved = <LedgerState>[];
+  bool refuse = false;
+
+  @override
+  Future<void> save(LedgerState state) async {
+    if (refuse) throw StateError('Synthetic storage failure');
+    saved.add(state);
+    await super.save(state);
+  }
+}
+
 Money _inr(int minor) => Money(amountMinor: minor, currency: 'INR');
 
 TransactionRecord _expense(
@@ -62,6 +75,7 @@ Budget _budget({
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('codec', () {
     test('budgets, goals and splits round trip', () {
       final state =
@@ -392,6 +406,45 @@ void main() {
   });
 
   group('goals', () {
+    test('a goal and its initial contribution are saved atomically', () async {
+      final seed = _ledger([]).copyWith(goals: []);
+      final repository = _GoalRepository(seed);
+      final controller = LedgerController(
+        repository,
+        initialState: seed,
+        isPreview: true,
+        setLoadState: (_) {},
+      );
+      addTearDown(controller.dispose);
+      final wasDisabled = LedgerProvidersConfig.disableAutoBackup;
+      LedgerProvidersConfig.disableAutoBackup = true;
+      addTearDown(() => LedgerProvidersConfig.disableAutoBackup = wasDisabled);
+      final goal = await controller.upsertGoal(
+        name: 'Emergency fund',
+        targetMinor: 10000,
+        currency: 'INR',
+        initialContributionMinor: 3000,
+      );
+      expect(repository.saved, hasLength(1));
+      expect(
+        repository.saved.single.goals.single.contributions.single.amountMinor,
+        3000,
+      );
+      expect(goal.contributions.single.amountMinor, 3000);
+
+      repository.refuse = true;
+      await expectLater(
+        controller.upsertGoal(
+          name: 'Holiday',
+          targetMinor: 50000,
+          currency: 'INR',
+          initialContributionMinor: 5000,
+        ),
+        throwsStateError,
+      );
+      expect(controller.state.goals, hasLength(1));
+      expect(controller.state.goals.single.id, goal.id);
+    });
     test('currency cannot relabel saved contributions', () async {
       final goal = Goal(
         id: 'g',

@@ -11,8 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Web app: "Merge both" for sync conflicts, and account deletion from Settings.
+- Monthly category and overall budgets with rollover, savings goals with linked balances or manual contributions, and split transaction categories.
 
 ### Fixed
+- Creating a savings goal with an initial contribution is atomic, and failed budget or goal saves remain visible in the editor.
+- Local persistence commits the startup-preferred wallet copy before publishing its mirror, preventing crash-time rollback to an older copy.
 - Web edits now preserve foreign cash balances, exact large form amounts and local booking dates; dialogs receive keyboard focus, and wallets pending deletion cannot reappear on refresh.
 - Web and MCP metadata edits retain split lines, while incompatible split changes require the app's split editor.
 - Currency totals warn when exchange rates are missing, and native widgets never present a partial total as a complete balance.
