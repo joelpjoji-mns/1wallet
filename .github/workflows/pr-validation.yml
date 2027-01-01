@@ -114,7 +114,7 @@ jobs:
 
       - name: Build shrunk release and validate notification resources
         run: |
-          flutter build apk --release --no-pub --target-platform android-arm64 --split-per-abi
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
           node scripts/validate-android-notification-resources.mjs --apk build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
   bdd-specs:
