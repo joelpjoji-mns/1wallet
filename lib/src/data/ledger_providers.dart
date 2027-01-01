@@ -423,7 +423,10 @@ final ledgerProvider = StateNotifierProvider<LedgerController, LedgerState>((
         (_) {
           if (attempt == 0 || !controller.mounted) return;
           final load = ref.read(ledgerLoadStateProvider);
-          if (load.errorMessage != null) {
+          // Only clear the failure this retry loop reported. A wallet that
+          // could not be read must keep the recovery screen (and keep cloud
+          // sync paused) until the user recovers it.
+          if (load.errorMessage == ledgerSessionSwitchFailedMessage) {
             ref
                 .read(ledgerLoadStateProvider.notifier)
                 .state = LedgerLoadState.ready(
@@ -437,11 +440,8 @@ final ledgerProvider = StateNotifierProvider<LedgerController, LedgerState>((
           }
           debugPrint('Wallet session change failed: $error');
           debugPrintStack(stackTrace: stack);
-          ref
-              .read(ledgerLoadStateProvider.notifier)
-              .state = const LedgerLoadState.failed(
-            'Could not switch the wallet to this account. Retrying…',
-          );
+          ref.read(ledgerLoadStateProvider.notifier).state =
+              const LedgerLoadState.failed(ledgerSessionSwitchFailedMessage);
           if (attempt >= LedgerProvidersConfig.authTransitionMaxRetries) {
             return;
           }
@@ -470,6 +470,9 @@ class StaleLedgerSessionException implements Exception {
   @override
   String toString() => 'The wallet session changed during this operation.';
 }
+
+const ledgerSessionSwitchFailedMessage =
+    'Could not switch the wallet to this account. Retrying…';
 
 class LedgerLoadState {
   const LedgerLoadState._({
@@ -951,7 +954,7 @@ class LedgerController extends StateNotifier<LedgerState> {
     LedgerUserIdentity? initialUser,
     this.preloadedFromPrefs = false,
     this.isPreview = false,
-  }) : _setLoadState = setLoadState ?? _ignoreLoadState,
+  }) : _publishLoadState = setLoadState ?? _ignoreLoadState,
        _activeUser = initialUser,
        super(
          initialState ??
@@ -967,7 +970,18 @@ class LedgerController extends StateNotifier<LedgerState> {
   }
 
   final LedgerRepository _repository;
-  final void Function(LedgerLoadState) _setLoadState;
+  final void Function(LedgerLoadState) _publishLoadState;
+
+  /// Set while the stored wallet could not be read. The wallet in memory is
+  /// then empty, so flushing it would overwrite the unreadable copy that the
+  /// recovery screen still offers to retry.
+  bool _storedWalletUnreadable = false;
+
+  void _setLoadState(LedgerLoadState next) {
+    _storedWalletUnreadable = next.errorMessage != null;
+    _publishLoadState(next);
+  }
+
   LedgerUserIdentity? _activeUser;
   final bool preloadedFromPrefs;
 
@@ -1042,7 +1056,9 @@ class LedgerController extends StateNotifier<LedgerState> {
   }
 
   Future<void> flushPendingWrites() => _runMutation(() async {
+    final savePending = _prefsSaveTimer?.isActive ?? false;
     _prefsSaveTimer?.cancel();
+    if (_storedWalletUnreadable && !savePending) return;
     await _repository.save(state);
     _checkSession();
   });
@@ -1064,6 +1080,10 @@ class LedgerController extends StateNotifier<LedgerState> {
         return true;
       });
 
+  /// Checks that the wallet the user chose to replace with the cloud copy is
+  /// still the one on this device. The unsynced flag is left alone: it is
+  /// cleared only once the cloud copy has actually been applied, so an
+  /// interrupted replacement never makes local edits look uploaded.
   Future<void> prepareCloudReplacement(int revision, String owner) =>
       _runMutation(() async {
         if (state.localRevision != revision ||
@@ -1072,11 +1092,6 @@ class LedgerController extends StateNotifier<LedgerState> {
           throw StateError(
             'The wallet changed after cloud replacement was confirmed.',
           );
-        }
-        final prefs = await SharedPreferences.getInstance();
-        _checkSession();
-        if (!await prefs.setBool('has_unsynced_changes', false)) {
-          throw StateError('Could not prepare cloud replacement.');
         }
         _checkSession();
       });

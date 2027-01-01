@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:archive/archive.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -17,8 +16,8 @@ import '../data/ledger_codec.dart';
 import '../data/ledger_merge.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_providers.dart';
-import '../data/ledger_defaults.dart';
 import '../features/settings/account_deletion_controller.dart';
+import 'cloud_backup_chunks.dart';
 import 'cloud_sync_metadata.dart';
 import 'cloud_sync_write_guard.dart';
 
@@ -71,6 +70,8 @@ class CloudSyncState {
     this.lastVerifiedAt,
     this.accountDeletionPending = false,
     this.isReadOnly = false,
+    this.block,
+    this.conflicts = const [],
   });
 
   final CloudSyncPhase phase;
@@ -97,6 +98,17 @@ class CloudSyncState {
   final DateTime? lastVerifiedAt;
   final bool accountDeletionPending;
   final bool isReadOnly;
+
+  /// Why automatic sync is paused, if it is. Nothing is uploaded or merged
+  /// while this is set.
+  final CloudSyncBlock? block;
+
+  /// Records both this device and the cloud changed, resolved during the
+  /// last merge. Shown until the user dismisses them.
+  final List<LedgerMergeConflict> conflicts;
+
+  String? get blockedReason => block?.message;
+  bool get isBlocked => block != null;
 
   bool get isChecking => phase == CloudSyncPhase.checking;
   bool get isRestoring => phase == CloudSyncPhase.restoring;
@@ -138,6 +150,8 @@ class CloudSyncState {
     Object? lastVerifiedAt = _unset,
     bool? accountDeletionPending,
     bool? isReadOnly,
+    Object? block = _unset,
+    List<LedgerMergeConflict>? conflicts,
   }) {
     return CloudSyncState(
       phase: phase ?? this.phase,
@@ -198,11 +212,55 @@ class CloudSyncState {
       accountDeletionPending:
           accountDeletionPending ?? this.accountDeletionPending,
       isReadOnly: isReadOnly ?? this.isReadOnly,
+      block: identical(block, _unset) ? this.block : block as CloudSyncBlock?,
+      conflicts: conflicts ?? this.conflicts,
     );
   }
 }
 
 const _unset = Object();
+
+enum CloudSyncBlockKind {
+  /// The wallet on this device failed to load (corrupt file, downgrade).
+  localWalletUnreadable,
+
+  /// This device holds an empty wallet while the cloud has data.
+  emptyLocalWallet,
+
+  /// The upload would delete a large share of the cloud wallet's records.
+  massDeletion,
+
+  /// The cloud or local wallet was written by a newer app version.
+  newerSchema,
+}
+
+@immutable
+class CloudSyncBlock {
+  const CloudSyncBlock(this.kind, this.message);
+
+  final CloudSyncBlockKind kind;
+  final String message;
+
+  /// Whether the user may confirm the blocked upload from the Sync screen.
+  bool get canConfirmUpload => kind == CloudSyncBlockKind.massDeletion;
+}
+
+const localWalletUnreadableSyncMessage =
+    'Sync is paused because this device could not read its wallet. Nothing '
+    'was uploaded or merged, so your cloud copy is safe. Retry, import a '
+    'backup or reset the wallet on this device first.';
+
+const emptyLocalWalletSyncMessage =
+    'Sync is paused because this device has an empty wallet while your cloud '
+    'wallet has data. Add your data or choose "Use cloud copy" to continue.';
+
+const newerSchemaSyncMessage =
+    'Your cloud wallet was saved by a newer version of 1Wallet. Update the '
+    'app to keep syncing. Nothing from this device was uploaded.';
+
+class _NewerCloudSchemaException implements Exception {
+  const _NewerCloudSchemaException();
+}
 
 enum CloudWriteOutcome { uploaded, deferred, unavailable, failed }
 
@@ -366,6 +424,71 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (!_isCurrent(uid, epoch)) throw const _ObsoleteSync();
   }
 
+  /// Whether the wallet on this device failed to load. Its in-memory copy is
+  /// then empty or partial, so merging or uploading it would delete cloud
+  /// records.
+  bool get _localWalletUnreadable =>
+      _ref.read(ledgerLoadStateProvider).errorMessage != null;
+
+  /// Pauses sync while the local wallet is unreadable. Returns whether it did.
+  bool _pauseIfLocalWalletUnreadable() {
+    if (!_localWalletUnreadable) return false;
+    _cancelTimers();
+    if (state.phase != CloudSyncPhase.disabled) {
+      state = state.copyWith(
+        phase: CloudSyncPhase.idle,
+        error: null,
+        progress: null,
+        progressMessage: null,
+        block: const CloudSyncBlock(
+          CloudSyncBlockKind.localWalletUnreadable,
+          localWalletUnreadableSyncMessage,
+        ),
+      );
+    }
+    return true;
+  }
+
+  /// Stops uploads of a wallet written by a newer app version: this version
+  /// could misread parts of it, so only downloads stay allowed.
+  CloudWriteResult _pauseForNewerSchema() {
+    _cancelTimers();
+    state = state.copyWith(
+      phase: CloudSyncPhase.idle,
+      pendingUpload: true,
+      progress: null,
+      progressMessage: null,
+      block: const CloudSyncBlock(
+        CloudSyncBlockKind.newerSchema,
+        newerSchemaSyncMessage,
+      ),
+    );
+    return const CloudWriteResult(
+      CloudWriteOutcome.deferred,
+      message: newerSchemaSyncMessage,
+    );
+  }
+
+  /// Uploads the local wallet after the user confirmed a paused upload (for
+  /// example one that deletes most of the cloud wallet).
+  Future<CloudWriteResult> confirmBlockedUpload() {
+    if (state.block?.canConfirmUpload != true) {
+      return Future.value(
+        CloudWriteResult(
+          CloudWriteOutcome.unavailable,
+          message: state.blockedReason,
+        ),
+      );
+    }
+    state = state.copyWith(block: null);
+    return uploadSnapshot(reason: 'user-confirmed-deletions');
+  }
+
+  /// Hides the conflicts reported by the last merge.
+  void dismissConflicts() {
+    if (state.conflicts.isNotEmpty) state = state.copyWith(conflicts: const []);
+  }
+
   void _init() {
     try {
       if (Firebase.apps.isEmpty) {
@@ -378,9 +501,21 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
     _ref.listen(ledgerLoadStateProvider, (previous, next) {
       if (!next.isReady) return;
+      if (next.errorMessage != null) {
+        _pauseIfLocalWalletUnreadable();
+        return;
+      }
       final auth = _ref.read(authControllerProvider);
       final user = auth.user;
       if (user == null || user.id == _endingSessionUserId) return;
+      if (state.block?.kind == CloudSyncBlockKind.localWalletUnreadable) {
+        // The wallet loaded after all (retry, import or reset): start over.
+        state = state.copyWith(
+          block: null,
+          bootstrapComplete: false,
+          bootstrappedUserId: null,
+        );
+      }
       if (state.bootstrappedUserId == user.id && state.bootstrapComplete) {
         return;
       }
@@ -610,6 +745,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (user == null || state.phase == CloudSyncPhase.disabled) return;
     final epoch = _syncEpoch;
     if (_localClearInProgress) return;
+    if (_pauseIfLocalWalletUnreadable()) return;
     if (state.phase == CloudSyncPhase.restoring ||
         state.phase == CloudSyncPhase.checking ||
         state.phase == CloudSyncPhase.uploading) {
@@ -648,6 +784,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     }
 
     if (!isPending) {
+      if (state.block?.kind == CloudSyncBlockKind.emptyLocalWallet ||
+          state.block?.kind == CloudSyncBlockKind.massDeletion) {
+        state = state.copyWith(block: null);
+      }
       await CloudSyncMetadata.adoptBaseIfMissing(
         metadata: state.metadata,
         ledger: _ref.read(ledgerProvider),
@@ -692,6 +832,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (state.accountDeletionPending) return;
     final user = _ref.read(authControllerProvider).user;
     if (user == null) return;
+    if (_pauseIfLocalWalletUnreadable()) return;
     final epoch = _syncEpoch;
     if (state.phase == CloudSyncPhase.checking ||
         state.phase == CloudSyncPhase.restoring ||
@@ -786,15 +927,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final bool shouldPull;
       if (!userDoc.exists) {
-        final legacyPrefs = await _firestore
-            .doc('users/${user.id}/metadata/preferences')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout);
-        _ensureCurrent(user.id, epoch);
-        shouldPull = hasCloudWalletData(
-          userDocExists: false,
-          legacyPreferencesDocExists: legacyPrefs.exists,
-        );
+        shouldPull = false;
       } else {
         shouldPull = shouldPullCloudSnapshot(
           hasLocalUserData: _walletHasUserData(localLedger),
@@ -859,6 +992,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       return const CloudWriteResult(
         CloudWriteOutcome.unavailable,
         message: readOnlyWebUploadMessage,
+      );
+    }
+    if (_pauseIfLocalWalletUnreadable()) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: localWalletUnreadableSyncMessage,
       );
     }
     final user = _ref.read(authControllerProvider).user;
@@ -937,6 +1076,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         message: readOnlyWebUploadMessage,
       );
     }
+    if (_pauseIfLocalWalletUnreadable()) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: localWalletUnreadableSyncMessage,
+      );
+    }
     final user = _ref.read(authControllerProvider).user;
     if (user == null || state.phase == CloudSyncPhase.disabled) {
       return const CloudWriteResult(CloudWriteOutcome.unavailable);
@@ -978,6 +1123,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         restoreData: restoreData,
       );
       if (!merged) {
+        if (state.block?.kind == CloudSyncBlockKind.newerSchema) {
+          return const CloudWriteResult(
+            CloudWriteOutcome.deferred,
+            message: newerSchemaSyncMessage,
+          );
+        }
         return CloudWriteResult(CloudWriteOutcome.failed, message: state.error);
       }
       return await uploadSnapshot(reason: 'auto-merge');
@@ -1006,6 +1157,10 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
   }) async {
     // Retry up to 3 times if a background notification/SMS capture updates
     // the local wallet while we are merging with the cloud snapshot.
+    if (cloudLedger.unknownFields.isNewerThan(currentLedgerStateVersion)) {
+      _pauseForNewerSchema();
+      return false;
+    }
     for (var attempt = 0; attempt < 3; attempt++) {
       final localLedger = _ref.read(ledgerProvider);
       final localRevision = attempt == 0 && expectedLocalRevision != null
@@ -1032,6 +1187,9 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final base = await CloudSyncMetadata.loadBase(userId);
       _ensureCurrent(userId, epoch);
+      if (_localWalletUnreadable) {
+        throw StateError(localWalletUnreadableSyncMessage);
+      }
       final mergedLedger = normalizeLedgerState(
         mergeLedgerStates(
           cloud: alignedCloud,
@@ -1129,26 +1287,23 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     try {
       final metadata = state.metadata ?? await CloudSyncMetadata.load();
       _ensureCurrent(user.id, epoch);
-      final prefs = await SharedPreferences.getInstance();
-      _ensureCurrent(user.id, epoch);
       await _ledger.prepareCloudReplacement(expectedRevision, user.id);
       _ensureCurrent(user.id, epoch);
-      await _restoreFromCloud(
+      final replaced = await _restoreFromCloud(
         user.id,
         metadata,
         expectedLocalRevision: expectedRevision,
+        discardLocalChanges: true,
       );
-      if (!_isCurrent(user.id, epoch)) return;
-      if (state.phase == CloudSyncPhase.error && !isReadOnlyClient) {
-        // A failed cloud read must never turn a local-only wallet into an
-        // apparent clean state; otherwise a later background upload might
-        // replace the cloud wallet without another explicit choice.
-        if (!await prefs.setBool('has_unsynced_changes', true)) {
-          debugPrint(
-            'Could not restore has_unsynced_changes after failed read',
+      if (!replaced && _isCurrent(user.id, epoch) && !isReadOnlyClient) {
+        // The unsynced flag is only cleared once the cloud copy is applied,
+        // so any local edits are still waiting to be uploaded.
+        final prefs = await SharedPreferences.getInstance();
+        if (_isCurrent(user.id, epoch)) {
+          state = state.copyWith(
+            pendingUpload: prefs.getBool('has_unsynced_changes') ?? false,
           );
         }
-        state = state.copyWith(pendingUpload: true);
       }
     } catch (error, stack) {
       if (!_isCurrent(user.id, epoch)) return;
@@ -1236,28 +1391,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           return idxA.compareTo(idxB);
         });
 
-      final compressedBytes = <int>[];
-      for (
-        var expectedIndex = 0;
-        expectedIndex < sortedDocs.length;
-        expectedIndex++
-      ) {
-        final doc = sortedDocs[expectedIndex];
-        final data = doc.data();
-        final idx = data['index'];
-        final blob = data['data'];
-        if (idx is! int ||
-            idx != expectedIndex ||
-            blob is! Blob ||
-            blob.bytes.isEmpty) {
-          throw FormatException(
-            'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
-          );
-        }
-        compressedBytes.addAll(blob.bytes);
-      }
-
-      final decompressedBytes = _decodeGzipBytes(compressedBytes);
+      final compressedBytes = _joinCloudBackupChunks(sortedDocs);
+      final decompressedBytes = decodeCloudBackupBytes(compressedBytes);
       _ensureCurrent(user.id, epoch);
       final postUserDoc = await _firestore
           .doc('users/${user.id}')
@@ -1318,6 +1453,19 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (!mounted) return Future<void>.value();
     if (state.accountDeletionPending) return Future<void>.value();
     if (userId == _endingSessionUserId) return Future<void>.value();
+    if (!_ref.read(ledgerLoadStateProvider).isReady) {
+      // The load-state listener bootstraps once the wallet has opened.
+      return Future<void>.value();
+    }
+    if (_pauseIfLocalWalletUnreadable()) {
+      // Keep the recovery screen: never read, merge or replace the cloud
+      // wallet from a device whose own wallet could not be opened.
+      state = state.copyWith(
+        bootstrapComplete: false,
+        bootstrappedUserId: null,
+      );
+      return Future<void>.value();
+    }
     final key = (userId, _syncEpoch);
     if (_bootstrapKey == key && _bootstrapTask != null) return _bootstrapTask!;
     final task = _bootstrapForUser(userId, key.$2);
@@ -1342,6 +1490,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         bootstrapComplete: false,
         isReadOnly: isReadOnlyClient,
         pendingUpload: isReadOnlyClient ? false : state.pendingUpload,
+        block: null,
       );
 
       await _userDocSubscription?.cancel();
@@ -1359,6 +1508,13 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         ),
       );
       _ensureCurrent(userId, epoch);
+      if (_pauseIfLocalWalletUnreadable()) {
+        state = state.copyWith(
+          bootstrapComplete: false,
+          bootstrappedUserId: null,
+        );
+        return;
+      }
       final initialLedger = _ref.read(ledgerProvider);
       final hasDifferentPreviousUser =
           (metadata.userId != null && metadata.userId != userId) ||
@@ -1394,59 +1550,28 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
       state = state.copyWith(metadata: metadata);
 
-      final docs = await Future.wait([
-        _firestore
-            .doc('users/$userId/metadata/preferences')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout),
-        _firestore
-            .doc('users/$userId')
-            .get(_serverGetOptions)
-            .timeout(cloudSyncReadTimeout),
-      ]);
+      final userDoc = await _firestore
+          .doc('users/$userId')
+          .get(_serverGetOptions)
+          .timeout(cloudSyncReadTimeout);
       _ensureCurrent(userId, epoch);
-      final prefsDoc = docs[0];
-      final userDoc = docs[1];
 
-      // `metadata/preferences` is a legacy, pre-chunked-backup marker that
-      // neither the current Flutter client nor the PWA writes anymore — the
-      // PWA in particular only ever writes `users/{uid}` and
-      // `wallet_backups/chunk_N`. Gating on `prefsDoc.exists` alone would
-      // make Flutter blind to any PWA-created (or modern Flutter-created)
-      // wallet: an empty local ledger would wrongly fall into the
-      // "no cloud data" seed/idle path instead of pulling it, and a
-      // non-empty local ledger could seed right over it. `userDoc.exists`
-      // is written by every client on every successful upload (chunked or
-      // legacy), so it's a strictly more complete "has this account ever
-      // synced" signal; `prefsDoc.exists` is kept only as a belt-and-braces
-      // fallback for the (practically unreachable today) case of an
-      // ancient account that has legacy per-document data but somehow never
-      // wrote `users/{uid}` either.
-      var walletDataExists = hasCloudWalletData(
-        userDocExists: userDoc.exists,
-        legacyPreferencesDocExists: prefsDoc.exists,
-      );
+      // `users/{uid}` is written by every client on every upload. A wallet
+      // exists only in the chunked backup (`wallet_backups/chunk_N`); the
+      // pre-chunk per-document collections are never read, so a stale copy
+      // of them can never be restored or re-uploaded.
+      var walletDataExists = userDoc.exists;
       final observedCloud = _cloudWriteStateFromDocData(userDoc.data());
       if (userDoc.exists &&
-          !prefsDoc.exists &&
           (observedCloud.cloudRevision == null ||
               observedCloud.cloudRevision == 0)) {
-        final presence = await Future.wait([
-          _firestore
-              .collection('users/$userId/wallet_backups')
-              .limit(1)
-              .get(_serverGetOptions),
-          _firestore
-              .collection('users/$userId/accounts')
-              .limit(1)
-              .get(_serverGetOptions),
-          _firestore
-              .collection('users/$userId/transactions')
-              .limit(1)
-              .get(_serverGetOptions),
-        ]).timeout(cloudSyncReadTimeout);
+        final presence = await _firestore
+            .collection('users/$userId/wallet_backups')
+            .limit(1)
+            .get(_serverGetOptions)
+            .timeout(cloudSyncReadTimeout);
         _ensureCurrent(userId, epoch);
-        walletDataExists = presence.any((snapshot) => snapshot.docs.isNotEmpty);
+        walletDataExists = presence.docs.isNotEmpty;
         if (!walletDataExists) {
           metadata = metadata.copyWith(
             lastCloudRevision: observedCloud.cloudRevision,
@@ -1520,10 +1645,6 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
               );
 
         if (shouldPull) {
-          // We have cloud data (chunked, via `userDoc`/`wallet_backups`, or
-          // the ancient legacy per-document fallback via `prefsDoc` alone —
-          // `_restoreFromCloud` itself already handles that fallback
-          // regardless of whether `userDoc` exists). Restore it locally.
           await _restoreFromCloud(userId, metadata);
           _ensureCurrent(userId, epoch);
         }
@@ -1543,9 +1664,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
           );
         }
       } else {
-        // No cloud wallet data of any kind (neither the modern chunked
-        // backup nor the legacy per-document collections) — a genuinely
-        // fresh account.
+        // No cloud wallet: a genuinely fresh account.
         final localNow = _ref.read(ledgerProvider);
         if (!isReadOnlyClient &&
             _walletHasUserData(localNow) &&
@@ -1681,6 +1800,14 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         ),
       );
     }
+    if (_pauseIfLocalWalletUnreadable()) {
+      return Future.value(
+        const CloudWriteResult(
+          CloudWriteOutcome.unavailable,
+          message: localWalletUnreadableSyncMessage,
+        ),
+      );
+    }
     final auth = _ref.read(authControllerProvider);
     if (auth.user != null && auth.user!.id == _endingSessionUserId) {
       return Future.value(
@@ -1724,6 +1851,12 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (user == null) {
       return const CloudWriteResult(CloudWriteOutcome.unavailable);
     }
+    if (_pauseIfLocalWalletUnreadable()) {
+      return const CloudWriteResult(
+        CloudWriteOutcome.unavailable,
+        message: localWalletUnreadableSyncMessage,
+      );
+    }
     final epoch = _syncEpoch;
 
     // Safety guard against clobbering an existing cloud wallet from onboarding / seed
@@ -1757,7 +1890,15 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     if (isLocalEmpty &&
         !currentLedger.hasAuthoritativeEmptyWallet &&
         reason != 'user-overwrite') {
-      state = state.copyWith(pendingUpload: true);
+      state = state.copyWith(
+        pendingUpload: true,
+        block: state.hasCloudWallet
+            ? const CloudSyncBlock(
+                CloudSyncBlockKind.emptyLocalWallet,
+                emptyLocalWalletSyncMessage,
+              )
+            : state.block,
+      );
       return const CloudWriteResult(
         CloudWriteOutcome.deferred,
         message: 'Finish wallet setup or explicitly confirm an empty cloud replacement.',
@@ -1770,8 +1911,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       debugPrint(
         'uploadSnapshot: blocked $reason because local ledger is empty while cloud wallet exists',
       );
-      state = state.copyWith(phase: CloudSyncPhase.idle);
-      return const CloudWriteResult(CloudWriteOutcome.deferred);
+      state = state.copyWith(
+        phase: CloudSyncPhase.idle,
+        pendingUpload: true,
+        block: const CloudSyncBlock(
+          CloudSyncBlockKind.emptyLocalWallet,
+          emptyLocalWalletSyncMessage,
+        ),
+      );
+      return const CloudWriteResult(
+        CloudWriteOutcome.deferred,
+        message: emptyLocalWalletSyncMessage,
+      );
     }
 
     if (reason == 'auto' || reason == 'retry') {
@@ -1806,6 +1957,38 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
       final uploadedRevision = currentLedger.localRevision;
 
+      final uploadedFingerprint = await compute(
+        ledgerFingerprint,
+        currentLedger,
+      );
+      _ensureCurrent(user.id, epoch);
+      if (currentLedger.unknownFields.isNewerThan(currentLedgerStateVersion)) {
+        return _pauseForNewerSchema();
+      }
+      if (reason != 'user-overwrite' && reason != 'user-confirmed-deletions') {
+        final base = await CloudSyncMetadata.loadBase(user.id);
+        _ensureCurrent(user.id, epoch);
+        if (base != null) {
+          final removed = countDeletedMoneyRecords(base, uploadedFingerprint);
+          if (isMassDeletion(deleted: removed.deleted, total: removed.total)) {
+            final message =
+                'Sync is paused because this upload would delete '
+                '${removed.deleted} of ${removed.total} accounts and entries '
+                'from your cloud wallet. Confirm the upload on the Sync '
+                'screen if you meant to delete them, or use the cloud copy.';
+            state = state.copyWith(
+              phase: CloudSyncPhase.idle,
+              pendingUpload: true,
+              block: CloudSyncBlock(CloudSyncBlockKind.massDeletion, message),
+            );
+            return CloudWriteResult(
+              CloudWriteOutcome.deferred,
+              message: message,
+            );
+          }
+        }
+      }
+
       state = state.copyWith(
         pendingUpload: false,
         phase: CloudSyncPhase.uploading,
@@ -1838,16 +2021,8 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
 
       final jsonStr = jsonEncode(encodedData);
       final bytes = utf8.encode(jsonStr);
-      final compressedBytes = const GZipEncoder().encode(bytes);
-
-      const chunkSize = 900 * 1024; // 900 KB limit for Firestore Blobs
-      final chunks = <Uint8List>[];
-      for (var i = 0; i < compressedBytes.length; i += chunkSize) {
-        final end = (i + chunkSize < compressedBytes.length)
-            ? i + chunkSize
-            : compressedBytes.length;
-        chunks.add(Uint8List.fromList(compressedBytes.sublist(i, end)));
-      }
+      final chunks = await compute(encodeCloudBackupChunks, bytes);
+      _ensureCurrent(user.id, epoch);
 
       // Discover existing trailing chunks to prune *before* the transaction
       // (Firestore transactions can't run collection queries, only get()
@@ -1871,7 +2046,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       ensureWithinCloudSyncWriteBudget(
         newChunkCount: chunks.length,
         staleChunkCount: staleChunkIndices.length,
-        totalBytes: compressedBytes.length,
+        totalBytes: chunks.fold<int>(0, (total, chunk) => total + chunk.length),
       );
 
       // Captured once, client-side, right before the transaction — and
@@ -1912,6 +2087,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             final liveSnap = await transaction.get(userRef);
             _ensureCurrent(user.id, epoch);
             final liveState = _cloudWriteStateFromDocData(liveSnap.data());
+            final liveLedgerVersion = liveSnap.data()?['ledgerVersion'];
+            if (liveLedgerVersion is int &&
+                liveLedgerVersion > currentLedgerStateVersion) {
+              throw const _NewerCloudSchemaException();
+            }
 
             if (hasCloudSyncConflict(
               expected: expectedState,
@@ -1933,6 +2113,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
               updatedAt: writeTimestamp,
               deviceId: metadata.deviceId,
               cloudRevision: revision,
+              ledgerVersion: currentLedgerStateVersion,
               isValidTimestamp: (value) => value is Timestamp,
             );
 
@@ -1984,10 +2165,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       );
       await metadata.save();
       _ensureCurrent(user.id, epoch);
-      await CloudSyncMetadata.saveBase(
-        user.id,
-        await compute(ledgerFingerprint, currentLedger),
-      );
+      await CloudSyncMetadata.saveBase(user.id, uploadedFingerprint);
       _ensureCurrent(user.id, epoch);
 
       _uploadFailureCount = 0;
@@ -1998,6 +2176,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         phase: CloudSyncPhase.idle,
         metadata: metadata,
         pendingUpload: !clean,
+        block: null,
       );
       unawaited(checkAndTriggerSync());
       debugPrint(
@@ -2037,6 +2216,11 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         unawaited(_resolveUploadConflict(user.id));
         return CloudWriteResult(CloudWriteOutcome.failed, message: e.message);
       }
+    } on _NewerCloudSchemaException {
+      if (!_isCurrent(user.id, epoch)) {
+        return const CloudWriteResult(CloudWriteOutcome.deferred);
+      }
+      return _pauseForNewerSchema();
     } on CloudSyncOversizeException catch (e) {
       if (!_isCurrent(user.id, epoch)) {
         return const CloudWriteResult(CloudWriteOutcome.deferred);
@@ -2214,11 +2398,18 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
     });
   }
 
-  Future<void> _restoreFromCloud(
+  /// Downloads the cloud wallet and applies it, merging when this device has
+  /// unsynced edits unless [discardLocalChanges] (the user chose the cloud
+  /// copy). Returns whether the cloud copy was applied.
+  Future<bool> _restoreFromCloud(
     String userId,
     CloudSyncMetadata currentMetadata, {
     int? expectedLocalRevision,
+    bool discardLocalChanges = false,
   }) async {
+    if (!discardLocalChanges && _pauseIfLocalWalletUnreadable()) {
+      return false;
+    }
     final epoch = _syncEpoch;
     final localRevision =
         expectedLocalRevision ?? _ref.read(ledgerProvider).localRevision;
@@ -2265,7 +2456,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         }
         _ensureCurrent(userId, epoch);
       }
-      final hasUnsyncedChanges = isReadOnlyClient
+      final hasUnsyncedChanges = isReadOnlyClient || discardLocalChanges
           ? false
           : (prefs.getBool('has_unsynced_changes') ?? false);
 
@@ -2301,7 +2492,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
             }),
           );
         }
-        return;
+        return merged;
       }
 
       final incomingLatest = getLatestTransactionDate(ledger);
@@ -2310,6 +2501,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         ledger,
         expectedUserId: userId,
         expectedLocalRevision: localRevision,
+        allowUnsyncedMerge: discardLocalChanges,
       );
       _ensureCurrent(userId, epoch);
       final clean = await _ledger.acknowledgeUploadedVersion(appliedRevision);
@@ -2353,6 +2545,7 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
         cloudTransactionCount: ledger.transactions.length,
         cloudAccountCount: ledger.accounts.length,
         cloudLatestTransactionAt: incomingLatest,
+        block: null,
       );
       if (_pendingRemotePull &&
           _isCurrent(userId, epoch) &&
@@ -2362,32 +2555,27 @@ class CloudSyncController extends StateNotifier<CloudSyncState> {
       }
       if (!isReadOnlyClient) {
         unawaited(checkAndTriggerSync());
-
-        if (restoreData['_healedFromLegacyOrBackup'] == true) {
-          debugPrint(
-            'CloudSync: healing cloud with recovered legacy/backup data',
-          );
-          await uploadSnapshot(reason: 'heal_cloud_from_recovery');
-        }
       }
+      return true;
     } on CloudSyncUnstableException catch (e) {
-      if (!_isCurrent(userId, epoch)) return;
+      if (!_isCurrent(userId, epoch)) return false;
       developer.log('Firebase restore unstable', error: e);
       state = state.copyWith(phase: CloudSyncPhase.error, error: '$e');
     } catch (e, st) {
-      if (!_isCurrent(userId, epoch)) return;
+      if (!_isCurrent(userId, epoch)) return false;
       developer.log('Firebase restore failed', error: e, stackTrace: st);
       state = state.copyWith(
         phase: CloudSyncPhase.error,
         error: 'Failed to restore your wallet data.',
+        errorDetails: '$e',
       );
     }
+    return false;
   }
 
-  /// Downloads and decodes the wallet snapshot with 3-tier recovery:
-  /// 1. Modern chunked backup (wallet_backups/chunk_N).
-  /// 2. Legacy uncompressed collections (users/$userId/accounts, etc.) if chunked is empty.
-  /// 3. Local auto-backup file (1wallet_auto_backup.onewallet) if both cloud tiers are empty.
+  /// Downloads and decodes the chunked wallet snapshot
+  /// (`users/{uid}/wallet_backups/chunk_N`). Missing, partial or damaged
+  /// chunks are an error, never an empty or older restore.
   Future<Map<String, dynamic>> _fetchCloudRestoreData(
     String userId, {
     GetOptions? options,
@@ -2556,45 +2744,25 @@ CloudWriteState _cloudWriteStateFromDocData(Map<String, dynamic>? data) {
 
 LedgerState _parseCloudRestoreData(Map<String, dynamic> data) {
   final userId = data['userId'] as String;
-  final prefsData = data['preferences'] as Map<String, dynamic>?;
-  final accountsData = data['accounts'] as List;
-  final categoriesData = data['categories'] as List;
-  final transactionsData = data['transactions'] as List;
-  final captureData = data['captureCandidates'] as List?;
-  final importsData = data['importBatches'] as List?;
-  final exchangeRatesData = data['exchangeRates'] as List?;
+  data['preferences'] as Map<String, dynamic>?;
+  data['accounts'] as List;
+  data['categories'] as List;
+  data['transactions'] as List;
+  data['captureCandidates'] as List?;
+  data['importBatches'] as List?;
+  data['exchangeRates'] as List?;
 
+  final collector = LedgerUnknownFieldsCollector();
+  final schemaVersion = data['schemaVersion'];
+  if (schemaVersion is int) collector.sourceVersion = schemaVersion;
+  final decoded = collector.root(
+    data,
+    (tracked) =>
+        decodeLedgerCollections(tracked, userId: userId, collector: collector),
+    alsoKnown: const {'userId', 'schemaVersion', 'syncSettings'},
+  );
   return normalizeLedgerState(
-    emptyLedgerState(userId: userId).copyWith(
-      preferences: prefsData != null
-          ? preferencesFromJson(prefsData)
-          : const LedgerPreferences(),
-      accounts: accountsData
-          .map((d) => accountFromJson(d as Map<String, dynamic>))
-          .toList(),
-      categories: categoriesData
-          .map((d) => categoryFromJson(d as Map<String, dynamic>))
-          .toList(),
-      transactions: transactionsData
-          .map((d) => transactionFromJson(d as Map<String, dynamic>))
-          .toList(),
-
-      captureCandidates:
-          captureData
-              ?.map((d) => captureCandidateFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-      importBatches:
-          importsData
-              ?.map((d) => importBatchFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-      exchangeRates:
-          exchangeRatesData
-              ?.map((d) => exchangeRateFromJson(d as Map<String, dynamic>))
-              .toList() ??
-          [],
-    ),
+    decoded.copyWith(unknownFields: collector.build()),
     // Cloud snapshots can arrive from a peer (another device, or the PWA)
     // whose own local state has since diverged — e.g. a category deleted on
     // one device after this snapshot's transactions last referenced it — so
@@ -2628,53 +2796,51 @@ Map<String, dynamic> _encodeCloudSnapshotData(
 ) {
   final ledger = input.$1;
   final syncSettings = input.$2;
-  return {
+  final unknown = ledger.unknownFields;
+  return <String, dynamic>{
+    ...unknown.root,
+    'schemaVersion': unknown.isNewerThan(currentLedgerStateVersion)
+        ? unknown.sourceVersion
+        : currentLedgerStateVersion,
     'syncSettings': syncSettings,
-    'preferences': preferencesToJson(ledger.preferences)
-        .cast<String, dynamic>(),
-    'accounts': ledger.accounts
-        .map((a) => accountToJson(a).cast<String, dynamic>())
-        .toList(),
-    'categories': ledger.categories
-        .map((c) => categoryToJson(c).cast<String, dynamic>())
-        .toList(),
-    'transactions': ledger.transactions
-        .map((t) => transactionToJson(t).cast<String, dynamic>())
-        .toList(),
-
-    'captureCandidates': ledger.captureCandidates
-        .map((c) => captureCandidateToJson(c).cast<String, dynamic>())
-        .toList(),
-    'importBatches': ledger.importBatches
-        .map((i) => importBatchToJson(i).cast<String, dynamic>())
-        .toList(),
-    'exchangeRates': ledger.exchangeRates
-        .map((r) => exchangeRateToJson(r).cast<String, dynamic>())
-        .toList(),
+    ...encodeLedgerCollections(ledger),
   };
 }
 
-const int _kMaxCloudBackupBytes = 64 * 1024 * 1024;
-
-List<int> _decodeGzipBytes(List<int> bytes) {
-  final output = OutputMemoryStream();
-  final ok = const GZipDecoder().decodeStream(
-    InputMemoryStream(bytes),
-    output,
-    maxOutputSize: _kMaxCloudBackupBytes,
-  );
-  if (!ok) {
-    throw const FormatException(
-      'Cloud backup is corrupt or exceeds maximum safe uncompressed size (64 MiB).',
-    );
+/// Joins the `wallet_backups` chunk blobs (sorted by `index`) and rejects a
+/// backup with a gap, an empty chunk or a different number of chunks than
+/// its integrity record says were written.
+List<int> _joinCloudBackupChunks(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, {
+  void Function(int done, int total)? onChunk,
+}) {
+  final compressedBytes = <int>[];
+  for (var expectedIndex = 0; expectedIndex < docs.length; expectedIndex++) {
+    final doc = docs[expectedIndex];
+    final data = doc.data();
+    final idx = data['index'];
+    final blob = data['data'];
+    if (idx is! int ||
+        idx != expectedIndex ||
+        blob is! Blob ||
+        blob.bytes.isEmpty) {
+      throw FormatException(
+        'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
+      );
+    }
+    if (expectedIndex == 0) {
+      final integrity = readCloudBackupIntegrity(blob.bytes);
+      if (integrity != null && integrity.chunkCount != docs.length) {
+        throw FormatException(
+          'Cloud backup is incomplete: found ${docs.length} of '
+          '${integrity.chunkCount} chunks.',
+        );
+      }
+    }
+    compressedBytes.addAll(blob.bytes);
+    onChunk?.call(expectedIndex + 1, docs.length);
   }
-  final decoded = output.getBytes();
-  if (decoded.length > _kMaxCloudBackupBytes) {
-    throw const FormatException(
-      'Cloud backup exceeds maximum allowed uncompressed size (64 MiB).',
-    );
-  }
-  return decoded;
+  return compressedBytes;
 }
 
 Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(
@@ -2692,97 +2858,34 @@ Future<Map<String, dynamic>> _fetchCloudRestoreDataFrom(
       .timeout(cloudSyncReadTimeout);
   ensureCurrent?.call();
 
-  Map<String, dynamic>? chunkedData;
-
-  if (backupQuery.docs.isNotEmpty) {
-    onProgress?.call('Downloading backup...', 0.1);
-    final compressedBytes = <int>[];
-    int processedChunks = 0;
-    final totalChunks = backupQuery.docs.length;
-
-    for (
-      var expectedIndex = 0;
-      expectedIndex < backupQuery.docs.length;
-      expectedIndex++
-    ) {
-      final doc = backupQuery.docs[expectedIndex];
-      final data = doc.data();
-      final idx = data['index'];
-      final blob = data['data'];
-      if (idx is! int ||
-          idx != expectedIndex ||
-          blob is! Blob ||
-          blob.bytes.isEmpty) {
-        throw FormatException(
-          'Cloud backup chunk sequence is corrupt or incomplete at index $expectedIndex (doc ${doc.id}).',
-        );
-      }
-      compressedBytes.addAll(blob.bytes);
-      processedChunks++;
-      onProgress?.call(
-        'Downloading chunk $processedChunks of $totalChunks...',
-        0.1 + (0.7 * (processedChunks / totalChunks)),
-      );
-    }
-
-    onProgress?.call('Extracting data...', 0.85);
-    // Using compute for heavy unzipping
-    final bytes = await compute(_decodeGzipBytes, compressedBytes);
-    ensureCurrent?.call();
-    final jsonStr = await compute(utf8.decode, bytes);
-    ensureCurrent?.call();
-    chunkedData = await compute(jsonDecode, jsonStr) as Map<String, dynamic>;
-    ensureCurrent?.call();
-    chunkedData['userId'] = userId;
-
-    return chunkedData;
+  // Missing chunks are an error, never a reason to fall back to anything
+  // else: the per-document collections of very old app versions are not
+  // read, so a stale copy of them can never come back.
+  if (backupQuery.docs.isEmpty) {
+    throw StateError(
+      'No valid cloud snapshot was found. Restore a backup explicitly.',
+    );
   }
 
-  // Tier 2: Fallback to legacy uncompressed collections if no compressed backup exists,
-  // OR if the chunked backup was empty (e.g. from an erroneous empty snapshot).
-  onProgress?.call('Checking legacy collections...', 0.5);
-  try {
-    final results = await Future.wait([
-      firestore.collection('users/$userId/accounts').get(options),
-      firestore.collection('users/$userId/categories').get(options),
-      firestore.collection('users/$userId/transactions').get(options),
-      firestore.collection('users/$userId/captureCandidates').get(options),
-      firestore.collection('users/$userId/importBatches').get(options),
-      firestore.doc('users/$userId/metadata/preferences').get(options),
-    ]).timeout(const Duration(seconds: 45));
-    ensureCurrent?.call();
-
-    final accountsQuery = results[0] as QuerySnapshot<Map<String, dynamic>>;
-    final categoriesQuery = results[1] as QuerySnapshot<Map<String, dynamic>>;
-    final txnsQuery = results[2] as QuerySnapshot<Map<String, dynamic>>;
-    final captureQuery = results[3] as QuerySnapshot<Map<String, dynamic>>;
-    final importsQuery = results[4] as QuerySnapshot<Map<String, dynamic>>;
-    final prefsDoc = results[5] as DocumentSnapshot<Map<String, dynamic>>;
-
-    if (accountsQuery.docs.isNotEmpty || txnsQuery.docs.isNotEmpty) {
-      debugPrint(
-        'CloudSync _fetchCloudRestoreData: recovered ${accountsQuery.docs.length} accounts and ${txnsQuery.docs.length} transactions from legacy collections!',
-      );
-      return {
-        'userId': userId,
-        'preferences': prefsDoc.exists ? prefsDoc.data() : null,
-        'accounts': accountsQuery.docs.map((d) => d.data()).toList(),
-        'categories': categoriesQuery.docs.map((d) => d.data()).toList(),
-        'transactions': txnsQuery.docs.map((d) => d.data()).toList(),
-        'captureCandidates': captureQuery.docs.map((d) => d.data()).toList(),
-        'importBatches': importsQuery.docs.map((d) => d.data()).toList(),
-        '_healedFromLegacyOrBackup': true,
-      };
-    }
-  } catch (e) {
-    if (!(isCurrent?.call() ?? true)) rethrow;
-    debugPrint('CloudSync _fetchCloudRestoreData legacy fetch error: $e');
-    rethrow;
-  }
-
-  throw StateError(
-    'No valid cloud snapshot was found. Restore a backup explicitly.',
+  onProgress?.call('Downloading backup...', 0.1);
+  final compressedBytes = _joinCloudBackupChunks(
+    backupQuery.docs,
+    onChunk: (done, total) => onProgress?.call(
+      'Downloading chunk $done of $total...',
+      0.1 + (0.7 * (done / total)),
+    ),
   );
+
+  onProgress?.call('Extracting data...', 0.85);
+  final bytes = await compute(decodeCloudBackupBytes, compressedBytes);
+  ensureCurrent?.call();
+  final jsonStr = await compute(utf8.decode, bytes);
+  ensureCurrent?.call();
+  final chunkedData =
+      await compute(jsonDecode, jsonStr) as Map<String, dynamic>;
+  ensureCurrent?.call();
+  chunkedData['userId'] = userId;
+  return chunkedData;
 }
 
 /// Read-only summary of a Google account's cloud wallet, used by the offline
@@ -2813,26 +2916,20 @@ Future<CloudWalletProbe> probeCloudWallet(
   String userId,
 ) async {
   const server = GetOptions(source: Source.server);
-  final docs = await Future.wait([
-    firestore.doc('users/$userId/metadata/preferences').get(server),
-    firestore.doc('users/$userId').get(server),
-  ]).timeout(cloudSyncReadTimeout);
-  final prefsDoc = docs[0];
-  final userDoc = docs[1];
-  var exists = hasCloudWalletData(
-    userDocExists: userDoc.exists,
-    legacyPreferencesDocExists: prefsDoc.exists,
-  );
+  final userDoc = await firestore
+      .doc('users/$userId')
+      .get(server)
+      .timeout(cloudSyncReadTimeout);
+  var exists = userDoc.exists;
   final live = _cloudWriteStateFromDocData(userDoc.data());
   if (userDoc.exists &&
-      !prefsDoc.exists &&
       (live.cloudRevision == null || live.cloudRevision == 0)) {
-    final presence = await Future.wait([
-      firestore.collection('users/$userId/wallet_backups').limit(1).get(server),
-      firestore.collection('users/$userId/accounts').limit(1).get(server),
-      firestore.collection('users/$userId/transactions').limit(1).get(server),
-    ]).timeout(cloudSyncReadTimeout);
-    exists = presence.any((snapshot) => snapshot.docs.isNotEmpty);
+    final presence = await firestore
+        .collection('users/$userId/wallet_backups')
+        .limit(1)
+        .get(server)
+        .timeout(cloudSyncReadTimeout);
+    exists = presence.docs.isNotEmpty;
   }
   return CloudWalletProbe(exists: exists, live: live);
 }

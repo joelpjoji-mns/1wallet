@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'automation_rules.dart';
 import 'category_taxonomy.dart';
+import 'ledger_unknown_fields.dart';
+export 'ledger_unknown_fields.dart';
 
 export 'automation_rules.dart';
 
@@ -1677,6 +1679,7 @@ class LedgerState {
     this.localRevision = 0,
     this.ingressReceipts = const {},
     this.hasAuthoritativeEmptyWallet = false,
+    this.unknownFields = LedgerUnknownFields.none,
   });
 
   final int version;
@@ -1692,6 +1695,10 @@ class LedgerState {
   final Set<String> ingressReceipts;
   final bool hasAuthoritativeEmptyWallet;
 
+  /// Fields this app version does not know, kept so saving and syncing never
+  /// drop data written by a newer version or another client.
+  final LedgerUnknownFields unknownFields;
+
   LedgerState copyWith({
     int? version,
     String? userId,
@@ -1705,6 +1712,7 @@ class LedgerState {
     int? localRevision,
     Set<String>? ingressReceipts,
     bool? hasAuthoritativeEmptyWallet,
+    LedgerUnknownFields? unknownFields,
   }) {
     return LedgerState(
       version: version ?? this.version,
@@ -1720,6 +1728,7 @@ class LedgerState {
       ingressReceipts: ingressReceipts ?? this.ingressReceipts,
       hasAuthoritativeEmptyWallet:
           hasAuthoritativeEmptyWallet ?? this.hasAuthoritativeEmptyWallet,
+      unknownFields: unknownFields ?? this.unknownFields,
     );
   }
 

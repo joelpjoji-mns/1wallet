@@ -10,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:one_wallet_flutter/src/auth/auth_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_controller.dart';
 import 'package:one_wallet_flutter/src/cloud_sync/cloud_sync_write_guard.dart';
+import 'package:one_wallet_flutter/src/data/ledger_codec.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
+import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 
 import 'fake_firestore.dart';
 import 'sync_device.dart';
@@ -79,6 +81,40 @@ void main() {
   );
 
   group('backup and restore', () {
+    scenario('a newer downloaded snapshot cannot be uploaded', () async {
+      await syncedPhone();
+      final futureWallet = cloud
+          .walletOf(_uid)
+          .copyWith(
+            unknownFields: const LedgerUnknownFields(
+              sourceVersion: currentLedgerStateVersion + 1,
+            ),
+          );
+      cloud.writeWalletFromOtherDevice(_uid, futureWallet);
+      final revision = cloud.revisionOf(_uid);
+      final phone = lab.device();
+      await phone.start(uid: _uid);
+      await phone.connected();
+      final result = await phone.sync.uploadSnapshot(reason: 'user-overwrite');
+      expect(result.outcome, CloudWriteOutcome.deferred);
+      expect(phone.status.block?.kind, CloudSyncBlockKind.newerSchema);
+      expect(cloud.revisionOf(_uid), revision);
+    });
+
+    scenario('newer cloud schema blocks even explicit overwrite', () async {
+      final (phone, account) = await syncedPhone();
+      await phone.spend(account.id, 9, id: 'local-change');
+      cloud.documents['users/$_uid']!['ledgerVersion'] =
+          currentLedgerStateVersion + 1;
+      final revision = cloud.revisionOf(_uid);
+      final result = await phone.sync.uploadSnapshot(reason: 'user-overwrite');
+      expect(result.outcome, CloudWriteOutcome.deferred);
+      expect(phone.status.block?.kind, CloudSyncBlockKind.newerSchema);
+      expect(cloud.revisionOf(_uid), revision);
+      expect(entriesOf(cloud.walletOf(_uid)), {'first': 1200});
+      expect(await phone.hasUnsyncedFlag, isTrue);
+    });
+
     scenario('a wallet made on one phone opens unchanged on another', () async {
       final (phone, account) = await syncedPhone();
       await phone.spend(
@@ -635,6 +671,173 @@ void main() {
         expect(result.outcome, CloudWriteOutcome.unavailable);
       }
       await idleFor(web, const Duration(minutes: 10));
+      expect(cloud.commits, commits);
+    });
+  });
+
+  group('safety stops', () {
+    /// A synced phone with six entries.
+    Future<(SyncDevice, Account)> fullPhone() async {
+      final (phone, account) = await syncedPhone();
+      for (var i = 0; i < 5; i++) {
+        await phone.spend(account.id, 100 + i, id: 'e$i');
+      }
+      await phone.synced();
+      return (phone, account);
+    }
+
+    scenario('an unreadable wallet never syncs and keeps recovery', () async {
+      final (phone, account) = await fullPhone();
+      final synced = entriesOf(cloud.walletOf(_uid));
+      cloud.goOffline();
+      await phone.spend(account.id, 7, id: 'offline');
+      await phone.stop();
+      expect(await phone.hasUnsyncedFlag, isTrue);
+      await phone.corruptStoredWallet();
+      cloud.goOnline();
+      final commits = cloud.commits;
+
+      await phone.start(uid: _uid);
+      await phone.until(() => phone.status.isBlocked, 'sync to pause');
+      phone.sync.retryBootstrap();
+      await phone.sync.checkAndTriggerSync(fromResume: true);
+      await phone.sync.fullSync(reason: 'manual');
+      for (final result in [
+        await phone.sync.uploadSnapshot(reason: 'manual'),
+        await phone.sync.mergeWithCloud(),
+        await phone.sync.overwriteCloudWithLocal(),
+      ]) {
+        expect(result.outcome, CloudWriteOutcome.unavailable);
+      }
+      await idleFor(phone, const Duration(minutes: 10));
+      // Leaving the app must not save the empty wallet over the damaged one.
+      await phone.stop();
+      await phone.start(uid: _uid);
+      await idleFor(phone, const Duration(minutes: 10));
+
+      expect(cloud.commits, commits);
+      expect(entriesOf(cloud.walletOf(_uid)), synced);
+      expect(
+        phone.container.read(ledgerLoadStateProvider).errorMessage,
+        isNotNull,
+      );
+      expect(
+        phone.status.block?.kind,
+        CloudSyncBlockKind.localWalletUnreadable,
+      );
+      expect(phone.status.phase, isNot(CloudSyncPhase.error));
+    });
+
+    scenario('deleting most entries waits for confirmation', () async {
+      final (phone, _) = await fullPhone();
+      final commits = cloud.commits;
+      for (var i = 0; i < 5; i++) {
+        await phone.ledger.deleteTransaction('e$i');
+      }
+      await phone.ledger.flushPendingWrites();
+      await idleFor(phone, const Duration(minutes: 10));
+      expect(cloud.commits, commits);
+      expect(entriesOf(cloud.walletOf(_uid)), hasLength(6));
+      expect(phone.status.block?.kind, CloudSyncBlockKind.massDeletion);
+      expect(phone.status.blockedReason, contains('5 of 7'));
+      expect(phone.status.pendingUpload, isTrue);
+
+      final result = await phone.sync.confirmBlockedUpload();
+      expect(result.outcome, CloudWriteOutcome.uploaded);
+      expect(entriesOf(cloud.walletOf(_uid)), {'first': 1200});
+      expect(phone.status.isBlocked, isFalse);
+    });
+
+    scenario('a few deletions still sync on their own', () async {
+      final (phone, _) = await fullPhone();
+      await phone.ledger.deleteTransaction('e0');
+      await phone.ledger.deleteTransaction('e1');
+      await phone.synced();
+      expect(entriesOf(cloud.walletOf(_uid)).keys, isNot(contains('e0')));
+      expect(phone.status.isBlocked, isFalse);
+    });
+
+    scenario('an empty phone says why it is not uploading', () async {
+      await syncedPhone();
+      final stored = Map.of(cloud.documents);
+      cloud.onRequest = (kind, path) {
+        if (kind == 'list') throw FakeFirestore.unavailable();
+      };
+      final second = lab.device();
+      await second.start(uid: _uid);
+      await failed(second);
+      cloud.goOnline();
+      final result = await second.sync.uploadSnapshot(reason: 'manual');
+      expect(result.outcome, CloudWriteOutcome.deferred);
+      expect(second.status.block?.kind, CloudSyncBlockKind.emptyLocalWallet);
+      expect(second.status.blockedReason, isNotEmpty);
+      expect(second.status.pendingUpload, isTrue);
+      expect(cloud.documents, stored);
+    });
+
+    scenario('an interrupted cloud copy keeps local edits unsynced', () async {
+      final (phone, account) = await syncedPhone();
+      await phone.spend(account.id, 5, id: 'mine');
+      final reached = Completer<void>();
+      cloud.onRequest = (kind, path) async {
+        if (kind != 'list') return;
+        if (!reached.isCompleted) reached.complete();
+        await Completer<void>().future;
+      };
+      unawaited(phone.sync.useCloudCopy());
+      await reached.future;
+      // The app is closed before the download finishes.
+      expect(await phone.hasUnsyncedFlag, isTrue);
+    });
+  });
+
+  group('missing cloud data', () {
+    scenario('old per-record collections are never restored', () async {
+      await syncedPhone();
+      expect(
+        cloud.documents['users/$_uid']!['ledgerVersion'],
+        currentLedgerStateVersion,
+      );
+      cloud.documents.remove(_chunk0);
+      cloud.documents['users/$_uid/accounts/old'] = {
+        'id': 'old',
+        'name': 'Stale 2019 account',
+      };
+      cloud.documents['users/$_uid/transactions/old-t'] = {
+        'id': 'old-t',
+        'accountId': 'old',
+        'amountMinor': 100,
+      };
+      final commits = cloud.commits;
+
+      final second = lab.device();
+      await second.start(uid: _uid);
+      await failed(second);
+      expect(second.entries, isEmpty);
+      expect(second.wallet.accounts.where((a) => a.id == 'old'), isEmpty);
+      expect(cloud.commits, commits, reason: 'Nothing may be uploaded.');
+    });
+
+    scenario('a backup with a missing chunk is an error', () async {
+      final (phone, account) = await syncedPhone();
+      final random = Random(5);
+      final noise = String.fromCharCodes([
+        for (var i = 0; i < 1400000; i++) 33 + random.nextInt(90),
+      ]);
+      await phone.spend(account.id, 1, id: 'large', notes: noise);
+      await phone.synced();
+      expect(cloud.chunkPaths(_uid), hasLength(2));
+      cloud.documents.remove('users/$_uid/wallet_backups/chunk_1');
+      final commits = cloud.commits;
+
+      final second = lab.device();
+      await second.start(uid: _uid);
+      await failed(second);
+      expect(
+        '${second.status.error} ${second.status.errorDetails}',
+        contains('1 of 2 chunks'),
+      );
+      expect(second.entries, isEmpty);
       expect(cloud.commits, commits);
     });
   });

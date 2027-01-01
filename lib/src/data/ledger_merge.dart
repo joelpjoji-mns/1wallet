@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import 'ledger_codec.dart';
 import 'ledger_models.dart';
@@ -8,6 +9,75 @@ import 'ledger_models.dart';
 /// Hash of every record and preference in a synced wallet. Comparing both
 /// sides against it tells which one changed since the last sync.
 typedef LedgerFingerprint = Map<String, String>;
+
+enum LedgerConflictResolution {
+  /// Both sides changed the record; this device's newer copy was kept.
+  keptThisDevice,
+
+  /// Both sides changed the record; the other device's newer copy was kept.
+  keptOtherDevice,
+
+  /// One side deleted the record while the other edited it; the newer
+  /// change (the edit) was kept.
+  keptEdit,
+
+  /// One side deleted the record while the other edited it; the newer
+  /// change (the deletion) was kept.
+  keptDeletion,
+
+  /// An account deleted on one side still had entries from the other side,
+  /// so it was restored as archived.
+  restoredArchivedAccount,
+}
+
+/// A record both sides changed since the last sync, and how it was resolved.
+@immutable
+class LedgerMergeConflict {
+  const LedgerMergeConflict(this.key, this.resolution);
+
+  /// Fingerprint key, e.g. `transaction:t1` or `pref:baseCurrency`.
+  final String key;
+  final LedgerConflictResolution resolution;
+
+  String get collection => key.substring(0, key.indexOf(':'));
+  String get id => key.substring(key.indexOf(':') + 1);
+
+  @override
+  bool operator ==(Object other) =>
+      other is LedgerMergeConflict &&
+      other.key == key &&
+      other.resolution == resolution;
+
+  @override
+  int get hashCode => Object.hash(key, resolution);
+
+  @override
+  String toString() => '$key (${resolution.name})';
+}
+
+/// Records removed by [current] relative to [base] that hold money:
+/// accounts and transactions. Used to stop an automatic upload that would
+/// wipe most of a wallet.
+({int deleted, int total}) countDeletedMoneyRecords(
+  LedgerFingerprint base,
+  LedgerFingerprint current,
+) {
+  var deleted = 0;
+  var total = 0;
+  for (final key in base.keys) {
+    if (!key.startsWith('transaction:') && !key.startsWith('account:')) {
+      continue;
+    }
+    total++;
+    if (!current.containsKey(key)) deleted++;
+  }
+  return (deleted: deleted, total: total);
+}
+
+/// Whether removing [deleted] of [total] money records at once is large
+/// enough to need the user's confirmation before it reaches the cloud.
+bool isMassDeletion({required int deleted, required int total}) =>
+    deleted >= 5 && deleted * 2 >= total;
 
 LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
   final result = <String, String>{};
@@ -55,6 +125,83 @@ LedgerFingerprint ledgerFingerprint(LedgerState ledger) {
 /// Both wallets must already belong to the same owner; secure account fields
 /// are expected to be wrapped for that owner (see `rekeyLedgerForOwner`).
 LedgerState mergeLedgerStates({
+  required LedgerState cloud,
+  required LedgerState local,
+  LedgerFingerprint? base,
+  bool preferLocal = false,
+}) => mergeLedgerStatesWithReport(
+  cloud: cloud,
+  local: local,
+  base: base,
+  preferLocal: preferLocal,
+).ledger;
+
+/// [mergeLedgerStates], plus the records that needed a decision.
+///
+/// Fields this version does not know are kept from both sides, and an
+/// account deleted on one side while the other side still has entries in it
+/// comes back archived instead of leaving those entries without an account.
+({LedgerState ledger, List<LedgerMergeConflict> conflicts})
+mergeLedgerStatesWithReport({
+  required LedgerState cloud,
+  required LedgerState local,
+  LedgerFingerprint? base,
+  bool preferLocal = false,
+}) {
+  final conflicts = <LedgerMergeConflict>[];
+  final merged = _restoreReferencedAccounts(
+    _mergeCollections(
+      cloud: cloud,
+      local: local,
+      base: base,
+      preferLocal: preferLocal,
+    ),
+    [local, cloud],
+    conflicts,
+  );
+  return (
+    ledger: merged.copyWith(
+      unknownFields: local.unknownFields.overlaidWith(cloud.unknownFields),
+    ),
+    conflicts: conflicts,
+  );
+}
+
+LedgerState _restoreReferencedAccounts(
+  LedgerState merged,
+  List<LedgerState> sources,
+  List<LedgerMergeConflict> conflicts,
+) {
+  final present = {for (final account in merged.accounts) account.id};
+  final missing = <String>{
+    for (final entry in merged.transactions) ...[
+      if (!present.contains(entry.accountId)) entry.accountId,
+      if (entry.counterAccountId case final counter?
+          when counter.isNotEmpty && !present.contains(counter))
+        counter,
+    ],
+  };
+  if (missing.isEmpty) return merged;
+  final restored = <Account>[];
+  for (final id in missing) {
+    for (final source in sources) {
+      final account = source.accounts.where((a) => a.id == id).firstOrNull;
+      if (account == null) continue;
+      restored.add(account.copyWith(isArchived: true));
+      conflicts.add(
+        LedgerMergeConflict(
+          'account:$id',
+          LedgerConflictResolution.restoredArchivedAccount,
+        ),
+      );
+      break;
+    }
+  }
+  if (restored.isEmpty) return merged;
+  return merged.copyWith(accounts: [...merged.accounts, ...restored]);
+}
+
+LedgerState _mergeCollections({
   required LedgerState cloud,
   required LedgerState local,
   LedgerFingerprint? base,
