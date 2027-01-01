@@ -6,9 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
-import 'package:one_wallet_flutter/src/features/settings/glass_effect_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/theme_mode_screen.dart';
 import 'package:one_wallet_flutter/src/features/settings/theme_subpages.dart';
 import 'package:one_wallet_flutter/src/theme/app_theme.dart';
@@ -37,7 +35,7 @@ void main() {
   }
 
   testWidgets(
-    'Theme hub is slider-free and links each config to its own page',
+    'Theme hub offers glass presets and Reduce effects instead of sliders',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1.0;
@@ -59,14 +57,25 @@ void main() {
       expect(find.text('System'), findsWidgets);
       expect(find.text('Light'), findsOneWidget);
       expect(find.text('Dark (AMOLED)'), findsOneWidget);
-      expect(find.text('Customize'), findsOneWidget);
       expect(find.text('Accent & colors'), findsOneWidget);
-      expect(find.text('Surface contrast'), findsOneWidget);
-      expect(find.text('Outlines & borders'), findsOneWidget);
-      expect(find.text('Glass effect'), findsOneWidget);
-      expect(find.text('Lens & specular'), findsOneWidget);
-      expect(find.text('Reset theme settings'), findsOneWidget);
-      expect(find.text('Reset glass & lens settings'), findsOneWidget);
+      expect(find.text('Glass effects'), findsOneWidget);
+      for (final preset in AppearancePreset.values) {
+        expect(
+          find.byKey(Key('appearance-preset-${preset.name}')),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Reduce effects'), findsOneWidget);
+      expect(find.text('Reset appearance'), findsOneWidget);
+      for (final removed in [
+        'Surface contrast',
+        'Outlines & borders',
+        'Glass effect',
+        'Lens & specular',
+        'Reset glass & lens settings',
+      ]) {
+        expect(find.text(removed), findsNothing, reason: removed);
+      }
     },
   );
 
@@ -150,62 +159,7 @@ void main() {
     expect(controller.state.colorIntensity, 1.0);
   });
 
-  testWidgets('Surface contrast page updates elevation presets and resets', (
-    WidgetTester tester,
-  ) async {
-    final prefs = await SharedPreferences.getInstance();
-    final controller = ThemeController(prefs);
-
-    await tester.pumpWidget(
-      await buildSubject(
-        const ThemeSurfaceContrastScreen(),
-        controller: controller,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Card & Surface Elevation'), findsOneWidget);
-    await tester.tap(find.text('Pure black (0%)'));
-    await tester.pumpAndSettle();
-    expect(controller.state.surfaceContrast, 0.0);
-
-    await tester.tap(find.text('Reset surface contrast'));
-    await tester.pumpAndSettle();
-    expect(controller.state.surfaceContrast, 1.0);
-  });
-
-  testWidgets('Outlines & borders page shows all outline sections and resets', (
-    WidgetTester tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final prefs = await SharedPreferences.getInstance();
-    final controller = ThemeController(prefs);
-    await controller.setOutlineThickness(1.2);
-    await controller.setIslandOutlineThickness(0.8);
-    await controller.setFabOutlineThickness(1.0);
-
-    await tester.pumpWidget(
-      await buildSubject(const ThemeOutlinesScreen(), controller: controller),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Card & surface outlines'), findsOneWidget);
-    expect(find.text('Island bar outline'), findsOneWidget);
-    expect(find.text('Floating button (FAB) outline'), findsOneWidget);
-
-    await tester.tap(find.text('Reset outlines to default'));
-    await tester.pumpAndSettle();
-    expect(controller.state.outlineThickness, 0.4);
-    expect(controller.state.outlineOpacity, 0.15);
-    expect(controller.state.islandOutlineThickness, 0.0);
-    expect(controller.state.fabOutlineThickness, 0.0);
-  });
-
-  testWidgets('tapping reset theme settings resets to defaults', (
+  testWidgets('Reset appearance asks, then restores theme and glass defaults', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1600);
@@ -218,26 +172,36 @@ void main() {
     await controller.setPreference(AppThemePreference.light);
     await controller.setCustomAccentColor(const Color(0xFF10B981));
     await controller.setColorIntensity(0.5);
+    await controller.setReduceEffects(true);
 
     await tester.pumpWidget(
       await buildSubject(const ThemeModeScreen(), controller: controller),
     );
     await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ThemeModeScreen)),
+    );
+    await container
+        .read(ledgerProvider.notifier)
+        .updatePreferencesWith(AppearancePreset.vivid.applyTo);
+    await tester.pumpAndSettle();
+    expect(container.read(appearancePresetProvider), AppearancePreset.vivid);
 
-    final resetFinder = find.text('Reset theme settings');
+    final resetFinder = find.text('Reset appearance');
     await tester.ensureVisible(resetFinder);
     await tester.pumpAndSettle();
 
     // Cancelling the confirmation keeps every customised theme value.
     await tester.tap(resetFinder);
     await tester.pumpAndSettle();
-    expect(find.text('Reset theme settings?'), findsOneWidget);
+    expect(find.text('Reset appearance?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(controller.state.preference, AppThemePreference.light);
     expect(controller.state.useSystemColor, isFalse);
     expect(controller.state.customAccentColor, const Color(0xFF10B981));
     expect(controller.state.colorIntensity, 0.5);
+    expect(container.read(appearancePresetProvider), AppearancePreset.vivid);
 
     // The trailing button also asks first.
     final trailingReset = find.descendant(
@@ -246,7 +210,7 @@ void main() {
     );
     await tester.tap(trailingReset);
     await tester.pumpAndSettle();
-    expect(find.text('Reset theme settings?'), findsOneWidget);
+    expect(find.text('Reset appearance?'), findsOneWidget);
     expect(controller.state.preference, AppThemePreference.light);
 
     await tester.tap(find.byKey(const Key('theme-reset-defaults-confirm')));
@@ -256,163 +220,9 @@ void main() {
     expect(controller.state.useSystemColor, true);
     expect(controller.state.customAccentColor, isNull);
     expect(controller.state.colorIntensity, 1.0);
-    expect(controller.state.surfaceContrast, 1.0);
-    expect(controller.state.outlineThickness, 0.4);
-    expect(controller.state.outlineOpacity, 0.15);
-    expect(controller.state.islandOutlineThickness, 0.0);
-    expect(controller.state.islandOutlineOpacity, 0.0);
-    expect(controller.state.fabOutlineThickness, 0.0);
-    expect(controller.state.fabOutlineOpacity, 0.0);
+    expect(controller.state.reduceEffects, isFalse);
+    expect(container.read(appearancePresetProvider), AppearancePreset.balanced);
   });
-
-  testWidgets('reset glass & lens settings asks before resetting optics', (
-    WidgetTester tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(await buildSubject(const ThemeModeScreen()));
-    await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ThemeModeScreen)),
-    );
-    final defaultBlur = GlassComponentOptics.defaultFor(
-      GlassComponentTarget.general,
-    ).blur;
-    final customBlur = defaultBlur == 33.0 ? 31.0 : 33.0;
-    await container
-        .read(ledgerProvider.notifier)
-        .updatePreferencesWith(
-          (live) => live.withGlassCustomOptics(blur: customBlur),
-        );
-    await tester.pumpAndSettle();
-    double generalBlur() => container
-        .read(ledgerProvider)
-        .preferences
-        .opticsFor(GlassComponentTarget.general)
-        .blur;
-    expect(generalBlur(), customBlur);
-
-    final resetFinder = find.text('Reset glass & lens settings');
-    await tester.ensureVisible(resetFinder);
-    await tester.pumpAndSettle();
-    await tester.tap(resetFinder);
-    await tester.pumpAndSettle();
-    expect(find.text('Reset glass & lens settings?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(generalBlur(), customBlur);
-
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('theme-reset-glass-tile')),
-        matching: find.widgetWithText(TextButton, 'Reset'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('theme-reset-glass-confirm')));
-    await tester.pumpAndSettle();
-    expect(generalBlur(), defaultBlur);
-  });
-
-  for (final (name, screen, dialogTitle, confirmKey) in [
-    (
-      'Glass effect',
-      const GlassEffectScreen(),
-      'Reset all components?',
-      'glass-reset-all-confirm',
-    ),
-    (
-      'Lens & specular',
-      const ThemeLensScreen(),
-      'Reset all lens settings?',
-      'lens-reset-all-confirm',
-    ),
-  ]) {
-    testWidgets('$name "Reset all" asks before resetting every component', (
-      WidgetTester tester,
-    ) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      await tester.pumpWidget(await buildSubject(screen));
-      await tester.pumpAndSettle();
-      final container = ProviderScope.containerOf(
-        tester.element(find.byWidget(screen)),
-      );
-      final defaults = GlassComponentOptics.defaultFor(
-        GlassComponentTarget.toolbars,
-      );
-      final customRefraction = defaults.refractionLevel == 2.0 ? 1.5 : 2.0;
-      await container
-          .read(ledgerProvider.notifier)
-          .updatePreferencesWith(
-            (live) => live.withComponentOptics(
-              GlassComponentTarget.toolbars,
-              refractionLevel: customRefraction,
-            ),
-          );
-      await tester.pumpAndSettle();
-      double toolbarsRefraction() => container
-          .read(ledgerProvider)
-          .preferences
-          .opticsFor(GlassComponentTarget.toolbars)
-          .refractionLevel;
-
-      final resetAll = find.widgetWithText(TextButton, 'Reset all');
-      await tester.ensureVisible(resetAll);
-      await tester.pumpAndSettle();
-      await tester.tap(resetAll);
-      await tester.pumpAndSettle();
-      expect(find.text(dialogTitle), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(toolbarsRefraction(), customRefraction);
-
-      await tester.tap(resetAll);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key(confirmKey)));
-      await tester.pumpAndSettle();
-      expect(toolbarsRefraction(), defaults.refractionLevel);
-    });
-  }
-
-  test(
-    'ThemeController supports custom outline and contrast parameters',
-    () async {
-      final prefs = await SharedPreferences.getInstance();
-      final controller = ThemeController(prefs);
-
-      await controller.setSurfaceContrast(1.2);
-      await controller.setOutlineThickness(1.0);
-      await controller.setOutlineOpacity(0.35);
-      await controller.setIslandOutlineThickness(0.8);
-      await controller.setIslandOutlineOpacity(0.40);
-      await controller.setFabOutlineThickness(0.9);
-      await controller.setFabOutlineOpacity(0.45);
-
-      expect(controller.state.surfaceContrast, 1.2);
-      expect(controller.state.outlineThickness, 1.0);
-      expect(controller.state.outlineOpacity, 0.35);
-      expect(controller.state.islandOutlineThickness, 0.8);
-      expect(controller.state.islandOutlineOpacity, 0.40);
-      expect(controller.state.fabOutlineThickness, 0.9);
-      expect(controller.state.fabOutlineOpacity, 0.45);
-
-      await controller.resetToDefaults();
-      expect(controller.state.surfaceContrast, 1.0);
-      expect(controller.state.outlineThickness, 0.4);
-      expect(controller.state.outlineOpacity, 0.15);
-      expect(controller.state.islandOutlineThickness, 0.0);
-      expect(controller.state.islandOutlineOpacity, 0.0);
-      expect(controller.state.fabOutlineThickness, 0.0);
-      expect(controller.state.fabOutlineOpacity, 0.0);
-    },
-  );
 
   testWidgets('a theme setting that fails to save is reported, not thrown', (
     tester,

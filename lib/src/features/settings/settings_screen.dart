@@ -141,11 +141,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             AppThemePreference.light => 'Light',
                             AppThemePreference.amoled => 'Dark (AMOLED)',
                           };
-                          final finish = state.preferences
-                              .opticsFor(GlassComponentTarget.islandBar)
-                              .finish
-                              .label;
-                          return '$mode · Colors, surfaces, glass & lens ($finish)';
+                          final look = themeState.reduceEffects
+                              ? 'Reduced effects'
+                              : AppearancePreset.nearest(
+                                  state.preferences,
+                                ).label;
+                          return '$mode · Colors & glass ($look)';
                         }()),
                         showChevron: true,
                         onTap: () {

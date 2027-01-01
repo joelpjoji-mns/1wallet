@@ -27,7 +27,6 @@ import '../features/settings/app_icon_catalog.dart'
     show showAppIconPreviewProvider;
 import '../features/settings/app_icon_screen.dart';
 import '../features/settings/feedback_screen.dart';
-import '../features/settings/glass_effect_screen.dart';
 import '../features/settings/mcp_settings_screen.dart';
 import '../features/settings/theme_mode_screen.dart';
 import '../features/settings/theme_subpages.dart';
@@ -309,11 +308,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AppGlassPage(child: AppIconScreen()),
       ),
       GoRoute(
-        path: '/settings/glass',
-        builder: (context, state) =>
-            const AppGlassPage(child: GlassEffectScreen()),
-      ),
-      GoRoute(
         path: '/settings/theme',
         builder: (context, state) =>
             const AppGlassPage(child: ThemeModeScreen()),
@@ -323,21 +317,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             const AppGlassPage(child: ThemeColorsScreen()),
       ),
-      GoRoute(
-        path: '/settings/theme/surfaces',
-        builder: (context, state) =>
-            const AppGlassPage(child: ThemeSurfaceContrastScreen()),
-      ),
-      GoRoute(
-        path: '/settings/theme/outlines',
-        builder: (context, state) =>
-            const AppGlassPage(child: ThemeOutlinesScreen()),
-      ),
-      GoRoute(
-        path: '/settings/theme/lens',
-        builder: (context, state) =>
-            const AppGlassPage(child: ThemeLensScreen()),
-      ),
+      // Pages of the old per-surface glass sliders, now Theme presets.
+      for (final path in const [
+        '/settings/glass',
+        '/settings/theme/surfaces',
+        '/settings/theme/outlines',
+        '/settings/theme/lens',
+      ])
+        GoRoute(path: path, redirect: (context, state) => '/settings/theme'),
       GoRoute(
         path: '/settings/feedback',
         builder: (context, state) =>

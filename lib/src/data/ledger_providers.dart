@@ -116,40 +116,52 @@ bool _isDarkForGlass(Ref ref) {
   return ref.watch(platformBrightnessProvider) == Brightness.dark;
 }
 
-/// Liquid glass finish for the floating bottom navigation island bar.
-final islandBarGlassFinishProvider = Provider<g1455.GlassFinish>((ref) {
-  final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-  final optics = prefs.opticsFor(GlassComponentTarget.islandBar);
-  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
+/// The glass preset closest to the synced glass preferences.
+final appearancePresetProvider = Provider<AppearancePreset>((ref) {
+  return ref.watch(
+    ledgerProvider.select((s) => AppearancePreset.nearest(s.preferences)),
+  );
 });
+
+/// The glass look the app renders: the preset, unless Reduce effects is on.
+final appearanceLookProvider = Provider<AppearanceLook>((ref) {
+  return AppearanceLook(
+    ref.watch(appearancePresetProvider),
+    reduceEffects: ref.watch(
+      themeControllerProvider.select((s) => s.reduceEffects),
+    ),
+  );
+});
+
+g1455.GlassFinish _glassFinishFor(Ref ref, GlassComponentTarget target) {
+  final optics = ref.watch(appearanceLookProvider).optics(target);
+  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
+}
+
+/// Liquid glass finish for the floating bottom navigation island bar.
+final islandBarGlassFinishProvider = Provider<g1455.GlassFinish>(
+  (ref) => _glassFinishFor(ref, GlassComponentTarget.islandBar),
+);
 
 /// Liquid glass finish for the floating action button (FAB).
-final fabGlassFinishProvider = Provider<g1455.GlassFinish>((ref) {
-  final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-  final optics = prefs.opticsFor(GlassComponentTarget.fab);
-  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
-});
+final fabGlassFinishProvider = Provider<g1455.GlassFinish>(
+  (ref) => _glassFinishFor(ref, GlassComponentTarget.fab),
+);
 
 /// Liquid glass finish for dropdown menus, popup menus, and menu anchors.
-final dropdownMenuGlassFinishProvider = Provider<g1455.GlassFinish>((ref) {
-  final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-  final optics = prefs.opticsFor(GlassComponentTarget.dropdownMenu);
-  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
-});
+final dropdownMenuGlassFinishProvider = Provider<g1455.GlassFinish>(
+  (ref) => _glassFinishFor(ref, GlassComponentTarget.dropdownMenu),
+);
 
 /// Liquid glass finish for toolbars, segmented buttons, and header action pills.
-final toolbarsGlassFinishProvider = Provider<g1455.GlassFinish>((ref) {
-  final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-  final optics = prefs.opticsFor(GlassComponentTarget.toolbars);
-  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
-});
+final toolbarsGlassFinishProvider = Provider<g1455.GlassFinish>(
+  (ref) => _glassFinishFor(ref, GlassComponentTarget.toolbars),
+);
 
 /// Liquid glass finish for general glass surfaces, cards, and base layers.
-final generalGlassFinishProvider = Provider<g1455.GlassFinish>((ref) {
-  final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-  final optics = prefs.opticsFor(GlassComponentTarget.general);
-  return resolveGlassFinish(optics, isDark: _isDarkForGlass(ref));
-});
+final generalGlassFinishProvider = Provider<g1455.GlassFinish>(
+  (ref) => _glassFinishFor(ref, GlassComponentTarget.general),
+);
 
 /// System-wide liquid glass finish (defaults to general/cards finish).
 final glassFinishProvider = generalGlassFinishProvider;

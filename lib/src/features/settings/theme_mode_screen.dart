@@ -4,21 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-import '../../data/ledger_models.dart';
 import '../../data/ledger_providers.dart';
 import '../../design/tokens.dart';
 import '../../theme/theme_controller.dart';
 import '../../widgets/app_kit.dart';
 import '../common/route_scaffold.dart';
-import 'glass_effect_screen.dart';
 import 'theme_subpages.dart';
 
-/// Hub screen for all appearance & theme customization.
-///
-/// Keeps the top-level page focused and slider-free: choose the theme mode
-/// directly here, and jump into a dedicated page for each slider-based config
-/// (colors & intensity, surface contrast, outlines, glass blur/opacity, and
-/// lens refraction/specular).
+/// Hub screen for all appearance & theme customization: theme mode, a link
+/// to accent colors, one of three glass presets and a Reduce effects switch.
 
 /// Awaits a theme setting write. The controller already rolled the change
 /// back when saving failed, so tell the user instead of letting the error
@@ -56,25 +50,29 @@ class ThemeModeScreen extends ConsumerWidget {
     }
   }
 
-  void _resetGlassAndLens(WidgetRef ref) {
-    HapticFeedback.mediumImpact();
-    ref.read(ledgerProvider.notifier).updatePreferencesWith((live) {
-      var updated = live;
-      for (final target in GlassComponentTarget.values) {
-        updated = updated.resetComponentOptics(target);
-      }
-      return updated;
-    });
+  /// Writes every synced glass field for [preset] so other devices and older
+  /// app versions render the same look.
+  Future<void> _applyPreset(
+    BuildContext context,
+    WidgetRef ref,
+    AppearancePreset preset,
+  ) {
+    return runThemeWrite(
+      context,
+      () => ref
+          .read(ledgerProvider.notifier)
+          .updatePreferencesWith(preset.applyTo),
+    );
   }
 
-  Future<void> _confirmResetTheme(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmReset(BuildContext context, WidgetRef ref) async {
     HapticFeedback.selectionClick();
     final confirmed = await showAppConfirmDialog(
       context,
-      title: 'Reset theme settings?',
+      title: 'Reset appearance?',
       message:
-          'Theme mode, accent colors, intensity, surface contrast, and '
-          'outlines return to their defaults.',
+          'Theme mode, accent colors, intensity and glass effects return to '
+          'their defaults.',
       confirmLabel: 'Reset',
       destructive: true,
       icon: Icons.restart_alt_rounded,
@@ -86,32 +84,14 @@ class ThemeModeScreen extends ConsumerWidget {
       context,
       () => ref.read(themeControllerProvider.notifier).resetToDefaults(),
     );
-  }
-
-  Future<void> _confirmResetGlassAndLens(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    HapticFeedback.selectionClick();
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: 'Reset glass & lens settings?',
-      message:
-          'Finish, blur, opacity, refraction, and rim sheen return to their '
-          'defaults for every component.',
-      confirmLabel: 'Reset',
-      destructive: true,
-      icon: Icons.refresh_rounded,
-      confirmKey: const Key('theme-reset-glass-confirm'),
-    );
-    if (!confirmed || !context.mounted) return;
-    _resetGlassAndLens(ref);
+    if (!context.mounted) return;
+    await _applyPreset(context, ref, AppearancePreset.balanced);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeState = ref.watch(themeControllerProvider);
-    final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
+    final preset = ref.watch(appearancePresetProvider);
 
     final modeLabel = switch (themeState.preference) {
       AppThemePreference.system => 'System',
@@ -120,24 +100,13 @@ class ThemeModeScreen extends ConsumerWidget {
     };
 
     final intensityPercent = (themeState.colorIntensity * 100).round();
-    final contrastPercent = (themeState.surfaceContrast * 100).round();
-    final islandOptics = prefs.opticsFor(GlassComponentTarget.islandBar);
 
     return RouteScaffold(
       title: 'Theme',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ThemeLivePreview(
-            modeLabel: modeLabel,
-            contrastPercent: contrastPercent,
-            outlineThickness: themeState.outlineThickness,
-            outlineOpacity: themeState.outlineOpacity,
-            islandOutlineThickness: themeState.islandOutlineThickness,
-            islandOutlineOpacity: themeState.islandOutlineOpacity,
-            fabOutlineThickness: themeState.fabOutlineThickness,
-            fabOutlineOpacity: themeState.fabOutlineOpacity,
-          ),
+          ThemeLivePreview(modeLabel: modeLabel, preset: preset),
           const SizedBox(height: AppSpacing.md),
 
           // ── Theme Mode ──
@@ -196,9 +165,8 @@ class ThemeModeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // ── Customize (one page per config) ──
           AppGroupedSection(
-            header: 'Customize',
+            header: 'Colors',
             children: [
               AppGroupedTile(
                 key: const Key('theme-colors-tile'),
@@ -216,69 +184,52 @@ class ThemeModeScreen extends ConsumerWidget {
                   const ThemeColorsScreen(),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          // ── Glass effects ──
+          AppGroupedSection(
+            header: 'Glass effects',
+            children: [
+              for (final option in AppearancePreset.values) ...[
+                if (option != AppearancePreset.values.first)
+                  const GlassDivider(),
+                _ModeTile(
+                  key: Key('appearance-preset-${option.name}'),
+                  icon: switch (option) {
+                    AppearancePreset.subtle => Icons.blur_on_rounded,
+                    AppearancePreset.balanced => Icons.opacity_rounded,
+                    AppearancePreset.vivid => Icons.auto_awesome_rounded,
+                  },
+                  title: option.label,
+                  subtitle: option.description,
+                  selected: option == preset,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _applyPreset(context, ref, option);
+                  },
+                ),
+              ],
               const GlassDivider(),
-              AppGroupedTile(
-                key: const Key('theme-surfaces-tile'),
-                leading: const Icon(Icons.contrast_rounded),
-                title: const Text('Surface contrast'),
-                subtitle: Text(
-                  contrastPercent == 0
-                      ? 'Pure black in dark mode · Flat cards'
-                      : '$contrastPercent% card contrast',
+              AppGroupedTile.toggle(
+                key: const Key('appearance-reduce-effects'),
+                leading: const Icon(Icons.motion_photos_off_outlined),
+                title: const Text('Reduce effects'),
+                subtitle: const Text(
+                  'Calm, solid glass without refraction, shine or stretch. '
+                  'Only on this device.',
                 ),
-                showChevron: true,
-                onTap: () => _open(
-                  context,
-                  '/settings/theme/surfaces',
-                  const ThemeSurfaceContrastScreen(),
-                ),
-              ),
-              const GlassDivider(),
-              AppGroupedTile(
-                key: const Key('theme-outlines-tile'),
-                leading: const Icon(Icons.border_outer_rounded),
-                title: const Text('Outlines & borders'),
-                subtitle: Text(
-                  'Cards ${themeState.outlineThickness == 0 ? 'off' : '${themeState.outlineThickness.toStringAsFixed(1)} px'}'
-                  ' · Island ${themeState.islandOutlineThickness == 0 ? 'off' : '${themeState.islandOutlineThickness.toStringAsFixed(1)} px'}'
-                  ' · FAB ${themeState.fabOutlineThickness == 0 ? 'off' : '${themeState.fabOutlineThickness.toStringAsFixed(1)} px'}',
-                ),
-                showChevron: true,
-                onTap: () => _open(
-                  context,
-                  '/settings/theme/outlines',
-                  const ThemeOutlinesScreen(),
-                ),
-              ),
-              const GlassDivider(),
-              AppGroupedTile(
-                key: const Key('theme-glass-tile'),
-                leading: const Icon(Icons.opacity_outlined),
-                title: const Text('Glass effect'),
-                subtitle: Text(
-                  '${islandOptics.finish.label} · ${islandOptics.blur.toStringAsFixed(0)} px blur · ${(islandOptics.backgroundOpacity * 100).round()}% opacity',
-                ),
-                showChevron: true,
-                onTap: () => _open(
-                  context,
-                  '/settings/glass',
-                  const GlassEffectScreen(),
-                ),
-              ),
-              const GlassDivider(),
-              AppGroupedTile(
-                key: const Key('theme-lens-tile'),
-                leading: const Icon(Icons.lens_blur_rounded),
-                title: const Text('Lens & specular'),
-                subtitle: Text(
-                  '${islandOptics.refractionLevel.toStringAsFixed(2)}x refraction · ${(islandOptics.specularOpacity * 100).round()}% rim sheen',
-                ),
-                showChevron: true,
-                onTap: () => _open(
-                  context,
-                  '/settings/theme/lens',
-                  const ThemeLensScreen(),
-                ),
+                value: themeState.reduceEffects,
+                onChanged: (value) {
+                  HapticFeedback.selectionClick();
+                  runThemeWrite(
+                    context,
+                    () => ref
+                        .read(themeControllerProvider.notifier)
+                        .setReduceEffects(value),
+                  );
+                },
               ),
             ],
           ),
@@ -291,31 +242,17 @@ class ThemeModeScreen extends ConsumerWidget {
               AppGroupedTile(
                 key: const Key('theme-reset-defaults-tile'),
                 leading: const Icon(Icons.restart_alt_rounded),
-                title: const Text('Reset theme settings'),
+                title: const Text('Reset appearance'),
                 subtitle: const Text(
-                  'Restore Dark (AMOLED), system colors, 100% intensity, and default outlines',
+                  'Restore Dark (AMOLED), system colors, 100% intensity and '
+                  'Balanced glass',
                 ),
                 trailing: TextButton(
                   style: AppButtonStyles.destructiveText(context),
-                  onPressed: () => _confirmResetTheme(context, ref),
+                  onPressed: () => _confirmReset(context, ref),
                   child: const Text('Reset'),
                 ),
-                onTap: () => _confirmResetTheme(context, ref),
-              ),
-              const GlassDivider(),
-              AppGroupedTile(
-                key: const Key('theme-reset-glass-tile'),
-                leading: const Icon(Icons.refresh_rounded),
-                title: const Text('Reset glass & lens settings'),
-                subtitle: const Text(
-                  'Restore default finish, blur, opacity, refraction, and rim sheen',
-                ),
-                trailing: TextButton(
-                  style: AppButtonStyles.destructiveText(context),
-                  onPressed: () => _confirmResetGlassAndLens(context, ref),
-                  child: const Text('Reset'),
-                ),
-                onTap: () => _confirmResetGlassAndLens(context, ref),
+                onTap: () => _confirmReset(context, ref),
               ),
             ],
           ),
@@ -333,6 +270,7 @@ class _ModeTile extends StatelessWidget {
     required this.subtitle,
     required this.selected,
     required this.onTap,
+    super.key,
   });
 
   final IconData icon;
@@ -365,36 +303,30 @@ class _ModeTile extends StatelessWidget {
   }
 }
 
-/// Shared live preview card showing active theme mode, contrast, outlines,
-/// mini island bar, and floating action button.
+/// Shared live preview card showing the active theme mode and glass preset
+/// outlines on a mini card, island bar and floating action button.
 class ThemeLivePreview extends StatelessWidget {
   const ThemeLivePreview({
     required this.modeLabel,
-    required this.contrastPercent,
-    required this.outlineThickness,
-    required this.outlineOpacity,
-    required this.islandOutlineThickness,
-    required this.islandOutlineOpacity,
-    required this.fabOutlineThickness,
-    required this.fabOutlineOpacity,
+    required this.preset,
     this.previewAccentColor,
     this.previewCardColor,
     super.key,
   });
 
   final String modeLabel;
-  final int contrastPercent;
-  final double outlineThickness;
-  final double outlineOpacity;
-  final double islandOutlineThickness;
-  final double islandOutlineOpacity;
-  final double fabOutlineThickness;
-  final double fabOutlineOpacity;
+  final AppearancePreset preset;
   final Color? previewAccentColor;
   final Color? previewCardColor;
 
   @override
   Widget build(BuildContext context) {
+    final outlineThickness = preset.outlineThickness;
+    final outlineOpacity = preset.outlineOpacity;
+    final islandOutlineThickness = preset.islandOutlineThickness;
+    final islandOutlineOpacity = preset.islandOutlineOpacity;
+    final fabOutlineThickness = preset.fabOutlineThickness;
+    final fabOutlineOpacity = preset.fabOutlineOpacity;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -410,7 +342,7 @@ class ThemeLivePreview extends StatelessWidget {
     );
 
     return Semantics(
-      label: 'Theme live preview, $modeLabel mode, $contrastPercent% contrast',
+      label: 'Theme live preview, $modeLabel mode, ${preset.label} glass',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -444,7 +376,7 @@ class ThemeLivePreview extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppRadii.sm),
                   ),
                   child: Text(
-                    '$modeLabel · $contrastPercent% Depth · ${outlineThickness.toStringAsFixed(1)}px Border',
+                    '$modeLabel · ${preset.label} glass',
                     style: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: scheme.primary,

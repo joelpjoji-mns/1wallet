@@ -85,11 +85,6 @@ void main() {
       expect(syncSrc, contains('int _bootstrapFailureCount = 0;'));
       expect(syncSrc, contains('Duration(seconds: 15 * (1 << shift))'));
 
-      final glassSrc = File(
-        'lib/src/features/settings/glass_effect_screen.dart',
-      ).readAsStringSync();
-      expect(glassSrc, isNot(contains('_commitTimer')));
-
       final themeSubSrc = File('lib/src/features/settings/theme_subpages.dart')
           .readAsStringSync();
       expect(themeSubSrc, isNot(contains('_commitTimer')));
@@ -97,10 +92,8 @@ void main() {
       final themeModeSrc = File(
         'lib/src/features/settings/theme_mode_screen.dart',
       ).readAsStringSync();
-      expect(
-        themeModeSrc,
-        contains('ledgerProvider.select((s) => s.preferences)'),
-      );
+      expect(themeModeSrc, contains('ref.watch(appearancePresetProvider)'));
+      expect(themeModeSrc, isNot(contains('ref.watch(ledgerProvider)')));
 
       final attachSrc = File(
         'lib/src/features/transactions/attachment_thumbnail.dart',

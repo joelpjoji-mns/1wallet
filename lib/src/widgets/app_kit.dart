@@ -183,9 +183,9 @@ class GlassDropdownPill<T> extends ConsumerWidget {
     final label =
         selected?.label ?? (options.isEmpty ? '' : options.first.label);
 
-    // Read dropdown optics from user preferences and build LiquidGlassSettings
-    final prefs = ref.watch(ledgerProvider.select((s) => s.preferences));
-    final optics = prefs.opticsFor(GlassComponentTarget.dropdownMenu);
+    final optics = ref
+        .watch(appearanceLookProvider)
+        .optics(GlassComponentTarget.dropdownMenu);
     final glassColor = isDark
         ? Color.fromRGBO(30, 30, 30, optics.backgroundOpacity.clamp(0.0, 0.95))
         : Color.fromRGBO(

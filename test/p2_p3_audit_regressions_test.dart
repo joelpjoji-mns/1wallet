@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart' as enc;
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,7 +16,6 @@ import 'package:one_wallet_flutter/src/data/ledger_defaults.dart';
 import 'package:one_wallet_flutter/src/data/ledger_models.dart';
 import 'package:one_wallet_flutter/src/data/ledger_providers.dart';
 import 'package:one_wallet_flutter/src/features/settings/account_deletion_controller.dart';
-import 'package:one_wallet_flutter/src/features/settings/glass_effect_screen.dart';
 import 'package:one_wallet_flutter/src/security/app_lock.dart';
 import 'package:one_wallet_flutter/src/startup/startup_state.dart';
 import 'package:one_wallet_flutter/src/theme/theme_controller.dart';
@@ -239,69 +237,6 @@ void main() {
       expect(decoded.preferences.loanPayoffDelayDays, 7);
     });
 
-    testWidgets(
-      'F-26: LiveGlassPreview adapts foreground icon contrast for light vs dark primary accents',
-      (tester) async {
-        const lightAccentScheme = ColorScheme.dark(primary: Color(0xFFFFB2B9));
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: ThemeData(colorScheme: lightAccentScheme),
-            home: Scaffold(
-              body: LiveGlassPreview(
-                target: GlassComponentTarget.fab,
-                finish: buildResolvedGlassFinish(
-                  finish: AppGlassFinish.regular,
-                  isDark: true,
-                  blur: 10,
-                  backgroundOpacity: 0.2,
-                  refractionLevel: 1.0,
-                  specularOpacity: 0.4,
-                ),
-                finishPref: AppGlassFinish.regular,
-                blur: 10,
-                backgroundOpacity: 0.2,
-                refractionLevel: 1.0,
-                specularOpacity: 0.4,
-                isDark: true,
-                scheme: lightAccentScheme,
-              ),
-            ),
-          ),
-        );
-        final lightIcon = tester.widget<Icon>(find.byIcon(Icons.add_rounded));
-        expect(lightIcon.color, Colors.black87);
-
-        const darkAccentScheme = ColorScheme.light(primary: Color(0xFF7C1020));
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: ThemeData(colorScheme: darkAccentScheme),
-            home: Scaffold(
-              body: LiveGlassPreview(
-                target: GlassComponentTarget.fab,
-                finish: buildResolvedGlassFinish(
-                  finish: AppGlassFinish.regular,
-                  isDark: false,
-                  blur: 10,
-                  backgroundOpacity: 0.2,
-                  refractionLevel: 1.0,
-                  specularOpacity: 0.4,
-                ),
-                finishPref: AppGlassFinish.regular,
-                blur: 10,
-                backgroundOpacity: 0.2,
-                refractionLevel: 1.0,
-                specularOpacity: 0.4,
-                isDark: false,
-                scheme: darkAccentScheme,
-              ),
-            ),
-          ),
-        );
-        final darkIcon = tester.widget<Icon>(find.byIcon(Icons.add_rounded));
-        expect(darkIcon.color, Colors.white);
-      },
-    );
-
     test('F-28b/F-29/F-32/F-34/F-35/F-33 source guards', () {
       final appSrc = File('lib/src/app/one_wallet_app.dart').readAsStringSync();
       expect(appSrc.contains("trimmed.startsWith('/?tab=')"), isTrue);
@@ -311,11 +246,6 @@ void main() {
       final routerSrc = File('lib/src/routing/app_router.dart')
           .readAsStringSync();
       expect(routerSrc.contains('color: Colors.grey'), isFalse);
-
-      final glassSrc = File(
-        'lib/src/features/settings/glass_effect_screen.dart',
-      ).readAsStringSync();
-      expect(glassSrc.contains('value: valueDisplay'), isFalse);
 
       final subpagesSrc = File('lib/src/features/settings/theme_subpages.dart')
           .readAsStringSync();

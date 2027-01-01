@@ -116,13 +116,6 @@ typedef _RootThemeInputs = ({
   bool useSystemColor,
   Color? customAccentColor,
   double colorIntensity,
-  double surfaceContrast,
-  double outlineThickness,
-  double outlineOpacity,
-  double islandOutlineThickness,
-  double islandOutlineOpacity,
-  double fabOutlineThickness,
-  double fabOutlineOpacity,
 });
 
 _RootThemeInputs _rootThemeInputs(AppThemeState s) => (
@@ -130,13 +123,6 @@ _RootThemeInputs _rootThemeInputs(AppThemeState s) => (
   useSystemColor: s.useSystemColor,
   customAccentColor: s.customAccentColor,
   colorIntensity: s.colorIntensity,
-  surfaceContrast: s.surfaceContrast,
-  outlineThickness: s.outlineThickness,
-  outlineOpacity: s.outlineOpacity,
-  islandOutlineThickness: s.islandOutlineThickness,
-  islandOutlineOpacity: s.islandOutlineOpacity,
-  fabOutlineThickness: s.fabOutlineThickness,
-  fabOutlineOpacity: s.fabOutlineOpacity,
 );
 
 class _OneWalletAppState extends ConsumerState<OneWalletApp> {
@@ -553,12 +539,13 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
   /// inputs change, so root rebuilds driven by glass optics reuse them.
   ({ThemeData light, ThemeData dark}) _resolveThemes(
     _RootThemeInputs inputs,
+    AppearancePreset preset,
     ColorScheme? lightDynamic,
     ColorScheme? darkDynamic,
   ) {
     final lightScheme = inputs.useSystemColor ? lightDynamic : null;
     final darkScheme = inputs.useSystemColor ? darkDynamic : null;
-    final key = (inputs, lightScheme, darkScheme);
+    final key = (inputs, preset, lightScheme, darkScheme);
     final cached = _themes;
     if (cached != null && key == _themesKey) return cached;
 
@@ -567,26 +554,26 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       customAccentColor: inputs.customAccentColor,
       colorIntensity: inputs.colorIntensity,
       useSystemColor: inputs.useSystemColor,
-      surfaceContrast: inputs.surfaceContrast,
-      outlineThickness: inputs.outlineThickness,
-      outlineOpacity: inputs.outlineOpacity,
-      islandOutlineThickness: inputs.islandOutlineThickness,
-      islandOutlineOpacity: inputs.islandOutlineOpacity,
-      fabOutlineThickness: inputs.fabOutlineThickness,
-      fabOutlineOpacity: inputs.fabOutlineOpacity,
+      surfaceContrast: preset.surfaceContrast,
+      outlineThickness: preset.outlineThickness,
+      outlineOpacity: preset.outlineOpacity,
+      islandOutlineThickness: preset.islandOutlineThickness,
+      islandOutlineOpacity: preset.islandOutlineOpacity,
+      fabOutlineThickness: preset.fabOutlineThickness,
+      fabOutlineOpacity: preset.fabOutlineOpacity,
     );
     final darkTheme = AppTheme.amoled(
       systemColorScheme: darkScheme,
       customAccentColor: inputs.customAccentColor,
       colorIntensity: inputs.colorIntensity,
       useSystemColor: inputs.useSystemColor,
-      surfaceContrast: inputs.surfaceContrast,
-      outlineThickness: inputs.outlineThickness,
-      outlineOpacity: inputs.outlineOpacity,
-      islandOutlineThickness: inputs.islandOutlineThickness,
-      islandOutlineOpacity: inputs.islandOutlineOpacity,
-      fabOutlineThickness: inputs.fabOutlineThickness,
-      fabOutlineOpacity: inputs.fabOutlineOpacity,
+      surfaceContrast: preset.surfaceContrast,
+      outlineThickness: preset.outlineThickness,
+      outlineOpacity: preset.outlineOpacity,
+      islandOutlineThickness: preset.islandOutlineThickness,
+      islandOutlineOpacity: preset.islandOutlineOpacity,
+      fabOutlineThickness: preset.fabOutlineThickness,
+      fabOutlineOpacity: preset.fabOutlineOpacity,
     );
     final appearance = buildNativeWidgetAppearance(
       light: lightTheme,
@@ -672,24 +659,12 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
     });
 
     final router = ref.watch(appRouterProvider);
-    final glass = ref.watch(
-      ledgerProvider.select(
-        (state) => (
-          blur: state.preferences.glassBlurLevel,
-          progressiveBlur: state.preferences.glassProgressiveBlurStrength,
-          fill: state.preferences.glassBackgroundOpacity,
-          specular: state.preferences.glassSpecularOpacity,
-          saturation: state.preferences.glassSpecularSaturation,
-          refraction: state.preferences.glassRefractionLevel,
-          interaction: state.preferences.glassInteractionStrength,
-        ),
-      ),
-    );
-    final blur = (glass.blur + glass.progressiveBlur * 8).clamp(0.0, 35.0);
-    final fill = glass.fill.clamp(0.0, 0.85);
-    final interaction = glass.interaction.clamp(0.0, 1.0);
+    final glass = ref.watch(appearanceLookProvider);
+    final blur = glass.glassBlur.clamp(0.0, 35.0);
+    final fill = glass.glassFill.clamp(0.0, 0.85);
+    final interaction = glass.glassInteraction.clamp(0.0, 1.0);
 
-    final scaledContrast = themeState.surfaceContrast * 0.30;
+    final scaledContrast = glass.preset.surfaceContrast * 0.30;
     final darkSurfaceGrey = Color.lerp(
       AppColors.amoledBackground,
       AppColors.amoledGlassTint,
@@ -704,8 +679,10 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       alpha: darkGlassAlpha,
     );
 
-    final specular = glass.specular.clamp(0.0, 1.0);
-    final refraction = GlassOpticRanges.refractionLevel.clamp(glass.refraction);
+    final specular = glass.glassSpecular.clamp(0.0, 1.0);
+    final refraction = GlassOpticRanges.refractionLevel.clamp(
+      glass.glassRefraction,
+    );
     final lightGlassColor = Colors.white.withValues(
       alpha: (fill * 0.85).clamp(0.0, 0.72),
     );
@@ -737,7 +714,7 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
             blur: blur,
             glassColor: effectiveDarkGlassColor,
             visibility: 1.0,
-            saturation: glass.saturation.clamp(0.0, 2.0),
+            saturation: glass.glassSaturation.clamp(0.0, 2.0),
             refractiveIndex: 1.0 + refraction * 0.22,
             lightIntensity: 0.06 + specular * 0.14,
             ambientStrength: 0.06,
@@ -764,7 +741,12 @@ class _OneWalletAppState extends ConsumerState<OneWalletApp> {
       },
       child: DynamicColorBuilder(
         builder: (lightDynamic, darkDynamic) {
-          final themes = _resolveThemes(themeState, lightDynamic, darkDynamic);
+          final themes = _resolveThemes(
+            themeState,
+            glass.preset,
+            lightDynamic,
+            darkDynamic,
+          );
           final lightTheme = themes.light;
           final darkTheme = themes.dark;
           return MaterialApp.router(
