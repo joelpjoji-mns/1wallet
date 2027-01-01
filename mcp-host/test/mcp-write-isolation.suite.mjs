@@ -9,7 +9,6 @@ import {
   decodeSnapshot,
   encodeChunkedSnapshot,
 } from "../lib/src/wallet-snapshot.js";
-import { knownIssue } from "./support/known-issue.mjs";
 import {
   WRITE_TOOL_CASES,
   authFor,
@@ -445,41 +444,33 @@ test("FirestoreWalletGateway refuses to write once account deletion has started"
   );
 });
 
-knownIssue(
-  "editing a foreign cash expense changes the cash balance",
-  "wallet-snapshot.ts applyUpdateTransaction keeps the old originalAmount, and cash pockets are computed from originalAmount",
-  async () => {
-    const wallet = richWalletJson();
-    wallet.transactions.push(
-      transaction("market", {
-        accountId: "cash",
-        amount: { amountMinor: 1_100, currency: "USD" },
-        baseAmount: { amountMinor: 1_100, currency: "USD" },
-        originalAmount: { amountMinor: 1_000, currency: "EUR" },
-        originalFxRate: 1.1,
-      }),
-    );
-    const gateway = createRecordingGateway(wallet);
-    const before = (await balances(gateway)).cash;
-    const { isError } = await write(gateway, "update_transaction", { id: "market", amountMinor: 2_200 });
-    const after = (await balances(gateway)).cash;
-    assert.ok(isError || after === before - 1_100, `reported success but cash stayed at ${after}`);
-  },
-);
+test("editing a foreign cash expense changes the cash balance", async () => {
+  const wallet = richWalletJson();
+  wallet.transactions.push(
+    transaction("market", {
+      accountId: "cash",
+      amount: { amountMinor: 1_100, currency: "USD" },
+      baseAmount: { amountMinor: 1_100, currency: "USD" },
+      originalAmount: { amountMinor: 1_000, currency: "EUR" },
+      originalFxRate: 1.1,
+    }),
+  );
+  const gateway = createRecordingGateway(wallet);
+  const before = (await balances(gateway)).cash;
+  const { isError } = await write(gateway, "update_transaction", { id: "market", amountMinor: 2_200 });
+  const after = (await balances(gateway)).cash;
+  assert.ok(isError || after === before - 1_100, `reported success but cash stayed at ${after}`);
+});
 
-knownIssue(
-  "calendar dates that do not exist are refused",
-  "wallet-snapshot.ts assertIsoDate accepts 2026-02-31 and files it under 3 March",
-  async () => {
-    for (const occurredAt of ["2026-02-31", "2026-04-31T10:00:00Z", "2025-02-29T10:00:00"]) {
-      const { isError, payload } = await write(createRecordingGateway(), "create_transaction", {
-        ...expense,
-        occurredAt,
-      });
-      assert.equal(isError, true, `${occurredAt} stored as ${payload.transaction?.occurredAt}`);
-    }
-  },
-);
+test("calendar dates that do not exist are refused", async () => {
+  for (const occurredAt of ["2026-02-31", "2026-04-31T10:00:00Z", "2025-02-29T10:00:00"]) {
+    const { isError, payload } = await write(createRecordingGateway(), "create_transaction", {
+      ...expense,
+      occurredAt,
+    });
+    assert.equal(isError, true, `${occurredAt} stored as ${payload.transaction?.occurredAt}`);
+  }
+});
 
 async function planAfterRecording(plan) {
   const wallet = richWalletJson();
@@ -492,40 +483,28 @@ async function planAfterRecording(plan) {
   return gateway.wallet().transactions.find((tx) => tx.id === "rent-plan");
 }
 
-knownIssue(
-  "recording a one-time planned payment finishes it",
-  "wallet-snapshot.ts advanceRecurrenceIsoDate treats 'once' as monthly; the app marks such plans finished (ledger_providers.dart)",
-  async () => {
-    const plan = await planAfterRecording({
-      occurredAt: "2026-03-01T08:00:00.000",
-      recurrenceFrequency: "once",
-    });
-    assert.equal(plan.status, "finished", `still ${plan.status}, next due ${plan.occurredAt}`);
-  },
-);
+test("recording a one-time planned payment finishes it", async () => {
+  const plan = await planAfterRecording({
+    occurredAt: "2026-03-01T08:00:00.000",
+    recurrenceFrequency: "once",
+  });
+  assert.equal(plan.status, "finished", `still ${plan.status}, next due ${plan.occurredAt}`);
+});
 
-knownIssue(
-  "a weekly plan on several weekdays advances to the next chosen weekday",
-  "wallet-snapshot.ts ignores recurrenceDaysOfWeek; recurrence_utils.dart moves Monday to Thursday",
-  async () => {
-    const plan = await planAfterRecording({
-      occurredAt: "2026-03-02T08:00:00.000",
-      recurrenceFrequency: "weekly",
-      recurrenceDaysOfWeek: [1, 4],
-    });
-    assert.equal(plan.occurredAt.slice(0, 10), "2026-03-05");
-  },
-);
+test("a weekly plan on several weekdays advances to the next chosen weekday", async () => {
+  const plan = await planAfterRecording({
+    occurredAt: "2026-03-02T08:00:00.000",
+    recurrenceFrequency: "weekly",
+    recurrenceDaysOfWeek: [1, 4],
+  });
+  assert.equal(plan.occurredAt.slice(0, 10), "2026-03-05");
+});
 
-knownIssue(
-  "a monthly plan on several days advances to the next chosen day",
-  "wallet-snapshot.ts only reads the first recurrenceDaysOfMonth; recurrence_utils.dart moves the 1st to the 15th",
-  async () => {
-    const plan = await planAfterRecording({
-      occurredAt: "2026-03-01T08:00:00.000",
-      recurrenceFrequency: "monthly",
-      recurrenceDaysOfMonth: [1, 15],
-    });
-    assert.equal(plan.occurredAt.slice(0, 10), "2026-03-15");
-  },
-);
+test("a monthly plan on several days advances to the next chosen day", async () => {
+  const plan = await planAfterRecording({
+    occurredAt: "2026-03-01T08:00:00.000",
+    recurrenceFrequency: "monthly",
+    recurrenceDaysOfMonth: [1, 15],
+  });
+  assert.equal(plan.occurredAt.slice(0, 10), "2026-03-15");
+});

@@ -37,6 +37,7 @@ import {
 } from "../lib/src/mcp-server.js";
 import "./ledger-math-contract.suite.mjs";
 import "./mcp-authorization.suite.mjs";
+import "./mcp-audit-fixes.suite.mjs";
 import "./mcp-pagination.suite.mjs";
 import "./mcp-privacy.suite.mjs";
 import "./mcp-write-isolation.suite.mjs";
@@ -1598,7 +1599,9 @@ test("BDD: GET /v1/accounts/match, Flutter CaptureCandidate schema, hideInterest
   assert.equal(cap.suggestedCategoryConfidence, 0.92);
   assert.equal(cap.suggestedCategoryReason, "merchant_history");
   assert.equal(cap.createdAt, "2026-12-24T08:30:00.000Z");
-  assert.equal(cap.rawText, "Paid $42.50 at Whole Foods");
+  assert.equal(cap.hasRawText, true);
+  assert.equal("rawText" in cap, false, "raw message text must not reach MCP clients");
+  assert.equal("rawPreview" in cap, false);
 
   // buildSanitizedUserDocument validates createdAt and forces authProvider='google'
   const badMetaDoc = buildSanitizedUserDocument({

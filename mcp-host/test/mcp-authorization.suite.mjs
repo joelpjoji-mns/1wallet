@@ -8,7 +8,6 @@ import {
   handleJsonRpcMessage,
   handleRestApiRequest,
 } from "../lib/src/mcp-server.js";
-import { knownIssue } from "./support/known-issue.mjs";
 import {
   READ_TOOL_ARGS,
   REST_ROUTES,
@@ -191,19 +190,14 @@ test("every resource is readable with a read-only token and never saves", async 
 
 const validArgs = (name) => READ_TOOL_ARGS[name] ?? WRITE_TOOL_CASES[name].args;
 
-// create_planned_payment breaks its own published schema; see the known issues below.
-const SCHEMA_EXCEPTIONS = new Set(["create_planned_payment.recurrenceFrequency"]);
-
 test("every tool enforces its published schema: unknown, missing, mistyped and out-of-enum arguments", async () => {
   for (const { name, inputSchema } of MCP_TOOLS) {
     assert.equal(inputSchema.additionalProperties, false, `${name} must reject unknown fields`);
     const attempts = [["unknown field", { ...validArgs(name), surprise: 1 }, "unknown_fields"]];
     for (const field of inputSchema.required ?? []) {
-      if (!SCHEMA_EXCEPTIONS.has(`${name}.${field}`)) {
-        const args = { ...validArgs(name) };
-        delete args[field];
-        attempts.push([`missing ${field}`, args]);
-      }
+      const args = { ...validArgs(name) };
+      delete args[field];
+      attempts.push([`missing ${field}`, args]);
       attempts.push([`mistyped ${field}`, { ...validArgs(name), [field]: { bad: true } }]);
     }
     for (const [field, schema] of Object.entries(inputSchema.properties ?? {})) {
@@ -226,32 +220,24 @@ test("every tool enforces its published schema: unknown, missing, mistyped and o
   }
 });
 
-knownIssue(
-  "create_planned_payment requires recurrenceFrequency",
-  "wallet-snapshot.ts applyCreatePlannedPayment defaults a missing frequency to monthly although the schema requires it",
-  async () => {
-    const args = { ...WRITE_TOOL_CASES.create_planned_payment.args };
-    delete args.recurrenceFrequency;
-    const { isError } = await executeToolCall(
-      createRecordingGateway(),
-      authFor("write"),
-      "create_planned_payment",
-      args,
-    );
-    assert.equal(isError, true);
-  },
-);
+test("create_planned_payment requires recurrenceFrequency", async () => {
+  const args = { ...WRITE_TOOL_CASES.create_planned_payment.args };
+  delete args.recurrenceFrequency;
+  const { isError } = await executeToolCall(
+    createRecordingGateway(),
+    authFor("write"),
+    "create_planned_payment",
+    args,
+  );
+  assert.equal(isError, true);
+});
 
-knownIssue(
-  "create_planned_payment rejects the adjustment type its schema does not list",
-  "wallet-snapshot.ts applyCreatePlannedPayment reuses the create_transaction type list",
-  async () => {
-    const { isError } = await executeToolCall(
-      createRecordingGateway(),
-      authFor("write"),
-      "create_planned_payment",
-      { ...WRITE_TOOL_CASES.create_planned_payment.args, type: "adjustment" },
-    );
-    assert.equal(isError, true);
-  },
-);
+test("create_planned_payment rejects the adjustment type its schema does not list", async () => {
+  const { isError } = await executeToolCall(
+    createRecordingGateway(),
+    authFor("write"),
+    "create_planned_payment",
+    { ...WRITE_TOOL_CASES.create_planned_payment.args, type: "adjustment" },
+  );
+  assert.equal(isError, true);
+});

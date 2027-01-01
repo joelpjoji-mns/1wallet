@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { executeToolCall, handleRestApiRequest } from "../lib/src/mcp-server.js";
-import { knownIssue } from "./support/known-issue.mjs";
 import {
   authFor,
   createRecordingGateway,
@@ -143,43 +142,31 @@ test("filters and their combinations match an independent selection", async () =
   }
 });
 
-knownIssue(
-  "a date-only endDate includes that whole day",
-  "the schema calls endDate inclusive, but mcp-server.ts parseStrictOptionalDateMs reads it as midnight, so the day itself is dropped",
-  async () => {
-    const day = "2026-01-10";
-    const expected = gateway.wallet().transactions.filter((row) => row.occurredAt.startsWith(day));
-    assert.ok(expected.length > 0);
-    const page = await list({ startDate: day, endDate: day, limit: 200 });
-    assert.equal(page.totalMatches, expected.length);
-  },
-);
+test("a date-only endDate includes that whole day", async () => {
+  const day = "2026-01-10";
+  const expected = gateway.wallet().transactions.filter((row) => row.occurredAt.startsWith(day));
+  assert.ok(expected.length > 0);
+  const page = await list({ startDate: day, endDate: day, limit: 200 });
+  assert.equal(page.totalMatches, expected.length);
+});
 
-knownIssue(
-  "check_transaction_exists finds a record on a date-only endDate",
-  "same cause; callers use this tool to avoid duplicate entries, so a false negative invites a duplicate",
-  async () => {
-    const row = gateway.wallet().transactions.find((tx) => tx.status === "cleared");
-    const day = row.occurredAt.slice(0, 10);
-    const { payload } = await call("check_transaction_exists", {
-      accountId: row.accountId,
-      amountMinor: row.amount.amountMinor,
-      startDate: day,
-      endDate: day,
-    });
-    assert.equal(payload.exists, true);
-  },
-);
+test("check_transaction_exists finds a record on a date-only endDate", async () => {
+  const row = gateway.wallet().transactions.find((tx) => tx.status === "cleared");
+  const day = row.occurredAt.slice(0, 10);
+  const { payload } = await call("check_transaction_exists", {
+    accountId: row.accountId,
+    amountMinor: row.amount.amountMinor,
+    startDate: day,
+    endDate: day,
+  });
+  assert.equal(payload.exists, true);
+});
 
-knownIssue(
-  "GET /v1/transactions honours or refuses amount filters",
-  "mcp-server.ts drops minAmountMinor and maxAmountMinor, which list_transactions supports, and returns unfiltered rows",
-  async () => {
-    const { status, body } = await handleRestApiRequest(
-      { method: "GET", path: "/v1/transactions", query: { minAmountMinor: "999999" }, body: undefined },
-      gateway,
-      authFor("read"),
-    );
-    assert.ok(status === 400 || body.totalMatches === 0, `returned ${body.totalMatches} rows`);
-  },
-);
+test("GET /v1/transactions honours or refuses amount filters", async () => {
+  const { status, body } = await handleRestApiRequest(
+    { method: "GET", path: "/v1/transactions", query: { minAmountMinor: "999999" }, body: undefined },
+    gateway,
+    authFor("read"),
+  );
+  assert.ok(status === 400 || body.totalMatches === 0, `returned ${body.totalMatches} rows`);
+});
