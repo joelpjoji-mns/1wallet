@@ -2032,8 +2032,10 @@ class _AddRecordScreenState extends ConsumerState<AddRecordScreen> {
             plannedTransaction.occurredAt,
             plannedTransaction,
           );
-          final endDate = plannedTransaction.recurrenceEndDate;
-          if (endDate != null && nextDate.isAfter(endDate)) {
+          if (!isWithinRecurrenceEnd(
+            nextDate,
+            plannedTransaction.recurrenceEndDate,
+          )) {
             await ref
                 .read(ledgerProvider.notifier)
                 .updateTransactionStatus(widget.plannedId!, 'finished');

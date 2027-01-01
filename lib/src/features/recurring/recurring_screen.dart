@@ -929,7 +929,7 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                     DropdownMenuItem(value: 'auto', child: Text('Auto-post')),
                   ],
                   onChanged: (value) => setState(
-                    () => _postMode = value == 'auto' ? 'auto' : null,
+                    () => _postMode = value == 'auto' ? 'auto' : 'manual',
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -1481,7 +1481,7 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
                 _frequency == 'once' || _recurrenceEnds != 'date',
             clearRecurrenceLimit:
                 _frequency != 'once' && _recurrenceEnds != 'occurrences',
-            postMode: _postMode == 'auto' ? 'auto' : null,
+            postMode: _postMode == 'auto' ? 'auto' : 'manual',
           );
       if (!mounted) return;
       if (context.canPop()) {
@@ -1491,11 +1491,23 @@ class _RecurringFormState extends ConsumerState<RecurringForm> {
       }
     } catch (error) {
       debugPrint('Failed to save scheduled record: $error');
+      if (mounted) {
+        await showAppConfirmDialog(
+          context,
+          title: 'Could not save plan',
+          message: 'Your changes are still here. ${_saveErrorText(error)}',
+          confirmLabel: 'OK',
+          showCancel: false,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 }
+
+String _saveErrorText(Object error) =>
+    error is StateError ? error.message : '$error';
 
 class RecurringDetailView extends ConsumerWidget {
   const RecurringDetailView({required this.transaction, super.key});
@@ -1886,9 +1898,10 @@ class RecurringDetailView extends ConsumerWidget {
     final limitReached =
         transaction.recurrenceLimit != null &&
         historyCount >= transaction.recurrenceLimit!;
-    final pastEndDate =
-        transaction.recurrenceEndDate != null &&
-        nextDate.isAfter(transaction.recurrenceEndDate!);
+    final pastEndDate = !isWithinRecurrenceEnd(
+      nextDate,
+      transaction.recurrenceEndDate,
+    );
     final freq = transaction.recurrenceFrequency;
     if (freq == 'once' || freq == null || limitReached || pastEndDate) {
       await notifier.updateTransactionStatus(transaction.id, 'finished');

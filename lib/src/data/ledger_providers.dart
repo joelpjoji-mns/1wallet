@@ -727,6 +727,52 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
   // 2. Generate auto-posted transactions
   final accountsById = {for (final a in ledger.accounts) a.id: a};
   final loanPayoff = LoanPayoffTracker(ledger);
+  // One rule for auto-post and the calendar forecast: the plan's stored
+  // amounts, with a loan's final repayment capped at what is still owed.
+  TransactionRecord postOccurrence(
+    TransactionRecord scheduled,
+    Account? repaidLoan,
+    DateTime occurredAt,
+    String autoId,
+  ) {
+    final amounts = planOccurrence(
+      ledger,
+      scheduled,
+      repaidLoan: repaidLoan,
+      payoff: loanPayoff,
+    );
+    loanPayoff.record(repaidLoan, amounts);
+    return TransactionRecord(
+      id: autoId,
+      type: scheduled.type,
+      status: 'cleared',
+      source: scheduled.source,
+      accountId: scheduled.accountId,
+      counterAccountId: scheduled.counterAccountId,
+      amount: amounts.amount,
+      baseAmount: amounts.baseAmount,
+      counterAmount: amounts.counterAmount,
+      originalAmount: amounts.originalAmount,
+      fxRate: scheduled.fxRate,
+      originalFxRate: scheduled.originalFxRate,
+      categoryId: scheduled.categoryId,
+      occurredAt: occurredAt,
+      locationLabel: scheduled.locationLabel,
+      paymentMethod: scheduled.paymentMethod,
+      name: scheduled.name,
+      notes: scheduled.notes,
+      importBatchId: scheduled.importBatchId,
+      attachments: scheduled.attachments,
+      tags: scheduled.tags,
+      isReimbursable: scheduled.isReimbursable,
+      isTaxDeductible: scheduled.isTaxDeductible,
+      isExcludedFromReports: scheduled.isExcludedFromReports,
+      sourceConfidence: scheduled.sourceConfidence,
+      externalRef: scheduled.externalRef,
+      originalTransactionId: scheduled.id,
+    );
+  }
+
   for (final scheduled in updatedTransactions) {
     if (scheduled.status == 'scheduled' && scheduled.postMode == 'auto') {
       final srcAccount = accountsById[scheduled.accountId];
@@ -753,36 +799,12 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
             autoId,
           )) {
             changed = true;
-            loanPayoff.record(repaidLoan, scheduled);
             newAutoPosted.add(
-              TransactionRecord(
-                id: autoId,
-                type: scheduled.type,
-                status: 'cleared',
-                source: scheduled.source,
-                accountId: scheduled.accountId,
-                counterAccountId: scheduled.counterAccountId,
-                amount: scheduled.amount,
-                baseAmount: scheduled.baseAmount,
-                counterAmount: scheduled.counterAmount,
-                originalAmount: scheduled.originalAmount,
-                fxRate: scheduled.fxRate,
-                originalFxRate: scheduled.originalFxRate,
-                categoryId: scheduled.categoryId,
-                occurredAt: scheduled.occurredAt,
-                locationLabel: scheduled.locationLabel,
-                paymentMethod: scheduled.paymentMethod,
-                name: scheduled.name,
-                notes: scheduled.notes,
-                importBatchId: scheduled.importBatchId,
-                attachments: scheduled.attachments,
-                tags: scheduled.tags,
-                isReimbursable: scheduled.isReimbursable,
-                isTaxDeductible: scheduled.isTaxDeductible,
-                isExcludedFromReports: scheduled.isExcludedFromReports,
-                sourceConfidence: scheduled.sourceConfidence,
-                externalRef: scheduled.externalRef,
-                originalTransactionId: scheduled.id,
+              postOccurrence(
+                scheduled,
+                repaidLoan,
+                scheduled.occurredAt,
+                autoId,
               ),
             );
           }
@@ -800,8 +822,7 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
             currentCount >= scheduled.recurrenceLimit!) {
           break;
         }
-        if (scheduled.recurrenceEndDate != null &&
-            nextDate.isAfter(scheduled.recurrenceEndDate!)) {
+        if (!isWithinRecurrenceEnd(nextDate, scheduled.recurrenceEndDate)) {
           break;
         }
         if (loanPayoff.isSettled(repaidLoan)) break;
@@ -813,37 +834,8 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
         if (!hasOccurrenceOnDate(scheduled.id, nextDate, autoId)) {
           changed = true;
           currentCount++;
-          loanPayoff.record(repaidLoan, scheduled);
           newAutoPosted.add(
-            TransactionRecord(
-              id: autoId,
-              type: scheduled.type,
-              status: 'cleared',
-              source: scheduled.source,
-              accountId: scheduled.accountId,
-              counterAccountId: scheduled.counterAccountId,
-              amount: scheduled.amount,
-              baseAmount: scheduled.baseAmount,
-              counterAmount: scheduled.counterAmount,
-              originalAmount: scheduled.originalAmount,
-              fxRate: scheduled.fxRate,
-              originalFxRate: scheduled.originalFxRate,
-              categoryId: scheduled.categoryId,
-              occurredAt: nextDate,
-              locationLabel: scheduled.locationLabel,
-              paymentMethod: scheduled.paymentMethod,
-              name: scheduled.name,
-              notes: scheduled.notes,
-              importBatchId: scheduled.importBatchId,
-              attachments: scheduled.attachments,
-              tags: scheduled.tags,
-              isReimbursable: scheduled.isReimbursable,
-              isTaxDeductible: scheduled.isTaxDeductible,
-              isExcludedFromReports: scheduled.isExcludedFromReports,
-              sourceConfidence: scheduled.sourceConfidence,
-              externalRef: scheduled.externalRef,
-              originalTransactionId: scheduled.id,
-            ),
+            postOccurrence(scheduled, repaidLoan, nextDate, autoId),
           );
         }
         final next = advanceTransactionRecurrence(nextDate, scheduled);
@@ -884,8 +876,10 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
       return scheduled.copyWith(status: 'finished');
     }
 
-    if (scheduled.recurrenceEndDate != null &&
-        scheduled.occurredAt.isAfter(scheduled.recurrenceEndDate!)) {
+    if (!isWithinRecurrenceEnd(
+      scheduled.occurredAt,
+      scheduled.recurrenceEndDate,
+    )) {
       changed = true;
       return scheduled.copyWith(status: 'finished');
     }
@@ -914,8 +908,7 @@ LedgerState fixStaleScheduledTransactions(LedgerState ledger) {
         return scheduled;
       }
 
-      if (scheduled.recurrenceEndDate != null &&
-          nextDate.isAfter(scheduled.recurrenceEndDate!)) {
+      if (!isWithinRecurrenceEnd(nextDate, scheduled.recurrenceEndDate)) {
         return scheduled.copyWith(status: 'finished');
       }
       return scheduled.copyWith(
@@ -2854,6 +2847,7 @@ class LedgerController extends StateNotifier<LedgerState> {
       externalRef: existing?.externalRef,
       originalTransactionId:
           originalTransactionId ?? existing?.originalTransactionId,
+      // null keeps the plan's current mode; pass 'manual' to stop auto-post.
       postMode: postMode ?? existing?.postMode,
     );
     final transactions = [...state.transactions];
@@ -5493,6 +5487,47 @@ class LedgerController extends StateNotifier<LedgerState> {
   Timer? _autoBackupTimer;
   Future<void> _backupTail = Future<void>.value();
 
+  /// Undoes a loan form save whose plan step failed, so saving a loan is all
+  /// or nothing: puts back [previous] (or removes the loan that save created
+  /// when [previous] is null) and the records touching the loan as they were
+  /// in [previousRecords] before the save.
+  Future<void> revertLoanSave(
+    String loanId, {
+    Account? previous,
+    List<TransactionRecord> previousRecords = const [],
+  }) => _runMutation(() async {
+    bool touchesLoan(TransactionRecord t) =>
+        t.accountId == loanId || t.counterAccountId == loanId;
+    final previousById = {for (final t in previousRecords) t.id: t};
+    final accounts = [
+      for (final account in state.accounts)
+        if (account.id != loanId) account else ?previous,
+    ];
+    if (previous != null && !accounts.any((a) => a.id == loanId)) {
+      accounts.add(previous);
+    }
+    final kept = <String>{};
+    final transactions = <TransactionRecord>[];
+    for (final t in state.transactions) {
+      if (!touchesLoan(t)) {
+        transactions.add(t);
+        continue;
+      }
+      final before = previousById[t.id];
+      if (before != null) {
+        kept.add(before.id);
+        transactions.add(before);
+      }
+    }
+    for (final before in previousRecords) {
+      if (!kept.contains(before.id)) transactions.add(before);
+    }
+    await _commit(
+      state.copyWith(accounts: accounts, transactions: transactions),
+      runAutomations: false,
+    );
+  });
+
   /// Auto-archives loan accounts whose current balance has reached
   /// zero (fully paid off) and pauses their associated scheduled EMIs.
   LedgerState _applyAutoArchiveForPaidOffLoans(LedgerState next) {
@@ -5528,8 +5563,9 @@ class LedgerController extends StateNotifier<LedgerState> {
         continue;
       }
 
-      // Nothing left owed means the loan has been fully repaid.
-      if (loanOutstandingMinor(next, account) > 0) continue;
+      // Only a loan repaid to exactly zero is archived. An overpaid loan
+      // keeps its balance in totals and net worth, so it stays open.
+      if (accountBalance(next, account).amountMinor != 0) continue;
 
       // Only archive on the transition from owed to settled, so a fresh
       // zero-balance loan or an unarchived loan stays open.

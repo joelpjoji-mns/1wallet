@@ -18,11 +18,16 @@ Manages scheduled and recurring financial rules (`FutureGenerationRule`), such a
 1. **Recurrence Cadence Math**:
    - Recurrence calculation handles intervals (daily, weekly, bi-weekly, monthly, quarterly, yearly) and end-of-month adjustments (e.g., February 28/29 or 30-day months).
 2. **Post Modes**:
-   - Automatic post vs Manual approval mode.
+   - Automatic post vs Manual approval mode. `postMode` is `'auto'` or `'manual'`; the form always sends one of them, because a `null` postMode keeps the plan's existing mode.
    - Posting a recurring occurrence creates a concrete `TransactionRecord` with `recurringRuleId` linked, updating the rule's `occurrences` count and next due date.
-3. **Skipped Occurrences**:
+   - Auto-post and the calendar forecast share `planOccurrence` (stored plan amounts, loan repayments capped at what is owed), so the forecast matches what gets posted.
+3. **End Dates**:
+   - The date picker returns midnight while plans keep their clock time. An end date includes the whole end day in local time: always check with `isWithinRecurrenceEnd`.
+4. **Skipped Occurrences**:
    - Skipping an occurrence must store the skipped date in `skippedOccurrences` without altering other future schedule dates.
-4. **Payment Summary**:
+5. **Save Failures**:
+   - A failed save shows a "Could not save plan" dialog and keeps the form and its input; never only `debugPrint`.
+6. **Payment Summary**:
    - Planned details aggregate actual posted/cleared history with `recurringPlanPaymentSummary`, excluding skipped and unpaid records. Original currencies remain separate rather than being added or converted at current rates.
    - Count-limited plans show occurrence progress, while ongoing/date-ended plans show totals without a guessed monetary ceiling. Loan-backed plans retain their existing principal/payoff progress.
 
